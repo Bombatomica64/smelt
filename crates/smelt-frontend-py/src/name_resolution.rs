@@ -74,11 +74,13 @@ pub(crate) enum StdlibName {
     Enum,
     /// `enum.auto`, the automatic member value.
     Auto,
+    /// `typing.NamedTuple`, the base of a typed named-tuple class.
+    NamedTuple,
 }
 
 impl StdlibName {
     /// Every modeled definition, for reverse lookup by qualified name.
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Object,
         Self::Abc,
         Self::AbcMeta,
@@ -89,6 +91,7 @@ impl StdlibName {
         Self::IntEnum,
         Self::Enum,
         Self::Auto,
+        Self::NamedTuple,
     ];
 
     /// The fully qualified name of the definition (`module.attribute`).
@@ -104,6 +107,7 @@ impl StdlibName {
             Self::IntEnum => "enum.IntEnum",
             Self::Enum => "enum.Enum",
             Self::Auto => "enum.auto",
+            Self::NamedTuple => "typing.NamedTuple",
         }
     }
 
