@@ -683,8 +683,11 @@ impl ModuleBuilder<'_> {
             .iter()
             .enumerate()
             .map(|(index, param)| {
-                (index >= required)
-                    .then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
+                // A defaulted dataclass field is an `Optional` parameter whose
+                // `None` the constructor's prologue replaces with the default.
+                let defaulted = index >= required
+                    || matches!(self.ctx.krate.types.get(*param), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
+                defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
             })
             .collect::<Vec<_>>();
         self.callable_call_args(
@@ -735,11 +738,11 @@ impl ModuleBuilder<'_> {
                             ));
                         }
                         let class_sym = c.name;
+                        let constructor = c.constructor;
                         let class_ty = self.intern_type(Type::Class {
                             name: class_sym,
                             args: vec![],
                         });
-                        let constructor = c.constructor;
                         let args: Vec<_> = if call.arguments.keywords.is_empty() {
                             call.arguments
                                 .args
