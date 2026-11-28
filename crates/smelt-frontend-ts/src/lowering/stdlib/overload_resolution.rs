@@ -199,24 +199,20 @@ impl ModuleBuilder<'_> {
             OverloadSignature,
             HashMap<_, _>,
         )> = Vec::new();
+        self.collect_overload_candidates(&signatures, arguments, &lowered_arg_tys, &mut candidates);
         // A second pass, only when the first selects nothing, admits a typed
         // callback at a generic or erased rest parameter
         // (`infer_overload_function_type`).
-        for pass in 0..2 {
-            if pass == 1 {
-                if !candidates.is_empty() {
-                    break;
-                }
-                self.generic_rest_fallback = true;
-            }
+        if candidates.is_empty() {
+            self.overload_pass = crate::lowering::OverloadPass::GenericRestFallback;
             self.collect_overload_candidates(
                 &signatures,
                 arguments,
                 &lowered_arg_tys,
                 &mut candidates,
             );
+            self.overload_pass = crate::lowering::OverloadPass::Strict;
         }
-        self.generic_rest_fallback = false;
         self.retain_overloads_agreeing_with_checker(&mut candidates, span);
         let selected = candidates.into_iter().reduce(|best, candidate| {
             if candidate.0 > best.0 {

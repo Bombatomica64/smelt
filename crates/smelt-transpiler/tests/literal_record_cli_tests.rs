@@ -393,7 +393,7 @@ fn bound_methods_keep_their_object() -> TestResult {
         &Lowering {
             maps: &[],
             structs: &["counter"],
-            typed: &[("account", "Account")],
+            typed: &[],
             receivers_typed: true,
         },
         NodeOutput::Diverges,

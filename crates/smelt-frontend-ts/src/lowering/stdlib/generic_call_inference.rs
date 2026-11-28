@@ -607,7 +607,7 @@ impl ModuleBuilder<'_> {
             .filter(|index| index + 1 == expected.params.len())
             .and_then(|index| expected.params.get(index))
             .map(|rest| self.substitute_type_params(*rest, substitutions));
-        let generic_rest = self.generic_rest_fallback
+        let generic_rest = self.overload_pass == crate::lowering::OverloadPass::GenericRestFallback
             && actual.rest.is_none()
             && expected
                 .rest

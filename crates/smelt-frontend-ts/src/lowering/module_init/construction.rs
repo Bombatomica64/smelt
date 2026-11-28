@@ -80,7 +80,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             pinned_nodes: Vec::new(),
             claimed_optional_calls: Vec::new(),
             keep_enclosing_this: false,
-            generic_rest_fallback: false,
+            overload_pass: crate::lowering::OverloadPass::Strict,
             asymmetric_matchers_lowered: 0,
             presence_widened_bindings: HashMap::new(),
             any_written_bindings: HashSet::new(),
