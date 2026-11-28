@@ -470,11 +470,13 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
             Ok(Shape::Array(Box::new(shared.unwrap_or(Shape::Primitive))))
         }
         Expression::ParenthesizedExpression(inner) => literal_shape(&inner.expression),
-        // A method or `function` value whose body reads its own `this` (or
-        // its home object through `super`) is called with the object as
-        // receiver, which a function field does not carry yet.
+        // A method or `function` value reading its own `this` is bound to
+        // the record it is built in (`expr::bound_methods`); each such `this`
+        // is a flow of that record, classified with the binding's
+        // ([`Analysis::receiver_flows`]). One reading its home object through
+        // `super` needs a prototype chain a record does not have.
         Expression::FunctionExpression(function) => {
-            if crate::lowering::own_this::function_reads_own_this(function) {
+            if crate::lowering::own_this::function_reads_super(function) {
                 Err(Disqualifier::Shape)
             } else {
                 Ok(Shape::Function)
@@ -503,6 +505,51 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
             }
         }
         _ => Err(Disqualifier::Shape),
+    }
+}
+
+/// The methods of the object literals in `expression` (a literal of `shape`)
+/// that read their own `this`, each with the shape of the record it is bound
+/// to: `(the method's function span, that record's shape)`.
+fn bound_methods(expression: &Expression<'_>, shape: &Shape, out: &mut Vec<(Span, Shape)>) {
+    match (expression, shape) {
+        (Expression::ObjectExpression(object), Shape::Record(_)) => {
+            for property in &object.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    continue;
+                };
+                match &property.value {
+                    Expression::FunctionExpression(function)
+                        if crate::lowering::own_this::function_reads_own_this(function) =>
+                    {
+                        out.push((function.span, shape.clone()));
+                    }
+                    value => {
+                        let name = match &property.key {
+                            PropertyKey::StaticIdentifier(name) => Some(name.name.as_str()),
+                            PropertyKey::StringLiteral(name) => name.value.as_str(),
+                            _ => None,
+                        };
+                        if let Some(part) = name.and_then(|name| shape.property(name)) {
+                            bound_methods(value, part, out);
+                        }
+                    }
+                }
+            }
+        }
+        (Expression::ArrayExpression(array), Shape::Array(element)) => {
+            for element_expression in array
+                .elements
+                .iter()
+                .filter_map(|item| item.as_expression())
+            {
+                bound_methods(element_expression, element, out);
+            }
+        }
+        (Expression::ParenthesizedExpression(inner), _) => {
+            bound_methods(&inner.expression, shape, out);
+        }
+        _ => {}
     }
 }
 
@@ -549,7 +596,73 @@ impl<'ast> Analysis<'_, 'ast> {
             return Err(Disqualifier::Escape);
         }
         let mut visiting = HashSet::new();
-        self.symbol_flows(symbol, &shape, &mut visiting)
+        // A key-set use of either kind of flow keeps the map, but any other
+        // disqualifier wins (as within `symbol_flows`).
+        match self.symbol_flows(symbol, &shape, &mut visiting) {
+            Ok(()) => self.receiver_flows(init, &shape, &mut visiting),
+            Err(Disqualifier::Keys) => match self.receiver_flows(init, &shape, &mut visiting) {
+                Ok(()) | Err(Disqualifier::Keys) => Err(Disqualifier::Keys),
+                Err(other) => Err(other),
+            },
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Classify every `this` of the literal's own methods: a method reading
+    /// its own `this` is bound to the record it is built in
+    /// (`expr::bound_methods`), so its `this` is a flow of that record, of the
+    /// shape the method's object literal has within `init`.
+    fn receiver_flows(
+        &self,
+        init: &Expression<'ast>,
+        shape: &Shape,
+        visiting: &mut HashSet<SymbolId>,
+    ) -> Result<(), Disqualifier> {
+        let mut methods = Vec::new();
+        bound_methods(init, shape, &mut methods);
+        if methods.is_empty() {
+            return Ok(());
+        }
+        let mut keys = false;
+        for node in self.nodes.iter() {
+            if !matches!(node.kind(), AstKind::ThisExpression(_)) {
+                continue;
+            }
+            let Some(owner) = self.own_function(node.id()) else {
+                continue;
+            };
+            let Some((_, receiver)) = methods.iter().find(|(span, _)| *span == owner) else {
+                continue;
+            };
+            match self.classify(node.id(), receiver, visiting) {
+                Err(disqualifier) if self.ignored.contains(&disqualifier) => {}
+                Err(Disqualifier::Keys) => keys = true,
+                other => other?,
+            }
+        }
+        if keys {
+            return Err(Disqualifier::Keys);
+        }
+        Ok(())
+    }
+
+    /// The span of the non-arrow function whose own `this` the node `node`
+    /// is: the nearest enclosing `function` (an arrow sees its enclosing
+    /// one's); `None` outside any, or across a class body.
+    fn own_function(&self, node: NodeId) -> Option<Span> {
+        let mut current = node;
+        loop {
+            let parent = self.nodes.parent_id(current);
+            if parent == current {
+                return None;
+            }
+            current = parent;
+            match self.nodes.kind(current) {
+                AstKind::Function(function) => return Some(function.span),
+                AstKind::Class(_) | AstKind::StaticBlock(_) => return None,
+                _ => {}
+            }
+        }
     }
 
     /// Whether the declarator `declarator_id` sits in an `export` declaration.
@@ -1159,20 +1272,37 @@ mod tests {
         assert_struct("const x = { f: () => this }; x.f();");
         assert_struct("const xs = [{ n: 'a', run() { return 1; } }]; for (const x of xs) x.run();");
         assert_map(
-            "const x = { a: 1, m() { return this.a; } };",
-            Disqualifier::Shape,
-        );
-        assert_map(
-            "const x = { a: 1, m() { return () => this.a; } };",
-            Disqualifier::Shape,
-        );
-        assert_map(
             "const x = { a: 1, m() { return super.toString(); } };",
             Disqualifier::Shape,
         );
         assert_map(
             "const x = { a: 1, m() { return 1; } }; x.m = g;",
             Disqualifier::PartWrite,
+        );
+    }
+
+    /// A method's own `this` is a flow of the record it is bound to (the
+    /// method's object literal, at any depth), classified like the binding's:
+    /// a typed property use keeps the struct, an escape or a key-set use does
+    /// not. A nested `function`'s `this` is its own, and not the record's.
+    #[test]
+    fn own_this_is_a_flow_of_the_bound_record() {
+        assert_struct("const x = { a: 1, m() { this.a += 1; return this.a; } }; x.m();");
+        assert_struct("const x = { a: 1, m() { return () => this.a; } }; x.m();");
+        assert_struct("const x = { in: { n: 0, inc() { this.n++; } } }; x.in.inc();");
+        assert_struct("const xs = [{ n: 0, inc() { return this.n; } }]; xs[0].inc();");
+        assert_struct("const x = { a: 1, m() { return function () { return this; }; } };");
+        assert_map(
+            "const x = { a: 1, m() { return this; } };",
+            Disqualifier::Escape,
+        );
+        assert_map(
+            "const x = { a: 1, m() { return this[k]; } };",
+            Disqualifier::Keys,
+        );
+        assert_map(
+            "const x = { a: 1, m() { other.r = this; } };",
+            Disqualifier::Escape,
         );
     }
 

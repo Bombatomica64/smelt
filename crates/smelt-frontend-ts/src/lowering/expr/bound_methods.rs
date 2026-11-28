@@ -1,0 +1,189 @@
+//! Methods of an object literal bound to the record they belong to.
+//!
+//! `{ n: 0, inc() { this.n++; return this.n; } }` built as a record struct
+//! (an annotated slot's record type, or the record the checker infers for an
+//! unannotated binding) has `inc` as a function-typed field. JavaScript gives
+//! the method its `this` from the call (`counter.inc()`), which a typed record
+//! cannot carry through a call of its field. What a team porting by hand
+//! writes instead is a method that holds its object: the record is built, and
+//! each method that reads its own `this` captures that record and is stored
+//! into its field (in Rust, `Rc::new_cyclic` or a store right after
+//! construction). That is this lowering:
+//!
+//! ```text
+//! { let %o: R = R { n: 0, inc: <method placeholder> };
+//!   %o.inc = function () { .. this.n .. }    // `this` is %o, captured
+//!   %o }
+//! ```
+//!
+//! The method's `this` is the record local itself (bound in scope as `this`
+//! while the method is lowered, as a class method installed as a field binds
+//! its instance), so every read and write through it is typed. The closure is
+//! stored only into its own record's field, which is the shape
+//! `smelt-codegen-rust`'s `emitter::weak_receiver` recognises: the capture is
+//! a weak back-reference to the record's cell, so the record and its methods
+//! form no `Rc` cycle, and a method copied out of its field pins the record
+//! (`smelt_pin_receiver`) so it keeps the object it was built with.
+//!
+//! # Requirements
+//!
+//! - **Behavior**: a call of the method through its record (`c.inc()`, also
+//!   through an interface or a view of the record) sees and writes that
+//!   record, as Node does. Documented divergence (`docs/design/decisions-2026-11.md`,
+//!   section A): a method read off the object (`const f = c.inc; f()`) or
+//!   copied by spread (`{ ...c }`) keeps the ORIGINAL object as `this`, where
+//!   JavaScript gives a detached call `undefined` and a spread copy's call the
+//!   copy.
+//! - **Type preservation**: `this` in the method is the record type `R`; no
+//!   value of the method is erased for being reached through `this`.
+//! - Property values are evaluated in source order, as before: only methods
+//!   are deferred, and creating a function runs no source code.
+
+use crate::lowering::{Body, Expr, ExprKind, ModuleBuilder, SmeltError, Stmt, Type};
+use oxc::ast::ast::{Function, ObjectProperty, PropertyKey};
+use smelt_hir::{ExprId, LocalDecl, Pattern, TypeId};
+
+/// A method of a literal under construction whose body reads its own `this`,
+/// lowered once the record it binds to exists.
+pub(in crate::lowering) struct DeferredMethod<'r, 'a> {
+    /// The placeholder the method's entry holds until it is bound.
+    pub(in crate::lowering) placeholder: ExprId,
+    /// The method's function.
+    pub(in crate::lowering) function: &'r Function<'a>,
+    /// The property's source span.
+    pub(in crate::lowering) span: oxc::span::Span,
+    /// The record field the method is stored into.
+    pub(in crate::lowering) field: String,
+    /// The field's function type, the method's contextual type.
+    pub(in crate::lowering) field_ty: TypeId,
+}
+
+impl ModuleBuilder<'_> {
+    /// The function type of the record field `property` lands in, when
+    /// `property` is a method (or `key: function () {..}`) reading its own
+    /// `this` and the literal is built under the record type `object_hint`:
+    /// such a method is bound to the record ([module docs](self)).
+    pub(in crate::lowering) fn bound_method_field<'r, 'a>(
+        &mut self,
+        property: &'r ObjectProperty<'a>,
+        object_hint: Option<TypeId>,
+    ) -> Option<(&'r Function<'a>, String, TypeId)> {
+        let oxc::ast::ast::Expression::FunctionExpression(function) = &property.value else {
+            return None;
+        };
+        if property.computed || !crate::lowering::own_this::function_reads_own_this(function) {
+            return None;
+        }
+        // A generator's `this` is read when it is resumed, not when it is
+        // called; it keeps the call-supplied receiver.
+        if function.generator {
+            return None;
+        }
+        let hint = object_hint?;
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. })) {
+            return None;
+        }
+        let field = match &property.key {
+            PropertyKey::StaticIdentifier(identifier) => identifier.name.as_str().to_owned(),
+            PropertyKey::StringLiteral(literal) => literal.value.as_str()?.to_owned(),
+            _ => return None,
+        };
+        let field_ty = self.object_property_value_hint(property, object_hint)?;
+        matches!(self.ctx.krate.types.get(field_ty), Some(Type::Function(_))).then_some((
+            function.as_ref(),
+            field,
+            field_ty,
+        ))
+    }
+
+    /// The placeholder a bound method's field holds until the method is
+    /// stored into it (`Rvalue::MethodPlaceholder`).
+    pub(in crate::lowering) fn method_placeholder(
+        &self,
+        field_ty: TypeId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> ExprId {
+        body.push_expr(Expr {
+            kind: ExprKind::MethodPlaceholder,
+            ty: field_ty,
+            span: self.span(span.start, span.end),
+        })
+    }
+
+    /// Bind each of `methods` to the record `record` builds (of type
+    /// `record_ty`): the record goes into a local, each method is lowered with
+    /// `this` bound to that local and stored into its field, and the block
+    /// answers the local ([module docs](self)).
+    pub(in crate::lowering) fn self_bound_record(
+        &mut self,
+        record: ExprId,
+        record_ty: TypeId,
+        methods: Vec<DeferredMethod<'_, '_>>,
+        literal_span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        let span = self.span(literal_span.start, literal_span.end);
+        let block = body.push_block(span);
+        let local = body.push_local(LocalDecl {
+            name: None,
+            ty: record_ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(local));
+        body.push_stmt_to_block(
+            block,
+            Stmt::Let {
+                pat,
+                ty: record_ty,
+                value: Some(record),
+            },
+        );
+        for method in methods {
+            let method_span = self.span(method.span.start, method.span.end);
+            // The method's `this` is the record: bound in scope for its body
+            // (and kept there, as a class method installed as a field keeps
+            // its instance), restored afterwards.
+            let prior = self.scope.bind("this".to_owned(), local);
+            self.keep_enclosing_this = true;
+            let value = self.function_expression_value(
+                method.function,
+                Some(method.field_ty),
+                method.span,
+                body,
+            );
+            self.keep_enclosing_this = false;
+            match prior {
+                Some(prior) => {
+                    self.scope.bind("this".to_owned(), prior);
+                }
+                None => self.scope.unbind("this"),
+            }
+            let value = value?;
+            let receiver = body.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty: record_ty,
+                span: method_span,
+            });
+            let field = self.intern_source_name(&method.field);
+            let target = body.push_expr(Expr {
+                kind: ExprKind::Field { receiver, field },
+                ty: method.field_ty,
+                span: method_span,
+            });
+            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+        }
+        let tail = body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: record_ty,
+            span,
+        });
+        body.blocks[block.0 as usize].tail = Some(tail);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty: record_ty,
+            span,
+        }))
+    }
+}

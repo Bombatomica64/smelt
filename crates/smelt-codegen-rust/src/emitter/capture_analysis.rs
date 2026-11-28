@@ -514,6 +514,15 @@ impl FunctionEmitter<'_> {
         if capture.mode == smelt_hir::CaptureMode::ByMut {
             return true;
         }
+        // A method bound to its record literal captures the record's handle
+        // weakly (`emitter::weak_receiver`); the record local is assigned once,
+        // before the capture, and the method's writes go through the record's
+        // own cell, so the binding needs no shared storage.
+        if self.context.weak_receivers().bound_record_local(closure.id)
+            == Some(capture.source_local)
+        {
+            return false;
+        }
         if self.local_is_assigned_after_capture(capture.source_local)
             || self.python_local_reassigned_around_capture(capture.source_local)
         {

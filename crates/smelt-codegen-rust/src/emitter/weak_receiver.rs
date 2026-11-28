@@ -92,6 +92,9 @@ pub(crate) struct WeakReceiverPlan {
     listeners: HashMap<ClosureId, LocalId>,
     /// Whether some weak field holds an emitter (see [`field_emitter_listeners`]).
     emitter_fields: bool,
+    /// Methods bound to the record literal they were built in (see
+    /// [`self_bound_record_methods`]), with the creating body's record local.
+    record_methods: HashMap<ClosureId, LocalId>,
 }
 
 impl WeakReceiverPlan {
@@ -116,7 +119,7 @@ impl WeakReceiverPlan {
             else {
                 continue;
             };
-            for (closure, field) in stored_self_capturing_closures(function, instance) {
+            for (closure, field) in stored_self_capturing_closures(&function.blocks, instance) {
                 let Some(declared) = class
                     .fields
                     .iter()
@@ -152,6 +155,12 @@ impl WeakReceiverPlan {
                 plan.classes.insert(class.name);
                 plan.emitter_fields = true;
             }
+        }
+        for (closure, instance, class, field) in self_bound_record_methods(mir, reference_classes) {
+            plan.closures.insert(closure);
+            plan.record_methods.insert(closure, instance);
+            plan.fields.insert((class, field));
+            plan.classes.insert(class);
         }
         for function in &mir.functions {
             plan.listeners
@@ -209,6 +218,12 @@ impl WeakReceiverPlan {
     /// Whether `field` of `class` holds a weak-receiver closure.
     pub(crate) fn is_weak_field(&self, class: Symbol, field: Symbol) -> bool {
         self.fields.contains(&(class, field))
+    }
+
+    /// The record local a method bound to its record literal captures
+    /// weakly, if `closure` is such a method.
+    pub(crate) fn bound_record_local(&self, closure: ClosureId) -> Option<LocalId> {
+        self.record_methods.get(&closure).copied()
     }
 
     /// The emitter local a listener closure captures weakly, if it does.
@@ -296,11 +311,11 @@ fn field_written_elsewhere(mir: &Mir, constructor: FuncId, class: Symbol, field:
 /// The closures in `function` that capture `instance` and are only stored into
 /// one of its fields, with that field.
 fn stored_self_capturing_closures(
-    function: &MirFunction,
+    blocks: &[BasicBlock],
     instance: LocalId,
 ) -> Vec<(ClosureId, Symbol)> {
     let mut found = Vec::new();
-    for block in &function.blocks {
+    for block in blocks {
         for statement in &block.statements {
             let Statement::Assign {
                 dest,
@@ -316,12 +331,124 @@ fn stored_self_capturing_closures(
             {
                 continue;
             }
-            if let Some(field) = only_use_is_field_store(function, *dest, instance) {
+            if let Some(field) = only_use_is_field_store(blocks, *dest, instance) {
                 found.push((*id, field));
             }
         }
     }
     found
+}
+
+/// Methods bound to the record literal they belong to: `(closure, record
+/// local, record type, field)`.
+///
+/// The record form of a constructor's self-capturing field closure. An object
+/// literal whose method reads its own `this` is built into a local and has the
+/// method, which captures that local, stored into its field right after
+/// (`smelt-frontend-ts` `lowering::expr::bound_methods`):
+///
+/// ```text
+/// %o = { .., "inc": <placeholder> }        // a record of reference type R
+/// %c = closure [.., copy %o, ..]
+/// %o.inc = move %c                          // the closure's only use
+/// ```
+///
+/// Any body (a function or a closure) qualifies, for any local of a reference
+/// record type assigned once, by a record literal. The field must be written
+/// nowhere else in the program: every store into it is such a bound method.
+fn self_bound_record_methods(
+    mir: &Mir,
+    reference_classes: &HashSet<Symbol>,
+) -> Vec<(ClosureId, LocalId, Symbol, Symbol)> {
+    let mut found = Vec::new();
+    let bodies = mir
+        .functions
+        .iter()
+        .map(|function| (function.locals.as_slice(), function.blocks.as_slice()))
+        .chain(
+            mir.closures
+                .iter()
+                .map(|closure| (closure.locals.as_slice(), closure.blocks.as_slice())),
+        );
+    for (locals, blocks) in bodies {
+        let statements = || blocks.iter().flat_map(|block| block.statements.iter());
+        for statement in statements() {
+            let Statement::Assign {
+                dest: record,
+                value: Rvalue::Dict(..),
+            } = statement
+            else {
+                continue;
+            };
+            let Some(Type::Class { name: class, .. }) = usize::try_from(record.0)
+                .ok()
+                .and_then(|index| locals.get(index))
+                .and_then(|decl| mir.types.get(decl.ty))
+            else {
+                continue;
+            };
+            if !reference_classes.contains(class)
+                || statements()
+                    .filter(
+                        |other| matches!(other, Statement::Assign { dest, .. } if dest == record),
+                    )
+                    .count()
+                    != 1
+            {
+                continue;
+            }
+            found.extend(
+                stored_self_capturing_closures(blocks, *record)
+                    .into_iter()
+                    .map(|(closure, field)| (closure, *record, *class, field)),
+            );
+        }
+    }
+    // A field some other store writes too keeps the strong capture: the
+    // drop-time check reads the field as the bound method's.
+    let bound_stores = |class: Symbol, field: Symbol| {
+        found
+            .iter()
+            .filter(|(_, _, owner, written)| *owner == class && *written == field)
+            .count()
+    };
+    found
+        .iter()
+        .filter(|(_, _, class, field)| {
+            record_field_stores(mir, *class, *field) == bound_stores(*class, *field)
+        })
+        .copied()
+        .collect()
+}
+
+/// How many stores anywhere in the program write `field` of a local of
+/// record or class type `class`.
+fn record_field_stores(mir: &Mir, class: Symbol, field: Symbol) -> usize {
+    let count = |locals: &[LocalDecl], blocks: &[BasicBlock]| {
+        blocks
+            .iter()
+            .flat_map(|block| block.statements.iter())
+            .filter(|statement| {
+                let Statement::AssignPlace { place: Place::Field { base, field: written }, .. } = statement else {
+                    return false;
+                };
+                *written == field
+                    && usize::try_from(base.0)
+                        .ok()
+                        .and_then(|index| locals.get(index))
+                        .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Class { name, .. }) if *name == class))
+            })
+            .count()
+    };
+    mir.functions
+        .iter()
+        .map(|function| count(&function.locals, &function.blocks))
+        .chain(
+            mir.closures
+                .iter()
+                .map(|closure| count(&closure.locals, &closure.blocks)),
+        )
+        .sum()
 }
 
 /// Listener closures registered on an emitter they capture.
@@ -534,13 +661,13 @@ fn operand_is_local(operand: &Operand, local: LocalId) -> bool {
 /// The field of `instance` that `holder` is stored into, when that store is the
 /// ONLY use of `holder` anywhere in `function`.
 fn only_use_is_field_store(
-    function: &MirFunction,
+    blocks: &[BasicBlock],
     holder: LocalId,
     instance: LocalId,
 ) -> Option<Symbol> {
     let mut store = None;
     let mut uses = 0usize;
-    for block in &function.blocks {
+    for block in blocks {
         for statement in &block.statements {
             // Reassigned: the closure is not the only value it holds.
             if let Statement::Assign { dest, value } = statement
@@ -844,6 +971,9 @@ impl super::FunctionEmitter<'_> {
     ) -> bool {
         if !self.context.weak_receivers().is_weak_closure(closure) {
             return false;
+        }
+        if let Some(record) = self.context.weak_receivers().bound_record_local(closure) {
+            return record == capture.source_local;
         }
         let Ok(local) = self.local_decl(capture.source_local) else {
             return false;

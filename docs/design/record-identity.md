@@ -180,6 +180,8 @@ the object, never the view: the trait's erasure method hands out the concrete re
 Each step ships as its own PR with a Node-parity fixture, its stated requirements and a planted defect the
 fixture detects.
 
+7. **Object literals with methods** (decision A1, `docs/design/decisions-2026-11.md` section A). See §8.
+
 ## 6. Requirements
 
 Behavior, for a value `s` of source type `S` and its view `t` at type `T`:
@@ -211,3 +213,58 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
 
 
 * Generic classes and generic shapes keep the field-wise conversion (one cell type per instantiation).
+
+## 8. Object literals with methods: bound receivers (decision A1)
+
+A literal holding functions spelled in place (`{ n: 0, inc() { .. }, f: () => .. }`) is a record whose function-
+typed fields hold those closures, like any record built at an interface type. Two rules make it typed end to end.
+
+**The record type.** An unannotated binding takes the record the checker infers for it on the same terms as a
+plain-data literal (`lowering::literal_record_uses`): a method, a `function` value or an arrow is a part with no
+parts of its own (`Shape::Function`), read, called, compared and handed on; writing over it keeps the map. A
+method reading its home object through `super` keeps the map (a record has no prototype chain).
+
+**`this` in a method.** JavaScript supplies a method's `this` from its call; a typed record's field call cannot
+carry it. A hand port gives the method its object instead, and so does Smelt
+(`lowering::expr::bound_methods`): a method (or `key: function () {..}`) whose body reads its own `this`, in a
+literal built as record `R`, is lowered after the record exists:
+
+```text
+{ let %o: R = R { n: 0, inc: <method placeholder> };   // Rvalue::MethodPlaceholder: the field type's default
+  %o.inc = function () { .. this.n .. };                // `this` is %o (scope binding), captured
+  %o }
+```
+
+So `this` is `%o: R` and every read, write and call through it is typed (`this.n += 1` is a field write of
+`R`). For an unannotated binding, each such `this` is a flow of the record it is bound to and is classified like
+the binding's own references (`Analysis::receiver_flows`): `return this`, `other.r = this` or `this[k]` keep the
+map, as the same use of the binding would.
+
+**Representation.** A record with a bound method is a reference record (`Rc<RefCell<RInner>>`: the field write
+after construction is a classification trigger). The method captures the record through
+`SmeltWeakReceiver`, the weak back-reference `emitter::weak_receiver` already gives a class-field arrow stored
+on its instance: the closure is stored only into its own record's field (`self_bound_record_methods` recognises
+`%o = {..}; %c = closure [.., %o, ..]; %o.f = move %c` in any body, for a field no other store writes), so the
+record and its methods form no `Rc` cycle. The record local needs no shared capture cell: it is assigned once,
+before the capture, and the method writes through the record's own cell. Rust:
+
+```rust
+let o = R(Rc::new(RefCell::new(RInner { n: 0.0, inc: /* default */ })));
+let inc = Rc::new({ let o = SmeltWeakReceiver::new(&o); move || { /* o.smelt_receiver_cell() */ } });
+o.0.borrow_mut().inc = inc;
+```
+
+**Divergence (documented, pinned by `literal-records/bound-methods-keep-their-object`).** A method read off the
+object (`const f = c.inc; f()`) or copied by spread (`{ ...c }`) keeps the ORIGINAL object as `this`. JavaScript
+gives a detached call `undefined` (strict mode: a `TypeError` on the first property read; sloppy mode: the global
+object) and a spread copy's call the copy. A copied-out method pins its record (`smelt_pin_receiver`, when the
+record's last other handle goes), so the method can always reach it.
+
+Requirements:
+
+* behavior: a call of a bound method through its record, an alias, an interface slot, a view or an array
+  element reads and writes that record, as Node does (`node-parity/object_literal_bound_methods.ts`);
+* type preservation: `this` is the record type; the binding is a record struct, with no erased value for being
+  reached through `this`; no `SmeltUnknown` is introduced;
+* evaluation order: only method creation is deferred, which runs no source code.
+

@@ -122,6 +122,9 @@ impl FunctionEmitter<'_> {
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
             Rvalue::ThisRead => Ok(RustExpr::chain(self.this_read_text())),
+            // Overwritten by the literal's method right after the record is
+            // built; the field type's default is never observed.
+            Rvalue::MethodPlaceholder => self.default_value(dest_ty),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()

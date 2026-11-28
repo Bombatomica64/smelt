@@ -33,8 +33,12 @@
 //! - `methods-take-the-struct`: a literal holding functions spelled in place
 //!   (methods, `function` values, arrows) is a struct whose fields hold those
 //!   closures: called, read off and compared, iterated in an array, handed to
-//!   an interface declaring exactly its members; one whose method reads its
-//!   own `this` keeps the map;
+//!   an interface declaring exactly its members, and a method reading its own
+//!   `this` is bound to the record (`expr::bound_methods`);
+//! - `bound-methods-keep-their-object`: the documented divergence of a bound
+//!   method (decision A1): detached, or copied by a spread, it keeps the
+//!   object it was built in. Its `expected.stdout` is the generated program's
+//!   output and `node.stdout` Node's, both pinned;
 //! - `stored-at-another-record-type-stays-a-map`: a literal stored in or
 //!   returned at a slot of a record type it does not share with, or whose
 //!   record-valued property is replaced by a class instance, keeps the map.
@@ -151,6 +155,20 @@ fn declares(rust: &str, name: &str, ty: &str) -> bool {
 /// Builds and runs the fixture `name`, checks its output against
 /// `expected.stdout` and Node, and its generated Rust against `lowering`.
 fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
+    verify_fixture_against(name, lowering, NodeOutput::Agrees)
+}
+
+/// What Node prints for a fixture.
+enum NodeOutput {
+    /// What the generated program prints (`expected.stdout`).
+    Agrees,
+    /// Something else, committed as `node.stdout`: a documented divergence,
+    /// pinned on both sides so a change to either is deliberate.
+    Diverges,
+}
+
+/// [`verify_fixture`], with Node's output as `node` says.
+fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> TestResult {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/literal-records")
         .join(name);
@@ -197,7 +215,23 @@ fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
 
     let actual = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
     ensure_eq(&actual, &expected, format!("unexpected stdout for {name}"))?;
-    ensure_node_agrees(&[("main.ts", source.as_str())], "main.ts", &expected, name)
+    let node_expected = match node {
+        NodeOutput::Agrees => expected,
+        NodeOutput::Diverges => {
+            let node_expected = fs::read_to_string(root.join("node.stdout"))?;
+            ensure(
+                node_expected != expected,
+                format!("{name}: `node.stdout` pins a divergence, so it must differ"),
+            )?;
+            node_expected
+        }
+    };
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &node_expected,
+        name,
+    )
 }
 
 /// A literal whose identity is observed is a struct: `origin` and `tracked`
@@ -317,16 +351,32 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
 }
 
 /// A literal holding functions spelled in place is a struct (`calc`, `ops`'
-/// elements, `square`), with no erased value in it; `counter`, whose method
-/// reads its own `this`, keeps the map.
+/// elements, `square`, and `counter`, whose method reads its own `this` and is
+/// bound to it), with no erased value in it.
 #[test]
 fn literal_with_methods_takes_the_struct() -> TestResult {
     verify_fixture(
         "methods-take-the-struct",
         &Lowering {
-            maps: &["counter"],
-            structs: &["calc"],
+            maps: &[],
+            structs: &["calc", "counter"],
             typed: &[("square", "Shape")],
         },
+    )
+}
+
+/// A bound method keeps the object it was built in when detached or copied
+/// by a spread (the divergence decision A1 documents); Node's output is
+/// pinned beside it.
+#[test]
+fn bound_methods_keep_their_object() -> TestResult {
+    verify_fixture_against(
+        "bound-methods-keep-their-object",
+        &Lowering {
+            maps: &[],
+            structs: &["counter"],
+            typed: &[("account", "Account")],
+        },
+        NodeOutput::Diverges,
     )
 }

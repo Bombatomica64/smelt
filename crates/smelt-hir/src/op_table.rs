@@ -325,6 +325,15 @@ macro_rules! op_group_transcribed {
             /// function's `this` local lexically, exactly as the source does.
             ThisRead
                 => ("this".to_owned());
+            /// What a method field of an object literal holds until the
+            /// literal's own method is stored into it: the field type's
+            /// default value. A literal whose method reads its own `this` is
+            /// built with this placeholder in each such field and has the
+            /// method closure, which captures the built record as its `this`,
+            /// stored right after (`docs/design/record-identity.md`, bound
+            /// methods). Nothing reads the placeholder.
+            MethodPlaceholder
+                => ("method_placeholder".to_owned());
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.
