@@ -272,6 +272,27 @@ impl<'a> BoundArgs<'a> {
     }
 }
 
+/// Append one template line to `source`, indented `depth` levels.
+fn push_line(source: &mut String, depth: usize, line: &str) {
+    source.push_str(&"    ".repeat(depth));
+    source.push_str(line);
+    source.push('\n');
+}
+
+/// The tuple display of `names` (`(a,)` for one).
+fn tuple_display(names: &[String]) -> String {
+    if names.len() == 1 {
+        format!("({},)", names.join(", "))
+    } else {
+        format!("({})", names.join(", "))
+    }
+}
+
+/// An optional argument that is given and not the literal `None`.
+fn given_arg(arg: Option<&Expr>) -> Option<&Expr> {
+    arg.filter(|expr| !matches!(expr, Expr::NoneLiteral(_)))
+}
+
 /// The value of an `int` literal (`3`, `-1`), if `expr` is one.
 fn int_literal(expr: &Expr) -> Option<i64> {
     match expr {
@@ -364,8 +385,11 @@ impl ModuleBuilder<'_> {
             }
             bound.keywords.push((name, &keyword.value));
         }
-        let given = bound.positional.len() + bound.keywords.iter().filter(|(name, _)| !matches!(*name, "initial" | "repeat")).count();
-        if given < min || max.is_some_and(|max| bound.positional.len() > max) {
+        let given = bound
+            .positional
+            .len()
+            .saturating_add(bound.keywords.iter().filter(|(name, _)| !matches!(*name, "initial" | "repeat")).count());
+        if given < min || max.is_some_and(|limit| bound.positional.len() > limit) {
             return Err(SmeltError::unsupported(span, format!("itertools.{function}() got the wrong number of arguments")));
         }
         Ok(bound)
@@ -474,13 +498,14 @@ impl ModuleBuilder<'_> {
             }
             item_ty = Some(item);
             let name = format!("__smelt_it{index}");
-            source.push_str(&format!("for __smelt_item in {name}:\n    yield __smelt_item\n"));
+            push_line(&mut source, 0, &format!("for __smelt_item in {name}:"));
+            push_line(&mut source, 1, "yield __smelt_item");
             params.push(TemplateParam { name, value });
         }
-        let Some(item_ty) = item_ty else {
+        let Some(element_ty) = item_ty else {
             return Err(SmeltError::unsupported(span, "itertools.chain() needs at least one iterable to type its elements"));
         };
-        self.generator_template(&source, &params, item_ty, range, body, |_, _| Ok(()))
+        self.generator_template(&source, &params, element_ty, range, body, |_, _| Ok(()))
     }
 
     /// `chain.from_iterable(iterables)`.
@@ -504,50 +529,60 @@ impl ModuleBuilder<'_> {
         outer: smelt_hir::BlockId,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
-        let (start_arg, stop_arg, step_arg) = match args.positional.as_slice() {
-            [_, stop] => (None, Some(*stop), None),
-            [_, start, stop] => (Some(*start), Some(*stop), None),
-            [_, start, stop, step] => (Some(*start), Some(*stop), Some(*step)),
+        let (from_arg, until_arg, stride_arg) = match args.positional.as_slice() {
+            [_, until] => (None, Some(*until), None),
+            [_, from, until] => (Some(*from), Some(*until), None),
+            [_, from, until, stride] => (Some(*from), Some(*until), Some(*stride)),
             _ => return Err(SmeltError::unsupported(span, "islice() takes an iterable and a stop, or start, stop and step")),
         };
-        let none = |arg: Option<&Expr>| arg.is_none_or(|expr| matches!(expr, Expr::NoneLiteral(_)));
-        let (value, item_ty) = self.itertools_iterable(args.positional[0], "islice", body)?;
-        let it = self.spill_template_value("__smelt_it", value, body, outer);
-        let mut bound = Vec::new();
-        let mut checks = String::new();
-        let mut index = |this: &mut Self, arg: Option<&Expr>, default: i64, name: &'static str, check: &str, body: &mut Body| -> Result<smelt_hir::LocalId, SmeltError> {
-            let value = match arg.filter(|_| !none(arg)) {
+        let (source_value, item_ty) = self.itertools_iterable(args.positional[0], "islice", body)?;
+        let it = self.spill_template_value("__smelt_it", source_value, body, outer);
+        // Arguments evaluate left to right; a literal the check would let
+        // through needs no check.
+        let index = |this: &mut Self, arg: Option<&Expr>, default: i64, name: &'static str, hir: &mut Body| -> Result<(smelt_hir::LocalId, bool), SmeltError> {
+            let (lowered, checked) = match given_arg(arg) {
                 Some(expr) => {
-                    // A literal the check would let through needs no check.
-                    if int_literal(expr).is_none_or(|literal| if name == "__smelt_step" { literal < 1 } else { literal < 0 }) {
-                        checks.push_str(check);
-                    }
-                    this.itertools_int(expr, "an islice() index", body)?
+                    let minimum = i64::from(name == "__smelt_step");
+                    let checked = int_literal(expr).is_none_or(|literal| literal < minimum);
+                    (this.itertools_int(expr, "an islice() index", hir)?, checked)
                 }
-                None => this.itertools_int_value(default, span, body),
+                None => (this.itertools_int_value(default, span, hir), false),
             };
-            let local = this.spill_template_value(name, value, body, outer);
-            bound.push((name, local));
-            Ok(local)
+            Ok((this.spill_template_value(name, lowered, hir, outer), checked))
         };
-        // CPython reads stop before start and step.
-        let stop = if none(stop_arg) { None } else { Some(index(self, stop_arg, 0, "__smelt_stop", ISLICE_STOP_CHECK, body)?) };
-        let start = index(self, start_arg, 0, "__smelt_start", ISLICE_START_CHECK, body)?;
-        let step = index(self, step_arg, 1, "__smelt_step", ISLICE_STEP_CHECK, body)?;
+        let (begin, begin_checked) = index(self, from_arg, 0, "__smelt_start", body)?;
+        let stop = match given_arg(until_arg) {
+            Some(_) => Some(index(self, until_arg, 0, "__smelt_stop", body)?),
+            None => None,
+        };
+        let (stride, stride_checked) = index(self, stride_arg, 1, "__smelt_step", body)?;
+        // CPython checks stop before start and step.
+        let mut checks = String::new();
+        let mut bound = vec![("__smelt_start", begin), ("__smelt_step", stride)];
+        if let Some((stop_local, stop_checked)) = stop {
+            bound.push(("__smelt_stop", stop_local));
+            if stop_checked {
+                checks.push_str(ISLICE_STOP_CHECK);
+            }
+        }
+        if begin_checked {
+            checks.push_str(ISLICE_START_CHECK);
+        }
+        if stride_checked {
+            checks.push_str(ISLICE_STEP_CHECK);
+        }
         if !checks.is_empty() {
             self.inline_template(&checks, &bound, range, body, outer)?;
         }
         let mut params = vec![
             TemplateParam { name: "__smelt_it".to_owned(), value: Self::itertools_read(it, span, body) },
-            TemplateParam { name: "__smelt_start".to_owned(), value: Self::itertools_read(start, span, body) },
-            TemplateParam { name: "__smelt_step".to_owned(), value: Self::itertools_read(step, span, body) },
+            TemplateParam { name: "__smelt_start".to_owned(), value: Self::itertools_read(begin, span, body) },
+            TemplateParam { name: "__smelt_step".to_owned(), value: Self::itertools_read(stride, span, body) },
         ];
-        let source = if let Some(stop) = stop {
-            params.push(TemplateParam { name: "__smelt_stop".to_owned(), value: Self::itertools_read(stop, span, body) });
+        let source = stop.map_or(ISLICE_UNBOUNDED, |(stop_local, _)| {
+            params.push(TemplateParam { name: "__smelt_stop".to_owned(), value: Self::itertools_read(stop_local, span, body) });
             ISLICE_BOUNDED
-        } else {
-            ISLICE_UNBOUNDED
-        };
+        });
         self.generator_template(source, &params, item_ty, range, body, |_, _| Ok(()))
     }
 
@@ -555,16 +590,16 @@ impl ModuleBuilder<'_> {
     /// are `int`s or both `float`s, so every value has one type.
     fn itertools_count(&mut self, args: &BoundArgs<'_>, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
-        let numeric = |this: &mut Self, arg: Option<&Expr>, default: i64, body: &mut Body| -> Result<smelt_hir::ExprId, SmeltError> {
+        let numeric = |this: &mut Self, arg: Option<&Expr>, default: i64, hir: &mut Body| -> Result<smelt_hir::ExprId, SmeltError> {
             match arg {
                 Some(expr) => {
-                    let value = this.expression(expr, body)?;
-                    if !matches!(this.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::PyInt | Type::Float)) {
+                    let lowered = this.expression(expr, hir)?;
+                    if !matches!(this.ctx.krate.types.get(Self::expr_ty(hir, lowered)), Some(Type::PyInt | Type::Float)) {
                         return Err(SmeltError::unsupported(this.span(expr.range()), "count() start and step must be int or float"));
                     }
-                    Ok(value)
+                    Ok(lowered)
                 }
-                None => Ok(this.itertools_int_value(default, span, body)),
+                None => Ok(this.itertools_int_value(default, span, hir)),
             }
         };
         let start = numeric(self, args.get(0, "start"), 0, body)?;
@@ -586,12 +621,12 @@ impl ModuleBuilder<'_> {
     /// `repeat(object[, times])`.
     fn itertools_repeat(&mut self, args: &BoundArgs<'_>, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
-        let object = args.get(0, "object").ok_or_else(|| SmeltError::unsupported(span, "repeat() takes the object to repeat"))?;
-        let object = self.expression(object, body)?;
+        let object_arg = args.get(0, "object").ok_or_else(|| SmeltError::unsupported(span, "repeat() takes the object to repeat"))?;
+        let object = self.expression(object_arg, body)?;
         let object_ty = Self::expr_ty(body, object);
         let mut params = vec![TemplateParam { name: "__smelt_object".to_owned(), value: object }];
-        let source = if let Some(times) = args.given(1, "times") {
-            let times = self.itertools_int(times, "repeat() times", body)?;
+        let source = if let Some(times_arg) = args.given(1, "times") {
+            let times = self.itertools_int(times_arg, "repeat() times", body)?;
             params.push(TemplateParam { name: "__smelt_times".to_owned(), value: times });
             REPEAT_TIMES
         } else {
@@ -622,14 +657,14 @@ impl ModuleBuilder<'_> {
         // evaluates nothing) waits for `initial` to type it.
         let empty_display = matches!(iterable, Expr::List(list) if list.elts.is_empty());
         let early = if empty_display { None } else { Some(self.itertools_iterable(iterable, "accumulate", body)?) };
-        let initial = args.given(usize::MAX, "initial").map(|initial| self.expression(initial, body)).transpose()?;
-        let initial_ty = initial.map(|initial| Self::expr_ty(body, initial));
+        let initial = args.given(usize::MAX, "initial").map(|initial_arg| self.expression(initial_arg, body)).transpose()?;
+        let initial_ty = initial.map(|initial_value| Self::expr_ty(body, initial_value));
         let (value, item_ty) = match early {
             Some(lowered) => lowered,
             None => self.itertools_iterable_hinted(iterable, "accumulate", initial_ty, body)?,
         };
         let mut params = vec![TemplateParam { name: "__smelt_it".to_owned(), value }];
-        let total_ty = initial.map_or(item_ty, |initial| Self::expr_ty(body, initial));
+        let total_ty = initial_ty.unwrap_or(item_ty);
         let step = if let Some(func) = args.given(1, "func") {
             let callback = self.python_callback_argument(func, &[total_ty, item_ty], body)?;
             if callback.return_ty != total_ty {
@@ -643,8 +678,8 @@ impl ModuleBuilder<'_> {
         } else {
             "TOTAL + __smelt_item"
         };
-        let source = if let Some(initial) = initial {
-            params.push(TemplateParam { name: "__smelt_initial".to_owned(), value: initial });
+        let source = if let Some(initial_value) = initial {
+            params.push(TemplateParam { name: "__smelt_initial".to_owned(), value: initial_value });
             format!(
                 "__smelt_total = __smelt_initial\nyield __smelt_total\nfor __smelt_item in __smelt_it:\n    __smelt_total = {}\n    yield __smelt_total\n",
                 step.replace("TOTAL", "__smelt_total"),
@@ -664,6 +699,7 @@ impl ModuleBuilder<'_> {
     /// Read `expr`'s whole source into a fresh list local of `outer` (the
     /// pool `CPython`'s combinatoric constructors build), answering the local
     /// and the element type.
+    #[expect(clippy::too_many_arguments, reason = "the source, its diagnostic name, and its lowering position")]
     fn itertools_pool(
         &mut self,
         expr: &Expr,
@@ -722,14 +758,15 @@ impl ModuleBuilder<'_> {
         let mut element_tys = Vec::new();
         let mut names = Vec::new();
         for position in 0..positions {
-            let pool = position % pools.len().max(1);
-            let indent = "    ".repeat(position);
-            source.push_str(&format!("{indent}for __smelt_a{position} in __smelt_pool{pool}:\n"));
-            element_tys.push(pools[pool].1);
+            let pool = position.checked_rem(pools.len()).unwrap_or(0);
+            push_line(&mut source, position, &format!("for __smelt_a{position} in __smelt_pool{pool}:"));
+            if let Some((_, element_ty)) = pools.get(pool) {
+                element_tys.push(*element_ty);
+            }
             names.push(format!("__smelt_a{position}"));
         }
         let tuple_ty = self.intern_type(Type::Tuple(element_tys));
-        source.push_str(&format!("{}yield ({}{})\n", "    ".repeat(positions), names.join(", "), if names.len() == 1 { "," } else { "" }));
+        push_line(&mut source, positions, &format!("yield {}", tuple_display(&names)));
         self.generator_template(&source, &params, tuple_ty, range, body, |_, _| Ok(()))
     }
 
@@ -738,6 +775,7 @@ impl ModuleBuilder<'_> {
     /// pool whose positions `selection` admits, in lexicographic order of
     /// positions. `r` is static (the tuple arity); `permutations` without `r`
     /// takes the source's static length.
+    #[expect(clippy::too_many_arguments, reason = "the selection, the arguments, and their lowering position")]
     fn itertools_combinatoric(
         &mut self,
         selection: IndexSelection,
@@ -765,21 +803,25 @@ impl ModuleBuilder<'_> {
         let (pool, item_ty) = self.itertools_pool(iterable, function, range, body, outer)?;
         let params = [TemplateParam { name: "__smelt_pool".to_owned(), value: Self::itertools_read(pool, span, body) }];
         let mut source = String::new();
+        // Each level is a loop over the pool (depth `2 * level`) and the
+        // `if` admitting its position (one deeper).
         for level in 0..arity {
-            let indent = "    ".repeat(level * 2);
-            source.push_str(&format!("{indent}__smelt_i{level} = 0\n{indent}for __smelt_a{level} in __smelt_pool:\n"));
+            let depth = level.saturating_mul(2);
+            push_line(&mut source, depth, &format!("__smelt_i{level} = 0"));
+            push_line(&mut source, depth, &format!("for __smelt_a{level} in __smelt_pool:"));
+            let previous = level.checked_sub(1);
             let admitted = match selection {
                 IndexSelection::Distinct => (0..level).map(|earlier| format!("__smelt_i{level} != __smelt_i{earlier}")).collect::<Vec<_>>(),
-                IndexSelection::Increasing => (level > 0).then(|| format!("__smelt_i{level} > __smelt_i{}", level - 1)).into_iter().collect(),
-                IndexSelection::NonDecreasing => (level > 0).then(|| format!("__smelt_i{level} >= __smelt_i{}", level - 1)).into_iter().collect(),
+                IndexSelection::Increasing => previous.map(|earlier| format!("__smelt_i{level} > __smelt_i{earlier}")).into_iter().collect(),
+                IndexSelection::NonDecreasing => previous.map(|earlier| format!("__smelt_i{level} >= __smelt_i{earlier}")).into_iter().collect(),
             };
             let condition = if admitted.is_empty() { "True".to_owned() } else { admitted.join(" and ") };
-            source.push_str(&format!("{indent}    if {condition}:\n"));
+            push_line(&mut source, depth.saturating_add(1), &format!("if {condition}:"));
         }
         let names = (0..arity).map(|level| format!("__smelt_a{level}")).collect::<Vec<_>>();
-        source.push_str(&format!("{}yield ({}{})\n", "    ".repeat(arity * 2), names.join(", "), if arity == 1 { "," } else { "" }));
+        push_line(&mut source, arity.saturating_mul(2), &format!("yield {}", tuple_display(&names)));
         for level in (0..arity).rev() {
-            source.push_str(&format!("{}    __smelt_i{level} += 1\n", "    ".repeat(level * 2)));
+            push_line(&mut source, level.saturating_mul(2).saturating_add(1), &format!("__smelt_i{level} += 1"));
         }
         let tuple_ty = self.intern_type(Type::Tuple(vec![item_ty; arity]));
         self.generator_template(&source, &params, tuple_ty, range, body, |_, _| Ok(()))
@@ -829,13 +871,13 @@ impl ModuleBuilder<'_> {
         let key = args.given(1, "key").map(|key| self.python_callback_argument(key, &[item_ty], body)).transpose()?;
         let key_ty = key.as_ref().map_or(item_ty, |callback| callback.return_ty);
         let int_ty = self.intern_type(Type::PyInt);
-        let it_ty = Self::local_ty(body, it);
+        let shared_ty = Self::local_ty(body, it);
         let gen_cell_ty = self.intern_type(Type::List(int_ty));
         let vals_ty = self.intern_type(Type::List(item_ty));
-        let keys_ty = self.intern_type(Type::List(key_ty));
+        let key_cells_ty = self.intern_type(Type::List(key_ty));
         let key_call = if key.is_some() { "__smelt_key(__smelt_value)" } else { "__smelt_value" };
         let mut params = vec![TemplateParam { name: "__smelt_it".to_owned(), value: Self::itertools_read(it, span, body) }];
-        let mut group_specs = vec![("__smelt_it".to_owned(), it_ty)];
+        let mut group_specs = vec![("__smelt_it".to_owned(), shared_ty)];
         if let Some(callback) = &key {
             params.push(TemplateParam { name: "__smelt_key".to_owned(), value: callback.expr });
             group_specs.push(("__smelt_key".to_owned(), Self::expr_ty(body, callback.expr)));
@@ -850,7 +892,7 @@ impl ModuleBuilder<'_> {
         params.push(TemplateParam { name: "__smelt_gen".to_owned(), value: gen_cell });
         params.push(TemplateParam { name: "__smelt_tgt".to_owned(), value: tgt });
         group_specs.push(("__smelt_vals".to_owned(), vals_ty));
-        group_specs.push(("__smelt_keys".to_owned(), keys_ty));
+        group_specs.push(("__smelt_keys".to_owned(), key_cells_ty));
         group_specs.push(("__smelt_gen".to_owned(), gen_cell_ty));
         group_specs.push(("__smelt_id".to_owned(), int_ty));
         group_specs.push(("__smelt_target".to_owned(), key_ty));

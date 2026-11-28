@@ -280,6 +280,7 @@ impl ModuleBuilder<'_> {
     /// The synthesized generator closure `adapter` as a value: a function of
     /// `params` answering the generator of type `generator_ty`, capturing
     /// nothing.
+    #[expect(clippy::too_many_arguments, reason = "the adapter, its signature, and its lowering position")]
     fn adapter_closure(
         &mut self,
         adapter: Body,

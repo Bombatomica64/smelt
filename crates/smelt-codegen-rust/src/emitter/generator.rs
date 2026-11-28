@@ -358,7 +358,7 @@ impl FunctionEmitter<'_> {
         // A return value with no rendering at the read's type (a `None`
         // return read at a tuple holding a generator, which has no default to
         // stand in for it) is the unreachable arm below.
-        let returned = self.rendered_at_type(
+        let returned_render = self.rendered_at_type(
             &RustExpr::path("smelt_value"),
             *return_ty,
             dest_ty,
@@ -376,7 +376,7 @@ impl FunctionEmitter<'_> {
         } else {
             unreachable.clone()
         };
-        let returned_arm = match returned {
+        let returned_arm = match returned_render {
             Ok(returned) if self.converts_between(&returned, *return_ty, dest_ty)? => returned,
             Ok(_) | Err(_) => unreachable,
         };

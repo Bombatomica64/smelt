@@ -13,10 +13,7 @@ fn itertools_call_types(source: &str) -> Result<Vec<String>, String> {
     for body in &ctx.krate.bodies {
         for expr in &body.exprs {
             if matches!(expr.kind, ExprKind::Block(_))
-                && matches!(
-                    ctx.krate.types.get(expr.ty),
-                    Some(smelt_hir::Type::Generator { .. })
-                )
+                && matches!(ctx.krate.types.get(expr.ty), Some(Type::Generator { .. }))
             {
                 types.push(smelt_hir::type_display(&ctx.krate, expr.ty));
             }

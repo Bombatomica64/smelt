@@ -102,6 +102,7 @@ impl ModuleBuilder<'_> {
     /// The closure value of a generator template (see
     /// [`Self::generator_template`]), not called: a function of parameters
     /// named and typed by `specs`, answering the generator.
+    #[expect(clippy::too_many_arguments, reason = "the template, its signature, and its lowering position")]
     fn generator_template_closure(
         &mut self,
         source: &str,
@@ -119,6 +120,7 @@ impl ModuleBuilder<'_> {
 
     /// Lower a generator template's statements into a fresh generator body
     /// whose parameters are named and typed by `specs`.
+    #[expect(clippy::too_many_arguments, reason = "the template, its signature, and its preparation")]
     fn generator_template_body(
         &mut self,
         source: &str,
@@ -150,6 +152,7 @@ impl ModuleBuilder<'_> {
     /// values) under the template's names for the statements' duration only:
     /// a check a callable makes when it is called, before any value is
     /// pulled.
+    #[expect(clippy::too_many_arguments, reason = "the template, its bindings, and its lowering position")]
     fn inline_template(
         &mut self,
         source: &str,
