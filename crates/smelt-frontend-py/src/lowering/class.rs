@@ -30,6 +30,8 @@ struct ClassBases {
     is_abstract: bool,
     /// Whether the class derives from `enum.IntEnum`.
     is_int_enum: bool,
+    /// Whether the class derives from `enum.Enum` (`lowering/enums.rs`).
+    is_enum: bool,
     /// Type parameters declared by a `typing.Generic[...]` marker base.
     type_params: Vec<TypeParamDef>,
     /// The first non-marker base class, if any.
@@ -131,6 +133,7 @@ impl ModuleBuilder<'_> {
         let ClassBases {
             is_abstract: is_abstract_class,
             is_int_enum,
+            is_enum,
             type_params,
             base: declared_base,
             extra_bases,
@@ -170,7 +173,7 @@ impl ModuleBuilder<'_> {
             base,
             extra_bases,
             &type_params,
-            is_int_enum,
+            (is_int_enum, is_enum),
             &mut kind,
             hir_module,
         )?;
@@ -270,6 +273,7 @@ impl ModuleBuilder<'_> {
         let mut bases = ClassBases {
             is_abstract: false,
             is_int_enum: false,
+            is_enum: false,
             type_params: Vec::new(),
             base: None,
             extra_bases: Vec::new(),
@@ -339,6 +343,10 @@ impl ModuleBuilder<'_> {
         }
         bases.base = match positional.as_slice() {
             [] => None,
+            [(_, Some(StdlibName::Enum))] => {
+                bases.is_enum = true;
+                None
+            }
             [(base_expr, denoted)] => {
                 if materialized.is_none() {
                     let resolution = self
@@ -521,7 +529,7 @@ impl ModuleBuilder<'_> {
         base: Option<Symbol>,
         extra_bases: Vec<Symbol>,
         type_params: &[TypeParamDef],
-        is_int_enum: bool,
+        (is_int_enum, is_enum): (bool, bool),
         kind: &mut ClassKind,
         hir_module: &mut Module,
     ) -> Result<(ClassBodyLowering, ItemId), SmeltError> {
@@ -597,7 +605,18 @@ impl ModuleBuilder<'_> {
 
         // Class variables are registered on the class item before any method
         // body is lowered, so `Class.NAME` / `self.NAME` in a method resolve.
-        let static_fields_out = self.class_variables(class, is_int_enum, hir_module)?;
+        let mut static_fields_out = self.class_variables(class, is_int_enum || is_enum, hir_module)?;
+        // An `Enum`'s members, fields, constructor and text methods
+        // (`lowering/enums.rs`).
+        if is_enum {
+            let parts = self.lower_enum_parts(class, target)?;
+            fields.extend(parts.fields);
+            static_fields_out.extend(parts.static_fields);
+            constructor_id = Some(parts.constructor);
+            hir_module.items.push(parts.constructor);
+            hir_module.items.extend(parts.methods.iter().copied());
+            method_ids.extend(parts.methods);
+        }
         self.set_class_static_fields(class_item_id, static_fields_out.clone());
 
         for body_stmt in &class.body {
@@ -636,6 +655,8 @@ impl ModuleBuilder<'_> {
                         .push(field.clone());
                     fields.push(field);
                 }
+                // Already lowered as the members (`lower_enum_parts`).
+                Stmt::Assign(_) if is_enum => {}
                 Stmt::Assign(assign) if is_int_enum => {
                     self.int_enum_member_assign(class_name_str, assign, &mut enum_members)?;
                 }
