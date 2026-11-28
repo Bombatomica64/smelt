@@ -586,6 +586,16 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // the *final* item table could disagree with what pass 1 actually did.
         // Pass 0 — module variables, so functions lowered in pass 1 read and
         // write them as module globals.
+        // The top-level imports bind their names before any global's type is
+        // read from its annotation (`groups: collections.defaultdict[..]`):
+        // pass 0 resolves annotations through the import aliases.
+        for stmt in &module.body {
+            match stmt {
+                Stmt::Import(import) => self.record_import_aliases(import),
+                Stmt::ImportFrom(import) => self.record_import_from_aliases(import),
+                _ => {}
+            }
+        }
         self.declare_module_variables(module, &mut hir_module);
         let mut declared = vec![false; module.body.len()];
         // Pass 1 declares signatures only: each top-level function's and

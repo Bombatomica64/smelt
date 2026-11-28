@@ -202,3 +202,9 @@ counter_section()
 defaultdict_section()
 deque_section()
 ordered_dict_section()
+
+INVENTORY: Counter[str] = Counter(["apple", "pear", "apple"])
+history = deque([1, 2], maxlen=2)
+history.append(3)
+INVENTORY["kiwi"] += 2
+print(INVENTORY, history, INVENTORY["fig"], len(INVENTORY))

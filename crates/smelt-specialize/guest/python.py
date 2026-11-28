@@ -7,6 +7,7 @@ bindings, and writes exactly one specialization manifest to stdout.
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import dataclasses
 import enum
@@ -135,6 +136,20 @@ class Serializer:
                 "kind": "enum",
                 "value": {"class": class_name, "member": value.name},
             }
+        if isinstance(
+            value,
+            (collections.deque, collections.Counter, collections.defaultdict, collections.OrderedDict),
+        ):
+            # Serializing one as the plain list or dict it subclasses would
+            # drop what makes it one (a deque's bound, a defaultdict's
+            # factory, a Counter's zero default); the frontend lowers these
+            # from source, which a module that runs no definition-time code
+            # gets.
+            raise RuntimeError(
+                "smelt::unsupported-py: "
+                f"a '{qualified_type_name(type(value))}' value cannot be materialized at module level "
+                "of a module that runs definition-time code; build it inside a function"
+            )
         if isinstance(value, tuple):
             values = [self.value(item) for item in value]
             return {

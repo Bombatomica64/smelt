@@ -62,3 +62,4 @@ OrderedDict({'y': 2, 'z': 3, 'x': 1})
 OrderedDict({'y': 2}) 1 2 0
 KeyError: 'missing'
 OrderedDict() False
+Counter({'apple': 2, 'kiwi': 2, 'pear': 1}) deque([2, 3], maxlen=2) 0 3
