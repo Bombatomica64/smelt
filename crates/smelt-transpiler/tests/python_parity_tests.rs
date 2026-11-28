@@ -786,3 +786,46 @@ fn sweep_semantics() -> TestResult {
 fn multiple_inheritance() -> TestResult {
     verify_python_parity("multiple_inheritance")
 }
+
+/// `match` class patterns (refused before): keyword and positional
+/// sub-patterns (`__match_args__`, a dataclass's fields), nested class
+/// patterns and captures, `|` and `as` inside them, guards seeing the
+/// captures, a union subject, and a base-typed subject matched by subclass
+/// (a checked downcast of the same object). Requirements: `CPython`'s output.
+#[test]
+fn match_class_patterns() -> TestResult {
+    verify_python_parity("match_class_patterns")
+}
+
+/// Slice assignment (refused before): a contiguous slice resized, an extended
+/// slice assigned position by position, a `ValueError` for a size mismatch
+/// or a zero step, the right side evaluated before the target and copied
+/// before the list is mutated (`words[1:3] = words`); `zip` with one or three
+/// iterables (refused before); `min`/`max` with `default=` (refused before),
+/// including a default of another type. Requirements: `CPython`'s output.
+#[test]
+fn sweep_builtins() -> TestResult {
+    verify_python_parity("sweep_builtins")
+}
+
+/// `enum.Enum` (refused before: `auto()`, and every member read): singleton
+/// members holding `name` and `value`, `auto()` numbering, `str`/`repr`,
+/// the class as the list of its members (iteration, `len`), lookup by value
+/// with `ValueError` for none, identity and `==`, list membership, a method
+/// in the class body, and `match` on members (`case Color.RED:`).
+/// Requirements: `CPython`'s output.
+#[test]
+fn enum_members() -> TestResult {
+    verify_python_parity("enum_members")
+}
+
+/// A dataclass field typed by another source dataclass (refused before: the
+/// specialization manifest's `module.Point` became a class other than the
+/// frontend's `Point`): reads and writes through nested fields, three levels
+/// deep, one object shared by two owners (a write through one is read through
+/// the other), and nested values compared and printed. Requirements:
+/// `CPython`'s output.
+#[test]
+fn dataclass_nested_fields() -> TestResult {
+    verify_python_parity("dataclass_nested_fields")
+}

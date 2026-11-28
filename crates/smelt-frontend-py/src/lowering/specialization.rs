@@ -1088,6 +1088,40 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The class name the frontend gives a manifest's module-qualified type
+    /// name (`module.QualName`).
+    ///
+    /// The guest names a type by its runtime `__module__` and `__qualname__`
+    /// (`geometry.Point`, `geometry.Outer.Inner`), while the frontend names a
+    /// source class by its qualified name in its module (`Point`,
+    /// `Outer.Inner`). A type of the module being lowered is that qualified
+    /// name, whether or not the class is lowered yet (a field may name a class
+    /// defined later); a type another source module binds is that class item's
+    /// own name. Requirement: a dataclass field typed by a source class keeps
+    /// that class's type, so `seg.start.x` reads `Point.x`. A type outside the
+    /// source graph (`builtins.bytes`) keeps its qualified name.
+    fn materialized_class_name(&mut self, qualified: &str) -> Symbol {
+        let split_points = qualified.match_indices('.').map(|(index, _)| index).collect::<Vec<_>>();
+        for index in split_points {
+            let (Some(module), Some(class_path)) = (qualified.get(..index), qualified.get(index.saturating_add(1)..)) else {
+                continue;
+            };
+            if self.source_module_is_current(module, None) {
+                return self.intern_name(class_path);
+            }
+            let imported = self
+                .source_module_binding(module, class_path)
+                .and_then(|item_id| match self.item_ref(item_id) {
+                    Item::Class(class) => Some(class.name),
+                    _ => None,
+                });
+            if let Some(name) = imported {
+                return name;
+            }
+        }
+        self.intern_name(qualified)
+    }
+
     /// Converts the manifest's concrete static type algebra into HIR.
     fn materialized_static_type(&mut self, ty: &smelt_specialize::StaticType) -> TypeId {
         let hir = match ty {
@@ -1117,7 +1151,7 @@ impl ModuleBuilder<'_> {
                 self.materialized_static_type(value),
             ),
             smelt_specialize::StaticType::Named(name) => Type::Class {
-                name: self.intern_name(name),
+                name: self.materialized_class_name(name),
                 args: Vec::new(),
             },
             smelt_specialize::StaticType::Function(signature) => {

@@ -468,13 +468,53 @@ def source_span(function: object) -> tuple[dict[str, object], str] | None:
     }, hashlib.sha256(body).hexdigest()
 
 
+def defining_module(value: object, fallback: str = "") -> str:
+    """Return the name of the module that defines `value`, always as a string.
+
+    The manifest's provenance records hold a module name, never null. A
+    built-in callable has `__module__ = None` (`object.__new__`, which every
+    `enum.Enum` class stores as `_new_member_`); its owner class, the
+    `__objclass__` of a slot wrapper or the `__self__` of a built-in
+    static method, names the module instead.
+    """
+    module = getattr(value, "__module__", None)
+    if isinstance(module, str):
+        return module
+    for owner_attribute in ("__objclass__", "__self__"):
+        owner = getattr(value, owner_attribute, None)
+        if owner is None:
+            continue
+        owner_type = owner if inspect.isclass(owner) else type(owner)
+        owner_module = getattr(owner_type, "__module__", None)
+        if isinstance(owner_module, str):
+            return owner_module
+    return fallback
+
+
+def is_enum_machinery(class_value: type[object], name: str) -> bool:
+    """Whether `name` is state the `enum` metaclass stores on an Enum class.
+
+    `enum` reserves `_sunder_` names (`_member_map_`, `_new_member_`,
+    `_value2member_map_`, ...) for its own bookkeeping; they are not source
+    definitions, and the frontend lowers an Enum class's members from its
+    source (`lowering/enums.rs`), so they are not serialized as static values.
+    """
+    return (
+        isinstance(class_value, enum.EnumMeta)
+        and len(name) > 2
+        and name.startswith("_")
+        and name.endswith("_")
+        and not name.startswith("__")
+    )
+
+
 def callable_provenance(function: object, serializer: Serializer) -> dict[str, object]:
     """Map a runtime callable back to source and serialize closure captures."""
     unwrapped = function
     if isinstance(unwrapped, (staticmethod, classmethod)):
         unwrapped = unwrapped.__func__
     resolved = source_span(unwrapped)
-    module = getattr(unwrapped, "__module__", "")
+    module = defining_module(unwrapped)
     code = getattr(unwrapped, "__code__", None)
     qualified_name = (
         getattr(code, "co_qualname", code.co_name)
@@ -613,7 +653,7 @@ def source_provenance(
     else:
         span = resolved[0]
     return {
-        "module": getattr(target, "__module__", module_name),
+        "module": defining_module(target, module_name),
         "qualified_name": getattr(target, "__qualname__", binding_name),
         "span": span,
     }
@@ -657,6 +697,8 @@ def class_definition(
         if name.startswith("__") and name.endswith("__"):
             continue
         if name == "_meta" and django_structure is not None:
+            continue
+        if is_enum_machinery(class_value, name):
             continue
         method, mode = unwrap_method(raw_value)
         if method is not None:

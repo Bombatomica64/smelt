@@ -735,7 +735,7 @@ def run() -> None:
 #[test]
 fn extrema_key_misuse_rejects() -> TestResult {
     for (call, expected) in [
-        ("min(values, default=0)", "support only the key keyword"),
+        ("min(values, reverse=True)", "support only the key keyword"),
         (
             "min(1, 2, key=abs)",
             "keyword arguments only with one iterable",
