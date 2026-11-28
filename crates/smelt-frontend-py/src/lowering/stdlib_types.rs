@@ -629,8 +629,8 @@ impl ModuleBuilder<'_> {
         let mut pattern = body.push_pattern(HirPattern::Binding(first_local));
         for (list, item_ty) in lists.iter().zip(&item_tys).skip(1) {
             let pair_ty = self.intern_type(Type::Tuple(vec![zipped_item_ty, *item_ty]));
-            let pairs_ty = self.intern_type(Type::List(pair_ty));
-            zipped = body.push_expr(HirExpr { kind: ExprKind::ListZip { left: zipped, right: *list }, ty: pairs_ty, span });
+            let zipped_list_ty = self.intern_type(Type::List(pair_ty));
+            zipped = body.push_expr(HirExpr { kind: ExprKind::ListZip { left: zipped, right: *list }, ty: zipped_list_ty, span });
             zipped_item_ty = pair_ty;
             let local = body.push_local(self.synthetic_local("__smelt_zip_item", *item_ty, false, span));
             item_locals.push(local);

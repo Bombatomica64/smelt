@@ -464,10 +464,10 @@ impl ModuleBuilder<'_> {
             }
             joined
         };
-        let items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
-        let nonempty = self.nonempty_test(items, span, body);
-        let items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
-        let extremum = body.push_expr(HirExpr { kind: ExprKind::PythonListExtrema { op, list: items, key }, ty: item_ty, span });
+        let tested_items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
+        let nonempty = self.nonempty_test(tested_items, span, body);
+        let compared_items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
+        let extremum = body.push_expr(HirExpr { kind: ExprKind::PythonListExtrema { op, list: compared_items, key }, ty: item_ty, span });
         let fallback = body.push_expr(HirExpr { kind: ExprKind::Local(default_local), ty: default_ty, span });
         let chosen = body.push_expr(HirExpr {
             kind: ExprKind::Conditional { cond: nonempty, then_expr: extremum, else_expr: fallback },

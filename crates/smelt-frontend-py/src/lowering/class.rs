@@ -24,14 +24,21 @@ struct ClassBodyLowering {
     extra_bases: Vec<Symbol>,
 }
 
+/// The `enum` base class a class statement derives from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnumBase {
+    /// `enum.Enum`: members are singleton instances (`lowering/enums.rs`).
+    Enum,
+    /// `enum.IntEnum`: members are integer constants.
+    IntEnum,
+}
+
 /// What a class statement's bases and `metaclass=` keyword contribute.
 struct ClassBases {
     /// Whether an `abc.ABC` base or `abc.ABCMeta` metaclass marks the class abstract.
     is_abstract: bool,
-    /// Whether the class derives from `enum.IntEnum`.
-    is_int_enum: bool,
-    /// Whether the class derives from `enum.Enum` (`lowering/enums.rs`).
-    is_enum: bool,
+    /// The `enum` base the class derives from, if any.
+    enum_base: Option<EnumBase>,
     /// Type parameters declared by a `typing.Generic[...]` marker base.
     type_params: Vec<TypeParamDef>,
     /// The first non-marker base class, if any.
@@ -132,8 +139,7 @@ impl ModuleBuilder<'_> {
         // --- Metaclass and base classes ---
         let ClassBases {
             is_abstract: is_abstract_class,
-            is_int_enum,
-            is_enum,
+            enum_base,
             type_params,
             base: declared_base,
             extra_bases,
@@ -173,7 +179,7 @@ impl ModuleBuilder<'_> {
             base,
             extra_bases,
             &type_params,
-            (is_int_enum, is_enum),
+            enum_base,
             &mut kind,
             hir_module,
         )?;
@@ -272,8 +278,7 @@ impl ModuleBuilder<'_> {
         let owner = format!("class '{class_name_str}'");
         let mut bases = ClassBases {
             is_abstract: false,
-            is_int_enum: false,
-            is_enum: false,
+            enum_base: None,
             type_params: Vec::new(),
             base: None,
             extra_bases: Vec::new(),
@@ -344,7 +349,7 @@ impl ModuleBuilder<'_> {
         bases.base = match positional.as_slice() {
             [] => None,
             [(_, Some(StdlibName::Enum))] => {
-                bases.is_enum = true;
+                bases.enum_base = Some(EnumBase::Enum);
                 None
             }
             [(base_expr, denoted)] => {
@@ -364,7 +369,9 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 }
-                bases.is_int_enum = *denoted == Some(StdlibName::IntEnum);
+                if *denoted == Some(StdlibName::IntEnum) {
+                    bases.enum_base = Some(EnumBase::IntEnum);
+                }
                 // A modeled standard-library base is recorded under its own
                 // name whatever its spelling; any other base keeps the bare
                 // name it is spelled with.
@@ -529,10 +536,12 @@ impl ModuleBuilder<'_> {
         base: Option<Symbol>,
         extra_bases: Vec<Symbol>,
         type_params: &[TypeParamDef],
-        (is_int_enum, is_enum): (bool, bool),
+        enum_base: Option<EnumBase>,
         kind: &mut ClassKind,
         hir_module: &mut Module,
     ) -> Result<(ClassBodyLowering, ItemId), SmeltError> {
+        let is_int_enum = enum_base == Some(EnumBase::IntEnum);
+        let is_enum = enum_base == Some(EnumBase::Enum);
         let class_name_str = target.name;
         let class_sym = target.symbol;
         let class_ty = target.ty;
@@ -666,8 +675,8 @@ impl ModuleBuilder<'_> {
                 // from the class's own lowered shape, exactly as `__all__` is
                 // skipped at module level.
                 Stmt::Assign(assign) if is_class_metadata_assignment(assign) => {
-                    if let [Expr::Name(target)] = assign.targets.as_slice()
-                        && target.id.as_str() == "__match_args__"
+                    if let [Expr::Name(metadata_name)] = assign.targets.as_slice()
+                        && metadata_name.id.as_str() == "__match_args__"
                     {
                         let names = match assign.value.as_ref() {
                             Expr::Tuple(tuple) => tuple

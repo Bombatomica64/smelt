@@ -96,9 +96,9 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 if let Expr::Subscript(sub) = target_expr
-                    && let Expr::Slice(slice) = sub.slice.as_ref()
+                    && matches!(sub.slice.as_ref(), Expr::Slice(_))
                 {
-                    return self.slice_assign(sub, slice, &s.value, body, block);
+                    return self.slice_assign(sub, &s.value, body, block);
                 }
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
@@ -263,19 +263,22 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `xs[a:b] = value` / `xs[a:b:c] = value` on a list
+    /// `xs[a:b] = value` / `xs[a:b:c] = value` on a list, `sub` the
+    /// subscript target whose index is the slice
     /// (`ExprKind::PythonSliceAssign`). As in `CPython` the value is evaluated
     /// first (and materialized as a list of the target's item type), then the
     /// target list, then the bounds.
     fn slice_assign(
         &mut self,
         sub: &ruff_python_ast::ExprSubscript,
-        slice: &ruff_python_ast::ExprSlice,
         value: &Expr,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(sub.range);
+        let Expr::Slice(slice) = sub.slice.as_ref() else {
+            return Err(SmeltError::unsupported(span, "slice assignment needs a slice target (`xs[a:b] = ..`)"));
+        };
         // An empty display (`xs[a:b] = []`) evaluates nothing and takes the
         // target's type, so it is built after the target is read.
         let empty_display = matches!(value, Expr::List(list) if list.elts.is_empty())
@@ -293,16 +296,13 @@ impl ModuleBuilder<'_> {
         };
         let list = self.expression(&sub.value, body)?;
         let list_ty = Self::expr_ty(body, list);
-        let (items_local, items_ty) = match evaluated {
-            Some(found) => found,
-            None => {
-                let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: list_ty, span });
-                let items_local = body.push_local(self.synthetic_local("__smelt_slice_items", list_ty, false, span));
-                let items_pat = body.push_pattern(HirPattern::Binding(items_local));
-                body.push_stmt_to_block(block, HirStmt::Let { pat: items_pat, ty: list_ty, value: Some(empty) });
-                (items_local, list_ty)
-            }
-        };
+        let (items_local, items_ty) = evaluated.unwrap_or_else(|| {
+            let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: list_ty, span });
+            let items_local = body.push_local(self.synthetic_local("__smelt_slice_items", list_ty, false, span));
+            let items_pat = body.push_pattern(HirPattern::Binding(items_local));
+            body.push_stmt_to_block(block, HirStmt::Let { pat: items_pat, ty: list_ty, value: Some(empty) });
+            (items_local, list_ty)
+        });
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 span,

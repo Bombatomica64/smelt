@@ -188,7 +188,7 @@ impl ModuleBuilder<'_> {
             });
             let case_block = body.push_block(case_span);
             for (name, name_span, captured) in &compiled.captures {
-                let read = self.pattern_subject_read(captured, *name_span, body);
+                let read = Self::pattern_subject_read(captured, *name_span, body);
                 self.bind_match_capture(name, read, captured.ty(), *name_span, body, (block, case_block));
             }
             let run_block = body.push_block(case_span);
@@ -231,11 +231,11 @@ impl ModuleBuilder<'_> {
         match pattern {
             RuffPattern::MatchAs(PatternMatchAs { pattern: inner, name, .. }) => {
                 let mut compiled = match inner.as_deref() {
-                    Some(inner) => self.compile_pattern(inner, subject, body)?,
+                    Some(sub_pattern) => self.compile_pattern(sub_pattern, subject, body)?,
                     None => CompiledPattern { test: None, captures: Vec::new() },
                 };
-                if let Some(name) = name {
-                    compiled.captures.push((name.as_str().to_owned(), self.span(name.range), subject.clone()));
+                if let Some(capture) = name {
+                    compiled.captures.push((capture.as_str().to_owned(), self.span(capture.range), subject.clone()));
                 }
                 Ok(compiled)
             }
@@ -256,13 +256,13 @@ impl ModuleBuilder<'_> {
             }
             RuffPattern::MatchClass(class_pattern) => self.compile_class_pattern(class_pattern, subject, body),
             RuffPattern::MatchValue(value) => {
-                let read = self.pattern_subject_read(subject, span, body);
+                let read = Self::pattern_subject_read(subject, span, body);
                 let expected = self.expression(&value.value, body)?;
                 let test = self.compare_pair(CmpOp::Eq, read, expected, span, body)?;
                 Ok(CompiledPattern { test: Some(test), captures: Vec::new() })
             }
             RuffPattern::MatchSingleton(singleton) => {
-                let read = self.pattern_subject_read(subject, span, body);
+                let read = Self::pattern_subject_read(subject, span, body);
                 let (literal, ty) = match singleton.value {
                     Singleton::None => (Literal::None, self.intern_type(Type::None)),
                     Singleton::True => (Literal::Bool(true), self.intern_type(Type::Bool)),
@@ -297,11 +297,11 @@ impl ModuleBuilder<'_> {
             _ => return Err(SmeltError::unsupported(span, format!("class pattern `{class_name}` does not name a class of the program"))),
         };
         let class_ty = self.intern_type(Type::Class { name: class_sym, args: Vec::new() });
-        let read = self.pattern_subject_read(subject, span, body);
+        let read = Self::pattern_subject_read(subject, span, body);
         let mut tests = Vec::new();
         match self.instance_test(read, &[InstanceTarget::Class(class_sym)], span, body)? {
-            InstanceTest::Constant(true) => {}
-            InstanceTest::Constant(false) => {
+            InstanceTest::Always => {}
+            InstanceTest::Never => {
                 let bool_ty = self.intern_type(Type::Bool);
                 tests.push(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span }));
             }
@@ -327,7 +327,7 @@ impl ModuleBuilder<'_> {
         let mut captures = Vec::new();
         for (attribute, sub_pattern) in attributes {
             let field = self.intern_name(&attribute);
-            let field_ty = self.field_type(class_ty, field).map_err(|_| {
+            let field_ty = self.field_type(class_ty, field).map_err(|_unknown_field| {
                 SmeltError::unsupported(span, format!("class pattern: `{class_name}` has no attribute `{attribute}`"))
             })?;
             let mut attribute_subject = narrowed.clone();
@@ -372,7 +372,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Build a read of `subject`: its local, then each cast and attribute.
-    fn pattern_subject_read(&self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn pattern_subject_read(subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {

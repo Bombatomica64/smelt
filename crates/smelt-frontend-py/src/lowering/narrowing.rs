@@ -78,8 +78,10 @@ enum InstanceAnswer {
 
 /// What an instance test answers (`ModuleBuilder::instance_test`).
 enum InstanceTest {
-    /// The static type decides.
-    Constant(bool),
+    /// The static type decides: every value of it is an instance.
+    Always,
+    /// The static type decides: no value of it is an instance.
+    Never,
     /// The run-time test.
     Dynamic(smelt_hir::ExprId),
 }
@@ -201,7 +203,8 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         match self.instance_test(value, &targets, span, body)? {
             InstanceTest::Dynamic(test) => Ok(test),
-            InstanceTest::Constant(constant) => {
+            decided @ (InstanceTest::Always | InstanceTest::Never) => {
+                let constant = matches!(decided, InstanceTest::Always);
                 // The static type decides; the operand is still evaluated first.
                 let block = body.push_block(span);
                 body.push_stmt_to_block(block, HirStmt::Expr(value));
@@ -248,10 +251,10 @@ impl ModuleBuilder<'_> {
             return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class, rebound: false }, ty: bool_ty, span })));
         }
         if passing.len() == members.len() {
-            return Ok(InstanceTest::Constant(true));
+            return Ok(InstanceTest::Always);
         }
         if passing.is_empty() {
-            return Ok(InstanceTest::Constant(false));
+            return Ok(InstanceTest::Never);
         }
         // A union with a `None` member is erased today (no concrete enum
         // holds it), so no member test can be typed on it.
