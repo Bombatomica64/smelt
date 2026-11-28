@@ -599,13 +599,16 @@ impl ModuleBuilder<'_> {
         // the tuple of its parameters. Smelt keeps the erased rest, as it does
         // for an `any` argument, and binds the rest of the signature (the
         // return `R`) from the callback, so a typed callback selects the
-        // overload an erased one already selects.
+        // overload an erased one already selects. Only as a fallback, when no
+        // overload matched otherwise (`selected_overload_signature`): an
+        // overload some other rule already selects stays the selection.
         let rest_ty = expected
             .rest
             .filter(|index| index + 1 == expected.params.len())
             .and_then(|index| expected.params.get(index))
             .map(|rest| self.substitute_type_params(*rest, substitutions));
-        let generic_rest = actual.rest.is_none()
+        let generic_rest = self.generic_rest_fallback
+            && actual.rest.is_none()
             && expected
                 .rest
                 .is_some_and(|index| actual.params.len() >= index)

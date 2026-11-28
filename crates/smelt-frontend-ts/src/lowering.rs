@@ -1072,6 +1072,10 @@ struct ModuleBuilder<'ctx> {
     /// keeps the instance's typed `this`, where a `function` expression gets
     /// its own (`own_this`). Cleared by the call it applies to.
     keep_enclosing_this: bool,
+    /// Set while overload selection retries a call no overload matched, with
+    /// a callback argument accepted at a generic or erased rest parameter
+    /// (`stdlib::generic_call_inference::infer_overload_function_type`).
+    generic_rest_fallback: bool,
     /// Number of vitest asymmetric matchers (`expect.any`, `expect.arrayContaining`,
     /// ...) lowered so far in this module.
     ///
