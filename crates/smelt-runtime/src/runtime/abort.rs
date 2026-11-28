@@ -55,33 +55,57 @@ fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let 
 //~ same function, so a chain of dependents settles in one call, and the
 //~ idempotence check above is what stops a cycle.
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
-fn smelt_abort_signal_fire(signal: &SmeltObject, reason: SmeltUnknown) { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return; } signal.insert("aborted".to_owned(), SmeltUnknown::Bool(true)); signal.insert("reason".to_owned(), reason.clone()); let listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into())); for listener in listeners { if let SmeltUnknown::Function(callback) = listener { let event = SmeltObject::new(Vec::from([("type".to_owned(), SmeltUnknown::String("abort".into()))])); let _ = callback(vec![SmeltUnknown::Object(event)]); } } let follows = match signal.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; for follower in follows { if let SmeltUnknown::Object(dependent) = follower { smelt_abort_signal_fire(&dependent, reason.clone()); } } }
+fn smelt_abort_signal_fire(signal: &SmeltObject, reason: SmeltUnknown) { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return; } signal.insert("aborted".to_owned(), SmeltUnknown::Bool(true)); signal.insert("reason".to_owned(), reason.clone()); smelt_abort_signal_pin(signal, vec![SmeltUnknown::Bool(false)]); let listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into())); for listener in listeners { if let SmeltUnknown::Function(callback) = listener { let event = SmeltObject::new(Vec::from([("type".to_owned(), SmeltUnknown::String("abort".into()))])); let _ = callback(vec![SmeltUnknown::Object(event)]); } } let follows = match signal.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; for follower in follows { if let SmeltUnknown::Function(follower) = follower { let _ = follower(vec![reason.clone()]); } } }
 /// Register `dependent` to abort whenever `source` does, settling it now when `source` already has.
-fn smelt_abort_signal_follow(source: &SmeltObject, dependent: &SmeltObject) { if matches!(source.get("aborted"), Some(SmeltUnknown::Bool(true))) { let reason = source.get("reason").unwrap_or(SmeltUnknown::Undefined); smelt_abort_signal_fire(dependent, reason); return; } let mut follows = match source.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; follows.push(SmeltUnknown::Object(dependent.clone())); source.insert("__smelt_abort_follows".to_owned(), SmeltUnknown::Array(follows.into())); }
+fn smelt_abort_signal_follow(source: &SmeltObject, dependent: &SmeltObject) { if matches!(source.get("aborted"), Some(SmeltUnknown::Bool(true))) { let reason = source.get("reason").unwrap_or(SmeltUnknown::Undefined); smelt_abort_signal_fire(dependent, reason); return; } let mut follows: Vec<SmeltUnknown> = match source.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; follows.retain(smelt_abort_follower_is_live); follows.push(smelt_abort_follower(dependent)); source.insert("__smelt_abort_follows".to_owned(), SmeltUnknown::Array(follows.into())); }
+//~ A source signal holds its dependents WEAKLY, as the spec's "dependent
+//~ signals" set does: a long-lived source (one controller for a whole
+//~ server, every request built with `{ signal }`) must not keep every
+//~ request's signal alive. A follower is a callable over a weak handle:
+//~ called with the reason it aborts the dependent (if still alive), called
+//~ with no arguments it only answers whether the dependent is alive, which
+//~ is how each new registration prunes the dead ones.
+//~
+//~ The spec's one exception: a dependent with `abort` listeners is kept
+//~ alive while a source can still abort it (`AbortSignal.any([s])
+//~ .addEventListener('abort', f)` with the result dropped must still call
+//~ `f`). The dependent carries a hidden `__smelt_abort_pin` callable over
+//~ the follower's state; `addEventListener('abort')` calls it, which makes
+//~ the follower hold the dependent strongly until the dependent aborts
+//~ (`smelt_abort_signal_fire` unpins). That strong slot is a cycle through
+//~ the dependent's own store for exactly as long as JavaScript keeps the
+//~ pair alive, except when every source dies without aborting: then the
+//~ pinned pair is never freed (JavaScript would collect it).
+/// A source signal's entry for `dependent`, holding it weakly (strongly while pinned).
+fn smelt_abort_follower(dependent: &SmeltObject) -> SmeltUnknown {
+    let state: ::std::rc::Rc<::std::cell::RefCell<(SmeltWeakObject, Option<SmeltObject>)>> = ::std::rc::Rc::new(::std::cell::RefCell::new((dependent.downgrade(), None)));
+    let pin_state = ::std::rc::Rc::clone(&state);
+    let pin = SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let mut state = pin_state.borrow_mut(); state.1 = if matches!(args.first(), Some(SmeltUnknown::Bool(false))) { None } else { state.0.upgrade() }; Ok(SmeltUnknown::Undefined) }));
+    dependent.insert("__smelt_abort_pin".to_owned(), pin);
+    SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let dependent = { let state = state.borrow(); state.1.clone().or_else(|| state.0.upgrade()) }; let Some(dependent) = dependent else { return Ok(SmeltUnknown::Bool(false)) }; if let Some(reason) = args.into_iter().next() { smelt_abort_signal_fire(&dependent, reason); } Ok(SmeltUnknown::Bool(true)) }))
+}
+/// Whether a follower entry's dependent signal is still alive.
+fn smelt_abort_follower_is_live(follower: &SmeltUnknown) -> bool { match follower { SmeltUnknown::Function(probe) => matches!(probe(Vec::new()), Ok(SmeltUnknown::Bool(true))), _ => false } }
+/// Call a signal's hidden pin (`smelt_abort_follower`) with `args`, if it is a dependent.
+fn smelt_abort_signal_pin(signal: &SmeltObject, args: Vec<SmeltUnknown>) { if let Some(SmeltUnknown::Function(pin)) = signal.get("__smelt_abort_pin") { let _ = pin(args); } }
 //~ `throwIfAborted` throws the REASON ITSELF, not a wrapper: a string
 //~ reason arrives at a `catch` as that string. `smelt_throw` is the same
 //~ channel a source `throw` uses, so the two cannot be told apart.
-//~ A request's signal, kept BESIDE the request rather than in it.
-//~
-//~ `SmeltRequest` is emitted for any crate that holds a request, and a
-//~ signal is an erased record — so a `signal` field would make the
-//~ request type depend on the `SmeltUnknown` carrier that a crate
-//~ touching no dynamic value does not emit. Keying the signal by the
-//~ request's JS reference id keeps the request type unchanged and puts
-//~ this table, like the helpers it sits with, behind the carrier's own
-//~ gate. It is the same id-keyed side-table shape
-//~ `smelt_recorded_object_prototype` already uses.
+// @smelt:if request
+//~ A request's signal lives IN the request (`SmeltRequest::signal`, a
+//~ field emitted only with the `SmeltUnknown` carrier, which a signal
+//~ needs), shared by its handle copies and freed with the last one. It
+//~ used to sit beside the request in a table keyed by the request's id,
+//~ which no request ever left.
 //~
 //~ Created on FIRST READ and remembered, which is what makes
 //~ `request.signal === request.signal` true, and what lets a request
 //~ built with no `init.signal` still answer a signal — every request has
 //~ one in the spec, so the member is never null.
-/// Every request's `AbortSignal`, keyed by the request's JS reference id.
-thread_local! { static SMELT_REQUEST_SIGNALS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltObject>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 /// The request's signal, minting and remembering one on first read.
-fn smelt_request_signal_record(id: usize) -> SmeltObject { SMELT_REQUEST_SIGNALS.with(|table| table.borrow_mut().entry(id).or_insert_with(|| smelt_abort_signal_record(None)).clone()) }
+fn smelt_request_signal_record(request: &SmeltRequest) -> SmeltObject { request.signal.get_or_init(|| smelt_abort_signal_record(None)).clone() }
 /// `request.signal`.
-fn smelt_request_signal(id: usize) -> SmeltUnknown { SmeltUnknown::Object(smelt_request_signal_record(id)) }
+fn smelt_request_signal(request: &SmeltRequest) -> SmeltUnknown { SmeltUnknown::Object(smelt_request_signal_record(request)) }
 //~ The spec's dependent signal: `new Request(url, { signal })` does not
 //~ HOLD the given signal, it holds a new one that follows it. Node
 //~ answers `false` for `request.signal === init.signal` and still aborts
@@ -89,8 +113,9 @@ fn smelt_request_signal(id: usize) -> SmeltUnknown { SmeltUnknown::Object(smelt_
 //~ source that is ALREADY aborted settles the dependent at construction,
 //~ which `smelt_abort_signal_follow` does.
 /// Make a request's signal follow the `init.signal` it was constructed with.
-fn smelt_request_follow_signal(id: usize, source: SmeltUnknown) { let dependent = smelt_request_signal_record(id); if let SmeltUnknown::Object(source) = source { if let Some(source) = smelt_abort_signal_object(&source) { smelt_abort_signal_follow(&source, &dependent); } } }
+fn smelt_request_follow_signal(request: &SmeltRequest, source: SmeltUnknown) { let dependent = smelt_request_signal_record(request); if let SmeltUnknown::Object(source) = source { if let Some(source) = smelt_abort_signal_object(&source) { smelt_abort_signal_follow(&source, &dependent); } } }
+// @smelt:end
 /// Return an erased AbortController/AbortSignal method bound to its shared record.
-fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let method = method.to_owned(); SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let signal = smelt_abort_signal_object(&object); match method.as_str() { "abort" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&args)); } Ok(SmeltUnknown::Undefined) } "dispatchEvent" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_default_reason()); } Ok(SmeltUnknown::Bool(true)) } "throwIfAborted" => { if let Some(signal) = signal { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return Err(smelt_throw(signal.get("reason").unwrap_or(SmeltUnknown::Undefined))); } } Ok(SmeltUnknown::Undefined) } "addEventListener" => { if let Some(signal) = signal { let event_type = match args.first() { Some(SmeltUnknown::String(value)) => value.to_string(), _ => String::new() }; if event_type == "abort" { if let Some(listener @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let mut listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; listeners.push(listener); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); } } } Ok(SmeltUnknown::Undefined) } "removeEventListener" => { if let Some(signal) = signal { if let Some(target @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let listeners: Vec<SmeltUnknown> = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }.into_iter().filter(|listener| !listener.js_strict_eq(&target)).collect(); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); } } Ok(SmeltUnknown::Undefined) } _ => Ok(SmeltUnknown::Undefined) } })) }
+fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let method = method.to_owned(); SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let signal = smelt_abort_signal_object(&object); match method.as_str() { "abort" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&args)); } Ok(SmeltUnknown::Undefined) } "dispatchEvent" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_default_reason()); } Ok(SmeltUnknown::Bool(true)) } "throwIfAborted" => { if let Some(signal) = signal { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return Err(smelt_throw(signal.get("reason").unwrap_or(SmeltUnknown::Undefined))); } } Ok(SmeltUnknown::Undefined) } "addEventListener" => { if let Some(signal) = signal { let event_type = match args.first() { Some(SmeltUnknown::String(value)) => value.to_string(), _ => String::new() }; if event_type == "abort" { if let Some(listener @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let mut listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; listeners.push(listener); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); smelt_abort_signal_pin(&signal, Vec::new()); } } } Ok(SmeltUnknown::Undefined) } "removeEventListener" => { if let Some(signal) = signal { if let Some(target @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let listeners: Vec<SmeltUnknown> = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }.into_iter().filter(|listener| !listener.js_strict_eq(&target)).collect(); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); } } Ok(SmeltUnknown::Undefined) } _ => Ok(SmeltUnknown::Undefined) } })) }
 
 // @smelt:item-end

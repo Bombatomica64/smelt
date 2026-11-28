@@ -560,7 +560,7 @@ impl FunctionEmitter<'_> {
             return Ok(request_text);
         };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_request = {request_text}; smelt_request_follow_signal(smelt_request.id(), {}); smelt_request }}",
+            "{{ let smelt_request = {request_text}; smelt_request_follow_signal(&smelt_request, {}); smelt_request }}",
             self.erase(signal)?.delimited(),
             request_text = request_text.delimited()
         )))
@@ -728,7 +728,7 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_body = {receiver}.body(); if smelt_body.is_empty() {{ None }} else {{ Some(smelt_body) }} }}", receiver = receiver.tight()
             )),
             smelt_hir::RequestOp::Clone => receiver.postfix(".tee()"),
-            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("smelt_request_signal({receiver}.id())", receiver = receiver.tight())),
+            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("smelt_request_signal(&{receiver})", receiver = receiver.tight())),
             // A stored `RequestInit` member: a read-only getter over the value
             // the constructor kept, named after the member itself.
             smelt_hir::RequestOp::Init(member) => {
@@ -1123,9 +1123,16 @@ impl FunctionEmitter<'_> {
                 for arg in args.iter().skip(1) {
                     erased.push(self.erased_emitter_argument_expr(arg)?);
                 }
-                RustExpr::loose(format!(
-                    "{receiver}.emit(&{event_text}, Vec::from([{}]))?",
-                    erased.join(", "), receiver = receiver.tight(), event_text = event_text.tight()
+                // The emitter is bound in its own statement first: a receiver
+                // read out of a reference-class field (`this.em.emit(..)`) is
+                // `x.0.borrow().em.clone()`, and as a method-call receiver its
+                // `Ref` temporary would live until the end of the whole
+                // expression, across every listener call. A listener that
+                // writes that same instance (`() => { this.hits += 1 }`, the
+                // everyday shape) then panicked with "already borrowed".
+                RustExpr::atom(format!(
+                    "{{ let smelt_emitter = {receiver}; smelt_emitter.emit(&{event_text}, Vec::from([{}]))? }}",
+                    erased.join(", "), receiver = receiver.delimited(), event_text = event_text.tight()
                 ))
             }
         })

@@ -184,11 +184,24 @@ pub struct SmeltFieldStore<K, V> {
     //~ The live typed value this store is an erased view of, if any (see `smelt_with_origin`).
     origin: Option<Box<dyn ::std::any::Any>>,
 // @smelt:end
+// @smelt:if unknown
+    //~ A token that lives exactly as long as this store, made on first
+    //~ request (`smelt_liveness`). A side table keyed by object identity
+    //~ holds its `Weak` to learn whether this store can still name the
+    //~ object, without a type-generic weak handle on the store itself
+    //~ (which would require `K`/`V: 'static` of every record).
+    liveness: Option<::std::rc::Rc<()>>,
+// @smelt:end
 }
 
 impl<K, V> SmeltFieldStore<K, V> {
+// @smelt:if unknown
+    //~ A weak handle that dies with this store (see `liveness`).
+    #[allow(dead_code)]
+    fn smelt_liveness(&mut self) -> ::std::rc::Weak<()> { ::std::rc::Rc::downgrade(self.liveness.get_or_insert_with(|| ::std::rc::Rc::new(()))) }
+// @smelt:end
     //~ Build an empty store sized for `capacity` entries.
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*/ } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     //~ Borrow the key/value pairs in JavaScript own-key order.
@@ -205,7 +218,7 @@ impl<K, V> SmeltFieldStore<K, V> {
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*/ } }
+    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {

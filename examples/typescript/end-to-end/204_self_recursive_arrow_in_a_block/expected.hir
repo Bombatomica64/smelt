@@ -1,0 +1,51 @@
+module examples/typescript/end-to-end/204_self_recursive_arrow_in_a_block/input.ts (ModuleId(0))
+  body BodyId(7)
+  items
+    fn countdowns owner Module
+    fn kept owner Module
+    fn in_block owner Module
+  exprs
+    #0: fn() -> List<Float> = @0(countdowns)
+    #1: List<Float> = call #0()
+    #2: String = ","
+    #3: String = string_join #1, #2
+    #4: None = @3(console_log)
+    #5: None = call #4(#3)
+    #6: fn() -> List<fn(Float) -> Float> = @1(kept)
+    #7: List<fn(Float) -> Float> = call #6()
+    #8: fn(fn(Float) -> Float, Int, List<fn(Float) -> Float>) -> Float = closure BodyId(6) captures 0 -> Float
+    #9: List<Float> = list_map #7, #8
+    #10: String = ","
+    #11: String = string_join #9, #10
+    #12: None = @4(console_log)
+    #13: None = call #12(#11)
+    #14: Bool = true
+    #15: fn(Bool) -> Float = @2(in_block)
+    #16: Float = call #15(#14)
+    #17: Bool = false
+    #18: fn(Bool) -> Float = @2(in_block)
+    #19: Float = call #18(#17)
+    #20: None = @5(console_log)
+    #21: None = call #20(#16, #19)
+  stmts
+    s0: #5
+    s1: #13
+    s2: #21
+
+interned types
+  t0 = Float
+  t1 = List<Float>
+  t2 = fn() -> List<Float>
+  t3 = fn(Float) -> Float
+  t4 = List<fn(Float) -> Float>
+  t5 = fn() -> List<fn(Float) -> Float>
+  t6 = Bool
+  t7 = fn(Bool) -> Float
+  t8 = fn() -> List<Float>
+  t9 = String
+  t10 = None
+  t11 = fn() -> List<fn(Float) -> Float>
+  t12 = Int
+  t13 = Unknown
+  t14 = fn(fn(Float) -> Float, Int, List<fn(Float) -> Float>) -> Float
+  t15 = fn(Bool) -> Float
