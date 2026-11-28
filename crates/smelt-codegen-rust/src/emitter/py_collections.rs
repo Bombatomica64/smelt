@@ -98,7 +98,11 @@ impl FunctionEmitter<'_> {
             });
         }
         Ok((
-            RustExpr::atom(format!("<{container}>::{}({})", ctor.rust_name(), rendered.join(", "))),
+            RustExpr::atom(format!(
+                "<{container}>::{}({})",
+                ctor.rust_name(),
+                rendered.join(", ")
+            )),
             ty,
         ))
     }

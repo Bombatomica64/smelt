@@ -675,8 +675,15 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .map(|arg| self.rust_type(*arg, false, substitution))
                 .collect::<Result<Vec<_>, _>>()?;
-            let text = rendered.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-            return Ok(RustType::composed(format!("{container}<{text}>"), rendered.iter()));
+            let text = rendered
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Ok(RustType::composed(
+                format!("{container}<{text}>"),
+                rendered.iter(),
+            ));
         }
         if self.stdlib_class_of_symbol(name)? == Some(smelt_stdlib::StdlibClass::Headers) {
             return Ok(RustType::raw("SmeltHeaders"));

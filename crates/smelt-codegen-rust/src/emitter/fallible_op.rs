@@ -533,7 +533,10 @@ impl FunctionEmitter<'_> {
             Rvalue::DictPopItem { dict } => self.python_dict_popitem_call(dict)?,
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
-            Rvalue::PyCollectionNew { ctor, args: ctor_args } => {
+            Rvalue::PyCollectionNew {
+                ctor,
+                args: ctor_args,
+            } => {
                 let (text, source_ty) = self.py_collection_new_expr(*ctor, ctor_args, dest_ty)?;
                 (RenderedCall::propagating(text), source_ty)
             }
@@ -542,7 +545,8 @@ impl FunctionEmitter<'_> {
                 receiver,
                 args: method_args,
             } => {
-                let (text, source_ty) = self.py_collection_op_expr(*method, receiver, method_args)?;
+                let (text, source_ty) =
+                    self.py_collection_op_expr(*method, receiver, method_args)?;
                 (RenderedCall::propagating(text), source_ty)
             }
             Rvalue::PyListDeleteAt { list, index } => (

@@ -189,8 +189,15 @@ fn python_reasons(source: &str) -> BTreeSet<DetectionReason> {
 /// The standard library's container classes whose names are lowercase: the
 /// builtins and `collections`' `deque` and `defaultdict`. Constructing one
 /// builds a value; it runs no definition-time code of the program's.
-const PYTHON_LOWERCASE_CONTAINER_CLASSES: &[&str] =
-    &["dict", "list", "set", "frozenset", "tuple", "deque", "defaultdict"];
+const PYTHON_LOWERCASE_CONTAINER_CLASSES: &[&str] = &[
+    "dict",
+    "list",
+    "set",
+    "frozenset",
+    "tuple",
+    "deque",
+    "defaultdict",
+];
 
 /// Returns whether a Python line is a conservative exported factory binding.
 fn is_python_factory_binding(line: &str) -> bool {
@@ -464,7 +471,10 @@ mod tests {
             "import collections\nfrom collections import deque\nqueue = deque()\ngroups = collections.defaultdict(list)\n",
             &[],
         )]);
-        assert!(detected.is_empty(), "container construction is not a factory binding");
+        assert!(
+            detected.is_empty(),
+            "container construction is not a factory binding"
+        );
     }
 
     /// A call bound inside a function body runs when the function is called,

@@ -19,18 +19,26 @@ first: int = letters["a"]
     let module = module(&ctx, module_id)?;
     let code = module_code(&ctx, module)?;
     let typed = code.exprs().any(|expr| {
-        matches!(expr.kind, ExprKind::PyCollectionNew { ctor: smelt_hir::PyCollectionCtor::Counter, .. })
-            && matches!(
-                ctx.krate.types.get(expr.ty),
-                Some(Type::Class { name, args })
-                    if ctx.krate.symbols.get(*name) == Some(smelt_stdlib::PY_COUNTER_CLASS_NAME)
-                        && args.len() == 1
-                        && ctx.krate.types.get(args[0]) == Some(&Type::PyStr)
-            )
+        matches!(
+            expr.kind,
+            ExprKind::PyCollectionNew {
+                ctor: smelt_hir::PyCollectionCtor::Counter,
+                ..
+            }
+        ) && matches!(
+            ctx.krate.types.get(expr.ty),
+            Some(Type::Class { name, args })
+                if ctx.krate.symbols.get(*name) == Some(smelt_stdlib::PY_COUNTER_CLASS_NAME)
+                    && args.len() == 1
+                    && ctx.krate.types.get(args[0]) == Some(&Type::PyStr)
+        )
     });
     ensure(typed, "expected `Counter(str)` to build a Counter[str]")?;
     // `c[k]` reads the count without inserting.
-    ensure(has_collection_op(&code, smelt_hir::PyCollectionMethod::Get), "expected a non-inserting count read")
+    ensure(
+        has_collection_op(&code, smelt_hir::PyCollectionMethod::Get),
+        "expected a non-inserting count read",
+    )
 }
 
 #[test]
@@ -49,7 +57,10 @@ missing: list[int] | None = groups.get("b")
         has_collection_op(&code, smelt_hir::PyCollectionMethod::GetOrInsert),
         "expected `d[k]` to insert the factory's value",
     )?;
-    ensure(has_collection_op(&code, smelt_hir::PyCollectionMethod::Get), "expected `d.get(k)` not to insert")
+    ensure(
+        has_collection_op(&code, smelt_hir::PyCollectionMethod::Get),
+        "expected `d.get(k)` not to insert",
+    )
 }
 
 #[test]
@@ -66,7 +77,9 @@ queue = deque()
     let module = module(&ctx, module_id)?;
     let code = module_code(&ctx, module)?;
     ensure(
-        !code.exprs().any(|expr| matches!(expr.kind, ExprKind::PyCollectionNew { .. })),
+        !code
+            .exprs()
+            .any(|expr| matches!(expr.kind, ExprKind::PyCollectionNew { .. })),
         "a program's own `deque` must not become collections.deque",
     )
 }
@@ -74,8 +87,14 @@ queue = deque()
 #[test]
 fn collection_shapes_without_types_are_refused() -> TestResult {
     let cases = [
-        ("from collections import deque\nqueue = deque()\n", "annotate the target"),
-        ("from collections import deque\nqueue: deque = deque([1])\n", "type arguments"),
+        (
+            "from collections import deque\nqueue = deque()\n",
+            "annotate the target",
+        ),
+        (
+            "from collections import deque\nqueue: deque = deque([1])\n",
+            "type arguments",
+        ),
         (
             "from collections import Counter\nc: Counter[str] = Counter(\"ab\")\nn: int = c[1]\n",
             "declared type",
@@ -89,7 +108,10 @@ fn collection_shapes_without_types_are_refused() -> TestResult {
         let mut ctx = HirCtx::new();
         let errors = lower_errors(source, &mut ctx)?;
         let message = &first_error(&errors)?.message;
-        ensure(message.contains(expected), format!("expected `{expected}` in the diagnostic, got `{message}`"))?;
+        ensure(
+            message.contains(expected),
+            format!("expected `{expected}` in the diagnostic, got `{message}`"),
+        )?;
     }
     Ok(())
 }
