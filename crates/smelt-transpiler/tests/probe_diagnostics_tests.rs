@@ -268,11 +268,11 @@ fn python_diagnostics_point_at_the_rejected_expression() -> TestResult {
 #[test]
 fn unmapped_python_imports_are_named_once() -> TestResult {
     let from_import = rejected_python_build(
-        "from collections import deque\n\n\ndef main() -> None:\n    d: deque[int] = deque()\n    print(d)\n\n\nmain()\n",
+        "from fractions import Fraction\n\n\ndef main() -> None:\n    d: Fraction = Fraction(1, 3)\n    print(d)\n\n\nmain()\n",
     )?;
     ensure(
         from_import.contains(
-            "src/main.py:5:21: error[smelt::unsupported-py]: `collections.deque` is not supported",
+            "src/main.py:5:19: error[smelt::unsupported-py]: `fractions.Fraction` is not supported",
         ),
         format!("from-import use names the API:\n{from_import}"),
     )?;
@@ -291,13 +291,13 @@ fn unmapped_python_imports_are_named_once() -> TestResult {
         format!("module attribute read names the API:\n{attribute}"),
     )?;
     let module_variable = rejected_python_build(
-        "import collections\n\nq = collections.deque()\nq.append(1)\nprint(len(q))\n",
+        "import array\n\nq = array.array(\"i\")\nq.append(1)\nprint(len(q))\n",
     )?;
     // An untyped module variable is materialized by running the module in the
-    // specialization guest, which rejects a runtime-dynamic `deque`: one
+    // specialization guest, which rejects a runtime-dynamic `array.array`: one
     // diagnostic naming the API, not the guest's Python traceback.
     ensure(
-        module_variable.contains("error[smelt::dynamic-attribute-access]: 'collections.deque'")
+        module_variable.contains("error[smelt::dynamic-attribute-access]: 'array.array'")
             && !module_variable.contains("Traceback")
             && !module_variable.contains("Guest {"),
         format!("guest rejection is a diagnostic:\n{module_variable}"),
@@ -313,11 +313,11 @@ fn unmapped_python_imports_are_named_once() -> TestResult {
         ),
     )?;
     let typed_variable = rejected_python_build(
-        "from collections import deque\n\nq: deque[int] = deque()\nq.append(1)\nprint(len(q))\n",
+        "from fractions import Fraction\n\nq: Fraction = Fraction(1, 3)\nprint(q)\n",
     )?;
     ensure(
         typed_variable.lines().filter(|line| line.contains("error[")).count() == 1
-            && typed_variable.contains("src/main.py:3:17: error[smelt::unsupported-py]: `collections.deque` is not supported"),
+            && typed_variable.contains("src/main.py:3:15: error[smelt::unsupported-py]: `fractions.Fraction` is not supported"),
         format!("uses of a module variable whose initializer failed do not cascade:\n{typed_variable}"),
     )
 }
