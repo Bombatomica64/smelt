@@ -658,6 +658,7 @@ impl ModuleBuilder<'_> {
     /// name, and a parameter left out takes its default (`None` here, which
     /// the constructor replaces), exactly as a function call's arguments do.
     /// A class with no constructor of its own takes no keywords.
+    #[expect(clippy::too_many_arguments, reason = "the call, the constructor and class it builds, the span, and the body")]
     fn constructor_keyword_args(
         &mut self,
         call: &ruff_python_ast::ExprCall,

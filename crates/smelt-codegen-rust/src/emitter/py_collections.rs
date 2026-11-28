@@ -94,7 +94,7 @@ impl FunctionEmitter<'_> {
                 (PyCollectionCtor::DefaultDict, 1) => {
                     format!("&{}", self.operand_borrow_expr(arg)?.tight())
                 }
-                _ => self.operand_expr(arg)?.delimited().to_string(),
+                _ => self.operand_expr(arg)?.delimited().to_owned(),
             });
         }
         Ok((
@@ -125,7 +125,7 @@ impl FunctionEmitter<'_> {
             } else if method == PyCollectionMethod::MostCommon {
                 self.py_collection_optional_int(arg)?
             } else {
-                self.operand_expr(arg)?.delimited().to_string()
+                self.operand_expr(arg)?.delimited().to_owned()
             });
         }
         Ok((
@@ -140,7 +140,7 @@ impl FunctionEmitter<'_> {
     fn py_collection_optional_int(&self, arg: &Operand) -> Result<String, EmitError> {
         Ok(match self.mir.types.get(self.operand_ty(arg)?) {
             Some(Type::None) => "None".to_owned(),
-            Some(Type::Optional(..)) => self.operand_expr(arg)?.delimited().to_string(),
+            Some(Type::Optional(..)) => self.operand_expr(arg)?.delimited().to_owned(),
             _ => format!("Some({})", self.operand_expr(arg)?.delimited()),
         })
     }

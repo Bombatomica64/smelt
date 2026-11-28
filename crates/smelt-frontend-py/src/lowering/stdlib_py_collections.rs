@@ -199,8 +199,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Push one container method call typed `ty`.
+    #[expect(clippy::too_many_arguments, reason = "an op's three operands, its type and span, and the body it goes in")]
     fn py_collection_op(
-        &mut self,
         method: smelt_hir::PyCollectionMethod,
         receiver: smelt_hir::ExprId,
         args: Vec<smelt_hir::ExprId>,
@@ -310,7 +310,7 @@ impl ModuleBuilder<'_> {
                 Some(container) if container.class != PyCollectionClass::Deque => {
                     let entry = self.intern_type(Type::Tuple(vec![container.first, container.value]));
                     let ty = self.intern_type(Type::List(entry));
-                    self.py_collection_op(smelt_hir::PyCollectionMethod::Items, lowered, Vec::new(), ty, span, body)
+                    Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, lowered, Vec::new(), ty, span, body)
                 }
                 _ => {
                     return Err(SmeltError::unsupported(
@@ -415,12 +415,11 @@ impl ModuleBuilder<'_> {
                 }
                 maxlen_expr = maxlen_expr.or_else(|| args.get(1));
                 let element = expected.as_ref().map(|container| container.first);
-                let (items, element) = match args.first() {
-                    Some(iterable) => self.py_collection_items_list(iterable, element, body)?,
-                    None => {
-                        let element = element.ok_or_else(annotate)?;
-                        (self.py_collection_empty_list(element, span, body), element)
-                    }
+                let (items, element) = if let Some(iterable) = args.first() {
+                    self.py_collection_items_list(iterable, element, body)?
+                } else {
+                    let element = element.ok_or_else(annotate)?;
+                    (self.py_collection_empty_list(element, span, body), element)
                 };
                 let maxlen = match maxlen_expr {
                     Some(bound) if !matches!(bound, Expr::NoneLiteral(_)) => {
@@ -472,17 +471,14 @@ impl ModuleBuilder<'_> {
                 }
                 let expected_value = expected.as_ref().map(|container| container.value);
                 let (factory, factory_repr, value) = self.default_factory(&args[0], expected_value, body)?;
-                let (pairs, key) = match args.get(1) {
-                    Some(mapping) => {
-                        let key = expected.as_ref().map(|container| container.first);
-                        let (pairs, key, _) = self.py_collection_pairs_list(mapping, key, Some(value), body)?;
-                        (pairs, key)
-                    }
-                    None => {
-                        let key = expected.as_ref().map(|container| container.first).ok_or_else(annotate)?;
-                        let entry = self.intern_type(Type::Tuple(vec![key, value]));
-                        (self.py_collection_empty_list(entry, span, body), key)
-                    }
+                let (pairs, key) = if let Some(mapping) = args.get(1) {
+                    let key = expected.as_ref().map(|container| container.first);
+                    let (pairs, key, _) = self.py_collection_pairs_list(mapping, key, Some(value), body)?;
+                    (pairs, key)
+                } else {
+                    let key = expected.as_ref().map(|container| container.first).ok_or_else(annotate)?;
+                    let entry = self.intern_type(Type::Tuple(vec![key, value]));
+                    (self.py_collection_empty_list(entry, span, body), key)
                 };
                 let str_ty = self.intern_type(Type::PyStr);
                 let repr = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(factory_repr)), ty: str_ty, span });
@@ -499,15 +495,14 @@ impl ModuleBuilder<'_> {
                 }
                 let key = expected.as_ref().map(|container| container.first);
                 let value = expected.as_ref().map(|container| container.value);
-                let (pairs, key, value) = match args.first() {
-                    Some(mapping) => self.py_collection_pairs_list(mapping, key, value, body)?,
-                    None => {
-                        let (Some(key), Some(value)) = (key, value) else {
-                            return Err(annotate());
-                        };
-                        let entry = self.intern_type(Type::Tuple(vec![key, value]));
-                        (self.py_collection_empty_list(entry, span, body), key, value)
-                    }
+                let (pairs, key, value) = if let Some(mapping) = args.first() {
+                    self.py_collection_pairs_list(mapping, key, value, body)?
+                } else {
+                    let (Some(key), Some(value)) = (key, value) else {
+                        return Err(annotate());
+                    };
+                    let entry = self.intern_type(Type::Tuple(vec![key, value]));
+                    (self.py_collection_empty_list(entry, span, body), key, value)
                 };
                 let ty = self.py_collection_type(class, vec![key, value]);
                 Ok(body.push_expr(HirExpr {
@@ -592,6 +587,7 @@ impl ModuleBuilder<'_> {
     /// One method call on a container value.
     #[expect(
         clippy::too_many_lines,
+        clippy::too_many_arguments,
         reason = "one table of every container method; splitting it scatters the per-class rules"
     )]
     fn py_collection_method(
@@ -660,15 +656,12 @@ impl ModuleBuilder<'_> {
                 (method, vec![items], none_ty)
             }
             (PyCollectionClass::Deque, "rotate", 0 | 1) => {
-                let steps = match args.first() {
-                    Some(steps) => {
-                        let steps = self.py_collection_operand(steps, int_ty, "the rotation", body)?;
-                        self.py_int_as_index(steps, body)
-                    }
-                    None => {
-                        let machine = self.intern_type(Type::Int);
-                        body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(1)), ty: machine, span })
-                    }
+                let steps = if let Some(steps) = args.first() {
+                    let steps = self.py_collection_operand(steps, int_ty, "the rotation", body)?;
+                    self.py_int_as_index(steps, body)
+                } else {
+                    let machine = self.intern_type(Type::Int);
+                    body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(1)), ty: machine, span })
                 };
                 (Method::Rotate, vec![steps], none_ty)
             }
@@ -735,8 +728,8 @@ impl ModuleBuilder<'_> {
                         // `Counter.get(k)` is `dict.get`: `None` when missing,
                         // unlike `c[k]`.
                         let ty = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, value);
-                        let present = self.py_collection_op(Method::Contains, receiver, vec![key], bool_ty, span, body);
-                        let count = self.py_collection_op(Method::Get, receiver, vec![key], value, span, body);
+                        let present = Self::py_collection_op(Method::Contains, receiver, vec![key], bool_ty, span, body);
+                        let count = Self::py_collection_op(Method::Get, receiver, vec![key], value, span, body);
                         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
                         return Ok(body.push_expr(HirExpr {
                             kind: ExprKind::Conditional { cond: present, then_expr: count, else_expr: none },
@@ -783,7 +776,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        Ok(self.py_collection_op(method, receiver, operands, ty, span, body))
+        Ok(Self::py_collection_op(method, receiver, operands, ty, span, body))
     }
 
     /// The `last=` flag of `OrderedDict.popitem`/`move_to_end`, `True` when
@@ -823,7 +816,7 @@ impl ModuleBuilder<'_> {
             PyCollectionClass::DefaultDict => Method::GetOrInsert,
             PyCollectionClass::OrderedDict => method,
         };
-        Ok(Some(self.py_collection_op(method, receiver, vec![operand], container.value, span, body)))
+        Ok(Some(Self::py_collection_op(method, receiver, vec![operand], container.value, span, body)))
     }
 
     /// The lowered subscript of a container: a machine position for a deque,
@@ -878,7 +871,7 @@ impl ModuleBuilder<'_> {
             smelt_hir::PyCollectionMethod::Set
         };
         let none_ty = self.intern_type(Type::None);
-        let store = self.py_collection_op(method, receiver, vec![index, stored], none_ty, span, body);
+        let store = Self::py_collection_op(method, receiver, vec![index, stored], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(store));
         Ok(true)
     }
@@ -905,10 +898,10 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(aug.range);
         let receiver = self.expression(&sub.value, body)?;
-        let receiver = self.py_collection_temporary(receiver, span, body, block);
+        let receiver = Self::py_collection_temporary(receiver, span, body, block);
         let (_, index) = self.py_collection_index_operand(&container, &sub.slice, body)?;
-        let index = self.py_collection_temporary(index, span, body, block);
-        let current = self.py_collection_subscript_read_lowered(&container, receiver, index, span, body);
+        let index = Self::py_collection_temporary(index, span, body, block);
+        let current = Self::py_collection_subscript_read_lowered(&container, receiver, index, span, body);
         let rhs = self.expression(&aug.value, body)?;
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
@@ -926,14 +919,13 @@ impl ModuleBuilder<'_> {
             smelt_hir::PyCollectionMethod::Set
         };
         let none_ty = self.intern_type(Type::None);
-        let store = self.py_collection_op(method, receiver, vec![index, updated], none_ty, span, body);
+        let store = Self::py_collection_op(method, receiver, vec![index, updated], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(store));
         Ok(true)
     }
 
     /// The read `container[index]` does, over already lowered operands.
     fn py_collection_subscript_read_lowered(
-        &mut self,
         container: &PyCollectionType,
         receiver: smelt_hir::ExprId,
         index: smelt_hir::ExprId,
@@ -947,12 +939,11 @@ impl ModuleBuilder<'_> {
             PyCollectionClass::DefaultDict => Method::GetOrInsert,
             PyCollectionClass::OrderedDict => Method::GetItem,
         };
-        self.py_collection_op(method, receiver, vec![index], container.value, span, body)
+        Self::py_collection_op(method, receiver, vec![index], container.value, span, body)
     }
 
     /// `value` bound once to a fresh immutable temporary in `block`, read back.
     fn py_collection_temporary(
-        &mut self,
         value: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
@@ -992,7 +983,7 @@ impl ModuleBuilder<'_> {
             smelt_hir::PyCollectionMethod::MappingDelete
         };
         let none_ty = self.intern_type(Type::None);
-        let delete = self.py_collection_op(method, receiver, vec![key], none_ty, span, body);
+        let delete = Self::py_collection_op(method, receiver, vec![key], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(delete));
         Ok(true)
     }
@@ -1012,14 +1003,14 @@ impl ModuleBuilder<'_> {
         } else {
             smelt_hir::PyCollectionMethod::Keys
         };
-        Some(self.py_collection_op(method, iter, Vec::new(), ty, span, body))
+        Some(Self::py_collection_op(method, iter, Vec::new(), ty, span, body))
     }
 
     /// `len(container)`, a machine integer.
     fn py_collection_len(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         self.py_collection_of(Self::expr_ty(body, operand))?;
         let ty = self.intern_type(Type::Int);
-        Some(self.py_collection_op(smelt_hir::PyCollectionMethod::Len, operand, Vec::new(), ty, span, body))
+        Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Len, operand, Vec::new(), ty, span, body))
     }
 
     /// `needle in container`: a deque's element test, the others' key test.
@@ -1040,12 +1031,13 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.intern_type(Type::Bool);
-        Ok(Some(self.py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![needle], ty, span, body)))
+        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Contains, haystack, vec![needle], ty, span, body)))
     }
 
     /// `a == b` / `a != b` of two containers of one type: the class's own
     /// equality (order-sensitive for a deque and an `OrderedDict`, a missing
     /// `Counter` key counting `0`).
+    #[expect(clippy::too_many_arguments, reason = "the receiver and operands an op reads, its span, and the body it goes in")]
     fn py_collection_equality(
         &mut self,
         negated: bool,
@@ -1060,7 +1052,7 @@ impl ModuleBuilder<'_> {
         }
         self.py_collection_of(ty)?;
         let bool_ty = self.intern_type(Type::Bool);
-        let equal = self.py_collection_op(smelt_hir::PyCollectionMethod::Equals, lhs, vec![rhs], bool_ty, span, body);
+        let equal = Self::py_collection_op(smelt_hir::PyCollectionMethod::Equals, lhs, vec![rhs], bool_ty, span, body);
         if !negated {
             return Some(equal);
         }
@@ -1069,6 +1061,7 @@ impl ModuleBuilder<'_> {
 
     /// `c1 + c2` / `c1 - c2` of two `Counter`s of one type: a new counter
     /// keeping only positive counts.
+    #[expect(clippy::too_many_arguments, reason = "the receiver and operands an op reads, its span, and the body it goes in")]
     fn py_counter_arithmetic(
         &mut self,
         op: PythonArithmetic,
@@ -1086,7 +1079,7 @@ impl ModuleBuilder<'_> {
             PythonArithmetic::Plain(BinOp::Sub) => smelt_hir::PyCollectionMethod::Minus,
             _ => return None,
         };
-        Some(self.py_collection_op(method, lhs, vec![rhs], ty, span, body))
+        Some(Self::py_collection_op(method, lhs, vec![rhs], ty, span, body))
     }
 
     /// `d.maxlen` of a deque: its bound, or `None`.
@@ -1108,7 +1101,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.expression(&attr.value, body)?;
         let int_ty = self.intern_type(Type::PyInt);
         let ty = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, int_ty);
-        Ok(Some(self.py_collection_op(smelt_hir::PyCollectionMethod::MaxLen, receiver, Vec::new(), ty, span, body)))
+        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::MaxLen, receiver, Vec::new(), ty, span, body)))
     }
 
     /// `dict(container)` of a `defaultdict` or `OrderedDict`: a plain dict of
@@ -1122,7 +1115,7 @@ impl ModuleBuilder<'_> {
         // takes, so the dict gets the backing its key type selects.
         let pair = self.intern_type(Type::Tuple(vec![container.first, container.value]));
         let pairs_ty = self.intern_type(Type::List(pair));
-        let pairs = self.py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), pairs_ty, span, body);
+        let pairs = Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), pairs_ty, span, body);
         let ty = self.intern_type(Type::Dict(container.first, container.value));
         Some(body.push_expr(HirExpr { kind: ExprKind::ListPairsToDict { list: pairs }, ty, span }))
     }

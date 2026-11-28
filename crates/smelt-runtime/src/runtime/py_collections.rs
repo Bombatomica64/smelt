@@ -94,12 +94,12 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
     //~ `d.extend(iterable)`: append each item in order. The items are read
     //~ before any is appended, so `d.extend(d)` doubles the deque.
     fn extend(&self, items: SmeltList<T>) {
-        for item in items.to_vec() { self.append(item); }
+        for item in items.into_vec() { self.append(item); }
     }
     //~ `d.extendleft(iterable)`: appendleft each item in order, which reverses
     //~ them.
     fn extendleft(&self, items: SmeltList<T>) {
-        for item in items.to_vec() { self.appendleft(item); }
+        for item in items.into_vec() { self.appendleft(item); }
     }
     //~ `d.rotate(n)`: rotate `n` steps to the right (left when negative).
     fn rotate(&self, steps: i64) {
@@ -161,10 +161,7 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
     fn py_repr(&self) -> String {
         let store = self.store.borrow();
         let items = smelt_py_repr_items(store.items.iter());
-        match store.maxlen {
-            Some(bound) => format!("deque([{items}], maxlen={bound})"),
-            None => format!("deque([{items}])"),
-        }
+        store.maxlen.map_or_else(|| format!("deque([{items}])"), |bound| format!("deque([{items}], maxlen={bound})"))
     }
 }
 
@@ -197,7 +194,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
         counter
     }
     //~ `Counter(mapping)`: the given count per key.
-    fn from_counts(counts: SmeltList<(K, SmeltPyInt)>) -> Self { Self::from_map(counts.to_vec().into_iter().collect()) }
+    fn from_counts(counts: SmeltList<(K, SmeltPyInt)>) -> Self { Self::from_map(counts.into_vec().into_iter().collect()) }
     //~ `c[k]`: the count, `0` for a missing key (which stays missing).
     fn get(&self, key: &K) -> SmeltPyInt { self.store.borrow().get(key).cloned().unwrap_or_default() }
     //~ `c.get(k, default)`.
@@ -209,7 +206,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     //~ `c.update(iterable)`: add one per item.
     fn update(&self, items: SmeltList<K>) {
         let mut store = self.store.borrow_mut();
-        for key in items.to_vec() {
+        for key in items.into_vec() {
             let count = store.entry(key).or_default();
             *count = &*count + SmeltPyInt::from(1_i64);
         }
@@ -227,7 +224,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     //~ negative counts.
     fn subtract(&self, items: SmeltList<K>) {
         let mut store = self.store.borrow_mut();
-        for key in items.to_vec() {
+        for key in items.into_vec() {
             let count = store.entry(key).or_default();
             *count = &*count - SmeltPyInt::from(1_i64);
         }
@@ -367,7 +364,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
     //~ `defaultdict(factory, pairs)`: the given entries, and `factory` for
     //~ every missing key read later.
     fn new(factory: impl Fn() -> V + 'static, factory_repr: &str, pairs: SmeltList<(K, V)>) -> Self {
-        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(pairs.to_vec().into_iter().collect())), factory: ::std::rc::Rc::new(factory), factory_repr: ::std::rc::Rc::from(factory_repr) }
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(pairs.into_vec().into_iter().collect())), factory: ::std::rc::Rc::new(factory), factory_repr: ::std::rc::Rc::from(factory_repr) }
     }
     //~ `d[k]`: the value, inserting the factory's value for a missing key.
     //~ The factory runs with no borrow held, so it may read the map itself.
@@ -441,7 +438,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for Smel
 #[allow(dead_code)]
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `OrderedDict(pairs)`.
-    fn new(pairs: SmeltList<(K, V)>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(pairs.to_vec().into_iter().collect())) } }
+    fn new(pairs: SmeltList<(K, V)>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(pairs.into_vec().into_iter().collect())) } }
     //~ `od[k]`: `KeyError` when missing.
     fn get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
         self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(key))

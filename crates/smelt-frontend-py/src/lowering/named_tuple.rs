@@ -70,6 +70,7 @@ impl ModuleBuilder<'_> {
 
     /// The read of field `field` of the named-tuple value `receiver`, typed
     /// as the class declares it.
+    #[expect(clippy::too_many_arguments, reason = "the receiver, its class and field, the span, and the body it goes in")]
     fn named_tuple_field_read(
         &mut self,
         receiver: smelt_hir::ExprId,
@@ -198,8 +199,7 @@ impl ModuleBuilder<'_> {
             Expr::Name(name) => name.id.as_str().to_owned(),
             _ => return Ok(None),
         };
-        let source = match method {
-            "_replace" => {
+        let source = if method == "_replace" {
                 if !call.arguments.args.is_empty() {
                     return Err(SmeltError::unsupported(span, "`_replace()` takes field names as keywords"));
                 }
@@ -222,16 +222,15 @@ impl ModuleBuilder<'_> {
                             .keywords
                             .iter()
                             .position(|keyword| keyword.arg.as_ref().is_some_and(|name| name.as_str() == field.as_str()));
-                        match replaced {
-                            Some(index) => format!("{field}=__smelt_replace_{index}"),
-                            None => format!("{field}={receiver_text}.{field}"),
-                        }
+                        replaced.map_or_else(
+                            || format!("{field}={receiver_text}.{field}"),
+                            |index| format!("{field}=__smelt_replace_{index}"),
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("{class_name}({arguments})")
-            }
-            _ => {
+        } else {
                 if !call.arguments.args.is_empty() || !call.arguments.keywords.is_empty() {
                     return Err(SmeltError::unsupported(span, "`_asdict()` takes no arguments"));
                 }
@@ -241,7 +240,6 @@ impl ModuleBuilder<'_> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("{{{entries}}}")
-            }
         };
         let parsed = ruff_python_parser::parse_expression(&source)
             .map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
