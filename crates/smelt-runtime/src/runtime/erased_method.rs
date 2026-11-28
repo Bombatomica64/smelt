@@ -289,7 +289,7 @@ fn smelt_prototype_method_apply(family: SmeltPrototypeFamily, name: &'static str
 /// Read a property off an erased string: `length`, a character index, or a `String.prototype` method.
 fn smelt_get_string_field(text: &JsString, field: &str) -> SmeltUnknown {
     if field == "length" { return SmeltUnknown::Number(smelt_units_to_number(text.len())); }
-    if let Ok(index) = field.parse::<usize>() { return text.char_at(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); }
+    if let Some(index) = smelt_canonical_array_index(field) { return text.char_at(index as usize).map_or(SmeltUnknown::Undefined, SmeltUnknown::String); }
     smelt_unbound_prototype_method(SmeltPrototypeFamily::String, &SmeltUnknown::String(text.clone()), field).unwrap_or(SmeltUnknown::Undefined)
 }
 

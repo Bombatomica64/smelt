@@ -162,10 +162,7 @@ function initialCaps<T extends `a${string}`>(values: T[]): string[] {
     // The element type is left open here: the bound has a knowable shape,
     // so only the conversion is the requirement.
     let item = rust_fn(&source, "initial_caps");
-    assert!(
-        item.contains("smelt_value.char_at(smelt_position)"),
-        "{item}"
-    );
+    assert!(item.contains("smelt_index_number(&"), "{item}");
     assert!(item.contains(".to_upper_case()"), "{item}");
 }
 

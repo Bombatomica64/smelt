@@ -2961,7 +2961,10 @@ fn null_undefined_inferred_joins() -> TestResult {
 /// a canonical array index: a fractional, `NaN`, infinite, negative or
 /// out-of-range key is a property the value does not have, so `undefined` (an
 /// erased negative key used to count back from the end). The typed reads of
-/// the same keys are example 206.
+/// the same keys are example 206. A key of any other type is the property key
+/// `ToPropertyKey` makes (`a[true]`, `a[null]`, `a["01"]` are `undefined` on an
+/// array, `o[null]` reads `"null"`), on records, named array properties and
+/// `?.[key]` too; `.at(i)` still counts back from the end.
 #[test]
 fn erased_subscript_keys() -> TestResult {
     verify_node_parity("erased_subscript_keys")
