@@ -1,7 +1,7 @@
 """`enum.Enum`: singleton members with `name`/`value`, `auto()`, `str`/
 `repr`, iteration and `len`, lookup by value (`ValueError` for none),
-identity and equality, membership in a list, a method in the class
-body, and `match` on members."""
+identity and equality, membership in a list, a method and a `@property`
+in the class body, and `match` on members."""
 from enum import Enum, auto
 
 
@@ -15,6 +15,10 @@ class Color(Enum):
 
     def lower(self) -> str:
         return self.name.lower()
+
+    @property
+    def rank(self) -> int:
+        return self.value * 10
 
 
 class Mode(Enum):
@@ -48,6 +52,7 @@ def main() -> None:
     print([m.value for m in Mode], Mode.EXCLUSIVE)
     print(Planet.NEPTUNE.value, repr(Planet.MERCURY), Planet("hot").name)
     print(Color.RED.is_warm(), c.is_warm(), c.lower())
+    print(Color.BLUE.rank, [m.rank for m in Color])
     print([describe(m) for m in Color])
     try:
         Color(7)

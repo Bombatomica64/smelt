@@ -818,3 +818,14 @@ fn sweep_builtins() -> TestResult {
 fn enum_members() -> TestResult {
     verify_python_parity("enum_members")
 }
+
+/// A dataclass field typed by another source dataclass (refused before: the
+/// specialization manifest's `module.Point` became a class other than the
+/// frontend's `Point`): reads and writes through nested fields, three levels
+/// deep, one object shared by two owners (a write through one is read through
+/// the other), and nested values compared and printed. Requirements:
+/// `CPython`'s output.
+#[test]
+fn dataclass_nested_fields() -> TestResult {
+    verify_python_parity("dataclass_nested_fields")
+}

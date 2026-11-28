@@ -1,0 +1,6 @@
+1 6 25
+Point(x=0, y=2) 4
+6 p
+10 80
+[2, 2, 2]
+True Segment(start=Point(x=0, y=2), end=Point(x=4, y=10))
