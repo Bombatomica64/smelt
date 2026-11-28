@@ -857,6 +857,7 @@ fn collections_basics() -> TestResult {
     verify_python_parity("collections_basics")
 }
 
+<<<<<<< HEAD
 /// `functools`: `reduce` with and without an initial value (an empty list
 /// without one raises a catchable `TypeError`) over ints, strings and
 /// dataclasses; `partial` with positional and keyword pre-bound arguments,
@@ -882,4 +883,15 @@ fn functools_basics() -> TestResult {
 #[test]
 fn functools_lru_cache_heavy() -> TestResult {
     verify_python_parity_release("functools_lru_cache_heavy")
+=======
+/// `itertools` adapters are lazy and typed: `chain`, `islice` (pulling a
+/// shared source only as far as `CPython` does), infinite `count`/`cycle`/
+/// `repeat` ended by `islice`, `zip` or `break`, `accumulate` with and
+/// without `func`/`initial`, `product`, `permutations` and `combinations`
+/// yielding typed tuples, and `groupby` whose groups are invalidated when
+/// the outer iterator advances. Requirements: `CPython`'s output.
+#[test]
+fn itertools_basics() -> TestResult {
+    verify_python_parity("itertools_basics")
+>>>>>>> 52ba61869 (Python itertools: lazy typed adapters via source templates)
 }
