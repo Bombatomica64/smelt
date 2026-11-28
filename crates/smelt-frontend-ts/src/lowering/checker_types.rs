@@ -490,6 +490,20 @@ impl ModuleBuilder<'_> {
         // properties (`common_literal_target`), and every other slot must
         // share with that type: the generated Rust then converts in place
         // (`smelt-codegen-rust/src/structural_views.rs`).
+        // A part computed elsewhere (`n: from`) is a primitive field only
+        // when the checker types it as one (`literal_record_uses`, rule 1).
+        let decision = match decision {
+            LiteralDecision::Struct(_)
+                if !self.literal_record_uses.primitive_values(start).iter().all(
+                    |&(value_start, value_end)| {
+                        self.checker_types_primitive(value_start, value_end)
+                    },
+                ) =>
+            {
+                LiteralDecision::Map(Disqualifier::Shape)
+            }
+            other => other,
+        };
         let decision = match decision {
             LiteralDecision::Struct(slots) => match self.literal_slot_targets(&slots, start, end) {
                 Ok(targets) => {
@@ -626,7 +640,9 @@ impl ModuleBuilder<'_> {
                         else {
                             continue;
                         };
-                        if checker_slot_shares(facts, parameter, 0) {
+                        if checker_slot_shares(facts, parameter, 0)
+                            || self.checker_slot_is_iterator(facts, parameter, start, end)
+                        {
                             continue;
                         }
                         // A plain record parameter is a slot the binding may
@@ -665,6 +681,9 @@ impl ModuleBuilder<'_> {
                             _ => return Err(declined(disqualifier)),
                         };
                     }
+                    if !element && self.checker_slot_is_iterator(facts, ty, start, end) {
+                        continue;
+                    }
                     match self.checker_linked_slot_type(facts, ty, start, end) {
                         Some(LinkedSlot::Record(target)) => targets.push((target, disqualifier)),
                         Some(LinkedSlot::View) | None => return Err(declined(disqualifier)),
@@ -699,6 +718,9 @@ impl ModuleBuilder<'_> {
                         .filter(|signatures| !signatures.is_empty())
                         .ok_or_else(|| declined(Disqualifier::Escape))?;
                     for signature in signatures {
+                        if self.checker_slot_is_iterator(facts, signature.return_type, start, end) {
+                            continue;
+                        }
                         match self.checker_linked_slot_type(
                             facts,
                             signature.return_type,
@@ -717,6 +739,40 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(targets)
+    }
+
+    /// Whether a slot of checker type `id` is a synchronous iterator
+    /// (`Iterator<T>`, `IterableIterator<T>`, lowered to the generator
+    /// carrier): a record crosses it through the protocol adapter, which
+    /// drives the record's own `next`/`return` and keeps the record as the
+    /// carrier's identity (`stmt::iterator_protocol`), so the slot shares the
+    /// object. A record the adapter cannot drive is refused there.
+    fn checker_slot_is_iterator(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        start: u32,
+        end: u32,
+    ) -> bool {
+        if !matches!(
+            facts.types.get(id).map(|ty| &ty.kind),
+            Some(TsTypeKind::Named { call_signatures, .. }) if call_signatures.is_empty()
+        ) {
+            return false;
+        }
+        // The lib leaves `TReturn`/`TNext` at `any`, which the spelling
+        // carries; the slot is judged on its yield type, as the annotation
+        // path lowers it.
+        let records_before = self.ctx.krate.erasures.len();
+        let lowered = self.respell_and_lower_spelling(facts, id, start, end, false);
+        self.ctx.krate.erasures.truncate(records_before);
+        lowered.is_some_and(|ty| {
+            matches!(
+                self.ctx.krate.types.get(ty).cloned(),
+                Some(Type::Generator { is_async: false, yield_ty, .. })
+                    if !self.type_mentions_unknown(yield_ty)
+            )
+        })
     }
 
     /// How a value crosses into a slot of checker type `id`, judged on the
@@ -1150,6 +1206,19 @@ impl ModuleBuilder<'_> {
     /// type lowered as its own record struct, not a dictionary
     /// (`uniform_literal_lowering`). `None` when it still lowers to something
     /// else than a record.
+    /// Whether the checker types the expression at `start..end` as a
+    /// primitive: a string, number, boolean or bigint, a literal of one, or a
+    /// union of those. `false` without checker facts.
+    fn checker_types_primitive(&self, start: u32, end: u32) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(id) = facts.type_id_at(&self.path, start, end) else {
+            return false;
+        };
+        checker_type_is_primitive(facts, id, 0)
+    }
+
     fn checker_own_record_type(&mut self, start: u32, end: u32) -> Option<TypeId> {
         let previous = std::mem::replace(
             &mut self.uniform_literal_lowering,
@@ -1463,6 +1532,19 @@ impl Respeller<'_, '_> {
         // and a bare reference then falls back to a nominal class). The alias
         // is spelled only when the structure cannot be, such as an alias-backed
         // object shape.
+        // The lib's `IteratorResult<T, R>` is an alias of a union
+        // (`IteratorYieldResult<T> | IteratorReturnResult<R>`) whose own
+        // spelling Smelt lowers to the step type; its expanded union does not
+        // lower (`ty/annotations/type_references.rs`).
+        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
+            alias.symbol.name == "IteratorResult" && self.builder.type_name_visible(&alias.symbol)
+        }) {
+            let arguments =
+                lib_iterator_arguments(&alias.symbol, &alias.type_arguments, self.facts);
+            if let Some(text) = self.named(&alias.symbol.name, arguments, next) {
+                return Some(text);
+            }
+        }
         keyword(&ty.kind)
             .map(str::to_owned)
             .or_else(|| self.structure(&ty.kind, next))
@@ -1527,7 +1609,8 @@ impl Respeller<'_, '_> {
                     return Some("number".to_owned());
                 }
                 if self.builder.type_name_visible(symbol) {
-                    self.named(&symbol.name, type_arguments, depth)
+                    let arguments = lib_iterator_arguments(symbol, type_arguments, self.facts);
+                    self.named(&symbol.name, arguments, depth)
                 } else {
                     None
                 }
@@ -1983,6 +2066,45 @@ fn is_node_timer_handle(symbol: &TsSymbolRef) -> bool {
             .is_some_and(|declaration| declaration.file.contains("/node_modules/@types/node/"))
 }
 
+/// The type arguments a re-spelling of the lib iterator type `symbol` states:
+/// `type_arguments` without the trailing `any`s.
+///
+/// The lib declares `TReturn` and `TNext` of `Iterator`, `IterableIterator`,
+/// `IteratorObject` and `IteratorResult` with the default `any`, so the
+/// checker's `IteratorResult<number, any>` is the source's
+/// `IteratorResult<number>`. Spelled with its `any`, the annotation would
+/// erase where the source's spelling reads the open default as `undefined`
+/// (`ty/annotations/type_references.rs`, `docs/design/iterator-protocol.md`).
+fn lib_iterator_arguments<'a>(
+    symbol: &TsSymbolRef,
+    type_arguments: &'a [TsTypeId],
+    facts: &TsTypeFacts,
+) -> &'a [TsTypeId] {
+    let lib_iterator = matches!(
+        symbol.name.as_str(),
+        "Iterator" | "IterableIterator" | "IteratorObject" | "IteratorResult"
+    ) && symbol
+        .declaration
+        .as_ref()
+        .is_some_and(|declaration| is_lib_file(&declaration.file));
+    if !lib_iterator {
+        return type_arguments;
+    }
+    let mut kept = type_arguments.len();
+    while kept > 1
+        && matches!(
+            type_arguments
+                .get(kept - 1)
+                .and_then(|id| facts.types.get(*id))
+                .map(|ty| &ty.kind),
+            Some(TsTypeKind::Any)
+        )
+    {
+        kept -= 1;
+    }
+    type_arguments.get(..kept).unwrap_or(type_arguments)
+}
+
 /// Whether `file` is one of the TypeScript lib declaration files.
 fn is_lib_file(file: &str) -> bool {
     file.rsplit('/')
@@ -2087,4 +2209,25 @@ fn number_literal(value: f64) -> Option<String> {
             value.to_string()
         }
     })
+}
+
+/// Whether the checker type `id` is a primitive: a string, number, boolean or
+/// bigint, a literal of one, or a union of those (`depth` bounds the walk).
+fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(
+            TsTypeKind::String
+            | TsTypeKind::Number
+            | TsTypeKind::Boolean
+            | TsTypeKind::BigInt
+            | TsTypeKind::StringLiteral(_)
+            | TsTypeKind::NumberLiteral(_)
+            | TsTypeKind::BooleanLiteral(_)
+            | TsTypeKind::BigIntLiteral(_),
+        ) => true,
+        Some(TsTypeKind::Union { members, .. }) if depth < 4 => members
+            .iter()
+            .all(|member| checker_type_is_primitive(facts, *member, depth + 1)),
+        _ => false,
+    }
 }

@@ -116,9 +116,10 @@ fn nullary_return(facts: &TsTypeFacts, id: TsTypeId) -> Option<TsTypeId> {
 }
 
 /// The step type of `id` read as an iterator: an object whose `next` is a
-/// nullary function, with no other members than `return`, `throw` and
-/// `[Symbol.iterator]` (each a function). State members are not part of the
-/// shape: the object literal lowering decides those.
+/// nullary function, with no other function members than `return`, `throw`
+/// and `[Symbol.iterator]`. State members (properties that are not functions)
+/// are not part of the shape: the object literal lowering decides those
+/// (`stmt::stateful_iterator`).
 fn iterator_step(facts: &TsTypeFacts, id: TsTypeId) -> Option<TsTypeId> {
     let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind) else {
         return None;
@@ -133,6 +134,10 @@ fn iterator_step(facts: &TsTypeFacts, id: TsTypeId) -> Option<TsTypeId> {
                     Some(TsTypeKind::Object(member)) if !member.call_signatures.is_empty()
                 ) => {}
             name if name.starts_with("__@iterator") => {}
+            _ if !matches!(
+                facts.types.get(property.ty).map(|ty| &ty.kind),
+                Some(TsTypeKind::Object(member)) if !member.call_signatures.is_empty()
+            ) => {}
             _ => return None,
         }
     }

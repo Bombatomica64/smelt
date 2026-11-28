@@ -56,9 +56,10 @@
 //!    such literal. A method or `function` value that reads its own `this`
 //!    (or `super`) disqualifies. No spread, computed key, accessor,
 //!    integer-like key (those enumerate first, in numeric order) or
-//!    `__proto__`, and no value produced elsewhere (an identifier, a call):
-//!    such a value has its own representation and identity, which a typed
-//!    field would convert.
+//!    `__proto__`. A value produced elsewhere (an identifier, a property
+//!    read, a call) is admitted only when the checker types it as a primitive
+//!    (`checker_literal_binding_type`): any other has its own representation
+//!    and identity, which a typed field would convert.
 //! 2. **Every use keeps the value typed or passes it on**
 //!    ([`Analysis::classify`]). A *flow* is a reference to `x`, a read of a
 //!    record- or array-valued part of a flow (`x.inner`, `xs[i]`), or a
@@ -264,6 +265,9 @@ pub(in crate::lowering) struct LiteralRecordUses {
     /// The record slots of the bindings that keep their dictionary for a
     /// key-set use ([`Self::kept_map_slots`]).
     kept_map_slots: HashMap<u32, Vec<(SlotUse, (u32, u32))>>,
+    /// The computed values each struct binding must find typed as
+    /// primitives ([`Self::primitive_values`]).
+    primitive_values: HashMap<u32, Vec<(u32, u32)>>,
 }
 
 impl LiteralRecordUses {
@@ -278,10 +282,12 @@ impl LiteralRecordUses {
             scoping: semantic.scoping(),
             arguments: RefCell::new(Vec::new()),
             values: RefCell::new(Vec::new()),
+            values_to_check: RefCell::new(Vec::new()),
             ignored: ignored_disqualifiers(),
         };
         let mut decisions = HashMap::new();
         let mut kept_map_slots = HashMap::new();
+        let mut primitive_values = HashMap::new();
         for node in analysis.nodes.iter() {
             let AstKind::VariableDeclarator(declarator) = node.kind() else {
                 continue;
@@ -296,9 +302,14 @@ impl LiteralRecordUses {
             }
             analysis.arguments.borrow_mut().clear();
             analysis.values.borrow_mut().clear();
+            analysis.values_to_check.borrow_mut().clear();
             let decision = match analysis.decide(node.id(), binding.symbol_id.get(), init) {
                 Ok(()) => {
                     analysis.values.borrow_mut().clear();
+                    let checked = analysis.values_to_check.take();
+                    if !checked.is_empty() {
+                        primitive_values.insert(binding.span.start, checked);
+                    }
                     LiteralDecision::Struct(analysis.arguments.take())
                 }
                 Err(disqualifier) => {
@@ -320,7 +331,17 @@ impl LiteralRecordUses {
         Self {
             decisions,
             kept_map_slots,
+            primitive_values,
         }
+    }
+
+    /// The spans of the computed values (`n: from`, `cur: this.lo`) the
+    /// binding starting at `binding_start` holds as parts: it takes the
+    /// struct only when the checker types every one as a primitive.
+    pub(in crate::lowering) fn primitive_values(&self, binding_start: u32) -> &[(u32, u32)] {
+        self.primitive_values
+            .get(&binding_start)
+            .map_or(&[], Vec::as_slice)
     }
 
     /// The declared slots, each with the span of the value that lands in it,
@@ -420,7 +441,10 @@ impl Shape {
 
 /// The shape of `expression` when it is plain data spelled in place (rule 1 of
 /// the module docs), else [`Disqualifier::Shape`].
-fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
+fn literal_shape(
+    expression: &Expression<'_>,
+    values: &mut Vec<Span>,
+) -> Result<Shape, Disqualifier> {
     match expression {
         Expression::ObjectExpression(object) => {
             let mut properties: Vec<(String, Shape)> = Vec::new();
@@ -444,7 +468,7 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
                 {
                     return Err(Disqualifier::Shape);
                 }
-                properties.push((name.to_owned(), literal_shape(&property.value)?));
+                properties.push((name.to_owned(), literal_shape(&property.value, values)?));
             }
             Ok(Shape::Record(properties))
         }
@@ -456,7 +480,7 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
                     | ArrayExpressionElement::Elision(_) => return Err(Disqualifier::Shape),
                     other => other.as_expression().ok_or(Disqualifier::Shape)?,
                 };
-                let shape = literal_shape(element)?;
+                let shape = literal_shape(element, values)?;
                 match &shared {
                     None => shared = Some(shape),
                     // Elements of different part structure have no one shape
@@ -469,7 +493,7 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
             // if every element were a primitive, which no read contradicts.
             Ok(Shape::Array(Box::new(shared.unwrap_or(Shape::Primitive))))
         }
-        Expression::ParenthesizedExpression(inner) => literal_shape(&inner.expression),
+        Expression::ParenthesizedExpression(inner) => literal_shape(&inner.expression, values),
         // A method or `function` value reading its own `this` is bound to
         // the record it is built in (`expr::bound_methods`); each such `this`
         // is a flow of that record, classified with the binding's
@@ -499,12 +523,24 @@ fn literal_shape(expression: &Expression<'_>) -> Result<Shape, Disqualifier> {
                     | UnaryOperator::BitwiseNot
             ) =>
         {
-            match literal_shape(&unary.argument)? {
+            // The operator answers a primitive whatever its operand is.
+            match literal_shape(&unary.argument, &mut Vec::new())? {
                 Shape::Primitive => Ok(Shape::Primitive),
                 Shape::Record(_) | Shape::Array(_) | Shape::Function => Err(Disqualifier::Shape),
             }
         }
-        _ => Err(Disqualifier::Shape),
+        // A literal-like value with an identity of its own: a class, a
+        // regular expression.
+        Expression::ClassExpression(_) | Expression::RegExpLiteral(_) => Err(Disqualifier::Shape),
+        // A value computed elsewhere (`n: from`, `cur: this.lo`, a call):
+        // a primitive part when the checker types it as a primitive, which
+        // `checker_literal_binding_type` asks of every span collected here;
+        // anything else has a representation and identity of its own, which
+        // a typed field would convert.
+        other => {
+            values.push(other.span());
+            Ok(Shape::Primitive)
+        }
     }
 }
 
@@ -573,6 +609,9 @@ struct Analysis<'model, 'ast> {
     /// The span of the value at each of `arguments`, in the same order: the
     /// flow as it is spelled where it lands in the slot.
     values: RefCell<Vec<(u32, u32)>>,
+    /// The computed values of the binding being decided that must be
+    /// primitives (`literal_shape`).
+    values_to_check: RefCell<Vec<(u32, u32)>>,
     /// Disqualifiers switched off for a measurement
     /// ([`ignored_disqualifiers`]); empty in every ordinary build.
     ignored: Vec<Disqualifier>,
@@ -587,7 +626,11 @@ impl<'ast> Analysis<'_, 'ast> {
         symbol: Option<SymbolId>,
         init: &Expression<'ast>,
     ) -> Result<(), Disqualifier> {
-        let shape = literal_shape(init)?;
+        let mut values = Vec::new();
+        let shape = literal_shape(init, &mut values)?;
+        self.values_to_check
+            .borrow_mut()
+            .extend(values.iter().map(|span| (span.start, span.end)));
         // No symbol means the semantic model did not bind the name: nothing
         // about its uses is known.
         let symbol = symbol.ok_or(Disqualifier::Other)?;
@@ -1249,7 +1292,7 @@ mod tests {
         assert_map("const x = { a: 1, ...rest };", Disqualifier::Shape);
         assert_map("const x = { [k]: 1, s: 'v' };", Disqualifier::Shape);
         assert_map("const x = { 1: 'a', s: 2 };", Disqualifier::Shape);
-        assert_map("const x = { a: 1, o: other };", Disqualifier::Shape);
+        assert_map("const x = { a: 1, c: class {} };", Disqualifier::Shape);
         assert_map(
             "const x = { a: 1, get g() { return 1; } };",
             Disqualifier::Shape,
@@ -1279,6 +1322,26 @@ mod tests {
             "const x = { a: 1, m() { return 1; } }; x.m = g;",
             Disqualifier::PartWrite,
         );
+    }
+
+    /// A part computed elsewhere (`n: from`, `cur: this.lo`, a call) keeps
+    /// the struct here and is left to the checker, which must type it as a
+    /// primitive (`checker_literal_binding_type`); its span is recorded for
+    /// that. A unary operator answers a primitive whatever its operand.
+    #[test]
+    fn computed_parts_are_left_to_the_checker() {
+        let source = "const x = { n: from, label: f(), neg: -y, k: 1 };";
+        assert_struct(source);
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+        let uses = LiteralRecordUses::collect(&parsed.program);
+        let start = u32::try_from(source.find(" x").unwrap_or(0) + 1).unwrap_or(0);
+        let checked: Vec<&str> = uses
+            .primitive_values(start)
+            .iter()
+            .map(|&(from, to)| &source[from as usize..to as usize])
+            .collect();
+        assert_eq!(checked, ["from", "f()"]);
     }
 
     /// A method's own `this` is a flow of the record it is bound to (the

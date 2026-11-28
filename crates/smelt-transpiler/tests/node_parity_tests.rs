@@ -2887,4 +2887,12 @@ fn object_literal_bound_methods() -> TestResult {
 #[test]
 fn erased_subscript_keys() -> TestResult {
     verify_node_parity("erased_subscript_keys")
+/// Iterator object literals with state members and `next`/`return` reading
+/// `this` are records with bound methods, driven by the protocol adapter:
+/// an unannotated `[Symbol.iterator]()`, a binding returned at an
+/// `Iterator<T>` slot, `for...of` with an early `break` (which calls
+/// `return()`), spread and destructuring (`docs/design/iterator-protocol.md`).
+#[test]
+fn iterator_literal_state() -> TestResult {
+    verify_node_parity("iterator_literal_state")
 }
