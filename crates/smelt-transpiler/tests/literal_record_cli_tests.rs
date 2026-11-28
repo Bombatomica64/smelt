@@ -131,6 +131,9 @@ struct Lowering {
     /// `(binding, type)`: bindings declared from an object literal that must
     /// take the named record type of the slots they land in.
     typed: &'static [(&'static str, &'static str)],
+    /// Every method is bound to its record (`expr::bound_methods`): no
+    /// method reads the erased `this` its call installs (`smelt_take_this`).
+    receivers_typed: bool,
 }
 
 /// Every `.rs` file under `dir`, concatenated.
@@ -213,6 +216,13 @@ fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> 
         )?;
     }
 
+    if lowering.receivers_typed {
+        ensure(
+            !rust.contains("smelt_take_this"),
+            format!("{name}: a bound method must read its record, not the erased `this`"),
+        )?;
+    }
+
     let actual = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
     ensure_eq(&actual, &expected, format!("unexpected stdout for {name}"))?;
     let node_expected = match node {
@@ -247,6 +257,7 @@ fn literal_with_observed_identity_keeps_its_identity() -> TestResult {
             maps: &["third"],
             structs: &["origin", "tracked", "first", "second", "present"],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -261,6 +272,7 @@ fn literal_with_observed_keys_stays_a_map() -> TestResult {
             maps: &["counters", "scores", "settings", "listed", "mixed"],
             structs: &[],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -278,6 +290,7 @@ fn literal_passed_or_stored_stays_a_map() -> TestResult {
             maps: &["first", "made", "outer"],
             structs: &["counter", "unordered", "replacement"],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -293,6 +306,7 @@ fn literal_stored_at_another_record_type_stays_a_map() -> TestResult {
             maps: &["kept", "made", "outer"],
             structs: &[],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -312,6 +326,7 @@ fn literal_passed_to_another_record_type_shares_or_stays_a_map() -> TestResult {
             maps: &["widened"],
             structs: &["first", "viewed"],
             typed: &[("moved", "Point"), ("annotated", "Roomy")],
+            receivers_typed: false,
         },
     )
 }
@@ -346,13 +361,15 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
                 ("view", "Outer"),
                 ("counts", "SmeltRecord<JsString, f64>"),
             ],
+            receivers_typed: false,
         },
     )
 }
 
 /// A literal holding functions spelled in place is a struct (`calc`, `ops`'
 /// elements, `square`, and `counter`, whose method reads its own `this` and is
-/// bound to it), with no erased value in it.
+/// bound to it), with no erased value in it. `scaled`, the result of a typed
+/// method passed through a generic-rest overload, is a number.
 #[test]
 fn literal_with_methods_takes_the_struct() -> TestResult {
     verify_fixture(
@@ -360,7 +377,8 @@ fn literal_with_methods_takes_the_struct() -> TestResult {
         &Lowering {
             maps: &[],
             structs: &["calc", "counter"],
-            typed: &[("square", "Shape")],
+            typed: &[("square", "Shape"), ("scaled", "f64")],
+            receivers_typed: true,
         },
     )
 }
@@ -376,6 +394,7 @@ fn bound_methods_keep_their_object() -> TestResult {
             maps: &[],
             structs: &["counter"],
             typed: &[("account", "Account")],
+            receivers_typed: true,
         },
         NodeOutput::Diverges,
     )

@@ -59,3 +59,13 @@ const counter = {
 };
 counter.inc();
 console.log(counter.inc(), counter.n);
+
+// A typed method handed to a generic-rest overload (`(...args: A) => R`)
+// selects that overload, as an erased value does: the result is typed.
+function relay<A extends any[], R>(f: (...args: A) => R): (...args: A) => R;
+function relay(f: (...args: any[]) => any): (...args: any[]) => any {
+  return (...args: any[]) => f(...args);
+}
+const relayed = relay(calc.scale);
+const scaled = relayed(21);
+console.log(scaled + 1);

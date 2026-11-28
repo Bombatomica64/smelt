@@ -211,11 +211,13 @@ impl ModuleBuilder<'_> {
         let mut entries = self.record_literal_accessor_entries(ty, entries, body);
         let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
             && type_hint == Some(ty);
-        if !bound_to_record {
+        let bound_methods = if bound_to_record {
+            bound_methods
+        } else {
             // Built as something other than the hinted record: each method
             // takes the value it would have had, with the receiver its call
             // supplies.
-            for method in bound_methods.drain(..) {
+            for method in bound_methods {
                 let value = self.function_expression_value(
                     method.function,
                     Some(method.field_ty),
@@ -229,7 +231,8 @@ impl ModuleBuilder<'_> {
                     entry.1 = value;
                 }
             }
-        }
+            Vec::new()
+        };
         let record = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
             ty,
