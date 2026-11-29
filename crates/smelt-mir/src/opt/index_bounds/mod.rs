@@ -195,11 +195,9 @@ impl CertifiedBounds {
         }
         let mut oracle = Oracle::new(self.solver, &axioms);
         #[cfg(test)]
-        {
-            oracle.corrupt = self.corrupt;
-        }
+        oracle.set_corrupt(self.corrupt);
         let outcome = Flow::new(blocks, &vars, &mut oracle).run(body.entry);
-        merge_stats(&mut report.queries, &oracle.stats);
+        merge_stats(&mut report.queries, oracle.stats());
         report.sites = report.sites.saturating_add(outcome.sites);
         report.bodies_given_up = report.bodies_given_up.saturating_add(usize::from(outcome.gave_up));
         flow::mark(blocks, &outcome.proven);
