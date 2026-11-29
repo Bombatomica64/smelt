@@ -294,8 +294,11 @@ impl ModuleBuilder<'_> {
         let evaluated = if empty_display {
             None
         } else {
-            let raw = self.expression(value, body)?;
-            let items = self.iterable_as_list(raw, body);
+            // The right side is drained into a list before the target is
+            // touched (`drained_iterable`; a generator object is collected).
+            let drained = self.drained_iterable(value, body)?;
+            let collected = self.generator_as_list(drained, body).unwrap_or(drained);
+            let items = self.iterable_as_list(collected, body);
             let items_ty = Self::expr_ty(body, items);
             let items_local = body.push_local(self.synthetic_local("__smelt_slice_items", items_ty, false, span));
             let items_pat = body.push_pattern(HirPattern::Binding(items_local));

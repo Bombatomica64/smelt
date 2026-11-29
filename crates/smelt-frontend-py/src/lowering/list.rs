@@ -663,7 +663,7 @@ impl ModuleBuilder<'_> {
     fn comprehension_level<'g>(
         &mut self,
         generator: &'g ruff_python_ast::Comprehension,
-        iter: Option<smelt_hir::ExprId>,
+        lowered_iter: Option<smelt_hir::ExprId>,
         span: Span,
         body: &mut Body,
     ) -> Result<ComprehensionLevel<'g>, SmeltError> {
@@ -678,12 +678,11 @@ impl ModuleBuilder<'_> {
                 "comprehension targets must be a name or a tuple of names",
             ));
         }
-        let iter = match iter {
-            Some(iter) => iter,
-            None => {
-                let raw_iter = self.expression(&generator.iter, body)?;
-                self.for_iterable(raw_iter, body)
-            }
+        let iter = if let Some(iter) = lowered_iter {
+            iter
+        } else {
+            let raw_iter = self.expression(&generator.iter, body)?;
+            self.for_iterable(raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
         let Some(item_ty) = self.iter_item_type(iter_ty) else {
@@ -777,7 +776,7 @@ impl ModuleBuilder<'_> {
         let Some((acc_local, acc_ty)) = acc else {
             return Err(SmeltError::unsupported(span, "internal error: a comprehension without an accumulator"));
         };
-        let acc = body.push_expr(HirExpr {
+        let acc_read = body.push_expr(HirExpr {
             kind: ExprKind::Local(acc_local),
             ty: acc_ty,
             span,
@@ -785,7 +784,7 @@ impl ModuleBuilder<'_> {
         match append {
             ComprehensionAppend::List { item } => {
                 let push = body.push_expr(HirExpr {
-                    kind: ExprKind::ListPush { list: acc, item: *item },
+                    kind: ExprKind::ListPush { list: acc_read, item: *item },
                     ty: none_ty,
                     span,
                 });
@@ -793,7 +792,7 @@ impl ModuleBuilder<'_> {
             }
             ComprehensionAppend::Set { item } => {
                 let add = body.push_expr(HirExpr {
-                    kind: ExprKind::SetAdd { set: acc, item: *item },
+                    kind: ExprKind::SetAdd { set: acc_read, item: *item },
                     ty: none_ty,
                     span,
                 });
@@ -802,7 +801,7 @@ impl ModuleBuilder<'_> {
             ComprehensionAppend::Dict { key, value } => {
                 let value_ty = Self::expr_ty(body, *value);
                 let target = body.push_expr(HirExpr {
-                    kind: ExprKind::Index { receiver: acc, index: *key },
+                    kind: ExprKind::Index { receiver: acc_read, index: *key },
                     ty: value_ty,
                     span,
                 });

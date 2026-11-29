@@ -754,7 +754,7 @@ impl LoweringCtx<'_> {
         // hand-written Rust loop's index, never a float. A TypeScript body
         // keeps its `number` counter, which `opt::IntegerRange` retypes to
         // `usize` where it proves the JavaScript semantics unchanged.
-        let (counter_ty, zero, one) =
+        let (counter_ty, zero, step) =
             if self.source_language(iter_span) == smelt_hir::Language::Python {
                 (self.loop_usize_ty, Constant::Int(0), Constant::Int(1))
             } else {
@@ -835,7 +835,7 @@ impl LoweringCtx<'_> {
             update_block,
         )?;
         self.switch_to(update_block);
-        let one = Operand::Const(one);
+        let one = Operand::Const(step);
         self.block_mut()?.statements.push(Statement::AssignPlace {
             place: Place::Local(idx),
             value: Rvalue::Binary {

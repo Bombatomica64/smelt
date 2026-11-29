@@ -366,6 +366,7 @@ impl ModuleBuilder<'_> {
     /// iterables' items, as in a comprehension. A sink that drains its
     /// argument at once lowers a generator expression argument through
     /// `drained_iterable` instead, which is observably identical.
+    #[expect(clippy::iter_over_hash_type, reason = "each callback's defaults are cleared on their own, so order cannot show")]
     pub(crate) fn generator_expression(
         &mut self,
         comp: &ruff_python_ast::ExprGenerator,

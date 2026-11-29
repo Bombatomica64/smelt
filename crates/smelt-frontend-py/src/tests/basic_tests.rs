@@ -709,7 +709,7 @@ def scaled(xs: list[int], k: int) -> Iterator[int]:
     ensure_signature(
         &ctx,
         "scaled",
-        "scaled(xs: List<PyInt>, k: PyInt) -> Generator<PyInt, None, None>",
+        "scaled(xs: List<PyInt>, k: PyInt) -> GeneratorType<PyInt, None, None>",
     )?;
     let closure = ctx
         .krate
@@ -728,7 +728,7 @@ def scaled(xs: list[int], k: int) -> Iterator[int]:
     let generator_body = ctx
         .krate
         .bodies
-        .get(usize::try_from(closure.body.0)?)
+        .get(usize::try_from(closure.body.0).map_err(|error| error.to_string())?)
         .ok_or("closure body")?;
     ensure(
         generator_body.is_generator(),
