@@ -9,8 +9,31 @@ use crate::games::onep::mean_payoff_values;
 use crate::games::{Arena, GameCertificate, GameError, GameSolution, Objective, Owner, Strategy};
 use crate::lp::LpBackend;
 
-/// Largest `k` tried for `λ = 1 - 2^{-k}` before giving up on the Blackwell threshold.
+/// Largest `k` tried for `λ = 1 - 2^{-k}` on arenas with random vertices, where no
+/// Blackwell threshold is known to this crate (see [`discount_exponent_cap`]).
 pub const MAX_DISCOUNT_EXPONENT: u32 = 256;
+
+/// Largest `k` tried for `λ = 1 - 2^{-k}` on this arena.
+///
+/// Deterministic arenas: Zwick–Paterson (1996, Thm 2.5) show that for integer weights
+/// in `[-W, W]` and `n` vertices, positional strategies optimal at any
+/// `λ >= 1 - 1/(4 n^3 W)` are mean-payoff optimal. Rational weights scale by the common
+/// denominator without changing the optimal strategies; `W` is over-estimated by
+/// `2^(Σ bits)` over all edge weights (numerators and denominators), so the bound only
+/// ever errs towards trying more discounts. The loop still stops at the first pair
+/// the LP evaluation certifies; the cap just bounds it.
+///
+/// Arenas with random vertices keep [`MAX_DISCOUNT_EXPONENT`]: no threshold is
+/// claimed there and exhausting it returns [`GameError::Unsupported`].
+fn discount_exponent_cap(arena: &Arena) -> u32 {
+    if !arena.is_deterministic() {
+        return MAX_DISCOUNT_EXPONENT;
+    }
+    let weight_bits: u64 = (0..arena.len()).flat_map(|v| arena.edges(v)).map(|e| e.weight.bits()).sum();
+    // 4 n^3 W < 2^(2 + 3 bits(n) + weight_bits), plus a margin.
+    let n_bits = u64::from(arena.len().bit_width());
+    u32::try_from(2 + 3 * n_bits + weight_bits + 4).unwrap_or(u32::MAX)
+}
 
 /// Solves any supported objective.
 ///
@@ -115,10 +138,12 @@ pub fn solve_discounted(arena: &Arena, lambda: &Rat) -> Result<GameSolution, Gam
 /// Gimbert–Zielonka), so the loop ends.
 ///
 /// # Errors
-/// [`GameError::Unsupported`] if `k` passes [`MAX_DISCOUNT_EXPONENT`]; LP errors.
+/// [`GameError::Unsupported`] if `k` passes [`discount_exponent_cap`] (only reachable
+/// with random vertices, or if the bound above were wrong); LP errors.
 pub fn solve_mean_payoff(arena: &Arena, backend: &dyn LpBackend) -> Result<GameSolution, GameError> {
     let mut pair = (initial_strategy(arena, Owner::Max), initial_strategy(arena, Owner::Min));
-    for k in 1..=MAX_DISCOUNT_EXPONENT {
+    let cap = discount_exponent_cap(arena);
+    for k in 1..=cap {
         let lambda = Rat::one() - Rat::pow2(-i64::from(k));
         let (sigma, tau, _) = strategy_iteration(arena, &lambda, pair)?;
         let (lower, lower_bias) = mean_payoff_values(arena, &sigma, Owner::Min, backend)?;
@@ -134,7 +159,7 @@ pub fn solve_mean_payoff(arena: &Arena, backend: &dyn LpBackend) -> Result<GameS
         pair = (sigma, tau);
     }
     Err(GameError::Unsupported(format!(
-        "no certified pair up to discount 1 - 2^-{MAX_DISCOUNT_EXPONENT}"
+        "no certified pair up to discount 1 - 2^-{cap}"
     )))
 }
 

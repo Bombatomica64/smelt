@@ -30,21 +30,82 @@ struct Plain {
     edges: Vec<Vec<(usize, Rat, Rat)>>,
 }
 
-/// Builds the arena, applying the absorbing-target encoding for reachability.
-fn plain(inst: &GameInstance) -> Result<Plain, String> {
-    let n = inst.vertices.len();
-    let mut owner = vec![String::new(); n];
-    let mut priority = vec![0; n];
-    for vertex in &inst.vertices {
-        let slot = owner.get_mut(vertex.id).ok_or("vertex id out of range")?;
-        slot.clone_from(&vertex.owner);
-        priority[vertex.id] = vertex.priority.unwrap_or(0);
+/// The certificate kind the instance's objective is certified by.
+///
+/// Reachability, stochastic reachability and safety are mean-payoff games on the
+/// absorbing-target arena, so they use `gain_bias`.
+fn expected_kind(objective: &str) -> Option<&'static str> {
+    match objective {
+        "discounted" => Some("bellman"),
+        "meanpayoff" | "reachability" | "stochastic_reach" | "safety" => Some("gain_bias"),
+        "parity" => Some("parity_regions"),
+        _ => None,
     }
-    let mut edges: Vec<Vec<(usize, Rat, Rat)>> = vec![Vec::new(); n];
+}
+
+/// Validates the arena of an instance: ids `0..n` each defined once, known owners,
+/// every vertex with an outgoing edge, edges between existing vertices, positive
+/// probabilities summing to exactly 1 at random vertices, and a target set in range
+/// when the objective needs one.
+fn validate(inst: &GameInstance) -> Result<(), String> {
+    let n = inst.vertices.len();
+    let mut seen = vec![false; n];
+    for vertex in &inst.vertices {
+        let slot = seen.get_mut(vertex.id).ok_or("vertex id out of range")?;
+        if std::mem::replace(slot, true) {
+            return Err(format!("duplicate vertex id {}", vertex.id));
+        }
+        if !matches!(vertex.owner.as_str(), "max" | "min" | "random") {
+            return Err(format!("unknown owner {:?} at vertex {}", vertex.owner, vertex.id));
+        }
+    }
+    let mut outgoing: Vec<Vec<&crate::json::EdgeJson>> = vec![Vec::new(); n];
     for e in &inst.edges {
         if e.from >= n || e.to >= n {
             return Err("edge out of range".to_owned());
         }
+        outgoing[e.from].push(e);
+    }
+    for vertex in &inst.vertices {
+        let edges = &outgoing[vertex.id];
+        if edges.is_empty() {
+            return Err(format!("vertex {} has no outgoing edge", vertex.id));
+        }
+        if vertex.owner == "random" {
+            let mut total = Rat::zero();
+            for e in edges {
+                let p = e.prob.clone().unwrap_or_else(Rat::one);
+                if !p.is_positive() {
+                    return Err(format!("random vertex {} has a non-positive probability", vertex.id));
+                }
+                total = total + p;
+            }
+            if total != Rat::one() {
+                return Err(format!("probabilities at random vertex {} sum to {total}, not 1", vertex.id));
+            }
+        }
+    }
+    if matches!(inst.objective.as_str(), "reachability" | "stochastic_reach" | "safety") {
+        let target = inst.target.as_ref().ok_or("objective needs a target set")?;
+        if target.iter().any(|&t| t >= n) {
+            return Err("target vertex out of range".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// Builds the arena, applying the absorbing-target encoding for reachability.
+fn plain(inst: &GameInstance) -> Result<Plain, String> {
+    validate(inst)?;
+    let n = inst.vertices.len();
+    let mut owner = vec![String::new(); n];
+    let mut priority = vec![0; n];
+    for vertex in &inst.vertices {
+        owner[vertex.id].clone_from(&vertex.owner);
+        priority[vertex.id] = vertex.priority.unwrap_or(0);
+    }
+    let mut edges: Vec<Vec<(usize, Rat, Rat)>> = vec![Vec::new(); n];
+    for e in &inst.edges {
         let weight = e.weight.clone().unwrap_or_else(Rat::zero);
         edges[e.from].push((e.to, weight, e.prob.clone().unwrap_or_else(Rat::one)));
     }
@@ -122,16 +183,24 @@ fn strategies(arena: &Plain, out: &GameResult) -> Result<(Vec<Option<usize>>, Ve
 /// The list of violations (empty lists are never returned as errors).
 pub fn check_game(inst: &GameInstance, out: &GameResult) -> Result<(), Vec<String>> {
     let arena = plain(inst).map_err(|e| vec![e])?;
+    let Some(kind) = expected_kind(&inst.objective) else {
+        return Err(vec![format!("unknown objective {}", inst.objective)]);
+    };
+    if out.certificate.kind != kind {
+        return Err(vec![format!(
+            "certificate kind {} does not fit objective {} (needs {kind})",
+            out.certificate.kind, inst.objective
+        )]);
+    }
     let n = arena.owner.len();
     let values: Vec<Rat> = (0..n)
         .map(|u| out.values.get(&u.to_string()).cloned().ok_or_else(|| vec![format!("no value at {u}")]))
         .collect::<Result<_, _>>()?;
     let (sigma, tau) = strategies(&arena, out).map_err(|e| vec![e])?;
-    let errors = match out.certificate.kind.as_str() {
+    let errors = match kind {
         "bellman" => bellman(inst, &arena, &values, (&sigma, &tau)),
         "gain_bias" => gain_bias(&arena, &values, (&sigma, &tau), out),
-        "parity_regions" => parity_regions(&arena, &values, (&sigma, &tau)),
-        other => vec![format!("unknown certificate kind {other}")],
+        _ => parity_regions(&arena, &values, (&sigma, &tau)),
     };
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
@@ -139,6 +208,9 @@ pub fn check_game(inst: &GameInstance, out: &GameResult) -> Result<(), Vec<Strin
 /// The `bellman` certificate.
 fn bellman(inst: &GameInstance, arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[Option<usize>])) -> Vec<String> {
     let Some(lambda) = &inst.lambda else { return vec!["bellman certificate needs lambda".to_owned()] };
+    if !lambda.is_positive() || *lambda >= Rat::one() {
+        return vec![format!("lambda {lambda} is not in (0, 1)")];
+    }
     let mut errors = Vec::new();
     for u in 0..arena.owner.len() {
         let scores: Vec<(usize, Rat)> =

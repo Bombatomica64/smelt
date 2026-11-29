@@ -122,7 +122,11 @@ pub fn check_unbounded(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], x: &[Rat], d: &[Rat
 /// # Errors
 /// The first row where both the slack and the multiplier vanish.
 pub fn check_strictly_complementary(a: &[Vec<Rat>], b: &[Rat], x: &[Rat], y: &[Rat]) -> Result<(), String> {
-    for (i, ((lhs, rhs), mult)) in times(a, x).iter().zip(b).zip(y).enumerate() {
+    let lhs_all = times(a, x);
+    if a.iter().any(|row| row.len() != x.len()) || lhs_all.len() != b.len() || b.len() != y.len() {
+        return Err("strict complementarity: dimension mismatch between A, x, b and y".to_owned());
+    }
+    for (i, ((lhs, rhs), mult)) in lhs_all.iter().zip(b).zip(y).enumerate() {
         let slack = rhs - lhs;
         if !(slack + mult).is_positive() {
             return Err(format!("row {i}: slack and multiplier both zero"));

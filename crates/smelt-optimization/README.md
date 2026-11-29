@@ -126,8 +126,11 @@ suites; all 87 vectors pass on every backend they run on.
   optimality systems (`N = m + 3`, `N = 3m + 2n + 3`) are out of reach, so for
   `c = 0` it returns `y = 0` and for `c != 0` the optimality system is refused.
 * Mean payoff: the loop over `λ = 1 - 2^{-k}` stops at the first certified pair; the
-  stopping index depends on an uncomputed Blackwell threshold (bounded in practice
-  by `MAX_DISCOUNT_EXPONENT = 256`, after which it returns `Unsupported`).
+  result is always certified by the LP evaluation; only termination depends on a
+  Blackwell threshold. On deterministic arenas the loop is capped by the
+  Zwick–Paterson bound `λ >= 1 - 1/(4 n^3 W)` computed from `n` and the weights' bit
+  lengths (so a 300-bit weight is solved). Arenas with random vertices keep the constant
+  `MAX_DISCOUNT_EXPONENT = 256` and return `Unsupported` past it: no threshold is claimed.
 * Discounted solving uses strategy iteration only; the LP route (`games::onep`) is
   used for mean-payoff certification and is available for discounted MDPs.
 * Parity on stochastic arenas (priority mean payoff, §9.1) is not implemented.

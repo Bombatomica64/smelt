@@ -3,8 +3,8 @@
 //! Nothing here shares code with the crate's solvers or its own tests. Four kinds of evidence:
 //!
 //! 1. **Checker attacks** (`checker_*`): certificates the trusted checkers must refuse, or inputs
-//!    they must survive. A test marked `#[ignore = "audit finding: ..."]` demonstrates a real hole
-//!    in a checker; it asserts the *correct* behaviour, so it fails today and passes once fixed.
+//!    they must survive. Former audit findings (kind/objective mismatch,
+//!    lambda range, arena validation, short vectors) are now ordinary tests asserting the rejection.
 //! 2. **Differential tests** (`diff_*`): `PaperBackend::direct()` vs `ReferenceSimplex` vs the
 //!    independent Python reference solver (answers precomputed into `testdata/audit/*.json` by
 //!    `gen_audit_fixtures.py` / `gen_audit_games.py`), games vs a brute-force enumeration of
@@ -312,7 +312,6 @@ fn checker_lp_ragged_and_mismatched_shapes_never_panic() {
 }
 
 #[test]
-#[ignore = "audit finding: check_strictly_complementary zips A x, b and y: short vectors silently skip rows (public fn, only safe behind check_optimal)"]
 fn checker_lp_strict_complementarity_truncates_instead_of_rejecting_short_vectors() {
     // `check_strictly_complementary` zips A x, b and y: a short y (or x) silently skips rows.
     let a = vec![ints(&[1]), ints(&[-1])];
@@ -352,7 +351,6 @@ fn checker_game_baselines_pass_and_basic_wrong_values_fail() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game dispatches on the solution's certificate.kind, not the instance objective: a discounted game is certified by parity_regions"]
 fn checker_game_certificate_kind_comes_from_the_solution_not_the_objective() {
     // A discounted game whose true values are 2. The "solution" claims a parity_regions certificate with
     // values 1: all priorities default to 0 (even), every cycle is even, so the parity check is satisfied.
@@ -364,7 +362,6 @@ fn checker_game_certificate_kind_comes_from_the_solution_not_the_objective() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game accepts mean-payoff (gain_bias) values as the certificate of a discounted game"]
 fn checker_game_discounted_instance_certified_by_gain_bias_values() {
     let g = game(&json!({"objective": "discounted", "lambda": "1/2",
         "vertices": [{"id": 0, "owner": "max"}, {"id": 1, "owner": "min"}],
@@ -376,7 +373,6 @@ fn checker_game_discounted_instance_certified_by_gain_bias_values() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game accepts a bellman certificate for lambda = 1 (any value satisfies v = w + v); lambda in (0,1) is never validated"]
 fn checker_game_bellman_does_not_validate_lambda_range() {
     // lambda = 1: v = 0 + 1 * v holds for every v, so an arbitrary value is "certified".
     let g = game(&json!({"objective": "discounted", "lambda": "1",
@@ -385,7 +381,6 @@ fn checker_game_bellman_does_not_validate_lambda_range() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game accepts a bellman certificate for lambda < 0 (lambda in (0,1) is never validated)"]
 fn checker_game_bellman_does_not_validate_negative_lambda() {
     let g2 = game(&json!({"objective": "discounted", "lambda": "-1/2",
         "vertices": [{"id": 0, "owner": "max"}], "edges": [{"from": 0, "to": 0, "weight": "3"}]}));
@@ -394,7 +389,6 @@ fn checker_game_bellman_does_not_validate_negative_lambda() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game never checks that random-vertex probabilities are positive and sum to exactly 1"]
 fn checker_game_does_not_validate_random_probabilities() {
     // Random vertex 0 has probabilities 1/2 + 1/4 = 3/4 (invalid arena). Self-loops of weight 2 everywhere:
     // the true value is 2 at both vertices. With sub-stochastic P the certificate "value 1 at vertex 0" satisfies
@@ -427,7 +421,6 @@ fn checker_game_rejects_player_dead_end() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game accepts a random vertex without outgoing edges (arena not validated)"]
 fn checker_game_random_dead_end_is_not_rejected() {
     // A random vertex without outgoing edges has an empty outcome list: every inequality degenerates to
     // `v <= 0`-style constraints and value 0 with zero biases is "certified" on an arena that violates
@@ -438,7 +431,6 @@ fn checker_game_random_dead_end_is_not_rejected() {
 }
 
 #[test]
-#[ignore = "audit finding: check_game accepts duplicate vertex ids / undefined vertices (arena not validated)"]
 fn checker_game_duplicate_vertex_ids_are_not_rejected() {
     // ids [0, 0]: vertex 1 never defined (owner ""), vertex 0 defined twice.
     let dup = game(&json!({"objective": "meanpayoff",
@@ -1299,7 +1291,6 @@ fn diff_games_meanpayoff_moderate_weight_ratio_is_solved() {
 }
 
 #[test]
-#[ignore = "audit finding: a 2-vertex mean-payoff arena with one 300-bit weight returns Unsupported: the discount sequence 1 - 2^-k stops at k = 256 (MAX_DISCOUNT_EXPONENT), below the Blackwell threshold"]
 fn diff_games_meanpayoff_large_weight_ratio_is_not_refused() {
     let inst = blackwell_arena(300);
     let res = solve_game_instance(&inst, &ReferenceSimplex::new()).expect("a valid 2-vertex arena must be solved, not refused");
