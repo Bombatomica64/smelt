@@ -1,0 +1,23 @@
+[package]
+name = "smelt-optimization"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "Exact rational linear programming, certificates, games and tropical feasibility for Smelt's LP-backed static analysis."
+keywords = ["smelt", "linear-programming", "certificates", "games", "rational"]
+categories = ["mathematics", "algorithms"]
+
+[lints]
+workspace = true
+
+[dependencies]
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = { version = "0.4", default-features = false, features = ["num-bigint-std", "std"] }
+num-traits = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
