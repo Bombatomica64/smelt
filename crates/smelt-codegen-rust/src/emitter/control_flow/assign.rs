@@ -32,6 +32,7 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
+                ..
             } => return self.emit_index_write(*base, index, *negative, value, out),
             Place::Local(_) => {}
         }

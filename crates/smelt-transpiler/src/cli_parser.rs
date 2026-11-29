@@ -51,6 +51,10 @@ pub enum Command {
         /// `[check] type-errors = "allow"`; errors print as warnings.
         #[arg(long)]
         allow_type_errors: bool,
+
+        /// `--certified-bounds[=SOLVER]`.
+        #[command(flatten)]
+        bounds: CertifiedBoundsFlag,
     },
     /// Type-check and validate without generating Rust
     ///
@@ -103,6 +107,10 @@ pub enum Command {
     DumpMir {
         /// Input source file path.
         file: String,
+
+        /// `--certified-bounds[=SOLVER]`.
+        #[command(flatten)]
+        bounds: CertifiedBoundsFlag,
     },
 
     /// Print the raw parser AST for a single source file (Python only for now)
@@ -570,5 +578,45 @@ mod tests {
             argv.extend_from_slice(run);
             assert!(Args::try_parse_from(argv).is_ok(), "{run:?}");
         }
+    }
+}
+
+/// `--certified-bounds[=SOLVER]`: prove list reads in bounds (certified).
+#[derive(ClapArgs, Debug, Default)]
+pub struct CertifiedBoundsFlag {
+    /// Prove list element reads in bounds with certified linear facts and
+    /// index them directly; same as `[build] certified-bounds = true`. The
+    /// optional value picks the untrusted LP solver (`reference`, the default,
+    /// or `paper` for differential testing); every fact is re-checked either way.
+    #[arg(
+        long = "certified-bounds",
+        value_enum,
+        num_args = 0..=1,
+        default_missing_value = "reference",
+        value_name = "SOLVER"
+    )]
+    pub solver: Option<BoundsSolver>,
+}
+
+/// The untrusted LP solver behind `--certified-bounds`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum BoundsSolver {
+    /// Exact rational simplex (fast).
+    Reference,
+    /// The strongly-polynomial paper's reductions (slow; differential testing).
+    Paper,
+}
+
+impl CertifiedBoundsFlag {
+    /// The MIR options this flag asks for, with `from_manifest` turning the
+    /// analysis on when the flag is absent.
+    #[must_use]
+    pub fn options(&self, from_manifest: bool) -> smelt_mir::CompileOptions {
+        let solver = match self.solver {
+            Some(BoundsSolver::Paper) => Some(smelt_mir::opt::LpSolver::Paper),
+            Some(BoundsSolver::Reference) => Some(smelt_mir::opt::LpSolver::Reference),
+            None => from_manifest.then_some(smelt_mir::opt::LpSolver::Reference),
+        };
+        solver.map_or_else(smelt_mir::CompileOptions::default, smelt_mir::CompileOptions::with_certified_bounds)
     }
 }

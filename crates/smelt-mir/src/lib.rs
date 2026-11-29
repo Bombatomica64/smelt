@@ -62,7 +62,7 @@ mod types;
 mod validate;
 
 pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
-pub use compile::{CompileError, compile, compile_observed};
+pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};
 pub use erased_record_promote::promote_erased_mutated_records;
 pub use format::format_compact;
 pub use list_escape::{

@@ -1172,5 +1172,83 @@ clone-strategy = "aggressive"
     let source = fs::read_to_string(&input)?;
     ensure_node_agrees(&[("main.ts", &source)], "main.ts", &expected_stdout, name)?;
 
+    if example.join(CERTIFIED_MIR).exists() {
+        verify_certified_bounds_example(name, &example, &input, &expected_stdout)?;
+    }
     Ok(())
+}
+
+/// The flag-on MIR golden of an example that opts into `[build] certified-bounds`.
+const CERTIFIED_MIR: &str = "expected.certified.mir";
+
+/// The flag-on half of an example that ships [`CERTIFIED_MIR`]: the MIR with
+/// `--certified-bounds` (proven reads marked `!inb`), the Rust a manifest with
+/// `[build] certified-bounds = true` generates (`expected.certified.rs`), and
+/// that program's stdout, which must be the SAME `expected.stdout` the flag-off
+/// build printed: the analysis may change how a read is spelled, never what the
+/// program prints. The build must also report no rejected certificate.
+fn verify_certified_bounds_example(
+    name: &str,
+    example: &Path,
+    input: &Path,
+    expected_stdout: &str,
+) -> TestResult {
+    let input_arg = utf8_path(input.strip_prefix(workspace_root()?)?)?;
+    let dumped = smelt(&["dump-mir", "--certified-bounds", &input_arg])?;
+    let golden = fs::read_to_string(example.join(CERTIFIED_MIR))?;
+    ensure_eq(&dumped, &golden, format!("certified MIR mismatch for {name}"))?;
+
+    let project = TempProject::new()?;
+    let project_path = project.path();
+    fs::create_dir_all(project_path.join("src"))?;
+    fs::copy(input, project_path.join("src/main.ts"))?;
+    let shared = SharedDepsCrate::claim(format!("e2e_bounds_{name}"))?;
+    fs::write(
+        project_path.join("Smelt.toml"),
+        format!(
+            r#"[project]
+name = "example-app"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts"]
+
+[output]
+target = "./dist"
+crate-name = "{crate_name}"
+build = false
+
+[runtime]
+clone-strategy = "aggressive"
+
+[build]
+certified-bounds = true
+"#,
+            crate_name = shared.name()
+        ),
+    )?;
+    let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
+    smelt(&["--manifest-path", &manifest_arg, "build"])?;
+    let golden_path = example.join("expected.certified.rs");
+    let actual_rs = generated_rust_sections(&project_path.join("dist/src"), project_path)?;
+    if update_example_rust() {
+        fs::write(&golden_path, &actual_rs)?;
+    } else {
+        ensure_eq(
+            &actual_rs,
+            &fs::read_to_string(&golden_path)?,
+            format!("certified Rust mismatch for {name}"),
+        )?;
+    }
+    let sidecar = fs::read_to_string(project_path.join("dist/smelt-bounds-certificates.json"))?;
+    ensure(
+        sidecar.contains("\"rejected\": 0,"),
+        format!("{name}: a bounds certificate was rejected:\n{sidecar}"),
+    )?;
+    let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
+    ensure_eq(
+        &actual_stdout,
+        &expected_stdout.to_owned(),
+        format!("certified-bounds stdout differs from the flag-off output for {name}"),
+    )
 }

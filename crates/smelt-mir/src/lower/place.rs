@@ -80,6 +80,7 @@ impl LoweringCtx<'_> {
                             base: copy,
                             index: Box::new(index_operand),
                             negative: self.negative_index_policy(expr.span),
+                            bounds: crate::IndexBounds::Total,
                         },
                         writebacks,
                     ));
@@ -107,6 +108,7 @@ impl LoweringCtx<'_> {
                         base,
                         index: Box::new(index_operand),
                         negative: self.negative_index_policy(expr.span),
+                        bounds: crate::IndexBounds::Total,
                     },
                     writebacks,
                 ))
@@ -125,6 +127,7 @@ impl LoweringCtx<'_> {
                         // A tuple index is a resolved, non-negative position; the
                         // policy never applies, so record the language's anyway.
                         negative: self.negative_index_policy(expr.span),
+                        bounds: crate::IndexBounds::Total,
                     },
                     PlaceWritebacks::new(),
                 ))
@@ -162,6 +165,7 @@ impl LoweringCtx<'_> {
                         base,
                         index: Box::new(index_operand),
                         negative: self.negative_index_policy(expr.span),
+                        bounds: crate::IndexBounds::Total,
                     },
                     writebacks,
                 ))

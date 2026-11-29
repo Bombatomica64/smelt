@@ -112,6 +112,7 @@ fn validate_statement(
                     // the index operand, so the negative-index rule carried by
                     // a real place is not consulted here.
                     negative: crate::NegativeIndex::OutOfRange,
+                    bounds: crate::IndexBounds::Total,
                 },
                 errors,
             );

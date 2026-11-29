@@ -22,6 +22,7 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
+                ..
             } => self.index_place_ty(*base, index, *negative),
         }
     }

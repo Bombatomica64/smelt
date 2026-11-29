@@ -81,7 +81,11 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
-            } => self.index_place_expr(*base, index, *negative),
+                bounds,
+            } => match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
+                Some(read) => Ok(read),
+                None => self.index_place_expr(*base, index, *negative),
+            },
         }
     }
 
@@ -461,6 +465,7 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
+                ..
             } => {
                 let base_ty = self.local_decl(*base)?.ty;
                 match self.mir.types.get(base_ty) {
@@ -857,11 +862,13 @@ impl FunctionEmitter<'_> {
             base,
             index,
             negative,
+            ..
         })
         | Operand::Move(Place::Index {
             base,
             index,
             negative,
+            ..
         })) = operand
         else {
             return Ok(None);
@@ -1023,11 +1030,13 @@ impl FunctionEmitter<'_> {
             base,
             index,
             negative,
+            ..
         })
         | Operand::Move(Place::Index {
             base,
             index,
             negative,
+            ..
         })) = operand
         else {
             return Ok(None);

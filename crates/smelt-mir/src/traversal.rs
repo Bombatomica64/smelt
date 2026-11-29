@@ -1038,6 +1038,7 @@ mod tests {
                 base: A,
                 index: Box::new(copy(C)),
                 negative: crate::NegativeIndex::FromEnd,
+                bounds: crate::IndexBounds::Total,
             },
             value: Rvalue::Use(copy(B)),
         };
@@ -1066,6 +1067,7 @@ mod tests {
             base: A,
             index: Box::new(copy(B)),
             negative: crate::NegativeIndex::OutOfRange,
+            bounds: crate::IndexBounds::Total,
         });
         let push = Rvalue::DictEntryPush {
             entry: entry.clone(),
