@@ -1568,12 +1568,24 @@ describe("data first", () => {
         .ok_or_else(|| {
             "expected Vitest body using module const function array to lower".to_owned()
         })?;
+    // Corrected expectation. Old requirement: the top-level array was
+    // replayed into the test body (a `ListLit` there), one fresh copy per
+    // test. New requirement: the test reads the module slot the array lives
+    // in (`GlobalGet`), evaluated once with the module body, because vitest
+    // evaluates a test file's top-level declarations once for all its tests.
     ensure!(
         test_body
             .exprs
             .iter()
-            .any(|expr| { matches!(&expr.kind, ExprKind::ListLit(items) if items.len() == 2) }),
-        "expected top-level predicate array setup to be replayed into the generated test body"
+            .any(|expr| matches!(&expr.kind, ExprKind::GlobalGet { .. })),
+        "expected the test to read the module const function array's slot"
+    );
+    ensure!(
+        !test_body
+            .exprs
+            .iter()
+            .any(|expr| matches!(&expr.kind, ExprKind::ListLit(items) if items.len() == 2)),
+        "the module const must not be re-evaluated in the test body"
     );
     Ok(())
 }
@@ -1936,14 +1948,31 @@ test("uses hooks", () => {
 "#);
     let mut ctx = HirCtx::new();
     let module_id = lower_path_ok(source, "src/hooks.test.ts", &mut ctx)?;
+    // Corrected expectation. Old requirement: both hooks were inlined into
+    // the one test function (three statements). New requirement: `beforeEach`
+    // is still inlined before the body, while `afterEach` is a hook function
+    // of the module's test plan that the runner calls after the test, so it
+    // also runs after a failing test, as in vitest.
     let module = module(&ctx, module_id)?;
-    ensure_eq!(module.items.len(), 1);
+    ensure_eq!(module.items.len(), 2);
     let function = function_item(&ctx, module, 0)?;
-    ensure!(function.is_test);
-    let body = function_body(&ctx, function)?;
+    ensure!(!function.is_test, "the afterEach hook is lowered first");
+    let test = function_item(&ctx, module, 1)?;
+    ensure!(test.is_test);
+    let body = function_body(&ctx, test)?;
     ensure!(
-        body.stmts.len() >= 3,
-        "expected beforeEach, test body, and afterEach statements"
+        body.stmts.len() >= 2,
+        "expected beforeEach and test body statements"
+    );
+    let plan = ctx
+        .krate
+        .test_plans
+        .first()
+        .ok_or_else(|| "expected a test plan".to_owned())?;
+    ensure_eq!(plan.tests.len(), 1);
+    ensure_eq!(
+        plan.scopes.first().map(|scope| scope.after_each.len()),
+        Some(1)
     );
     Ok(())
 }
@@ -1969,9 +1998,14 @@ describe("outer", () => {
 "#);
     let mut ctx = HirCtx::new();
     let module_id = lower_path_ok(source, "src/nested-hooks.test.ts", &mut ctx)?;
+    // Corrected expectation. Old requirement: the inner `afterEach` was
+    // inlined into the test after its body. New requirement: it is a hook of
+    // the inner `describe` scope that the runner calls after each test of
+    // that scope (also after a failing one), while the inherited `beforeEach`
+    // stays inlined before the body.
     let module = module(&ctx, module_id)?;
-    ensure_eq!(module.items.len(), 1);
-    let function = function_item(&ctx, module, 0)?;
+    ensure_eq!(module.items.len(), 2);
+    let function = function_item(&ctx, module, 1)?;
     ensure!(function.is_test);
     ensure_eq!(
         ctx.krate
@@ -1982,9 +2016,23 @@ describe("outer", () => {
     );
     let body = function_body(&ctx, function)?;
     ensure!(
-        body.stmts.len() >= 3,
-        "expected inherited beforeEach, test body, and nested afterEach statements"
+        body.stmts.len() >= 2,
+        "expected inherited beforeEach and test body statements"
     );
+    let plan = ctx
+        .krate
+        .test_plans
+        .first()
+        .ok_or_else(|| "expected a test plan".to_owned())?;
+    // The file, `outer`, `inner`.
+    ensure_eq!(plan.scopes.len(), 3);
+    ensure_eq!(
+        plan.scopes
+            .get(2)
+            .map(|scope| (scope.parent, scope.after_each.len())),
+        Some((1, 1))
+    );
+    ensure_eq!(plan.tests.first().map(|test| test.scope), Some(2));
     Ok(())
 }
 

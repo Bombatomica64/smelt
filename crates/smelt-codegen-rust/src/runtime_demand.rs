@@ -234,6 +234,8 @@ declare_needs! {
     RegExpCompile,
     /// Vitest mocks and asymmetric matchers.
     VitestMock,
+    /// The generated test runner (`crate::test_plan`).
+    TestRunner,
     /// The `fast-check` model.
     FastCheck,
     /// `structuredClone` of an erased value.
@@ -1005,9 +1007,14 @@ impl RuntimeDemand {
             if function.can_throw {
                 self.add(Need::PanicRoute);
             }
+            if function.is_test {
+                self.add(Need::TestRunner);
+            }
             if function.is_async {
                 let is_main = mir.symbols.get(function.name) == Some("main");
-                if function.is_test || is_main {
+                // The test runner starts an async test or scope hook on its
+                // own runtime.
+                if function.is_test || is_main || crate::test_plan::is_plan_step(mir, function) {
                     self.add(Need::DepTokio);
                 }
                 // An async module body ends by running the event loop to idle,

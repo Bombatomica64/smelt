@@ -18,8 +18,8 @@ def test_raises():
         "tests/test_raises.py",
     );
     assert_eq!(
-        rust_items(&source, &["fn test_raises"]),
-        r#"fn test_raises() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_raises"]),
+        r#"fn smelt_test_body_test_raises() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_1: SmeltPyException;
 let _smelt_tmp_2: bool;
 let mut __smelt_pytest_raised: bool = false;
@@ -50,8 +50,8 @@ def test_raises_match():
         "tests/test_raises_match.py",
     );
     assert_eq!(
-        rust_items(&source, &["fn test_raises_match"]),
-        r#"fn test_raises_match() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_raises_match"]),
+        r#"fn smelt_test_body_test_raises_match() -> Result<(), Box<dyn std::error::Error>> {
 let __smelt_pytest_exception: String;
 let _smelt_tmp_2: SmeltPyException;
 let _smelt_tmp_3: bool;
@@ -90,8 +90,8 @@ test("adds numbers", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_adds_numbers"]),
-        r#"fn test_adds_numbers() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_adds_numbers"]),
+        r#"fn smelt_test_body_test_adds_numbers() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_0: f64 = 1.0 + 1.0;
 let _smelt_tmp_1: bool = !({ let smelt_lhs: f64 = _smelt_tmp_0; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_1 {
@@ -118,8 +118,8 @@ test("nullish", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_nullish"]),
-        r#"fn test_nullish() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_nullish"]),
+        r#"fn smelt_test_body_test_nullish() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool;
 let _smelt_tmp_0: bool = !(true);
 if _smelt_tmp_0 {
@@ -156,8 +156,8 @@ test("optional unknown", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_optional_unknown"]),
-        r#"fn test_optional_unknown() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_optional_unknown"]),
+        r#"fn smelt_test_body_test_optional_unknown() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool;
 let _smelt_tmp_0: Option<SmeltUnknown> = maybe_value(true);
 _smelt_tmp_1 = !(_smelt_tmp_0.as_ref().map_or(true, |smelt_value| matches!(smelt_value, SmeltUnknown::Undefined)));
@@ -237,8 +237,11 @@ describe("math helpers", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_math_helpers_adds_numbers"]),
-        r#"fn test_math_helpers_adds_numbers() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(
+            &source,
+            &["fn smelt_test_body_test_math_helpers_adds_numbers"]
+        ),
+        r#"fn smelt_test_body_test_math_helpers_adds_numbers() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_0: f64 = 1.0 + 1.0;
 let _smelt_tmp_1: bool = !({ let smelt_lhs: f64 = _smelt_tmp_0; let smelt_rhs: f64 = 2.0; (smelt_lhs.is_nan() && smelt_rhs.is_nan()) || (smelt_lhs == smelt_rhs && (smelt_lhs != 0.0 || smelt_lhs.is_sign_negative() == smelt_rhs.is_sign_negative())) });
 if _smelt_tmp_1 {
@@ -321,8 +324,8 @@ test("common matchers", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_common_matchers"]),
-        r#"fn test_common_matchers() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_common_matchers"]),
+        r#"fn smelt_test_body_test_common_matchers() -> Result<(), Box<dyn std::error::Error>> {
 let user: SmeltRecord<JsString, JsString>;
 let _smelt_tmp_3: SmeltList<f64>;
 let _smelt_tmp_4: bool;
@@ -424,8 +427,8 @@ test("nan", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_nan"]),
-        r#"fn test_nan() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_nan"]),
+        r#"fn smelt_test_body_test_nan() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_2: bool;
 let _smelt_tmp_3: SmeltList<f64>;
 let _smelt_tmp_5: bool;
@@ -517,8 +520,11 @@ test("array reference identity", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_array_reference_identity"]),
-        r#"fn test_array_reference_identity() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(
+            &source,
+            &["fn smelt_test_body_test_array_reference_identity"]
+        ),
+        r#"fn smelt_test_body_test_array_reference_identity() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_6: bool;
 let _smelt_tmp_7: bool;
 let original: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
@@ -676,8 +682,8 @@ test("map identity", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_map_identity"]),
-        r#"fn test_map_identity() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_map_identity"]),
+        r#"fn smelt_test_body_test_map_identity() -> Result<(), Box<dyn std::error::Error>> {
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
 let alias: SmeltJsMap<f64, JsString> = map.clone();
 let _smelt_tmp_3: bool = !(map.clone().id == map.clone().id);
@@ -708,8 +714,8 @@ test("set identity", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_set_identity"]),
-        r#"fn test_set_identity() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_set_identity"]),
+        r#"fn smelt_test_body_test_set_identity() -> Result<(), Box<dyn std::error::Error>> {
 let values: SmeltJsSet<f64> = SmeltJsSet::from([1.0]);
 let alias: SmeltJsSet<f64> = values.clone();
 let _smelt_tmp_3: bool = !(values.clone().id == values.clone().id);
@@ -743,8 +749,8 @@ test("map structural", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_map_structural"]),
-        r#"fn test_map_structural() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_map_structural"]),
+        r#"fn smelt_test_body_test_map_structural() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_5: bool;
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
 let copy: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, JsString::from("a"))]);
@@ -809,8 +815,8 @@ test("tuple identity", () => {
 "#,
     );
     assert_eq!(
-        rust_items(&source, &["fn test_tuple_identity"]),
-        r#"fn test_tuple_identity() -> Result<(), Box<dyn std::error::Error>> {
+        rust_items(&source, &["fn smelt_test_body_test_tuple_identity"]),
+        r#"fn smelt_test_body_test_tuple_identity() -> Result<(), Box<dyn std::error::Error>> {
 let pair: (f64, f64) = (1.0, 2.0);
 let other: (f64, f64) = (1.0, 2.0);
 let _smelt_tmp_4: bool = false;

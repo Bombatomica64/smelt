@@ -198,6 +198,28 @@ impl ModuleBuilder<'_> {
         self.is_describe_callee(&call.callee).then_some(call)
     }
 
+    /// Whether `expression` registers a test lifecycle hook (`beforeAll`,
+    /// `beforeEach`, `afterAll`, `afterEach` of the test framework) whose
+    /// callback the suite lowering takes; a callback it rejects is left to
+    /// the statement lowering, which reports it.
+    pub(in crate::lowering) fn is_lifecycle_hook_call(&self, expression: &Expression<'_>) -> bool {
+        let Expression::CallExpression(call) = expression else {
+            return false;
+        };
+        let Expression::Identifier(callee) = &call.callee else {
+            return false;
+        };
+        let name = callee.name.as_str();
+        matches!(name, "beforeAll" | "beforeEach" | "afterAll" | "afterEach")
+            && self.imports.is_test_builtin(name)
+            && call.arguments.first().is_some_and(|callback| {
+                matches!(callback, Argument::Identifier(_))
+                    || self
+                        .test_arrow_callback(callback, "lifecycle callbacks")
+                        .is_ok()
+            })
+    }
+
     /// Collect a test lifecycle callback that should wrap flattened tests.
     ///
     /// Smelt emits one Rust test per supported Vitest test case, so suite-level

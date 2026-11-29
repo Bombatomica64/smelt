@@ -34,9 +34,6 @@ pub(in crate::lowering) struct ImportsRead {
 
 /// Module-wide facts the phases establish and later lowering reads.
 pub(in crate::lowering) struct ModuleFacts {
-    /// Whether the module is a test module (it keeps erased host bindings and
-    /// collects top-level test setup).
-    pub(in crate::lowering) test_module: bool,
     /// Names of functions the module implements (overload signatures of these
     /// are not lowered on their own).
     pub(in crate::lowering) implemented_functions: HashSet<String>,
@@ -123,7 +120,6 @@ impl ModuleBuilder<'_> {
         self.collect_module_globals(program);
         ModuleTypesDeclared {
             facts: ModuleFacts {
-                test_module,
                 implemented_functions,
             },
             _sealed: (),
@@ -144,10 +140,19 @@ impl ModuleBuilder<'_> {
         // initializer function — has no module-body local to read through.
         // Each one must resolve to a provably identical folded value or to a
         // module slot; see `collect_item_context_reads`.
-        let item_reads = Self::collect_item_context_reads(program);
+        let item_reads = Self::collect_item_context_reads(program, self.test_tier_module);
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
-        self.collect_class_value_globals(program, &item_reads, module);
+        // The bindings only a test module's tests and hooks read: their slot
+        // must be one an item context can evaluate, or they keep the per-test
+        // replay they had (`collect_class_value_globals`).
+        let test_only_reads = if self.test_tier_module {
+            let base = Self::collect_item_context_reads(program, false);
+            item_reads.difference(&base).cloned().collect()
+        } else {
+            HashSet::new()
+        };
+        self.collect_class_value_globals(program, &item_reads, &test_only_reads, module);
         ModuleBindingsCollected {
             facts: types.facts,
             item_reads,

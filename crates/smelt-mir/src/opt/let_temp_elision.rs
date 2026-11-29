@@ -355,6 +355,7 @@ mod tests {
             presence_fields: Vec::default(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            test_plans: Vec::new(),
             index: crate::index::MirIndex::default(),
         }
     }

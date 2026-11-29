@@ -95,6 +95,17 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// The free names `expression` reads.
+    pub(super) fn expression_free_names(expression: &Expression<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = ReadNameCollector {
+            names: HashSet::new(),
+            bound: HashSet::new(),
+        };
+        collector.visit_expression(expression);
+        collector.into_free_names()
+    }
+
     /// Collect every module binding read from a body lowered SEPARATELY from
     /// the module body, closed over module-slot initializers.
     ///
@@ -121,9 +132,20 @@ impl ModuleBuilder<'_> {
     /// Over-approximation (an initializer whose binding ends up folded after
     /// all) only adds names that must then be folded or lifted themselves,
     /// which is always correct.
-    pub(super) fn collect_item_context_reads(program: &Program<'_>) -> HashSet<String> {
+    ///
+    /// In a test module the test and hook callbacks are such bodies too: each
+    /// test lowers to its own function, and every test of a file runs in ONE
+    /// module instance (vitest's per-file isolation, which the generated test
+    /// runner reproduces), so a module binding a test reads is module state
+    /// the file's tests share, never a per-test copy. `test_module` adds the
+    /// top-level expression statements (`test(..)`, `describe(..)`, hooks) to
+    /// the seed.
+    pub(super) fn collect_item_context_reads(
+        program: &Program<'_>,
+        test_module: bool,
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
-        let mut reads = Self::collect_hoisted_body_reads(program);
+        let mut reads = Self::collect_hoisted_body_reads(program, test_module);
         let mut declarators: Vec<(&str, &Expression<'_>)> = Vec::new();
         for statement in &program.body {
             let variable = match statement {
@@ -315,8 +337,10 @@ impl ModuleBuilder<'_> {
     /// arrow/function initializers — because "positions that lower to an item"
     /// is the same set for reads as for writes. Statements of the module body
     /// itself are NOT visited: a binding used only there keeps its ordinary
-    /// module-body local and lowers byte-identically to before.
-    fn collect_hoisted_body_reads(program: &Program<'_>) -> HashSet<String> {
+    /// module-body local and lowers byte-identically to before. A test
+    /// module's other top-level statements are (`test_module`): they register
+    /// tests and hooks, which lower to functions of their own.
+    fn collect_hoisted_body_reads(program: &Program<'_>, test_module: bool) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = ReadNameCollector {
             names: HashSet::new(),
@@ -338,6 +362,14 @@ impl ModuleBuilder<'_> {
                 }
                 Statement::ExportDeclaration(export) => Some(&export.declaration),
                 Statement::ExportDefaultDeclaration(_) => None,
+                // A test module's other top-level statements register tests
+                // and hooks (directly, or under an `if` or a loop), whose
+                // callbacks lower to separate functions (see
+                // `collect_item_context_reads`).
+                other if test_module => {
+                    collector.visit_statement(other);
+                    continue;
+                }
                 _ => None,
             };
             match declaration {

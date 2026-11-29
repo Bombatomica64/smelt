@@ -285,6 +285,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .filter_map(|item| usize::try_from(item.0).ok())
         .collect();
+    mir.test_plans.clone_from(&krate.test_plans);
     mir.file_paths = krate
         .modules
         .iter()

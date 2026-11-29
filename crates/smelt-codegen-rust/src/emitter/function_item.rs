@@ -71,19 +71,10 @@ impl FunctionEmitter<'_> {
         visibility: FreeFunctionVisibility,
     ) -> Result<(), EmitError> {
         let name = self.symbol_name(self.function.name)?;
-        // A `#[tokio::test]` is found by the harness and never re-exported.
-        let visibility = if self.function.is_test && self.function.is_async {
-            ""
-        } else {
-            visibility.text()
-        };
-        if self.function.is_test {
-            if self.function.is_async {
-                out.push_str("#[tokio::test]\n");
-            } else {
-                out.push_str("#[test]\n");
-            }
-        }
+        // A test is not a libtest `#[test]` itself: its module's test runner
+        // calls it, and the `#[test]` libtest finds is the runner's report
+        // stub of the same name (`crate::test_plan`).
+        let visibility_text = visibility.text();
         if !self.function.is_test && name == "main" && self.function.return_ty == self.none_ty {
             // An async module body ends by running the event loop until the
             // program may exit, and that drain is lowered as the body's last
@@ -96,10 +87,10 @@ impl FunctionEmitter<'_> {
             // answered separately.
             if self.function.can_throw {
                 out.push_str(&format!(
-                    "{visibility}fn main() -> Result<(), {ERROR_BOX}> {{\n"
+                    "{visibility_text}fn main() -> Result<(), {ERROR_BOX}> {{\n"
                 ));
             } else {
-                out.push_str(&format!("{visibility}fn main() {{\n"));
+                out.push_str(&format!("{visibility_text}fn main() {{\n"));
             }
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
@@ -151,10 +142,15 @@ impl FunctionEmitter<'_> {
                 format!("<{}>", parts.join(", "))
             }
         };
+        let planned_name = self.function_rust_name(self.function)?;
+        let rust_name = if self.function.is_test {
+            crate::test_plan::test_body_name(&planned_name)
+        } else {
+            planned_name
+        };
         out.push_str(&format!(
-            "{visibility}{}fn {}{generics}({fn_params}) -> {} {{\n",
+            "{visibility_text}{}fn {rust_name}{generics}({fn_params}) -> {} {{\n",
             self.async_keyword(),
-            self.function_rust_name(self.function)?,
             self.return_type(self.function.return_ty)?
         ));
         if self.function.is_generator {

@@ -136,6 +136,34 @@ fn expected_arity(check: LibraryCheck) -> usize {
 }
 
 impl ModuleBuilder<'_> {
+    /// Whether a top-level test-module statement configures the test
+    /// framework or its assertion library (`expect.extend(..)`,
+    /// `chai.should()`, `chai.use(..)`, `vi.setConfig(..)`): a call on a value
+    /// one of them exports. Lowering resolves such a call per test (the
+    /// matchers `expect.extend` adds are locals of each test), and running it
+    /// again changes nothing, so it is replayed in every test rather than left
+    /// to the module body alone.
+    pub(in crate::lowering) fn is_test_framework_configuration(
+        &self,
+        expression: &Expression<'_>,
+    ) -> bool {
+        let Expression::CallExpression(call) = expression.get_inner_expression() else {
+            return false;
+        };
+        let mut root = &call.callee;
+        loop {
+            match root.get_inner_expression() {
+                Expression::StaticMemberExpression(member) => root = &member.object,
+                Expression::CallExpression(inner) => root = &inner.callee,
+                Expression::Identifier(identifier) => {
+                    let name = identifier.name.as_str();
+                    return self.imports.is_test_builtin(name) || self.library_root(name).is_some();
+                }
+                _ => return false,
+            }
+        }
+    }
+
     /// The library that bound `name`, by its import.
     fn library_root(&self, name: &str) -> Option<LibraryRoot> {
         // vitest's `expect` is chai's, extended: `.to.equal` and `.greaterThan` work on it.

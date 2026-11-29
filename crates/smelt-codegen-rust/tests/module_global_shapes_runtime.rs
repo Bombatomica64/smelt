@@ -11,8 +11,9 @@
 //! The initializer may be any expression: it becomes a
 //! synthesized nullary function the cell's `thread_local!` initializer calls,
 //! which runs once per thread on first access — the same "module state is
-//! initialized before any consumer runs" guarantee JavaScript gives, per
-//! generated test. And the type may be anything: a `Copy` primitive keeps its
+//! initialized before any consumer runs" guarantee JavaScript gives. A test
+//! file's tests all run on one worker thread of its generated test runner, so
+//! they share that state as vitest's tests share one module instance. And the type may be anything: a `Copy` primitive keeps its
 //! `Cell`, everything else gets a `RefCell` and is read by cloning the borrow.
 //!
 //! What these fixtures are really checking is the *pairing* of three decisions:
@@ -263,6 +264,13 @@ fn a_repeated_write_through_a_global_replaces_the_earlier_value() {
     // Accumulation across many writes, which is what a cache actually does: if
     // each write landed on a fresh copy, `size()` would stay at 1 and the
     // earlier keys would vanish.
+    //
+    // Corrected expectation. Old requirement: the second test saw 3 keys,
+    // because each generated test started from fresh module state. New
+    // requirement: 4 — vitest runs a file's tests in ONE module instance, in
+    // source order, so the first test's `k` is still in the cache (Node
+    // agrees). The old count encoded the per-test-thread isolation the
+    // generated test runner replaced.
     let source = r"
 import { test, expect } from 'vitest';
 
@@ -292,7 +300,8 @@ test('writes accumulate rather than replacing the container', () => {
   store('x', 1);
   store('y', 2);
   store('z', 3);
-  expect(size()).toBe(3);
+  expect(size()).toBe(4);
+  expect(load('k')).toBe(9);
   expect(load('x')).toBe(1);
   expect(load('z')).toBe(3);
 });
@@ -372,4 +381,83 @@ test('a field write from one function is visible from another', () => {
 });
 ";
     run_fixture(source, "global_field_write_through_shared");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_test_file_runs_once_in_one_module_instance() {
+    // Vitest's file model: the file's top-level statements run once, its
+    // tests run in source order in that one module instance (a binding one
+    // test writes is what the next reads, a `describe` too), a `beforeAll`
+    // runs once before the first test of its scope and an `afterAll` once
+    // after the last, and `beforeEach`/`afterEach` run around every test
+    // (`afterEach` innermost and last registered first). Async tests share the
+    // same state. Every value below is what Node computes for this file under
+    // vitest's semantics.
+    let source = r"
+import { test, expect, describe, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+
+const events: string[] = [];
+let counter = 0;
+events.push('module');
+
+function record(event: string): void {
+  events.push(event);
+}
+
+beforeAll(() => {
+  record('file beforeAll');
+});
+
+test('the module body ran once before the first test', () => {
+  expect(events).toEqual(['module', 'file beforeAll']);
+  counter += 1;
+});
+
+describe('suite', () => {
+  beforeAll(() => {
+    counter += 10;
+    record('suite beforeAll');
+  });
+  afterAll(() => {
+    record('suite afterAll');
+  });
+  beforeEach(() => {
+    record('suite beforeEach');
+  });
+  afterEach(() => {
+    record('suite afterEach 1');
+  });
+  afterEach(() => {
+    record('suite afterEach 2');
+  });
+
+  test('a describe sees the earlier tests and its own beforeAll', () => {
+    expect(counter).toBe(11);
+    counter += 1;
+  });
+
+  test('an async test shares the same module state', async () => {
+    await Promise.resolve();
+    expect(counter).toBe(12);
+    expect(events.filter((event) => event === 'suite beforeAll').length).toBe(1);
+  });
+});
+
+test('afterAll ran once the suite was done', () => {
+  expect(events).toEqual([
+    'module',
+    'file beforeAll',
+    'suite beforeAll',
+    'suite beforeEach',
+    'suite afterEach 2',
+    'suite afterEach 1',
+    'suite beforeEach',
+    'suite afterEach 2',
+    'suite afterEach 1',
+    'suite afterAll',
+  ]);
+});
+";
+    run_fixture(source, "test_file_one_module_instance");
 }

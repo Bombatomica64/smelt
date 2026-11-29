@@ -116,6 +116,7 @@ pub(crate) mod startup;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;
 pub(crate) mod structural_views;
+pub(crate) mod test_plan;
 pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;

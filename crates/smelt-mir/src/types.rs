@@ -136,6 +136,11 @@ pub struct Mir {
     /// [`smelt_hir::Crate::constructible_functions`].
     #[serde(default)]
     pub constructible_function_items: std::collections::BTreeSet<usize>,
+    /// How each test module's tests run, carried from
+    /// [`smelt_hir::Crate::test_plans`]: its bodies are the
+    /// [`HirOrigin::Body`] of the functions it names.
+    #[serde(default)]
+    pub test_plans: Vec<smelt_hir::TestPlan>,
     /// Name and call-site lookups, built on first use; see [`crate::index`].
     #[serde(skip)]
     pub index: crate::index::MirIndex,
@@ -193,6 +198,7 @@ impl Mir {
             presence_fields: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            test_plans: Vec::new(),
             index: crate::index::MirIndex::default(),
         }
     }

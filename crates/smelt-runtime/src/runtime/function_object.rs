@@ -284,8 +284,14 @@ fn smelt_callable_of(value: &SmeltUnknown) -> Option<::std::rc::Rc<dyn Fn(Vec<Sm
 //~
 //~ Walks `value`'s prototype chain comparing each link by REFERENCE against
 //~ the target's own `prototype` object, exactly as `OrdinaryHasInstance` does.
-//~ A non-callable target, or one whose `prototype` is not an object, answers
-//~ `false` (JavaScript throws for the former; Smelt reports the absence).
+//~ Before the walk come `InstanceofOperator`'s checks: a primitive target
+//~ throws `TypeError` ("is not an object"), a target with a
+//~ `[Symbol.hasInstance]` method answers that method's result, and any other
+//~ non-callable target throws `TypeError` ("is not callable"). The throws take
+//~ the panic route, as every throw from a `bool`-valued helper does, so a
+//~ source `try` catches them. A callable whose `prototype` is not an object
+//~ answers `false` (JavaScript throws there too; Smelt does not model which
+//~ functions lack a `prototype`, so it reports the absence).
 //~
 //~ The walk stops when `smelt_proto_accessor` stops advancing, so it
 //~ terminates on the opaque `__smelt_proto:*` sentinels too.
@@ -309,7 +315,15 @@ fn smelt_instance_of_value(value: &SmeltUnknown, target: &SmeltUnknown) -> bool 
             _ => true,
         };
     }
-    let Some(function) = smelt_callable_of(target) else { return false; };
+    if !matches!(target, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) {
+        smelt_instance_of_type_error("Right-hand side of 'instanceof' is not an object");
+    }
+    if let SmeltUnknown::Object(object) = target && let Some(has_instance) = object.get("__smelt_symbol_has_instance") && let Some(method) = smelt_callable_of(&has_instance) {
+        return match (method)(Vec::from([value.clone()])) { Ok(answer) => smelt_erased_truthy(&answer), Err(error) => smelt_panic_throw(error) };
+    }
+    let Some(function) = smelt_callable_of(target) else {
+        smelt_instance_of_type_error("Right-hand side of 'instanceof' is not callable");
+    };
     let prototype = smelt_function_value_property(&function, "prototype");
     let SmeltUnknown::Object(prototype) = prototype else { return false; };
     let mut current = smelt_proto_accessor(value);
@@ -324,6 +338,10 @@ fn smelt_instance_of_value(value: &SmeltUnknown, target: &SmeltUnknown) -> bool 
         current = next;
     }
 }
+
+/// Throw the `TypeError` `instanceof` raises for a right-hand side it cannot
+/// test against, through the panic route.
+fn smelt_instance_of_type_error(message: &str) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
 
 /// Whether two prototype-chain links are the same link, so a walk that reached
 /// one has made no progress and must stop.
