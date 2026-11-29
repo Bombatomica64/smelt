@@ -516,7 +516,7 @@ jobs:
             --fail-on-regression
 
       # Blocking Python typedness ratchet: the Python end-to-end examples and
-      # the Python parity fixtures, each lowered in-process. Three fixtures
+      # the Python parity fixtures, each lowered in-process. Four fixtures
       # need definition-time specialization (the host-Python guest `smelt
       # build` runs), which in-process lowering does not run, so they are
       # not measured here; their parity tests still run in the suite.
@@ -526,7 +526,7 @@ jobs:
         run: |
           shopt -s extglob
           target/debug/smelt typedness-report examples/python/end-to-end/*/input.py \
-            crates/smelt-transpiler/tests/fixtures/python-parity/!(module_entry_and_definition_output|sweep_semantics|writes_through_module_globals).py \
+            crates/smelt-transpiler/tests/fixtures/python-parity/!(functools_basics|module_entry_and_definition_output|sweep_semantics|writes_through_module_globals).py \
             --baseline blocker-logs/typedness-baseline-python.json \
             --fail-on-regression
 
