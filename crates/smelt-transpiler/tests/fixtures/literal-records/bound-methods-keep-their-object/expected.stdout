@@ -4,3 +4,7 @@ copy 16
 balances 16 15
 counter 1
 n 1
+orphan 1
+orphan again 2
+survivor 3
+survivor balance 1
