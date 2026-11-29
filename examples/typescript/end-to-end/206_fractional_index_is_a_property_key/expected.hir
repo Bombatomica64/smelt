@@ -1,10 +1,9 @@
 module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/input.ts (ModuleId(0))
-  body BodyId(5)
+  body BodyId(4)
   items
     fn read_at owner Module
     fn char_at owner Module
     fn read_optional owner Module
-    fn read_erased<Any0> owner Module
     fn describe owner Module
   locals
     %0 const xs: List<Float>
@@ -53,10 +52,10 @@ module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/inp
     #33: Float = %3
     #34: fn(List<Float>, Float) -> Optional<Float> = @0(read_at)
     #35: Optional<Float> = call #34(#32, #33)
-    #36: fn(Optional<Float | String>) -> String = @4(describe)
+    #36: fn(Optional<Float | String>) -> String = @3(describe)
     #37: String = call #36(#35)
     #38: String = Add #31, #37
-    #39: None = @5(console_log)
+    #39: None = @4(console_log)
     #40: None = call #39(#38)
     #41: String = "s["
     #42: Float = %3
@@ -67,10 +66,10 @@ module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/inp
     #47: Float = %3
     #48: fn(String, Float) -> Optional<String> = @1(char_at)
     #49: Optional<String> = call #48(#46, #47)
-    #50: fn(Optional<Float | String>) -> String = @4(describe)
+    #50: fn(Optional<Float | String>) -> String = @3(describe)
     #51: String = call #50(#49)
     #52: String = Add #45, #51
-    #53: None = @6(console_log)
+    #53: None = @5(console_log)
     #54: None = call #53(#52)
     #55: String = "xs?.["
     #56: Float = %3
@@ -81,88 +80,63 @@ module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/inp
     #61: Float = %3
     #62: fn(Optional<List<Float>>, Float) -> Optional<Float> = @2(read_optional)
     #63: Optional<Float> = call #62(#60, #61)
-    #64: fn(Optional<Float | String>) -> String = @4(describe)
+    #64: fn(Optional<Float | String>) -> String = @3(describe)
     #65: String = call #64(#63)
     #66: String = Add #59, #65
-    #67: None = @7(console_log)
+    #67: None = @6(console_log)
     #68: None = call #67(#66)
-    #69: String = "any["
-    #70: Float = %3
-    #71: String = Add #69, #70
-    #72: String = "] = "
-    #73: String = Add #71, #72
-    #74: List<Float> = %0
-    #75: Float = %3
-    #76: fn(Unknown, Float) -> Unknown = @3(read_erased)
-    #77: Unknown = call #76(#74, #75)
-    #78: String = primitive_cast_string #77
-    #79: String = Add #73, #78
-    #80: String = "; anyString["
-    #81: String = Add #79, #80
-    #82: Float = %3
-    #83: String = Add #81, #82
-    #84: String = "] = "
-    #85: String = Add #83, #84
-    #86: String = %1
-    #87: Float = %3
-    #88: fn(Unknown, Float) -> Unknown = @3(read_erased)
-    #89: Unknown = call #88(#86, #87)
-    #90: String = primitive_cast_string #89
-    #91: String = Add #85, #90
-    #92: None = @8(console_log)
-    #93: None = call #92(#91)
-    #94: Float = 0.0
-    #95: Float = %4
-    #96: Float = 6.0
-    #97: Bool = Lt #95, #96
-    #98: Float = %4
-    #99: Float = 2.0
-    #100: Float = Div #98, #99
-    #101: String = "xs["
+    #69: Float = 0.0
+    #70: Float = %4
+    #71: Float = 6.0
+    #72: Bool = Lt #70, #71
+    #73: Float = %4
+    #74: Float = 2.0
+    #75: Float = Div #73, #74
+    #76: String = "xs["
+    #77: Float = %4
+    #78: String = Add #76, #77
+    #79: String = "/2] = "
+    #80: String = Add #78, #79
+    #81: List<Float> = %0
+    #82: Float = %5
+    #83: Float = #81[#82]
+    #84: fn(Optional<Float | String>) -> String = @3(describe)
+    #85: String = call #84(#83)
+    #86: String = Add #80, #85
+    #87: String = "; s["
+    #88: String = Add #86, #87
+    #89: Float = %4
+    #90: String = Add #88, #89
+    #91: String = "/2] = "
+    #92: String = Add #90, #91
+    #93: String = %1
+    #94: Float = %5
+    #95: fn(String, Float) -> Optional<String> = @1(char_at)
+    #96: Optional<String> = call #95(#93, #94)
+    #97: fn(Optional<Float | String>) -> String = @3(describe)
+    #98: String = call #97(#96)
+    #99: String = Add #92, #98
+    #100: None = @7(console_log)
+    #101: None = call #100(#99)
     #102: Float = %4
-    #103: String = Add #101, #102
-    #104: String = "/2] = "
-    #105: String = Add #103, #104
-    #106: List<Float> = %0
-    #107: Float = %5
-    #108: Float = #106[#107]
-    #109: fn(Optional<Float | String>) -> String = @4(describe)
-    #110: String = call #109(#108)
-    #111: String = Add #105, #110
-    #112: String = "; s["
-    #113: String = Add #111, #112
-    #114: Float = %4
-    #115: String = Add #113, #114
-    #116: String = "/2] = "
-    #117: String = Add #115, #116
-    #118: String = %1
-    #119: Float = %5
-    #120: fn(String, Float) -> Optional<String> = @1(char_at)
-    #121: Optional<String> = call #120(#118, #119)
-    #122: fn(Optional<Float | String>) -> String = @4(describe)
-    #123: String = call #122(#121)
-    #124: String = Add #117, #123
-    #125: None = @9(console_log)
-    #126: None = call #125(#124)
-    #127: Float = %4
-    #128: Float = 1.0
-    #129: Float = Add #127, #128
-    #130: Float = 0.0
-    #131: List<Float> = %2
-    #132: List<Float> = %0
-    #133: Float = %7
-    #134: Float = #132[#133]
-    #135: Optional<Float> = %8
-    #136: None = undefined
-    #137: Bool = JsStrictNotEq #135, #136
-    #138: Float = %6
-    #139: Float = %8
-    #140: Float = Add #138, #139
-    #141: String = "hits sum to "
-    #142: Float = %6
-    #143: String = Add #141, #142
-    #144: None = @10(console_log)
-    #145: None = call #144(#143)
+    #103: Float = 1.0
+    #104: Float = Add #102, #103
+    #105: Float = 0.0
+    #106: List<Float> = %2
+    #107: List<Float> = %0
+    #108: Float = %7
+    #109: Float = #107[#108]
+    #110: Optional<Float> = %8
+    #111: None = undefined
+    #112: Bool = JsStrictNotEq #110, #111
+    #113: Float = %6
+    #114: Float = %8
+    #115: Float = Add #113, #114
+    #116: String = "hits sum to "
+    #117: Float = %6
+    #118: String = Add #116, #117
+    #119: None = @8(console_log)
+    #120: None = call #119(#118)
   stmts
     s0: let %0: List<Float> = #3
     s1: let %1: String = #4
@@ -170,19 +144,18 @@ module examples/typescript/end-to-end/206_fractional_index_is_a_property_key/inp
     s3: #40
     s4: #54
     s5: #68
-    s6: #93
-    s7: for %3 in #26 BlockId(1)
-    s8: let %4: Float = #94
-    s9: let %5: Float = #100
-    s10: #126
-    s11: #127 = #129
-    s12: while #97 BlockId(2) update-block BlockId(3)
-    s13: let %6: Float = #130
-    s14: let %8: Optional<Float> = #134
-    s15: #138 = #140
-    s16: if #137 then BlockId(5)
-    s17: for %7 in #131 BlockId(4)
-    s18: #145
+    s6: for %3 in #26 BlockId(1)
+    s7: let %4: Float = #69
+    s8: let %5: Float = #75
+    s9: #101
+    s10: #102 = #104
+    s11: while #72 BlockId(2) update-block BlockId(3)
+    s12: let %6: Float = #105
+    s13: let %8: Optional<Float> = #109
+    s14: #113 = #115
+    s15: if #112 then BlockId(5)
+    s16: for %7 in #106 BlockId(4)
+    s17: #120
 
 interned types
   t0 = Float
@@ -195,14 +168,11 @@ interned types
   t7 = fn(String, Float) -> Optional<String>
   t8 = Optional<List<Float>>
   t9 = fn(Optional<List<Float>>, Float) -> Optional<Float>
-  t10 = Unknown
-  t11 = fn(Unknown, Float) -> Unknown
-  t12 = Float | String
-  t13 = Optional<Float | String>
-  t14 = fn(Optional<Float | String>) -> String
-  t15 = Bool
-  t16 = fn(List<Float>, Float) -> Optional<Float>
-  t17 = fn(Optional<Float | String>) -> String
-  t18 = fn(String, Float) -> Optional<String>
-  t19 = fn(Optional<List<Float>>, Float) -> Optional<Float>
-  t20 = fn(Unknown, Float) -> Unknown
+  t10 = Float | String
+  t11 = Optional<Float | String>
+  t12 = fn(Optional<Float | String>) -> String
+  t13 = Bool
+  t14 = fn(List<Float>, Float) -> Optional<Float>
+  t15 = fn(Optional<Float | String>) -> String
+  t16 = fn(String, Float) -> Optional<String>
+  t17 = fn(Optional<List<Float>>, Float) -> Optional<Float>

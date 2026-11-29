@@ -2,6 +2,10 @@
 // (an integral number, `-0` included since `ToString(-0)` is "0") names an
 // element; `1.5`, `-0.5`, `NaN`, `Infinity` and an integer past the array's
 // range name a property the array does not have, so the read is `undefined`.
+// The same keys on an erased (`any`) receiver are the node-parity fixture
+// crates/smelt-transpiler/tests/fixtures/node-parity/erased_subscript_keys.ts:
+// a source `any` parameter is a genuine dynamic boundary, but its signature is
+// erasure this hand-audited corpus (avoidable == 0) keeps out.
 
 function readAt(xs: number[], i: number): number | undefined {
   return xs[i];
@@ -13,11 +17,6 @@ function charAt(s: string, i: number): string | undefined {
 
 function readOptional(xs: number[] | undefined, i: number): number | undefined {
   return xs?.[i];
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function readErased(v: any, i: number): unknown {
-  return v[i];
 }
 
 function describe(value: number | string | undefined): string {
@@ -32,7 +31,6 @@ for (const k of keys) {
   console.log(`xs[${k}] = ${describe(readAt(xs, k))}`);
   console.log(`s[${k}] = ${describe(charAt(s, k))}`);
   console.log(`xs?.[${k}] = ${describe(readOptional(xs, k))}`);
-  console.log(`any[${k}] = ${String(readErased(xs, k))}; anyString[${k}] = ${String(readErased(s, k))}`);
 }
 
 for (let i = 0; i < 6; i++) {
