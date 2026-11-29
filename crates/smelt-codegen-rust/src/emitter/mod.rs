@@ -160,6 +160,7 @@ mod generic_trial;
 mod host_interop;
 mod host_member_read;
 mod host_module;
+mod in_bounds;
 mod http_server;
 mod inherited_render;
 mod instance_of;

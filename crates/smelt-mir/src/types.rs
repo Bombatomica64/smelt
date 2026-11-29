@@ -754,6 +754,9 @@ pub enum Place {
         index: Box<Operand>,
         /// What a negative index means at this site.
         negative: NegativeIndex,
+        /// What is proven about the index at this site; see [`IndexBounds`].
+        #[serde(default, skip_serializing_if = "IndexBounds::is_total")]
+        bounds: IndexBounds,
     },
     /// A field or index projection rooted at a module-level mutable global.
     ///
@@ -881,6 +884,34 @@ pub enum NegativeIndex {
     /// property key, not a position, so an element read answers `undefined`
     /// rather than wrapping around to a real slot.
     OutOfRange,
+}
+
+/// What is known about an element index at a [`Place::Index`] read.
+///
+/// The read itself is total in both source languages: an index outside
+/// `0..len` answers the missing value (`undefined`, the number hole). A hand
+/// port writes `xs[i]` where the loop structure proves the index in range and
+/// `xs.get(i)` elsewhere; this is that distinction, made by a certified
+/// analysis (`opt::index_bounds`) instead of by eye.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IndexBounds {
+    /// Nothing is proven: the read handles every index.
+    #[default]
+    Total,
+    /// On every execution reaching this read, the index is an integer with
+    /// `0 <= index < len(base)`, proven by a linear-arithmetic fact whose
+    /// Farkas certificate the compiler re-checked. Only set on a list base
+    /// read with a `FixedInt` index. Codegen indexes with Rust's checked `[]`,
+    /// so a wrong fact panics instead of reading a wrong value.
+    ProvenInBounds,
+}
+
+impl IndexBounds {
+    /// Whether nothing is proven (the default, omitted when serialized).
+    #[must_use]
+    pub const fn is_total(&self) -> bool {
+        matches!(self, Self::Total)
+    }
 }
 
 /// An operand in MIR.
