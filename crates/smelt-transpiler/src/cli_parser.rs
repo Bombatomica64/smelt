@@ -592,6 +592,7 @@ pub struct CertifiedBoundsFlag {
         long = "certified-bounds",
         value_enum,
         num_args = 0..=1,
+        require_equals = true,
         default_missing_value = "reference",
         value_name = "SOLVER"
     )]

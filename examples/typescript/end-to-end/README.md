@@ -13,6 +13,10 @@ Files:
 - `expected.mir`: `smelt dump-mir input.ts` output.
 - `expected.rs`: generated `src/main.rs` body for `smelt build`.
 - `expected.stdout`: expected runtime output for examples that print.
+- `expected.certified.mir` / `expected.certified.rs` (optional): the same dumps
+  with `--certified-bounds` / `[build] certified-bounds = true`
+  (`docs/certified-bounds.md`); the flag-on program must print the same
+  `expected.stdout`.
 
 All four are golden-checked by `end_to_end_examples_match_expected_outputs` in
 `crates/smelt-transpiler/tests/hir_cli_cross_language_tests.rs`. Regenerate a
