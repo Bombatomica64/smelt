@@ -19,7 +19,7 @@ fn new (FuncId(1)) -> Conn
     %0 user this: Conn
     %1 param label: String
     %2 temp: EventEmitter
-    %3 temp: fn(Float) -> None
+    %3 temp: fn() -> None
     %4 temp: EventEmitter
   bb0:
     %0 = struct0 {}
@@ -35,9 +35,23 @@ fn pump (FuncId(2)) -> Float throws
   locals
     %0 param this: Conn
     %1 param n: Float
-    %2 temp: Bool
+    %2 user i: Float
+    %3 temp: Bool
+    %4 temp: Bool
+    %5 temp: Float
   bb0:
-    %2 = emitter_emit copy %0.field8 "data" copy %1
+    %2 = 0.0
+    goto bb1
+  bb1:
+    %3 = copy %2 < copy %1
+    switch move %3 ? bb2 : bb4
+  bb2:
+    %4 = emitter_emit copy %0.field8 "data"
+    goto bb3
+  bb3:
+    %2 = move %2 + 1.0
+    goto bb1
+  bb4:
     return copy %0.field9
 
 fn main (FuncId(3)) -> None throws
@@ -73,14 +87,14 @@ fn main (FuncId(3)) -> None throws
   bb3:
     %7 = call @console_log(move %5, move %6) -> bb4
   bb4:
-    %8 = emitter_emit copy %0.field8 "data" 4.0
+    %8 = emitter_emit copy %0.field8 "data"
     %9 = call @console_log(copy %0.field9) -> bb5
   bb5:
     %10 = call fn0("b") -> bb6
   bb6:
     %1 = move %10
-    %11 = emitter_emit copy %1 "data" 10.0
-    %12 = emitter_emit move %1 "data" 20.0
+    %11 = emitter_emit copy %1 "data"
+    %12 = emitter_emit move %1 "data"
     %13 = global_get #0
     %14 = call @console_log(move %13) -> bb7
   bb7:
@@ -107,17 +121,16 @@ fn main (FuncId(3)) -> None throws
 
 closure ClosureId(0) -> None
   locals
-    %0 param n: Float
-    %1 user this: Conn
+    %0 user this: Conn
+    %1 temp: Float
     %2 temp: Float
     %3 temp: Float
     %4 temp: Float
-    %5 temp: Float
   bb0:
-    %2 = copy %1.field9 + copy %0
-    %1.field9 = copy %2
-    %3 = global_get #0
-    %4 = copy %3 + copy %0
-    %5 = global_set #0 = copy %4
+    %1 = copy %0.field9 + 1.0
+    %0.field9 = copy %1
+    %2 = global_get #0
+    %3 = copy %2 + 1.0
+    %4 = global_set #0 = copy %3
     return none
 

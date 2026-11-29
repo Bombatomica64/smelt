@@ -426,6 +426,10 @@ fn field_stores(function: &MirFunction, instance: LocalId, field: Symbol) -> usi
 /// `%c = closure [.., copy this, ..]; on(copy this.F, evt, move %c)` (or with
 /// `this.F` read into a local first), where registering is the closure's only
 /// use. Returns each closure with the field `F`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "shape recogniser: only a field read of the instance and an on/once registration qualify"
+)]
 fn field_emitter_listeners(function: &MirFunction, instance: LocalId) -> Vec<(ClosureId, Symbol)> {
     let statements = || {
         function

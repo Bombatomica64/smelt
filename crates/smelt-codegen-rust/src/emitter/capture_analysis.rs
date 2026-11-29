@@ -762,6 +762,10 @@ impl FunctionEmitter<'_> {
     /// outlive the frame just as well (`fns.push(down); return fns`), and with
     /// a weak self-reference its next recursive call would find the binding's
     /// cell gone. Those keep the strong capture (`docs/design/memory.md`, W7).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "use classifier: the listed statement and operand shapes are the allowed reads; every other shape disqualifies"
+    )]
     fn self_reference_stays_in_frame(
         &self,
         closure: &MirClosure,

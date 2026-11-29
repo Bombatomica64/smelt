@@ -6,6 +6,8 @@
 // instance's other handles must still run the listener, with the instance
 // alive. Emitting through the field while the listener writes the instance
 // (`this.hits += 1`) must not hold a borrow of the instance across the call.
+// The events carry no payload: an `emit` argument is `any` in Node's types, an
+// erased boundary of its own that this example is not about.
 
 import { EventEmitter } from "node:events";
 
@@ -17,13 +19,13 @@ class Conn {
   label: string;
   constructor(label: string) {
     this.label = label;
-    this.em.on("data", (n: number) => {
-      this.hits += n;
-      total += n;
+    this.em.on("data", () => {
+      this.hits += 1;
+      total += 1;
     });
   }
   pump(n: number): number {
-    this.em.emit("data", n);
+    for (let i = 0; i < n; i++) this.em.emit("data");
     return this.hits;
   }
 }
@@ -36,12 +38,12 @@ function detached(label: string): EventEmitter {
 
 const c = new Conn("a");
 console.log(c.pump(2), c.pump(3));
-c.em.emit("data", 4);
+c.em.emit("data");
 console.log(c.hits);
 
 const e = detached("b");
-e.emit("data", 10);
-e.emit("data", 20);
+e.emit("data");
+e.emit("data");
 console.log(total);
 
 for (let i = 0; i < 1000; i++) {

@@ -144,8 +144,8 @@ impl ModuleBuilder<'_> {
                 // declaration initializes that binding. A second `let` would
                 // open a fresh per-iteration binding AFTER the arrow captured
                 // the reserved one, leaving the arrow's self-reference unbound.
-                let target = body.push_expr(smelt_hir::Expr {
-                    kind: smelt_hir::ExprKind::Local(local),
+                let target = body.push_expr(Expr {
+                    kind: ExprKind::Local(local),
                     ty: fn_ty,
                     span: self.span(start, end),
                 });

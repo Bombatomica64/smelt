@@ -27,58 +27,55 @@ module examples/typescript/end-to-end/205_listener_on_its_own_field_emitter/inpu
     #14: Conn = %0
     #15: EventEmitter = #14.em
     #16: String = "data"
-    #17: Float = 4.0
-    #18: Bool = emitter_emit #15 #16 #17
-    #19: Conn = %0
-    #20: Float = #19.hits
-    #21: None = @6(console_log)
-    #22: None = call #21(#20)
-    #23: String = "b"
-    #24: fn(String) -> EventEmitter = @1(detached)
-    #25: EventEmitter = call #24(#23)
-    #26: EventEmitter = %1
-    #27: String = "data"
-    #28: Float = 10.0
-    #29: Bool = emitter_emit #26 #27 #28
-    #30: EventEmitter = %1
-    #31: String = "data"
-    #32: Float = 20.0
-    #33: Bool = emitter_emit #30 #31 #32
-    #34: Float = global_get @0(total)
-    #35: None = @7(console_log)
-    #36: None = call #35(#34)
-    #37: Float = 0.0
-    #38: Float = %2
-    #39: Float = 1000.0
-    #40: Bool = Lt #38, #39
-    #41: String = "loop"
-    #42: Conn = new Conn(#41)
-    #43: Conn = %3
-    #44: fn(Float) -> Float = #43.pump
-    #45: Conn = %3
+    #17: Bool = emitter_emit #15 #16
+    #18: Conn = %0
+    #19: Float = #18.hits
+    #20: None = @6(console_log)
+    #21: None = call #20(#19)
+    #22: String = "b"
+    #23: fn(String) -> EventEmitter = @1(detached)
+    #24: EventEmitter = call #23(#22)
+    #25: EventEmitter = %1
+    #26: String = "data"
+    #27: Bool = emitter_emit #25 #26
+    #28: EventEmitter = %1
+    #29: String = "data"
+    #30: Bool = emitter_emit #28 #29
+    #31: Float = global_get @0(total)
+    #32: None = @7(console_log)
+    #33: None = call #32(#31)
+    #34: Float = 0.0
+    #35: Float = %2
+    #36: Float = 1000.0
+    #37: Bool = Lt #35, #36
+    #38: String = "loop"
+    #39: Conn = new Conn(#38)
+    #40: Conn = %3
+    #41: fn(Float) -> Float = #40.pump
+    #42: Conn = %3
+    #43: Float = 1.0
+    #44: Float = #42.pump(#43)
+    #45: Float = %2
     #46: Float = 1.0
-    #47: Float = #45.pump(#46)
-    #48: Float = %2
-    #49: Float = 1.0
-    #50: Float = Add #48, #49
-    #51: Float = global_get @0(total)
-    #52: None = @8(console_log)
-    #53: None = call #52(#51)
+    #47: Float = Add #45, #46
+    #48: Float = global_get @0(total)
+    #49: None = @8(console_log)
+    #50: None = call #49(#48)
   stmts
     s0: let %0: Conn = #1
     s1: #13
-    s2: #18
-    s3: #22
-    s4: let %1: EventEmitter = #25
-    s5: #29
-    s6: #33
-    s7: #36
-    s8: let %2: Float = #37
-    s9: let %3: Conn = #42
-    s10: #47
-    s11: #48 = #50
-    s12: while #40 BlockId(1) update-block BlockId(2)
-    s13: #53
+    s2: #17
+    s3: #21
+    s4: let %1: EventEmitter = #24
+    s5: #27
+    s6: #30
+    s7: #33
+    s8: let %2: Float = #34
+    s9: let %3: Conn = #39
+    s10: #44
+    s11: #45 = #47
+    s12: while #37 BlockId(1) update-block BlockId(2)
+    s13: #50
 
 interned types
   t0 = Float
@@ -89,7 +86,7 @@ interned types
   t5 = EventEmitter
   t6 = fn(String) -> EventEmitter
   t7 = fn(String) -> EventEmitter
-  t8 = fn(Float) -> Unknown
+  t8 = fn() -> Unknown
   t9 = None
-  t10 = fn(Float) -> None
+  t10 = fn() -> None
   t11 = Bool

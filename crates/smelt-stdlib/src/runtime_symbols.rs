@@ -649,6 +649,7 @@ pub mod markers {
     pub const ALL: &[&str] = &[
         SMELT_ABORT_FOLLOWS,
         SMELT_ABORT_LISTENERS,
+        SMELT_ABORT_PIN,
         SMELT_ABORTCONTROLLER,
         SMELT_ABORTSIGNAL,
         SMELT_ARGUMENTS,
