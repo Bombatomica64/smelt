@@ -18,11 +18,15 @@ use oxc::ast_visit::{Visit, walk};
 /// `super` outside any nested non-arrow function or class, whose own it would
 /// be. Arrows nested in the body see the function's `this`, so theirs count.
 pub(in crate::lowering) fn function_reads_own_this(function: &Function<'_>) -> bool {
-    let mut finder = OwnThisFinder::default();
-    if let Some(body) = &function.body {
-        walk::walk_function_body(&mut finder, body);
-    }
-    finder.found
+    let finder = OwnThisFinder::of(function);
+    finder.found || finder.found_super
+}
+
+/// Whether `function` reads its home object through `super` (outside any
+/// nested non-arrow function or class): a method's prototype chain, which a
+/// record field cannot carry.
+pub(in crate::lowering) fn function_reads_super(function: &Function<'_>) -> bool {
+    OwnThisFinder::of(function).found_super
 }
 
 /// Finds a `this` (or `super`) that belongs to the function being visited:
@@ -31,6 +35,19 @@ pub(in crate::lowering) fn function_reads_own_this(function: &Function<'_>) -> b
 struct OwnThisFinder {
     /// Whether such a `this` was seen.
     found: bool,
+    /// Whether such a `super` was seen.
+    found_super: bool,
+}
+
+impl OwnThisFinder {
+    /// Visit the body of `function`.
+    fn of(function: &Function<'_>) -> Self {
+        let mut finder = Self::default();
+        if let Some(body) = &function.body {
+            walk::walk_function_body(&mut finder, body);
+        }
+        finder
+    }
 }
 
 impl<'a> Visit<'a> for OwnThisFinder {
@@ -39,7 +56,7 @@ impl<'a> Visit<'a> for OwnThisFinder {
     }
 
     fn visit_super(&mut self, _it: &oxc::ast::ast::Super) {
-        self.found = true;
+        self.found_super = true;
     }
 
     fn visit_function(&mut self, _it: &Function<'a>, _flags: oxc::syntax::scope::ScopeFlags) {

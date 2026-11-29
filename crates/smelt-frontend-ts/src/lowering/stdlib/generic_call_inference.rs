@@ -593,14 +593,47 @@ impl ModuleBuilder<'_> {
                 return false;
             }
         }
+        // A generic or erased rest (`(...args: A) => R` with `A extends
+        // any[]`, which lowers to its erased constraint, or `(...args: any[])
+        // => R`) takes a callback of any fixed arity: TypeScript binds `A` to
+        // the tuple of its parameters. Smelt keeps the erased rest, as it does
+        // for an `any` argument, and binds the rest of the signature (the
+        // return `R`) from the callback, so a typed callback selects the
+        // overload an erased one already selects. Only as a fallback, when no
+        // overload matched otherwise (`selected_overload_signature`): an
+        // overload some other rule already selects stays the selection.
+        let rest_ty = expected
+            .rest
+            .filter(|index| index + 1 == expected.params.len())
+            .and_then(|index| expected.params.get(index))
+            .map(|rest| self.substitute_type_params(*rest, substitutions));
+        let generic_rest = self.overload_pass == crate::lowering::OverloadPass::GenericRestFallback
+            && actual.rest.is_none()
+            && expected
+                .rest
+                .is_some_and(|index| actual.params.len() >= index)
+            && rest_ty.is_some_and(|rest| match self.ctx.krate.types.get(rest) {
+                Some(Type::TypeParam { .. }) => true,
+                Some(Type::List(item)) => {
+                    matches!(self.ctx.krate.types.get(*item), Some(Type::Unknown))
+                }
+                _ => false,
+            });
         if actual.params.len() > expected.params.len()
+            && !generic_rest
             && (actual.rest != actual.params.len().checked_sub(1)
                 || actual.params.len() != expected.params.len() + 1)
         {
             return false;
         }
+        let compared = expected
+            .rest
+            .filter(|_| generic_rest)
+            .unwrap_or(expected.params.len());
         let mut actual_substitutions = HashMap::new();
-        for (expected_param, actual_param) in expected.params.iter().zip(&actual.params) {
+        for (expected_param, actual_param) in
+            expected.params.iter().take(compared).zip(&actual.params)
+        {
             let expected_param = self.substitute_type_params(*expected_param, substitutions);
             if !self.infer_callable_parameter_type(
                 expected_param,

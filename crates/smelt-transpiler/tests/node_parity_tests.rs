@@ -2869,3 +2869,12 @@ fn generic_map_keys() -> TestResult {
 fn flat_depth_typed() -> TestResult {
     verify_node_parity("flat_depth_typed")
 }
+
+/// Methods of an object literal reading their own `this` are bound to the
+/// record the literal builds (decision A1): through an unannotated binding, an
+/// interface factory and parameter, array elements, a nested literal and an
+/// alias, `this` is that record (`docs/design/record-identity.md` section 8).
+#[test]
+fn object_literal_bound_methods() -> TestResult {
+    verify_node_parity("object_literal_bound_methods")
+}

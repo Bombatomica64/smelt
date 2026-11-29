@@ -199,38 +199,19 @@ impl ModuleBuilder<'_> {
             OverloadSignature,
             HashMap<_, _>,
         )> = Vec::new();
-        for (order, signature) in signatures.iter().enumerate() {
-            let mut substitutions = HashMap::new();
-            let constraint_scope = Self::overload_type_param_constraint_scope(signature);
-            self.types.push_constraint_scope(constraint_scope);
-            let matches =
-                self.overload_signature_matches_args(
-                    signature,
-                    arguments,
-                    &lowered_arg_tys,
-                    &mut substitutions,
-                ) && self.overload_accepts_spread_shape(signature, arguments, &lowered_arg_tys)
-                    && self.overload_substitutions_satisfy_constraints(signature, &substitutions);
-            self.types.pop_constraint_scope();
-            if matches {
-                let score =
-                    self.overload_signature_specificity_score(signature, lowered_arg_tys.len());
-                let literal_score =
-                    usize::MAX - self.overload_source_arg_mismatch_count(signature, arguments);
-                let none_collapse_score =
-                    self.overload_substitution_none_collapse_score(&substitutions);
-                let candidate = (
-                    (
-                        literal_score,
-                        score,
-                        none_collapse_score,
-                        usize::MAX - order,
-                    ),
-                    signature.clone(),
-                    substitutions,
-                );
-                candidates.push(candidate);
-            }
+        self.collect_overload_candidates(&signatures, arguments, &lowered_arg_tys, &mut candidates);
+        // A second pass, only when the first selects nothing, admits a typed
+        // callback at a generic or erased rest parameter
+        // (`infer_overload_function_type`).
+        if candidates.is_empty() {
+            self.overload_pass = crate::lowering::OverloadPass::GenericRestFallback;
+            self.collect_overload_candidates(
+                &signatures,
+                arguments,
+                &lowered_arg_tys,
+                &mut candidates,
+            );
+            self.overload_pass = crate::lowering::OverloadPass::Strict;
         }
         self.retain_overloads_agreeing_with_checker(&mut candidates, span);
         let selected = candidates.into_iter().reduce(|best, candidate| {
@@ -352,6 +333,54 @@ impl ModuleBuilder<'_> {
                     .collect::<Vec<_>>()
             ),
         ))
+    }
+
+    /// Push every overload of `signatures` that the arguments match, with its
+    /// selection key and substitutions, onto `candidates`.
+    fn collect_overload_candidates(
+        &mut self,
+        signatures: &[OverloadSignature],
+        arguments: &[Argument<'_>],
+        lowered_arg_tys: &[smelt_hir::TypeId],
+        candidates: &mut Vec<(
+            (usize, usize, usize, usize),
+            OverloadSignature,
+            HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+        )>,
+    ) {
+        for (order, signature) in signatures.iter().enumerate() {
+            let mut substitutions = HashMap::new();
+            let constraint_scope = Self::overload_type_param_constraint_scope(signature);
+            self.types.push_constraint_scope(constraint_scope);
+            let matches =
+                self.overload_signature_matches_args(
+                    signature,
+                    arguments,
+                    lowered_arg_tys,
+                    &mut substitutions,
+                ) && self.overload_accepts_spread_shape(signature, arguments, lowered_arg_tys)
+                    && self.overload_substitutions_satisfy_constraints(signature, &substitutions);
+            self.types.pop_constraint_scope();
+            if matches {
+                let score =
+                    self.overload_signature_specificity_score(signature, lowered_arg_tys.len());
+                let literal_score =
+                    usize::MAX - self.overload_source_arg_mismatch_count(signature, arguments);
+                let none_collapse_score =
+                    self.overload_substitution_none_collapse_score(&substitutions);
+                let candidate = (
+                    (
+                        literal_score,
+                        score,
+                        none_collapse_score,
+                        usize::MAX - order,
+                    ),
+                    signature.clone(),
+                    substitutions,
+                );
+                candidates.push(candidate);
+            }
+        }
     }
 
     /// Drop matching overloads whose return contradicts the kind of value the

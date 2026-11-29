@@ -683,7 +683,8 @@ impl RuntimeDemand {
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
             | Rvalue::GlobalSet { .. }
-            | Rvalue::Await(..) => {}
+            | Rvalue::Await(..)
+            | Rvalue::MethodPlaceholder => {}
         }
     }
 }

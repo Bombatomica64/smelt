@@ -1,6 +1,5 @@
 // Unannotated literals holding functions spelled in place (methods, `function`
-// values, arrows) take the record type the checker infers, while no method
-// reads its own `this`.
+// values, arrows) take the record type the checker infers.
 let total = 0;
 const calc = {
   factor: 3,
@@ -50,7 +49,7 @@ function describe(shape: Shape): string {
 const square = { sides: 4, area(scale: number) { return scale * scale; } };
 console.log(describe(square));
 
-// A method that reads its own `this` keeps the map (bound receivers come next).
+// A method that reads its own `this` is bound to the record.
 const counter = {
   n: 0,
   inc() {
@@ -60,3 +59,13 @@ const counter = {
 };
 counter.inc();
 console.log(counter.inc(), counter.n);
+
+// A typed method handed to a generic-rest overload (`(...args: A) => R`)
+// selects that overload, as an erased value does: the result is typed.
+function relay<A extends any[], R>(f: (...args: A) => R): (...args: A) => R;
+function relay(f: (...args: any[]) => any): (...args: any[]) => any {
+  return (...args: any[]) => f(...args);
+}
+const relayed = relay(calc.scale);
+const scaled = relayed(21);
+console.log(scaled + 1);

@@ -5,6 +5,7 @@
 mod arguments;
 mod array_literals;
 mod awaits;
+mod bound_methods;
 mod condition;
 mod conditional;
 mod dispatch;

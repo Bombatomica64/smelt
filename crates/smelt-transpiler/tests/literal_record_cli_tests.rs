@@ -33,8 +33,12 @@
 //! - `methods-take-the-struct`: a literal holding functions spelled in place
 //!   (methods, `function` values, arrows) is a struct whose fields hold those
 //!   closures: called, read off and compared, iterated in an array, handed to
-//!   an interface declaring exactly its members; one whose method reads its
-//!   own `this` keeps the map;
+//!   an interface declaring exactly its members, and a method reading its own
+//!   `this` is bound to the record (`expr::bound_methods`);
+//! - `bound-methods-keep-their-object`: the documented divergence of a bound
+//!   method (decision A1): detached, or copied by a spread, it keeps the
+//!   object it was built in. Its `expected.stdout` is the generated program's
+//!   output and `node.stdout` Node's, both pinned;
 //! - `stored-at-another-record-type-stays-a-map`: a literal stored in or
 //!   returned at a slot of a record type it does not share with, or whose
 //!   record-valued property is replaced by a class instance, keeps the map.
@@ -127,6 +131,9 @@ struct Lowering {
     /// `(binding, type)`: bindings declared from an object literal that must
     /// take the named record type of the slots they land in.
     typed: &'static [(&'static str, &'static str)],
+    /// Every method is bound to its record (`expr::bound_methods`): no
+    /// method reads the erased `this` its call installs (`smelt_take_this`).
+    receivers_typed: bool,
 }
 
 /// Every `.rs` file under `dir`, concatenated.
@@ -148,9 +155,57 @@ fn declares(rust: &str, name: &str, ty: &str) -> bool {
         .any(|declaration| rust.contains(declaration.as_str()))
 }
 
+/// The generated Rust `rust` of fixture `name` declares each binding as
+/// `lowering` lists it.
+fn check_lowering(name: &str, rust: &str, lowering: &Lowering) -> TestResult {
+    for binding in lowering.maps {
+        ensure(
+            declares(rust, binding, MAP_TYPE),
+            format!("{name}: `{binding}` must keep the map lowering (`{MAP_TYPE}`)"),
+        )?;
+    }
+    for binding in lowering.structs {
+        ensure(
+            declares(rust, binding, "SmeltRecord") && !declares(rust, binding, "SmeltRecord<"),
+            format!("{name}: `{binding}` must lower to a record struct"),
+        )?;
+    }
+
+    for (binding, ty) in lowering.typed {
+        ensure(
+            declares(rust, binding, &format!("{ty} "))
+                || declares(rust, binding, &format!("{ty};")),
+            format!("{name}: `{binding}` must be declared at `{ty}`"),
+        )?;
+    }
+
+    if lowering.receivers_typed {
+        ensure(
+            !rust.contains("smelt_take_this"),
+            format!("{name}: a bound method must read its record, not the erased `this`"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Builds and runs the fixture `name`, checks its output against
 /// `expected.stdout` and Node, and its generated Rust against `lowering`.
 fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
+    verify_fixture_against(name, lowering, NodeOutput::Agrees)
+}
+
+/// What Node prints for a fixture.
+#[derive(Clone, Copy)]
+enum NodeOutput {
+    /// What the generated program prints (`expected.stdout`).
+    Agrees,
+    /// Something else, committed as `node.stdout`: a documented divergence,
+    /// pinned on both sides so a change to either is deliberate.
+    Diverges,
+}
+
+/// [`verify_fixture`], with Node's output as `node` says.
+fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> TestResult {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/literal-records")
         .join(name);
@@ -174,30 +229,27 @@ fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
     smelt_shared(&["--manifest-path", &manifest_arg, "build"], &shared)?;
 
     let rust = generated_rust(&project_path.join("dist/src"))?;
-    for binding in lowering.maps {
-        ensure(
-            declares(&rust, binding, MAP_TYPE),
-            format!("{name}: `{binding}` must keep the map lowering (`{MAP_TYPE}`)"),
-        )?;
-    }
-    for binding in lowering.structs {
-        ensure(
-            declares(&rust, binding, "SmeltRecord") && !declares(&rust, binding, "SmeltRecord<"),
-            format!("{name}: `{binding}` must lower to a record struct"),
-        )?;
-    }
-
-    for (binding, ty) in lowering.typed {
-        ensure(
-            declares(&rust, binding, &format!("{ty} "))
-                || declares(&rust, binding, &format!("{ty};")),
-            format!("{name}: `{binding}` must be declared at `{ty}`"),
-        )?;
-    }
+    check_lowering(name, &rust, lowering)?;
 
     let actual = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
     ensure_eq(&actual, &expected, format!("unexpected stdout for {name}"))?;
-    ensure_node_agrees(&[("main.ts", source.as_str())], "main.ts", &expected, name)
+    let node_expected = match node {
+        NodeOutput::Agrees => expected,
+        NodeOutput::Diverges => {
+            let node_expected = fs::read_to_string(root.join("node.stdout"))?;
+            ensure(
+                node_expected != expected,
+                format!("{name}: `node.stdout` pins a divergence, so it must differ"),
+            )?;
+            node_expected
+        }
+    };
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &node_expected,
+        name,
+    )
 }
 
 /// A literal whose identity is observed is a struct: `origin` and `tracked`
@@ -213,6 +265,7 @@ fn literal_with_observed_identity_keeps_its_identity() -> TestResult {
             maps: &["third"],
             structs: &["origin", "tracked", "first", "second", "present"],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -227,6 +280,7 @@ fn literal_with_observed_keys_stays_a_map() -> TestResult {
             maps: &["counters", "scores", "settings", "listed", "mixed"],
             structs: &[],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -244,6 +298,7 @@ fn literal_passed_or_stored_stays_a_map() -> TestResult {
             maps: &["first", "made", "outer"],
             structs: &["counter", "unordered", "replacement"],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -259,6 +314,7 @@ fn literal_stored_at_another_record_type_stays_a_map() -> TestResult {
             maps: &["kept", "made", "outer"],
             structs: &[],
             typed: &[],
+            receivers_typed: false,
         },
     )
 }
@@ -278,6 +334,7 @@ fn literal_passed_to_another_record_type_shares_or_stays_a_map() -> TestResult {
             maps: &["widened"],
             structs: &["first", "viewed"],
             typed: &[("moved", "Point"), ("annotated", "Roomy")],
+            receivers_typed: false,
         },
     )
 }
@@ -312,21 +369,41 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
                 ("view", "Outer"),
                 ("counts", "SmeltRecord<JsString, f64>"),
             ],
+            receivers_typed: false,
         },
     )
 }
 
 /// A literal holding functions spelled in place is a struct (`calc`, `ops`'
-/// elements, `square`), with no erased value in it; `counter`, whose method
-/// reads its own `this`, keeps the map.
+/// elements, `square`, and `counter`, whose method reads its own `this` and is
+/// bound to it), with no erased value in it. `scaled`, the result of a typed
+/// method passed through a generic-rest overload, is a number.
 #[test]
 fn literal_with_methods_takes_the_struct() -> TestResult {
     verify_fixture(
         "methods-take-the-struct",
         &Lowering {
-            maps: &["counter"],
-            structs: &["calc"],
-            typed: &[("square", "Shape")],
+            maps: &[],
+            structs: &["calc", "counter"],
+            typed: &[("square", "Shape"), ("scaled", "f64")],
+            receivers_typed: true,
         },
+    )
+}
+
+/// A bound method keeps the object it was built in when detached or copied
+/// by a spread (the divergence decision A1 documents); Node's output is
+/// pinned beside it.
+#[test]
+fn bound_methods_keep_their_object() -> TestResult {
+    verify_fixture_against(
+        "bound-methods-keep-their-object",
+        &Lowering {
+            maps: &[],
+            structs: &["counter"],
+            typed: &[],
+            receivers_typed: true,
+        },
+        NodeOutput::Diverges,
     )
 }

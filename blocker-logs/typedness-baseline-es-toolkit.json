@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14412,
+      "concrete": 14418,
       "generic": 398,
-      "erased": 6861
+      "erased": 6855
     },
     "reads": {
-      "concrete": 366,
+      "concrete": 368,
       "generic": 52,
-      "erased": 977
+      "erased": 975
     },
     "calls": {
       "concrete": 2231,
@@ -8860,14 +8860,14 @@
     },
     "src/function/flow.spec.ts": {
       "values": {
-        "concrete": 90,
+        "concrete": 95,
         "generic": 4,
-        "erased": 59
+        "erased": 55
       },
       "reads": {
-        "concrete": 0,
+        "concrete": 2,
         "generic": 1,
-        "erased": 3
+        "erased": 1
       },
       "calls": {
         "concrete": 2,
@@ -8894,9 +8894,9 @@
     },
     "src/function/flowRight.spec.ts": {
       "values": {
-        "concrete": 63,
+        "concrete": 64,
         "generic": 4,
-        "erased": 44
+        "erased": 42
       },
       "reads": {
         "concrete": 0,

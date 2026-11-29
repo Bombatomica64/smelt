@@ -1072,6 +1072,11 @@ struct ModuleBuilder<'ctx> {
     /// keeps the instance's typed `this`, where a `function` expression gets
     /// its own (`own_this`). Cleared by the call it applies to.
     keep_enclosing_this: bool,
+    /// Which overload-selection pass is running: the retry of a call no
+    /// overload matched admits a callback argument at a generic or erased
+    /// rest parameter
+    /// (`stdlib::generic_call_inference::infer_overload_function_type`).
+    overload_pass: OverloadPass,
     /// Number of vitest asymmetric matchers (`expect.any`, `expect.arrayContaining`,
     /// ...) lowered so far in this module.
     ///
@@ -1246,3 +1251,14 @@ mod module_init;
 mod new_expr;
 mod stmt;
 mod testing;
+
+/// The pass of overload selection (`stdlib::overload_resolution`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::lowering) enum OverloadPass {
+    /// Every overload judged by the ordinary matching rules.
+    #[default]
+    Strict,
+    /// No overload matched: a typed callback is also accepted at a generic or
+    /// erased rest parameter.
+    GenericRestFallback,
+}

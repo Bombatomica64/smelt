@@ -65,6 +65,10 @@ impl ModuleBuilder<'_> {
         }
 
         let mut entries = Vec::new();
+        // Methods reading their own `this`, bound to the record once it is
+        // built (`expr::bound_methods`); their fields hold a placeholder
+        // until then.
+        let mut bound_methods = Vec::new();
         for property in &object.properties {
             let ObjectPropertyKind::ObjectProperty(object_property) = property else {
                 return Err(SmeltError::unsupported(
@@ -72,6 +76,22 @@ impl ModuleBuilder<'_> {
                     "object spread properties are not lowered yet",
                 ));
             };
+            if object_property.kind == PropertyKind::Init
+                && let Some((function, field, field_ty)) =
+                    self.bound_method_field(object_property, type_hint)
+            {
+                let key = self.object_property_key_expr(object_property, body)?;
+                let placeholder = self.method_placeholder(field_ty, object_property.span, body);
+                bound_methods.push(super::bound_methods::DeferredMethod {
+                    placeholder,
+                    function,
+                    span: object_property.span,
+                    field,
+                    field_ty,
+                });
+                entries.push((key, placeholder));
+                continue;
+            }
             if object_property.kind == PropertyKind::Set {
                 if self.is_computed_symbol_key(object_property) {
                     continue;
@@ -188,12 +208,40 @@ impl ModuleBuilder<'_> {
         let entries = Self::merge_accessor_pairs(entries, body);
         let ty = self.object_literal_type(&entries, type_hint, body);
         let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
-        let entries = self.record_literal_accessor_entries(ty, entries, body);
-        Ok(body.push_expr(Expr {
+        let mut entries = self.record_literal_accessor_entries(ty, entries, body);
+        let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+            && type_hint == Some(ty);
+        let bound_methods = if bound_to_record {
+            bound_methods
+        } else {
+            // Built as something other than the hinted record: each method
+            // takes the value it would have had, with the receiver its call
+            // supplies.
+            for method in bound_methods {
+                let value = self.function_expression_value(
+                    method.function,
+                    Some(method.field_ty),
+                    method.span,
+                    body,
+                )?;
+                if let Some(entry) = entries
+                    .iter_mut()
+                    .find(|(_, entry_value)| *entry_value == method.placeholder)
+                {
+                    entry.1 = value;
+                }
+            }
+            Vec::new()
+        };
+        let record = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
             ty,
             span: self.span(object.span.start, object.span.end),
-        }))
+        });
+        if bound_methods.is_empty() {
+            return Ok(record);
+        }
+        self.self_bound_record(record, ty, bound_methods, object.span, body)
     }
 
     /// Store each getter of an object literal built as record `ty` as the
