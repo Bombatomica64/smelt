@@ -362,17 +362,17 @@ the library gates run on it.
 | Metric | Coverage |
 | --- | ---: |
 | Functions | 79.99% |
-| Lines | 83.30% |
-| Regions | 76.44% |
-| Branches | 71.46% |
+| Lines | 83.31% |
+| Regions | 76.45% |
+| Branches | 71.47% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 91.83% | 87.07% | 74.61% |
+| `smelt-codegen-rust` | 91.84% | 87.08% | 74.60% |
 | `smelt-frontend-py` | 87.97% | 83.48% | 73.65% |
-| `smelt-frontend-ts` | 91.15% | 85.08% | 73.46% |
+| `smelt-frontend-ts` | 91.15% | 85.10% | 73.47% |
 | `smelt-hir` | 86.18% | 80.73% | 74.57% |
 | `smelt-mir` | 93.14% | 92.35% | 79.08% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
@@ -383,6 +383,7 @@ the library gates run on it.
 | `smelt-ts-model` | 91.67% | 93.27% | 50.00% |
 | `smelt-ts-types` | 86.36% | 90.87% | 84.72% |
 <!-- COVERAGE:END -->
+
 
 
 
