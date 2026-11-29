@@ -1,0 +1,141 @@
+{
+ "kind": "game",
+ "name": "stochreach-value-regions",
+ "objective": "stochastic_reach",
+ "vertices": [
+  {
+   "id": 0,
+   "owner": "max"
+  },
+  {
+   "id": 1,
+   "owner": "min"
+  },
+  {
+   "id": 2,
+   "owner": "random"
+  },
+  {
+   "id": 3,
+   "owner": "max"
+  },
+  {
+   "id": 4,
+   "owner": "random"
+  },
+  {
+   "id": 5,
+   "owner": "min"
+  }
+ ],
+ "edges": [
+  {
+   "from": 0,
+   "to": 1,
+   "weight": "0"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 5,
+   "weight": "0"
+  },
+  {
+   "from": 2,
+   "to": 3,
+   "weight": "0",
+   "prob": "1/2"
+  },
+  {
+   "from": 2,
+   "to": 5,
+   "weight": "0",
+   "prob": "1/2"
+  },
+  {
+   "from": 3,
+   "to": 3,
+   "weight": "0"
+  },
+  {
+   "from": 3,
+   "to": 4,
+   "weight": "0"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "weight": "0",
+   "prob": "3/4"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "weight": "0",
+   "prob": "1/4"
+  },
+  {
+   "from": 5,
+   "to": 5,
+   "weight": "0"
+  }
+ ],
+ "target": [
+  3
+ ],
+ "tags": [
+  "stochastic_reach",
+  "value-0-1-and-fraction"
+ ],
+ "notes": "",
+ "expect": {
+  "values": {
+   "0": "1/2",
+   "1": "0",
+   "2": "1/2",
+   "3": "1",
+   "4": "7/8",
+   "5": "0"
+  },
+  "strategy_max": {
+   "0": 2,
+   "3": 3
+  },
+  "strategy_min": {
+   "1": 5,
+   "5": 5
+  },
+  "certificate": {
+   "kind": "gain_bias",
+   "h_lower": [
+    "0",
+    "0",
+    "1/2",
+    "2",
+    "5/8",
+    "0"
+   ],
+   "h_upper": [
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0"
+   ]
+  },
+  "optimal_positional_strategies": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

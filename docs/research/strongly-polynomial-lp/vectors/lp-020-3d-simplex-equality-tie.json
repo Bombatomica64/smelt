@@ -1,0 +1,76 @@
+{
+ "kind": "lp",
+ "name": "3d-simplex-equality-tie",
+ "tags": [
+  "optimal",
+  "equality-pair",
+  "primal-nonunique"
+ ],
+ "notes": "",
+ "n": 3,
+ "m": 5,
+ "A": [
+  [
+   "1",
+   "1",
+   "1"
+  ],
+  [
+   "-1",
+   "-1",
+   "-1"
+  ],
+  [
+   "-1",
+   "0",
+   "0"
+  ],
+  [
+   "0",
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "1",
+  "-1",
+  "0",
+  "0",
+  "0"
+ ],
+ "c": [
+  "3",
+  "3",
+  "1"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 3,
+  "value": "3",
+  "x": [
+   "1/2",
+   "1/2",
+   "0"
+  ],
+  "y": [
+   "11/3",
+   "2/3",
+   "0",
+   "0",
+   "2"
+  ],
+  "strictly_complementary": true,
+  "unique_x": false,
+  "unique_y": false,
+  "tight_at_every_optimum": [
+   0,
+   1,
+   4
+  ]
+ }
+}

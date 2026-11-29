@@ -1,0 +1,30 @@
+{
+ "kind": "lp",
+ "name": "1d-zero-row-infeasible",
+ "tags": [
+  "infeasible",
+  "rank-0"
+ ],
+ "notes": "A = 0, rank 0, support 1",
+ "n": 1,
+ "m": 1,
+ "A": [
+  [
+   "0"
+  ]
+ ],
+ "b": [
+  "-1"
+ ],
+ "c": [
+  "1"
+ ],
+ "expect": {
+  "status": "infeasible",
+  "rank_A": 0,
+  "y": [
+   "1"
+  ],
+  "support": 1
+ }
+}

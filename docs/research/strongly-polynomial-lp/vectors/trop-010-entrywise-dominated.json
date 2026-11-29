@@ -1,0 +1,51 @@
+{
+ "kind": "tropical",
+ "name": "entrywise-dominated",
+ "tags": [
+  "feasible",
+  "trivial"
+ ],
+ "notes": "",
+ "m": 2,
+ "n": 3,
+ "A": [
+  [
+   "0",
+   "1",
+   "2"
+  ],
+  [
+   "3",
+   "4",
+   "5"
+  ]
+ ],
+ "B": [
+  [
+   "0",
+   "1",
+   "2"
+  ],
+  [
+   "3",
+   "4",
+   "6"
+  ]
+ ],
+ "expect": {
+  "status": "feasible",
+  "x": [
+   "0",
+   "-1",
+   "-2"
+  ],
+  "certificates": {},
+  "agg_game_values": [
+   "0",
+   "0",
+   "0",
+   "0",
+   "0"
+  ]
+ }
+}

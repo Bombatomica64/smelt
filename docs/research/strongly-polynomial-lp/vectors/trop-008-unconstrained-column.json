@@ -1,0 +1,45 @@
+{
+ "kind": "tropical",
+ "name": "unconstrained-column",
+ "tags": [
+  "feasible",
+  "free-coordinate"
+ ],
+ "notes": "column 1 never appears on a left side",
+ "m": 2,
+ "n": 2,
+ "A": [
+  [
+   "0",
+   "-inf"
+  ],
+  [
+   "0",
+   "-inf"
+  ]
+ ],
+ "B": [
+  [
+   "-inf",
+   "0"
+  ],
+  [
+   "-inf",
+   "-5"
+  ]
+ ],
+ "expect": {
+  "status": "feasible",
+  "x": [
+   "-5",
+   "0"
+  ],
+  "certificates": {},
+  "agg_game_values": [
+   "0",
+   "0",
+   "0",
+   "0"
+  ]
+ }
+}
