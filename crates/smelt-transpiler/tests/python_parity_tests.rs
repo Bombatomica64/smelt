@@ -11,13 +11,30 @@ use std::fs;
 use std::process::Command;
 
 use common::{
-    PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, output_within,
-    program_run_limit, python_runs_corpus, smelt_in, workspace_root,
+    PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_release, ensure,
+    ensure_eq, output_within, program_run_limit, python_runs_corpus, smelt_in, workspace_root,
 };
 use smelt_specialize::prereq::missing_prerequisite;
 
+/// Builds a generated crate from its manifest, runs it and answers its stdout.
+type BuildAndRun = fn(&std::path::Path) -> TestResult<String>;
+
 /// Build fixture `name` and check its stdout against the golden and `CPython`.
 fn verify_python_parity(name: &str) -> TestResult {
+    verify_python_parity_built(name, cargo_run_manifest)
+}
+
+/// [`verify_python_parity`] with the generated crate built in `release`, for a
+/// fixture whose run time is part of what it pins (an O(1) cache over ten
+/// million calls): an unoptimized build measures the debug profile, not the
+/// generated code's algorithm.
+fn verify_python_parity_release(name: &str) -> TestResult {
+    verify_python_parity_built(name, cargo_run_manifest_release)
+}
+
+/// Build fixture `name`, run it through `run` (a debug or release build of the
+/// generated crate), and check its stdout against the golden and `CPython`.
+fn verify_python_parity_built(name: &str, run: BuildAndRun) -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/python-parity");
     let script = fixtures.join(format!("{name}.py"));
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -60,7 +77,7 @@ clone-strategy = "aggressive"
 "#,
     )?;
     smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
+    let stdout = run(&root.join("dist/Cargo.toml"))?;
     ensure_eq(&stdout, &expected, format!("{name}: generated Rust stdout"))
 }
 
@@ -838,4 +855,31 @@ fn dataclass_nested_fields() -> TestResult {
 #[test]
 fn collections_basics() -> TestResult {
     verify_python_parity("collections_basics")
+}
+
+/// `functools`: `reduce` with and without an initial value (an empty list
+/// without one raises a catchable `TypeError`) over ints, strings and
+/// dataclasses; `partial` with positional and keyword pre-bound arguments,
+/// called directly (keywords merged, a bound one overridable), passed as a
+/// `map`/`sorted` callback, over a stored callable, and of another partial;
+/// `@lru_cache(maxsize=None)`, `@cache` and bare `@functools.lru_cache` on
+/// recursive functions (`fib(90)` returns at once only if recursion is
+/// memoized); `@lru_cache(maxsize=2)` whose prints show each hit, miss and
+/// LRU eviction; and a `@wraps` decorator. Requirements: `CPython`'s output.
+#[test]
+fn functools_basics() -> TestResult {
+    verify_python_parity("functools_basics")
+}
+
+/// A bare `@lru_cache` (128 entries) on a coin-change recursion,
+/// `ways(100, 50)`, whose 17.3 million body calls only finish in seconds if
+/// every hit, miss and eviction is O(1) (an insertion-ordered dict, shifting
+/// on each hit, did not finish in 30 minutes). The count of computed values
+/// a print shows, and a small `maxsize` whose evictions change which calls
+/// recompute, pin `CPython`'s recency and eviction order. Built in release:
+/// the bound is on the generated code's algorithm. Requirements: `CPython`'s
+/// output, within the harness's run limit.
+#[test]
+fn functools_lru_cache_heavy() -> TestResult {
+    verify_python_parity_release("functools_lru_cache_heavy")
 }

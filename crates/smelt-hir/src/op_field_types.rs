@@ -94,6 +94,7 @@ holds_no_types!(
     crate::EventEmitterOp,
     crate::FormDataOp,
     crate::GeneratorResumeKind,
+    crate::PyMemoCache,
     crate::StaticMember,
     crate::HeadersOp,
     crate::PyCollectionCtor,

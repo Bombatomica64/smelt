@@ -227,6 +227,10 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Declared functions and methods whose statements lower once every
     /// module-level declaration exists, in declaration order.
     deferred_bodies: Vec<DeferredBody>,
+    /// The store of each `@lru_cache` / `@cache` function of this module, by
+    /// the hidden name its wrapper's template passes to the `PyMemo*`
+    /// operations (`lowering/functools.rs`).
+    memo_stores: HashMap<String, MemoStore>,
 }
 
 /// What kind of body the lowering cursor is in.
@@ -288,6 +292,9 @@ struct FnScope {
     lambda_templates: HashMap<String, LambdaTemplate>,
     /// Whether this is the module body's scope.
     is_module: bool,
+    /// `name = functools.partial(...)` bindings of this scope, by name
+    /// (`lowering/functools.rs`).
+    partials: HashMap<String, PartialBinding>,
 }
 
 /// An unannotated `name = lambda ...` whose parameter types only its calls
@@ -512,6 +519,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),
+            memo_stores: HashMap::new(),
         }
     }
 
@@ -551,10 +559,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
     /// `as_entry` (its `__name__` then reads `"__main__"`).
     pub(crate) fn module(
         &mut self,
-        module: &ModModule,
+        parsed: &ModModule,
         as_entry: bool,
     ) -> Result<ModuleId, Vec<SmeltError>> {
         self.is_entry = as_entry;
+        // `@lru_cache` / `@cache` functions are rewritten before anything is
+        // declared (`lowering/functools.rs`).
+        let memoized = self.memoized_module(parsed)?;
+        let module = memoized.as_ref().unwrap_or(parsed);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -827,3 +839,5 @@ include!("lowering/member.rs");
 include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.
 include!("lowering/validate.rs");
+// `functools`: `reduce`, `partial`, `lru_cache` / `cache`.
+include!("lowering/functools.rs");

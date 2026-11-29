@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 10010,
+      "concrete": 10078,
       "generic": 6,
       "erased": 1
     },
     "reads": {
-      "concrete": 678,
+      "concrete": 679,
       "generic": 0,
       "erased": 1
     },
     "calls": {
-      "concrete": 2732,
+      "concrete": 2749,
       "generic": 1,
       "erased": 0
     }
@@ -524,6 +524,23 @@
       },
       "calls": {
         "concrete": 60,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/functools_lru_cache_heavy.py": {
+      "values": {
+        "concrete": 68,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 1,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 17,
         "generic": 0,
         "erased": 0
       }

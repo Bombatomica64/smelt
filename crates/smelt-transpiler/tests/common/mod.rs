@@ -282,6 +282,38 @@ pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
     run_generated_crate(&mut Command::new("cargo"), manifest)
 }
 
+/// Like [`cargo_run_manifest`], with the generated crate built in its
+/// `release` profile: for a program whose run time is part of what the test
+/// pins, which an unoptimized build would measure instead of the generated
+/// code's algorithm.
+pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
+    let binary = build_generated_artifacts(
+        Command::new("cargo").arg("build").arg("--release"),
+        manifest,
+    )?
+    .pop()
+    .ok_or_else(|| {
+        io::Error::other(format!(
+            "cargo built {} but reported no binary",
+            manifest.display()
+        ))
+    })?;
+    let output = output_within(
+        &mut Command::new(&binary),
+        program_run_limit(),
+        "the generated program",
+    )?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "generated crate failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ))
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
 /// How long one run of a program under test (Node, `python3` or a generated
 /// binary) may take before the harness kills it.
 ///

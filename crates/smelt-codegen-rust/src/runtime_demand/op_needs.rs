@@ -17,6 +17,16 @@ impl RuntimeDemand {
             Rvalue::FunctionName { .. } => {
                 self.add(Need::FunctionNames);
             }
+            // A memoized function's store: one per function, bounded or not.
+            Rvalue::PyMemoContains { cache, .. }
+            | Rvalue::PyMemoGet { cache, .. }
+            | Rvalue::PyMemoStore { cache, .. } => {
+                self.add(if cache.capacity.is_some() {
+                    Need::PyLruCache
+                } else {
+                    Need::PyMemo
+                });
+            }
             Rvalue::ThisRead => {
                 self.add(Need::ThisRead);
             }

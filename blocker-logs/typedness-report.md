@@ -162,7 +162,7 @@ one es-toolkit record and the total, in the commit that changed the lowering
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |
 | `typedness-baseline-es-toolkit.json` | es-toolkit build sidecar | blocking |
-| `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and the Python parity fixtures, except the three that need definition-time specialization (`module_entry_and_definition_output`, `sweep_semantics`, `writes_through_module_globals`; in-process lowering does not run the host-Python guest) | blocking |
+| `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and the Python parity fixtures, except the four that need definition-time specialization (`functools_basics`, `module_entry_and_definition_output`, `sweep_semantics`, `writes_through_module_globals`; in-process lowering does not run the host-Python guest) | blocking |
 | `typedness-baseline-remeda.json` | remeda build sidecar | advisory |
 
 ## Limits

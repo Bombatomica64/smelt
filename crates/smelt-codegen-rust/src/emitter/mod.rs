@@ -184,6 +184,7 @@ mod primitive_cast;
 mod py_collections;
 mod py_exception;
 mod py_int;
+mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod receiver_bound_slot;

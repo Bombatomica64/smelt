@@ -1871,6 +1871,52 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@dict_popitem".to_owned())
                 => (format!("dict_popitem {dict}"));
+            /// Whether a Python memoized function's store holds a result for
+            /// `key` (the call's argument values). Reads only: an LRU store's
+            /// recency is unchanged.
+            PyMemoContains {
+                /// The call's argument values: one parameter's value, or the
+                /// tuple of several.
+                key: one,
+                /// The function's store.
+                cache: [$crate::PyMemoCache],
+                /// The function's result type, the store's value type.
+                value_ty: (ty),
+            }
+                side_effect(true)
+                => (format!("py_memo_contains {}, {key} : {value_ty}", cache.function));
+            /// The result a Python memoized function's store holds for `key`,
+            /// which [`ExprKind::PyMemoContains`] has just found there. An LRU
+            /// store marks the entry most recently used, as a `CPython` hit does.
+            PyMemoGet {
+                /// The call's argument values.
+                key: one,
+                /// The function's store.
+                cache: [$crate::PyMemoCache],
+                /// The function's result type, the store's value type.
+                value_ty: (ty),
+            }
+                side_effect(true)
+                => (format!("py_memo_get {}, {key} : {value_ty}", cache.function));
+            /// Store the result a Python memoized function computed for `key`,
+            /// after the call returned. An unbounded store sets it (replacing
+            /// a result a recursive call stored for the same key, as `CPython`'s
+            /// unbounded wrapper does); a bounded one keeps the entry a
+            /// recursive call stored, and otherwise evicts its least recently
+            /// used entry when full, as `CPython`'s `bounded_lru_cache_wrapper`
+            /// does. Returns `None`.
+            PyMemoStore {
+                /// The call's argument values.
+                key: one,
+                /// The result the function returned.
+                value: one,
+                /// The function's store.
+                cache: [$crate::PyMemoCache],
+                /// The function's result type, the store's value type.
+                value_ty: (ty),
+            }
+                side_effect(true)
+                => (format!("py_memo_store {}, {key}, {value} : {value_ty}", cache.function));
             /// Extend a dictionary with entries from another dictionary and return `None`.
             DictUpdate {
                 /// Dictionary value to mutate.

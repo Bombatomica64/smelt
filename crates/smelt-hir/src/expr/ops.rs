@@ -1720,6 +1720,25 @@ pub enum UrlOp {
     SearchParams,
 }
 
+/// The store of one Python memoized function (`@functools.cache`,
+/// `@functools.lru_cache`), named by the three `PyMemo*` operations that read
+/// and fill it.
+///
+/// A memoized function owns exactly one store, a module-level cell keyed by
+/// the function's argument values and holding its results, so the operations
+/// carry the store's identity and bound rather than a value: no source value
+/// ever denotes the cache itself.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PyMemoCache {
+    /// The memoized function's qualified source name (`module.function`),
+    /// unique in the crate; codegen derives the store's static name from it.
+    pub function: String,
+    /// `Some(n)`: `lru_cache(maxsize=n)`, which keeps the `n` most recently
+    /// used results (`n > 0`). `None`: `cache` / `lru_cache(maxsize=None)`,
+    /// which keeps every result.
+    pub capacity: Option<u64>,
+}
+
 /// A directly lowered dictionary projection operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DictProjectionOp {
