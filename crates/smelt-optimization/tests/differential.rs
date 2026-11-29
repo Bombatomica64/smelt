@@ -18,7 +18,8 @@ use smelt_optimization::games::solve::{
 };
 use smelt_optimization::games::{Arena, GameError, Owner, RawEdge};
 use smelt_optimization::linalg::{Matrix, rank, solve};
-use smelt_optimization::lp::{Feasibility, LpBackend, LpError, LpOutcome, LpProblem, PaperBackend, ReferenceSimplex};
+use smelt_optimization::lp::{Feasibility, LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
+use smelt_optimization::paper::PaperBackend;
 use smelt_optimization::prices::PriceSearchConfig;
 use smelt_optimization::tropical::{self, TropicalSystem};
 

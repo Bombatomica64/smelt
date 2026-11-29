@@ -11,8 +11,9 @@
 //!
 //! * [`arith`]: rationals with operation and bit-length instrumentation.
 //! * [`linalg`]: fraction-free elimination, rank, null spaces, projections.
-//! * [`lp`]: the LP form, [`lp::LpBackend`], the paper backend and the reference simplex.
+//! * [`lp`]: the LP form, [`lp::LpBackend`] and the reference simplex.
 //! * [`prices`]: Theorem 2's market (the proven one-expert-per-hypothesis form).
+//! * [`paper`]: Theorem 1's certificate pipeline over a side oracle (uses [`prices`]).
 //! * [`certificates`]: standalone checkers for every outcome (port of the shared checker).
 //! * [`fixed_point`]: Theorem 8 on top of [`prices`] and a value-iteration reference.
 //! * [`games`]: discounted, mean-payoff, parity and reachability games.
@@ -54,5 +55,6 @@ pub mod interop;
 pub mod json;
 pub mod linalg;
 pub mod lp;
+pub mod paper;
 pub mod prices;
 pub mod tropical;
