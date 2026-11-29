@@ -158,3 +158,15 @@ fn corrupted_certificates_are_rejected() {
     assert_eq!(body.matches("!inb").count(), 0, "{body}");
     assert!(report.queries.rejected > 0, "{report:?}");
 }
+
+/// Negative control: a direct call between the guard and the read shrinks the
+/// list through a module binding the call never names. Only the rule that a
+/// call forgets every non-confined length rules the read out.
+#[test]
+fn static_call_between_guard_and_read_stays_total() {
+    assert_proven(
+        "const data: number[] = [1, 2, 3, 4];\nfunction shrink(): void { data.pop(); data.pop(); }\nfunction walk(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { shrink(); s += xs[i]; } return s; }\nconsole.log(walk(data));\n",
+        "walk",
+        0,
+    );
+}
