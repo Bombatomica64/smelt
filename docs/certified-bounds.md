@@ -107,3 +107,35 @@ reads with an unproven `number` or a constant index, `Math.floor` midpoints and
 multiplications (binary search, `2 * i + 1`: not integer forms `IntegerRange`
 proves today), reads inside a fused dictionary update, and lists reached through
 a field or a global. Integer tightening (`2x <= 3` to `x <= 1`) is not used.
+
+## Measured (2026-11-29, examples corpus, debug `smelt`, loaded shared machine)
+
+Correctness and coverage (TypeScript end-to-end corpus, 181 programs):
+
+- Flag off: `dump-mir` equals every committed `expected.mir` and the generated
+  Rust equals every committed `expected.rs` (181/181 each): default output is
+  byte-identical.
+- Flag on: 77 list reads have a `FixedInt` index (the candidates); 73 are
+  proven in bounds, in 44 programs. Of the 4 left, 3 are the negative controls
+  of example 204, and one is `this.methods[i]` in example 126: the list is
+  re-read through a field after the guard, and a field read is opaque (it
+  could be a getter), so the guard's length says nothing about it. For scale, the corpus
+  MIR has 166 list element places in all; 75 have a constant index and ~16 an
+  unproven `number` index, both out of scope (see above).
+- 355 LPs, the largest 21 rows x 5 columns; 0 certificates rejected, 0 solver
+  errors, no body gave up.
+
+Compile time (`SMELT_TIMINGS=1`, summed over the 181 builds): `mir.index_bounds`
+0.67 s in all (LP solving 0.33 s, certificate checking 0.01 s; the rest is
+`list_escape` and the dataflow), against `mir.optimize` 6.6–8.4 s for the same
+builds (run-to-run noise on this machine is larger than the difference). The
+slowest program (`153_this_param_function_as_method`) spends 0.23 s.
+
+Runtime (separate from correctness): an index-heavy micro-benchmark (forward
+sum, reverse scan and adjacent pairs over a 10^6-element list, 100 rounds,
+release build, 15 alternating runs): median 283 ms with the flag, 285 ms
+without; no measurable difference. Both print Node's checksum. The element
+read cost is dominated by the `Rc<RefCell<Vec>>` borrow, and LLVM already folds
+much of the `get` miss path; the gain of the analysis is the precision of the
+emitted code (`xs[i]` where a hand port writes it), not speed, as the design
+anticipated.
