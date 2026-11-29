@@ -834,7 +834,7 @@ fn main() {
     if _smelt_tmp_5 {
     smelt_captured_closure_arg_0_0.clone()
     } else {
-    _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = closure_arg_0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone() + &JsString::from(">");
+    _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = { let smelt_key: f64 = closure_arg_0; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone() + &JsString::from(">");
     _smelt_tmp_7 = closure_arg_0 + 1.0;
     _smelt_tmp_8 = ((*(*smelt_capture_walk.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_7);
     _smelt_tmp_9 = _smelt_tmp_6.clone() + &_smelt_tmp_8.clone();

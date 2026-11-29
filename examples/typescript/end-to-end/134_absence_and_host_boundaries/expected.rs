@@ -5630,14 +5630,14 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_17: SmeltRecord<JsString, JsString> = make_record(_smelt_tmp_16);
     _smelt_tmp_18 = (JsString::from("y"), _smelt_tmp_17);
     pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, SmeltRecord<JsString, JsString>)> = vec![_smelt_tmp_15.clone(), _smelt_tmp_18.clone()]; smelt_list_items }));
-    _smelt_tmp_20 = pairs.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_20 = pairs.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
     _smelt_tmp_21 = (_smelt_tmp_20.get(&JsString::from("id"))).is_none();
-    _smelt_tmp_22 = pairs.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_22 = pairs.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
     _smelt_tmp_23 = (_smelt_tmp_22.get(&JsString::from("id"))).is_none();
     let _ = { println!("{} {}", _smelt_tmp_21, _smelt_tmp_23); };
     xs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("q")]; smelt_list_items }));
-    _smelt_tmp_26 = (xs.borrow().get({ let smelt_normalized = 3.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
-    _smelt_tmp_27 = (xs.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
+    _smelt_tmp_26 = (xs.borrow().get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
+    _smelt_tmp_27 = (xs.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
     let _ = { println!("{} {}", _smelt_tmp_26, _smelt_tmp_27); };
     _smelt_tmp_29 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new()]; smelt_list_items }));
     let _smelt_tmp_30: bool = starts_with_slash(_smelt_tmp_29);
@@ -5647,8 +5647,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     entries = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion7> = vec![SmeltUnion7::M0(JsString::from("a"))]; smelt_list_items }));
     let _smelt_tmp_35: f64 = collect(&mut entries, SmeltUnion7::M0(JsString::from("b")));
     _smelt_tmp_36 = entries.len() as f64;
-    _smelt_tmp_37 = JsString::from(match &entries.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_36), _smelt_tmp_37, entries.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown()); };
+    _smelt_tmp_37 = JsString::from(match &entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_36), _smelt_tmp_37, entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown()); };
     _smelt_tmp_39 = SmeltRegExp::new(JsString::from("a/b"), JsString::new());
     let _ = { println!("{}", JsString::from(&*_smelt_tmp_39.source).clone()); };
     let _smelt_tmp_41 = SmeltFuture::from_future_primed(Box::pin(run()));
@@ -5717,8 +5717,8 @@ pub(crate) fn make_record(keys: SmeltList<JsString>) -> SmeltRecord<JsString, Js
 }
 
 pub(crate) fn starts_with_slash(parts: SmeltList<JsString>) -> bool {
-    let _smelt_tmp_1: JsString = parts.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
-    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == "/";
+    let _smelt_tmp_1: JsString = parts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == "/";
     return _smelt_tmp_2;
 }
 

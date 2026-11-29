@@ -5194,7 +5194,7 @@ pub(crate) fn join(head: JsString, rest: SmeltList<JsString>) -> JsString {
     _smelt_tmp_8 = JsString::new() + &head.clone();
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from("/");
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(rest.borrow().iter().skip({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take(rest.len().saturating_sub({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
-    let _smelt_tmp_11: JsString = join(rest.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), _smelt_tmp_10);
+    let _smelt_tmp_11: JsString = join(rest.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), _smelt_tmp_10);
     _smelt_tmp_7 = _smelt_tmp_9 + &_smelt_tmp_11;
     } else {
     _smelt_tmp_7 = head.clone();

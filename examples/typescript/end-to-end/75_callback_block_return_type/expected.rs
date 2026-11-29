@@ -877,7 +877,7 @@ pub(crate) fn joined(keys: SmeltList<JsString>) -> SmeltList<JsString> {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if _smelt_tmp_5 {
     _smelt_tmp_7 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = _smelt_tmp_7 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
+    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_7; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     out = out.clone() + &ch.clone();
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     } else {
@@ -897,7 +897,7 @@ pub(crate) fn joined(keys: SmeltList<JsString>) -> SmeltList<JsString> {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if _smelt_tmp_5 {
     _smelt_tmp_7 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = _smelt_tmp_7 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
+    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_7; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     out = out.clone() + &ch.clone();
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     } else {
@@ -974,7 +974,7 @@ pub(crate) fn widths(keys: SmeltList<JsString>) -> SmeltList<f64> {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if _smelt_tmp_5 {
     _smelt_tmp_8 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = _smelt_tmp_8 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
+    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_6 = ch.len() as f64;
     total = total + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
@@ -996,7 +996,7 @@ pub(crate) fn widths(keys: SmeltList<JsString>) -> SmeltList<f64> {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if _smelt_tmp_5 {
     _smelt_tmp_8 = _smelt_tmp_3 as f64;
-    ch = closure_arg_0.char_at({ let smelt_normalized = _smelt_tmp_8 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
+    ch = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_6 = ch.len() as f64;
     total = total + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;

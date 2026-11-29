@@ -5019,14 +5019,14 @@ fn main() {
     let _smelt_tmp_8: SmeltList<SmeltList<f64>> = chunk(_smelt_tmp_7, 2.0);
     numbers = Into::<SmeltList<_>>::into(_smelt_tmp_8);
     _smelt_tmp_9 = numbers.len() as f64;
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.borrow().get({ let smelt_normalized = 2.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
-    _smelt_tmp_11 = _smelt_tmp_10.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
+    _smelt_tmp_11 = _smelt_tmp_10.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
     let _smelt_tmp_14: SmeltList<SmeltList<JsString>> = chunk(_smelt_tmp_13, 2.0);
     words = Into::<SmeltList<_>>::into(_smelt_tmp_14);
-    _smelt_tmp_15 = JsString::join(words.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_16 = JsString::join(words.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
+    _smelt_tmp_15 = JsString::join(words.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
+    _smelt_tmp_16 = JsString::join(words.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
     let _ = { println!("{} {}", _smelt_tmp_15, _smelt_tmp_16); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
     let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);

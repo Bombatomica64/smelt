@@ -1287,7 +1287,7 @@ pub(crate) fn count(text: JsString, needle: JsString) -> i32 {
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
     _smelt_tmp_9 = i as f64;
-    _smelt_tmp_10 = text.char_at({ let smelt_normalized = _smelt_tmp_9 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == needle.clone();
+    _smelt_tmp_10 = text.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == needle.clone();
     if _smelt_tmp_10 {
     _smelt_tmp_11 = hits as f64;
     _smelt_tmp_12 = _smelt_tmp_11 + 1.0;

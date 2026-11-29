@@ -4706,7 +4706,7 @@ fn main() {
     boxes = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_76.clone()]; smelt_list_items }));
     let _smelt_tmp_78: Box_ = Box_::new(5.0);
     let _smelt_tmp_79: f64 = { let smelt_mut_call_result = push_if_truthy(&mut boxes, _smelt_tmp_78); smelt_mut_call_result };
-    _smelt_tmp_80 = boxes.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_80 = boxes.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_81 = boxes.len() as f64;
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_79), smelt_console_number(_smelt_tmp_80.size), smelt_console_number(_smelt_tmp_81)); };
     return;

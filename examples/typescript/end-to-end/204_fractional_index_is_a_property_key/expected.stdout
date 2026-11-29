@@ -1,0 +1,51 @@
+xs[1] = 20
+s[1] = b
+xs?.[1] = 20
+any[1] = 20; anyString[1] = b
+xs[-1] = undefined
+s[-1] = undefined
+xs?.[-1] = undefined
+any[-1] = undefined; anyString[-1] = undefined
+xs[1.5] = undefined
+s[1.5] = undefined
+xs?.[1.5] = undefined
+any[1.5] = undefined; anyString[1.5] = undefined
+xs[-0.5] = undefined
+s[-0.5] = undefined
+xs?.[-0.5] = undefined
+any[-0.5] = undefined; anyString[-0.5] = undefined
+xs[NaN] = undefined
+s[NaN] = undefined
+xs?.[NaN] = undefined
+any[NaN] = undefined; anyString[NaN] = undefined
+xs[Infinity] = undefined
+s[Infinity] = undefined
+xs?.[Infinity] = undefined
+any[Infinity] = undefined; anyString[Infinity] = undefined
+xs[-Infinity] = undefined
+s[-Infinity] = undefined
+xs?.[-Infinity] = undefined
+any[-Infinity] = undefined; anyString[-Infinity] = undefined
+xs[0] = 10
+s[0] = a
+xs?.[0] = 10
+any[0] = 10; anyString[0] = a
+xs[1152921504606847000] = undefined
+s[1152921504606847000] = undefined
+xs?.[1152921504606847000] = undefined
+any[1152921504606847000] = undefined; anyString[1152921504606847000] = undefined
+xs[-1152921504606847000] = undefined
+s[-1152921504606847000] = undefined
+xs?.[-1152921504606847000] = undefined
+any[-1152921504606847000] = undefined; anyString[-1152921504606847000] = undefined
+xs[2] = 30
+s[2] = c
+xs?.[2] = 30
+any[2] = 30; anyString[2] = c
+xs[0/2] = 10; s[0/2] = a
+xs[1/2] = undefined; s[1/2] = undefined
+xs[2/2] = 20; s[2/2] = b
+xs[3/2] = undefined; s[3/2] = undefined
+xs[4/2] = 30; s[4/2] = c
+xs[5/2] = undefined; s[5/2] = undefined
+hits sum to 60

@@ -488,7 +488,7 @@ let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;
 if !(_smelt_tmp_4) { break; }
-{ let smelt_assign_index = { let smelt_normalized = i as i64; usize::try_from(smelt_normalized).expect("negative index out of bounds") }; let smelt_assign_value = i; if smelt_assign_index >= result.len() { result.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_number_hole()); } result.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+{ let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = i; if smelt_assign_index >= result.len() { result.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_number_hole()); } result.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
 i = i + 1.0;
 }
 return result;

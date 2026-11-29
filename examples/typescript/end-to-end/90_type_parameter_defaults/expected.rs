@@ -914,7 +914,7 @@ fn main() {
     let _smelt_tmp_22: SmeltList<bool> = pair.tail();
     _smelt_tmp_23 = _smelt_tmp_22.len() as f64;
     let _smelt_tmp_24: SmeltList<bool> = pair.tail();
-    let _ = { println!("{} {} {}", _smelt_tmp_21, smelt_console_number(_smelt_tmp_23), _smelt_tmp_24.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| false)); };
+    let _ = { println!("{} {} {}", _smelt_tmp_21, smelt_console_number(_smelt_tmp_23), _smelt_tmp_24.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| false)); };
     return;
 }
 

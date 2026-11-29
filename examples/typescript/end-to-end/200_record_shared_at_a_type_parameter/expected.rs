@@ -5204,7 +5204,7 @@ pub(crate) fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
 }
 
 pub(crate) fn first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(values: SmeltList<T>) -> T {
-    return values.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
+    return values.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
 }
 
 pub(crate) fn main__3() -> () {
@@ -5226,11 +5226,11 @@ pub(crate) fn main__3() -> () {
     let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
     let _smelt_tmp_8: SmeltList<Point> = pair(point.clone());
     both = Into::<SmeltList<_>>::into(_smelt_tmp_8);
-    _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_9.0.borrow_mut().label = JsString::from("first");
-    { let smelt_assign_index = { let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).expect("negative index out of bounds") }; let smelt_assign_value = _smelt_tmp_9; if smelt_assign_index >= both.len() { both.borrow_mut().resize(smelt_assign_index.saturating_add(1), Default::default()); } both.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
-    _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
-    _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize);
+    { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = _smelt_tmp_9; if smelt_assign_index >= both.len() { both.borrow_mut().resize(smelt_assign_index.saturating_add(1), Default::default()); } both.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+    _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize);
     let _ = { println!("{} {} {}", _smelt_tmp_10.0.borrow().label.clone(), point.0.borrow().label.clone(), _smelt_tmp_11); };
     point.0.borrow_mut().x = 4.0;
     let _smelt_tmp_13: Point = first(both.clone());

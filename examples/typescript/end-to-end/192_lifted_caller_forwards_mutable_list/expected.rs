@@ -4551,15 +4551,15 @@ pub(crate) fn sift_down<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
     let _smelt_tmp_8: bool = left < _smelt_tmp_7;
     let mut _smelt_tmp_9: bool = false;
     if _smelt_tmp_8 {
-    _smelt_tmp_10 = compare(&heap.borrow().get({ let smelt_normalized = left as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()), &heap.borrow().get({ let smelt_normalized = index as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
+    _smelt_tmp_10 = compare(&heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()), &heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
     _smelt_tmp_9 = _smelt_tmp_10 < 0.0;
     } else {
     _smelt_tmp_9 = false;
     }
     if _smelt_tmp_9 {
-    held = heap.borrow().get({ let smelt_normalized = left as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
-    { let smelt_assign_index = { let smelt_normalized = left as i64; usize::try_from(smelt_normalized).expect("negative index out of bounds") }; let smelt_assign_value = heap.borrow().get({ let smelt_normalized = index as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); if smelt_assign_index >= heap.len() { heap.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_missing()); } heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
-    { let smelt_assign_index = { let smelt_normalized = index as i64; usize::try_from(smelt_normalized).expect("negative index out of bounds") }; let smelt_assign_value = held; if smelt_assign_index >= heap.len() { heap.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_missing()); } heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+    held = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
+    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); if smelt_assign_index >= heap.len() { heap.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_missing()); } heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = held; if smelt_assign_index >= heap.len() { heap.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_missing()); } heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
     }
     return;
 }

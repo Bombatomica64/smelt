@@ -888,26 +888,40 @@ impl FunctionEmitter<'_> {
                         "match {scrutinee} {{ smelt_indexed @ (SmeltUnknown::String(_) | SmeltUnknown::Array(_)) => match smelt_get_unknown_field(&smelt_indexed, &{key_text}).clone() {{ SmeltUnknown::Undefined => None, _smelt_element => Some({element_text}) }}, SmeltUnknown::Object(smelt_values) => {object_some}, {primitive_none}, }}", scrutinee = scrutinee.delimited(), key_text = key_text.tight()
                     ))));
                 }
+                // The same slot rule as the typed arms
+                // (`optional_normalized_index_expr`): a subscript key follows
+                // JavaScript's array-index rule (`js_element_position`), and
+                // only a `from_end` read counts a negative position back.
+                let normalize = |len: &str| {
+                    if from_end {
+                        format!(
+                            "let smelt_len = {len} as i64; let smelt_index = {numeric_index_text} as i64; let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};",
+                            numeric_index_text = numeric_index_text.as_cast_operand(),
+                        )
+                    } else {
+                        format!(
+                            "let smelt_normalized = {};",
+                            self.js_element_position(index, &numeric_index_text, index_ty)
+                                .delimited()
+                        )
+                    }
+                };
                 Ok(RustExpr::atom(format!(
                     r"match {scrutinee} {{
                         SmeltUnknown::String(smelt_value) => {{
-                            let smelt_len = {string_len} as i64;
-                            let smelt_index = {numeric_index_text} as i64;
-                            let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};
+                            {normalize_string}
                             usize::try_from(smelt_normalized).ok().and_then(|smelt_index| {string_some})
                         }}
                         SmeltUnknown::Array(smelt_values) => {{
-                            let smelt_len = smelt_values.len() as i64;
-                            let smelt_index = {numeric_index_text} as i64;
-                            let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};
+                            {normalize_array}
                             usize::try_from(smelt_normalized).ok().and_then(|smelt_index| {array_some})
                         }}
                         SmeltUnknown::Object(smelt_values) => {object_some},
                         {primitive_none},
                     }}",
-                    string_len = self.string_len_text("smelt_value"),
+                    normalize_string = normalize(&self.string_len_text("smelt_value")),
+                    normalize_array = normalize("smelt_values.len()"),
                     scrutinee = scrutinee.delimited(),
-                    numeric_index_text = numeric_index_text.as_cast_operand(),
                     array_some = array_some.delimited(),
                 )))
             }
@@ -969,12 +983,14 @@ impl FunctionEmitter<'_> {
         } else {
             self.value_at_type(index, self.type_id(Type::Float)?)?
         };
-        // Without `from_end` a negative index addresses no slot: JavaScript's
-        // `xs[-1]` reads a property that is not there, and only `.at` counts back.
+        // Without `from_end` the key follows JavaScript's subscript rule: a
+        // negative, fractional, `NaN` or infinite key addresses no slot
+        // (`xs[-1]`, `xs[1.5]` read a property that is not there), and only
+        // `.at` counts back.
         if !from_end {
             return Ok(RustExpr::atom(format!(
-                "usize::try_from({index_text} as i64).ok()",
-                index_text = index_text.as_cast_operand()
+                "usize::try_from({}).ok()",
+                self.js_element_position(index, &index_text, index_ty).delimited()
             )));
         }
         Ok(RustExpr::atom(format!(

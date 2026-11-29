@@ -4951,7 +4951,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if _smelt_tmp_6 {
     _smelt_tmp_9 = _smelt_tmp_4 as f64;
-    letter = closure_arg_0.char_at({ let smelt_normalized = _smelt_tmp_9 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
+    letter = closure_arg_0.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default();
     _smelt_tmp_7 = match counts.get(&letter) { Some(smelt_value) => smelt_value, None => 0.0 };
     _smelt_tmp_8 = _smelt_tmp_7 + 1.0;
     counts.insert(letter.clone(), _smelt_tmp_8);
@@ -4966,8 +4966,8 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_22: SmeltList<SmeltRecord<JsString, f64>> = map_all(_smelt_tmp_21, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
     tallies = Into::<SmeltList<_>>::into(_smelt_tmp_22);
     _smelt_tmp_23 = tallies.len() as f64;
-    _smelt_tmp_24 = tallies.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new());
-    _smelt_tmp_25 = JsString::from(smelt_json_stringify(&{ let smelt_record = tallies.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Number(smelt_value as f64))).collect())) }).expect("JSON serialization failed"));
+    _smelt_tmp_24 = tallies.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new());
+    _smelt_tmp_25 = JsString::from(smelt_json_stringify(&{ let smelt_record = tallies.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Number(smelt_value as f64))).collect())) }).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_24.get(&JsString::from("a").clone()).unwrap_or(0.0)), _smelt_tmp_25); };
     return Ok(());
 }

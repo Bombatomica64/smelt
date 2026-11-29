@@ -4990,7 +4990,7 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     let _smelt_tmp_14: SmeltList<JsString>;
     let _smelt_tmp_4: bool = token == "*";
     if _smelt_tmp_4 {
-    _smelt_tmp_6 = next.char_at({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() != "/";
+    _smelt_tmp_6 = next.char_at({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() != "/";
     if _smelt_tmp_6 {
     _smelt_tmp_7 = None::<SmeltList<JsString>>;
     } else {
@@ -5011,7 +5011,7 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     let mut _smelt_tmp_13: JsString = JsString::new();
     if _smelt_tmp_12 {
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(pattern.clone().expect("optional value was absent after narrowing"));
-    _smelt_tmp_13 = _smelt_tmp_14.borrow().get({ let smelt_normalized = 2.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+    _smelt_tmp_13 = _smelt_tmp_14.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
     } else {
     _smelt_tmp_13 = JsString::from("none");
     }
@@ -5020,18 +5020,18 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
 
 pub(crate) fn label_of(parts: SmeltList<JsString>, index: f64) -> JsString {
     let mut _smelt_tmp_3: JsString;
-    let _smelt_tmp_2: bool = parts.borrow().get({ let smelt_normalized = index as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) != "";
-    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get({ let smelt_normalized = index as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
+    let _smelt_tmp_2: bool = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) != "";
+    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
     return _smelt_tmp_3;
 }
 
 pub(crate) fn port_of(ports: SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_5: f64;
-    let _smelt_tmp_1: bool = ports.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) != 0.0;
-    let _smelt_tmp_2: bool = ports.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()).is_nan();
+    let _smelt_tmp_1: bool = ports.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) != 0.0;
+    let _smelt_tmp_2: bool = ports.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()).is_nan();
     let _smelt_tmp_3: bool = !(_smelt_tmp_2);
     let _smelt_tmp_4: bool = _smelt_tmp_1 && _smelt_tmp_3;
-    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { ports.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) } else { 80.0 };
+    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { ports.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) } else { 80.0 };
     return _smelt_tmp_5;
 }
 
