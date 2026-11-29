@@ -660,6 +660,18 @@ impl FunctionEmitter<'_> {
             let source_name = self.symbol_source_name(field.name)?;
             let field_name = self.context.names().field_text(self.mir, field.name);
             let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name);
+            // A presence field records whether the literal writes the key:
+            // `{ type: undefined }` holds a present `undefined`, `{}` none.
+            if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
+                let value = match literal_entries.get(source_name) {
+                    Some(entry_value) => crate::presence_storage::present_expr(
+                        &self.value_at_type(entry_value, field.ty)?,
+                    ),
+                    None => RustExpr::path(crate::presence_storage::ABSENT),
+                };
+                field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+                continue;
+            }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
                 // The literal's getter becomes the field's accessor; a plain
                 // value at an accessor field answers itself on every read.

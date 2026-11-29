@@ -298,6 +298,9 @@ declare_needs! {
     ErasedListWriteBack,
     /// A record field stored as an accessor.
     Accessors,
+    /// An optional record field stored with its key presence
+    /// (`SmeltPresence`, `crate::presence_storage`).
+    Presence,
     /// Python's number formatting.
     PythonNumberFormat,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
@@ -965,6 +968,9 @@ impl RuntimeDemand {
     fn scan_declarations(&mut self, mir: &Mir, generics: GenericsCarrier) {
         if !mir.accessor_fields.is_empty() {
             self.add(Need::Accessors);
+        }
+        if !mir.presence_fields.is_empty() {
+            self.add(Need::Presence);
         }
         // A per-evaluation class's statics frame erases to a class value
         // (`emitter::statics_frame`), whose static hooks, enumerable view and

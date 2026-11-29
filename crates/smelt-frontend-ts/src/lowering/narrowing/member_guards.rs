@@ -196,6 +196,11 @@ impl ModuleBuilder<'_> {
         let Expression::BinaryExpression(binary) = expression else {
             return None;
         };
+        if let Some(matched) = Self::undefined_comparison_sense(binary.operator)
+            && let Some((name, field_name)) = Self::member_undefined_comparison(binary)
+        {
+            return self.undefined_discriminant_narrowing(&name, &field_name, matched, body);
+        }
         match binary.operator {
             BinaryOperator::StrictEquality | BinaryOperator::Equality => {
                 let (name, field_name, literal) = Self::member_literal_comparison(binary)?;
@@ -232,6 +237,12 @@ impl ModuleBuilder<'_> {
             BinaryOperator::StrictInequality | BinaryOperator::Inequality => true,
             _ => return None,
         };
+        if let Some((name, field_name)) = Self::member_undefined_comparison(binary) {
+            // `matched` is already the inverse's sense: the `else` of
+            // `=== undefined` proves `!== undefined`.
+            Self::undefined_comparison_sense(binary.operator)?;
+            return self.undefined_discriminant_narrowing(&name, &field_name, matched, body);
+        }
         let (name, field_name, literal) = Self::member_literal_comparison(binary)?;
         literal.as_ref()?;
         self.discriminant_narrowing(&name, &field_name, literal.as_slice(), matched, body)
@@ -276,13 +287,15 @@ impl ModuleBuilder<'_> {
                             })
                         }))
             } else {
+                // An optional discriminant (`{ type?: "one" }`) may be absent,
+                // and an absent field equals no literal, so its arm stays.
                 !admitted.is_some_and(|admitted| {
                     admitted.iter().all(|value| {
                         literals
                             .iter()
                             .any(|literal| literal_values_equal(value, literal))
                     })
-                })
+                }) || this.arm_field_may_be_undefined(member, field_name)
             }
         };
         if items.iter().all(|item| keeps(self, *item)) {
@@ -295,6 +308,124 @@ impl ModuleBuilder<'_> {
             .collect::<Vec<_>>();
         let narrowed = self.intern_filtered_union(retained)?;
         Some((name.to_owned(), narrowed))
+    }
+
+    /// Narrow local `name` by `value.field === undefined` (`matched`) or
+    /// `value.field !== undefined` (`!matched`).
+    ///
+    /// A field reads `undefined` when its arm does not declare it, or when it
+    /// is optional (`{ type?: "one" }`, absent or present `undefined`) or
+    /// admits `undefined`. `=== undefined` keeps exactly those arms; `!==
+    /// undefined` keeps the arms that declare the field (an optional field may
+    /// hold a value). `None` when `name` is no union local or no arm is ruled
+    /// out.
+    ///
+    /// Requirement: the narrowed type keeps every arm the value can still be
+    /// at run time (never fewer), as for literal discriminants.
+    fn undefined_discriminant_narrowing(
+        &mut self,
+        name: &str,
+        field_name: &str,
+        matched: bool,
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
+        let local = self.scope.lookup(name)?;
+        let ty = self
+            .narrowed_type(name)
+            .unwrap_or_else(|| Self::local_ty(body, local));
+        let Type::Union(items) = self.ctx.krate.types.get(ty)?.clone() else {
+            return None;
+        };
+        let keeps = |this: &Self, member: smelt_hir::TypeId| {
+            if matched {
+                this.arm_field_may_be_undefined(member, field_name)
+            } else {
+                this.arm_may_declare_field(member, field_name)
+            }
+        };
+        if items.iter().all(|item| keeps(self, *item)) {
+            return None;
+        }
+        let retained = items
+            .iter()
+            .copied()
+            .filter(|item| keeps(self, *item))
+            .collect::<Vec<_>>();
+        let narrowed = self.intern_filtered_union(retained)?;
+        Some((name.to_owned(), narrowed))
+    }
+
+    /// Whether a read of `field` off union arm `member` may answer
+    /// `undefined`: the arm is no interface record (nothing pins it), does not
+    /// declare the field, or declares it optional or admitting `undefined`.
+    fn arm_field_may_be_undefined(&self, member: smelt_hir::TypeId, field: &str) -> bool {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(member) else {
+            return true;
+        };
+        let Some(interface) = self.find_interface(*name) else {
+            return true;
+        };
+        let Some(declared) = interface
+            .fields
+            .iter()
+            .find(|candidate| self.ctx.krate.symbols.source(candidate.name) == Some(field))
+        else {
+            return true;
+        };
+        declared.optional
+            || matches!(
+                self.ctx.krate.types.get(declared.ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined) | Type::Unknown)
+            )
+            || interface.decode_facts.iter().any(|facts| {
+                facts.may_be_absent && self.ctx.krate.symbols.source(facts.name) == Some(field)
+            })
+    }
+
+    /// Whether union arm `member` may carry `field`: it is no interface
+    /// record (nothing pins it), or its interface declares the field.
+    fn arm_may_declare_field(&self, member: smelt_hir::TypeId, field: &str) -> bool {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(member) else {
+            return true;
+        };
+        self.find_interface(*name).is_none_or(|interface| {
+            interface
+                .fields
+                .iter()
+                .any(|candidate| self.ctx.krate.symbols.source(candidate.name) == Some(field))
+        })
+    }
+
+    /// Whether `operator` compares strictly for equality (`Some(true)`) or
+    /// inequality (`Some(false)`). A loose comparison with `undefined` also
+    /// matches `null`, which this narrowing does not model.
+    const fn undefined_comparison_sense(operator: BinaryOperator) -> Option<bool> {
+        match operator {
+            BinaryOperator::StrictEquality => Some(true),
+            BinaryOperator::StrictInequality => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Return the local and the property of a `value.field <op> undefined`
+    /// test, in either operand order (`undefined` or `void 0`).
+    fn member_undefined_comparison(
+        binary: &oxc::ast::ast::BinaryExpression<'_>,
+    ) -> Option<(String, String)> {
+        let is_undefined = |expression: &Expression<'_>| match expression {
+            Expression::Identifier(identifier) => identifier.name == "undefined",
+            Expression::UnaryExpression(unary) => {
+                unary.operator == oxc::syntax::operator::UnaryOperator::Void
+            }
+            _ => false,
+        };
+        if is_undefined(&binary.right) {
+            return Self::static_member_of_local(&binary.left);
+        }
+        if is_undefined(&binary.left) {
+            return Self::static_member_of_local(&binary.right);
+        }
+        None
     }
 
     /// The literals union arm `member` records for its `field` (`kind:

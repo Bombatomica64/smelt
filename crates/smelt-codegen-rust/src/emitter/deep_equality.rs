@@ -151,7 +151,21 @@ impl FunctionEmitter<'_> {
                 .filter(|field| field.visibility.is_own_property())
             {
                 let field_name = self.context.names().field_text(self.mir, field.name);
-                let place = |side: &str| RustExpr::chain(format!("smelt_{side}.{field_name}"));
+                // A field stored with its presence compares its value, as a
+                // structural comparison reads each property.
+                let presence = crate::presence_storage::is_presence_field(
+                    self.mir,
+                    interface.name,
+                    field.name,
+                );
+                let place = |side: &str| {
+                    let storage = RustExpr::chain(format!("smelt_{side}.{field_name}"));
+                    if presence {
+                        crate::presence_storage::read_place(&storage)
+                    } else {
+                        storage
+                    }
+                };
                 let part = if crate::accessor_prelude::is_accessor_field(
                     self.mir,
                     interface.name,

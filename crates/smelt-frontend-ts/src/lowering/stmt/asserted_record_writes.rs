@@ -116,12 +116,34 @@ impl ModuleBuilder<'_> {
             if !matches!(self.ctx.krate.types.get(field.ty), Some(Type::Optional(..))) {
                 continue;
             }
-            let absent = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Undefined),
-                ty: field.ty,
+            // The key is removed, not written `undefined`: a field stored with
+            // its presence (`smelt_mir::presence`) becomes absent, an `Option`
+            // field `None`.
+            let receiver = body.push_expr(Expr {
+                kind: ExprKind::Local(record.local),
+                ty: record.ty,
                 span,
             });
-            self.asserted_record_branch(&record, &field, key_local, absent, span, body, block);
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            let field_key = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(
+                    source_spelling(&self.ctx.krate, field.name)
+                        .unwrap_or_default()
+                        .to_owned(),
+                )),
+                ty: string_ty,
+                span,
+            });
+            let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+            let removal = body.push_expr(Expr {
+                kind: ExprKind::DictRemoveKey {
+                    dict: receiver,
+                    key: field_key,
+                },
+                ty: bool_ty,
+                span,
+            });
+            self.asserted_record_guarded(&field, key_local, Stmt::Expr(removal), span, body, block);
         }
         Ok(true)
     }
@@ -299,6 +321,52 @@ impl ModuleBuilder<'_> {
         });
         let then_block = body.push_block(span);
         body.push_stmt_to_block(then_block, Stmt::Assign { target, value });
+        body.push_stmt_to_block(
+            block,
+            Stmt::If {
+                cond,
+                then_block,
+                else_block: None,
+            },
+        );
+    }
+
+    /// Push `if (key === "<field>") <statement>` into `block`.
+    fn asserted_record_guarded(
+        &mut self,
+        field: &smelt_hir::Field,
+        key_local: smelt_hir::LocalId,
+        statement: Stmt,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let key_text = source_spelling(&self.ctx.krate, field.name)
+            .unwrap_or_default()
+            .to_owned();
+        let key = body.push_expr(Expr {
+            kind: ExprKind::Local(key_local),
+            ty: string_ty,
+            span,
+        });
+        let field_key = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String(key_text)),
+            ty: string_ty,
+            span,
+        });
+        let cond = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: BinOp::Eq,
+                lhs: key,
+                rhs: field_key,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let then_block = body.push_block(span);
+        body.push_stmt_to_block(then_block, statement);
         body.push_stmt_to_block(
             block,
             Stmt::If {

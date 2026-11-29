@@ -47,6 +47,9 @@ when tried in #566.
 whole-program fact computed before lowering); a field never observed for presence stays `Option<T>`. Narrowing by
 the optional discriminant is typed (extends #553's literal narrowing). The ts-pattern pin must hold.
 
+**Implementation.** `docs/design/optional-field-presence.md`: the `SmeltPresence<T>` storage, the MIR pass that
+computes `Mir::presence_fields`, and the narrowing rules.
+
 ## C. Function identity — decision: C1 (revised; replaces C2)
 
 **Problem.** A function used where an object type is expected is wrapped into a record view, so identity is

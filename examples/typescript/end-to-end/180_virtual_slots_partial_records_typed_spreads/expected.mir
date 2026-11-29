@@ -40,17 +40,13 @@ fn merge (FuncId(2)) -> Options
     %2 user __smelt_spread: PartialOptions
     %3 temp: Options
     %4 temp: String
-    %5 temp: Optional<Bool>
-    %6 temp: Optional<Float>
-    %7 temp: Options
+    %5 temp: Options
   bb0:
     %1 = global_get #0
     %2 = copy %0
     %4 = copy %2.field28 ?? copy %1.field28
-    %5 = copy %2.field29 ?? copy %1.field29
-    %6 = copy %2.field30 ?? copy %1.field30
-    %7 = {"origin": move %4, "credentials": move %5, "maxAge": move %6}
-    return move %7
+    %5 = record_spread {Symbol(28): move %4} copies [Symbol(29): copy %1, Symbol(29): copy %0, Symbol(30): copy %1, Symbol(30): copy %0]
+    return move %5
 
 fn describe (FuncId(3)) -> String
   locals
@@ -440,9 +436,9 @@ fn main (FuncId(27)) -> None throws
     %5 = move %49
     %50 = call @console_log(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
   bb33:
-    %6 = move %3
+    %6 = copy %3
     %7 = "b"
-    %8 = {"origin": move %7, "credentials": copy %6.field29, "maxAge": copy %6.field30}
+    %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3]
     %52 = call @console_log(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
   bb34:
     return none

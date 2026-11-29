@@ -83,6 +83,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/accessor.rs"),
     },
     RuntimeModule {
+        name: "presence",
+        source: include_str!("runtime/presence.rs"),
+    },
+    RuntimeModule {
         name: "array",
         source: include_str!("runtime/array.rs"),
     },

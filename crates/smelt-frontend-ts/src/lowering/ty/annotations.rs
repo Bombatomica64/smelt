@@ -192,25 +192,37 @@ impl ModuleBuilder<'_> {
                     })
                     .count();
                 // The union is discriminated when every object-literal arm
-                // has a REQUIRED literal-typed property (`{ kind: "a"; .. } |
-                // { kind: "b"; .. }`); then each such arm keeps its own record.
-                // An arm whose discriminant is optional (`{ type?: "one" }`)
-                // keeps the dictionary, as do its sibling arms: a record field
-                // stores an absent property as `None`, so `{ type: undefined }`
-                // would lose the key `'type' in v` and pattern matchers test,
-                // and a union mixing `Dict` and record arms has no concrete
-                // representation.
-                let discriminated = value_arms > 1
-                    && union.types.iter().all(|member| match member {
-                        TSType::TSTypeLiteral(literal) => {
-                            Self::type_literal_has_literal_property(literal)
-                        }
-                        _ => true,
+                // has a literal-typed property and at least one has a REQUIRED
+                // one (`{ kind: "a"; .. } | { kind: "b"; .. }`, or
+                // `{ type?: "one"; .. } | { type: "two"; .. }`); then each such
+                // arm keeps its own record, and an optional discriminant is an
+                // optional field. A union of options bags whose literal fields
+                // are all optional (`{ width?: "narrow" } | { height?: "x" }`)
+                // discriminates nothing and keeps its dictionaries.
+                //
+                // Old requirement (#553): every arm needed a REQUIRED literal,
+                // so an optional discriminant kept every arm a dictionary
+                // (and a union mixing a `Dict` arm with record arms erased):
+                // an `Option` field stores an absent property and a present
+                // `undefined` alike as `None`, and pattern matchers tell `{}`
+                // from `{ type: undefined }` (ts-pattern's issue-#278 spec).
+                // New requirement (decision B1,
+                // `docs/design/optional-field-presence.md`): the arms stay
+                // typed; an optional field whose key presence the program
+                // observes is stored with its presence (`smelt_mir::presence`),
+                // so both values keep their keys, and every other optional
+                // field stays an `Option`.
+                let literal_arms = || {
+                    union.types.iter().filter_map(|member| match member {
+                        TSType::TSTypeLiteral(literal) => Some(literal),
+                        _ => None,
                     })
-                    && union
-                        .types
-                        .iter()
-                        .any(|member| matches!(member, TSType::TSTypeLiteral(_)));
+                };
+                let discriminated = value_arms > 1
+                    && literal_arms()
+                        .all(|literal| Self::type_literal_has_literal_property(literal, false))
+                    && literal_arms()
+                        .any(|literal| Self::type_literal_has_literal_property(literal, true));
                 for member in &union.types {
                     let arm_literal = match member {
                         TSType::TSTypeLiteral(literal) if discriminated => Some(literal.span.start),

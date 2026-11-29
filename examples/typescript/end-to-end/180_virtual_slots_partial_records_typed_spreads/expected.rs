@@ -219,6 +219,36 @@ fn smelt_number_format_checked(method: &str, value: f64, argument: Option<f64>) 
     })
 }
 
+/// An optional record field and whether its record carries the key.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum SmeltPresence<T> {
+    /// The record has no such key.
+    #[default]
+    Absent,
+    /// The key is present; `None` is a present `undefined`.
+    Present(Option<T>),
+}
+impl<T> SmeltPresence<T> {
+    /// A key built from a plain optional, which cannot tell an absent key
+    /// from `undefined`: an empty one is absent.
+    fn from_option(value: Option<T>) -> Self { value.map_or(Self::Absent, |value| Self::Present(Some(value))) }
+    /// The field's value: `None` when the key is absent or holds `undefined`.
+    const fn value(&self) -> &Option<T> { match self { Self::Absent => const { &None }, Self::Present(value) => value } }
+    /// The field's value for a write, which makes the key present.
+    fn value_mut(&mut self) -> &mut Option<T> {
+        if matches!(self, Self::Absent) { *self = Self::Present(None); }
+        match self { Self::Present(value) => value, Self::Absent => unreachable!("a written key is present") }
+    }
+    /// The field's value, moved out.
+    fn into_value(self) -> Option<T> { match self { Self::Absent => None, Self::Present(value) => value } }
+    /// Whether the record carries the key (`'f' in record`).
+    const fn is_present(&self) -> bool { matches!(self, Self::Present(_)) }
+    /// This key when present, else `earlier`: a spread source over what an
+    /// earlier property wrote.
+    fn or(self, earlier: Self) -> Self { if self.is_present() { self } else { earlier } }
+}
+impl<T: 'static> SmeltFromUnknown for SmeltPresence<T> where Option<T>: SmeltFromUnknown { fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::Present(<Option<T> as SmeltFromUnknown>::smelt_from_unknown(value)) } }
+impl<T: 'static> IntoSmeltUnknown for SmeltPresence<T> where Option<T>: IntoSmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_value().into_smelt_unknown() } }
 /// ECMA-262 `StringToNumber`: the number JavaScript's `Number(text)` answers.
 #[allow(dead_code)]
 fn smelt_string_to_number(text: &str) -> f64 {
@@ -4659,17 +4689,18 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Options {
     origin: JsString,
-    credentials: Option<bool>,
-    max_age: Option<f64>,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
 }
 impl IntoSmeltUnknown for Options {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        let smelt_absent_keys: [&str; 2] = ["credentials", "maxAge"];
+        let smelt_present_0 = self.credentials.is_present();
+        let smelt_present_1 = self.max_age.is_present();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("origin".to_owned(), SmeltUnknown::String(self.origin.into())),
-        ("credentials".to_owned(), self.credentials.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value))),
-        ("maxAge".to_owned(), self.max_age.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
-        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()))
+        ("credentials".to_owned(), self.credentials.into_value().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value))),
+        ("maxAge".to_owned(), self.max_age.into_value().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
+        ]).into_iter().filter(|(smelt_key, _)| !(smelt_key.as_str() == "credentials" && !smelt_present_0) && !(smelt_key.as_str() == "maxAge" && !smelt_present_1)).collect::<Vec<_>>()))
     }
 }
 impl SmeltFromUnknown for Options {
@@ -4683,11 +4714,11 @@ impl SmeltFromUnknown for Options {
             else {
                 smelt_throw_missing_record_field("string", "Options", "origin");
             }
-            if let Some(smelt_field) = smelt_erased_member(&object, "credentials") {
-                result.credentials = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            if let Some(smelt_field) = object.get("credentials") {
+                result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
             }
-            if let Some(smelt_field) = smelt_erased_member(&object, "maxAge") {
-                result.max_age = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            if let Some(smelt_field) = object.get("maxAge") {
+                result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
             }
         }
         else {
@@ -4700,17 +4731,19 @@ impl SmeltFromUnknown for Options {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct PartialOptions {
     origin: Option<JsString>,
-    credentials: Option<bool>,
-    max_age: Option<f64>,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
 }
 impl IntoSmeltUnknown for PartialOptions {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        let smelt_absent_keys: [&str; 3] = ["origin", "credentials", "maxAge"];
+        let smelt_present_0 = self.credentials.is_present();
+        let smelt_present_1 = self.max_age.is_present();
+        let smelt_absent_keys: [&str; 1] = ["origin"];
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("origin".to_owned(), self.origin.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
-        ("credentials".to_owned(), self.credentials.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value))),
-        ("maxAge".to_owned(), self.max_age.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
-        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()))
+        ("credentials".to_owned(), self.credentials.into_value().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value))),
+        ("maxAge".to_owned(), self.max_age.into_value().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Number(smelt_value as f64))),
+        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str())) && !(smelt_key.as_str() == "credentials" && !smelt_present_0) && !(smelt_key.as_str() == "maxAge" && !smelt_present_1)).collect::<Vec<_>>()))
     }
 }
 impl SmeltFromUnknown for PartialOptions {
@@ -4721,11 +4754,11 @@ impl SmeltFromUnknown for PartialOptions {
             if let Some(smelt_field) = smelt_erased_member(&object, "origin") {
                 result.origin = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
-            if let Some(smelt_field) = smelt_erased_member(&object, "credentials") {
-                result.credentials = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            if let Some(smelt_field) = object.get("credentials") {
+                result.credentials = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
             }
-            if let Some(smelt_field) = smelt_erased_member(&object, "maxAge") {
-                result.max_age = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            if let Some(smelt_field) = object.get("maxAge") {
+                result.max_age = SmeltPresence::Present(SmeltFromUnknown::smelt_from_unknown(smelt_field));
             }
         }
         else {
@@ -5420,7 +5453,7 @@ thread_local! {
 }
 
 fn smelt_global_init__defaults__39() -> Options {
-    let _smelt_tmp_0: Options = Options { origin: JsString::from("*"), credentials: None::<bool>, max_age: Some(5.0) };
+    let _smelt_tmp_0: Options = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     return _smelt_tmp_0;
 }
 
@@ -5484,19 +5517,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
     _smelt_tmp_42 = JsString::join(_smelt_tmp_41.borrow().iter(), &JsString::from(","));
     let _ = { println!("{} {}", _smelt_tmp_38, _smelt_tmp_42); };
-    defaults = Options { origin: JsString::from("*"), credentials: None::<bool>, max_age: Some(5.0) };
-    _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: Some(true), max_age: None::<f64> };
+    defaults = Options { origin: JsString::from("*"), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
+    _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
     let _smelt_tmp_46: Options = merge(_smelt_tmp_45);
     merged = _smelt_tmp_46;
-    let _ = { println!("{} {} {}", merged.origin.clone(), match &merged.credentials.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &merged.max_age.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: None::<bool>, max_age: Some(9.0) };
+    let _ = { println!("{} {} {}", merged.origin.clone(), match &((*merged.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
     let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
     replaced = _smelt_tmp_49;
-    let _ = { println!("{} {} {}", replaced.origin.clone(), match &replaced.credentials.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &replaced.max_age.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    __smelt_spread = defaults;
+    let _ = { println!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    __smelt_spread = defaults.clone();
     __smelt_spread_value = JsString::from("b");
-    copy = Options { origin: __smelt_spread_value, credentials: __smelt_spread.credentials.clone(), max_age: __smelt_spread.max_age.clone() };
-    let _ = { println!("{} {} {}", copy.origin.clone(), match &copy.max_age.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &copy.credentials.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };
+    let _ = { println!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return Ok(());
 }
 
@@ -5892,8 +5925,6 @@ pub(crate) fn merge(options: PartialOptions) -> Options {
     let __smelt_spread: Options = SMELT_GLOBAL_SMELT_IDENTITY__DEFAULTS_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_1: PartialOptions = options.clone();
     let _smelt_tmp_4: JsString = __smelt_spread_1.origin.clone().unwrap_or(__smelt_spread.origin.clone());
-    let _smelt_tmp_5: Option<bool> = __smelt_spread_1.credentials.clone().or(__smelt_spread.credentials.clone());
-    let _smelt_tmp_6: Option<f64> = __smelt_spread_1.max_age.clone().or(__smelt_spread.max_age.clone());
-    let _smelt_tmp_7: Options = Options { origin: _smelt_tmp_4, credentials: _smelt_tmp_5, max_age: _smelt_tmp_6 };
-    return _smelt_tmp_7;
+    let _smelt_tmp_5: Options = Options { origin: _smelt_tmp_4, credentials: options.credentials.clone().or(__smelt_spread.credentials.clone().or(SmeltPresence::Absent)), max_age: options.max_age.clone().or(__smelt_spread.max_age.clone().or(SmeltPresence::Absent)) };
+    return _smelt_tmp_5;
 }

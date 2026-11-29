@@ -1954,6 +1954,28 @@ macro_rules! op_group_transcribed {
                         tail(", ...", ", ...", &spreads)
                     )
                 );
+            /// Build a record from an object literal with spreads at a record
+            /// type (`{ ...defaults, ...options, origin: "*" }`), the typed
+            /// form of the spread (`smelt-frontend-ts`, `typed_spread`).
+            ///
+            /// Every operand is a local the frontend bound in source order, so
+            /// building the record has no effect of its own. A declared field
+            /// takes its value from `entries` when some property always writes
+            /// it (the last such writer), and is absent otherwise; then each
+            /// `copies` pair, in source order, writes the field from the spread
+            /// source when the source carries that key, as JavaScript's spread
+            /// copies only the source's own keys. An optional field stored
+            /// with its presence (`smelt_mir::presence`) keeps the source's
+            /// presence: `{ ...{} }` leaves it absent and `{ ...{ f: undefined } }`
+            /// makes it present `undefined`.
+            RecordSpread {
+                /// Fields some property always writes, with the final value.
+                entries: symbol_pairs,
+                /// Optional fields a spread source writes when it carries the
+                /// key: `(field, source record)`, in source order.
+                copies: symbol_pairs,
+            }
+                => (format!("record_spread {{{}}} copies [{}]", entries.join(", "), copies.join(", ")));
             /// Return a shallow copy of a dictionary.
             DictCopy {
                 /// Dictionary value to copy.

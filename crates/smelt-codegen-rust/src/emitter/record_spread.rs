@@ -1,0 +1,153 @@
+//! A record built by an object literal with typed spreads
+//! (`Rvalue::RecordSpread`, lowered by the TypeScript frontend's
+//! `typed_spread`).
+//!
+//! `{ ...defaults, ...options, origin: "*" }` at a record type is one struct
+//! literal. A field some property always writes takes that property's value;
+//! an optional field written only by spread sources that may lack the key is
+//! folded over those sources in source order, the last source carrying the
+//! key winning, as JavaScript's spread copies only a source's own keys:
+//!
+//! * a target and a source both stored with their presence
+//!   (`crate::presence_storage`): `src.f.clone().or(earlier)`, so the record
+//!   carries the key exactly when some source does (`{ ...{} }` leaves it
+//!   absent, `{ ...{ f: undefined } }` holds a present `undefined`);
+//! * a plain `Option` source cannot tell an absent key from `undefined`: its
+//!   `None` is absent (`from_option`), the hand-port reading of `T |
+//!   undefined`, and the `Option` fold is `src.f.clone().or(earlier)`;
+//! * a presence source over an `Option` target writes when the key is present
+//!   (a present `undefined` overrides an earlier value, as in JavaScript).
+//!
+//! Requirements: the result holds, for every declared field, the value and
+//! (for a presence field) the key presence JavaScript's spread gives it; the
+//! record type is the destination's, nothing is erased.
+
+use super::*;
+use crate::presence_storage;
+use crate::rust::RustExpr;
+
+impl FunctionEmitter<'_> {
+    /// The record `dest_ty` built from `entries` (fields some property always
+    /// writes) and `copies` (`(field, source)` pairs written when the source
+    /// carries the key, in source order).
+    pub(super) fn record_spread_expr(
+        &self,
+        entries: &[(Symbol, Operand)],
+        copies: &[(Symbol, Operand)],
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Class { name, args }) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new("record spread at a non-record type"));
+        };
+        let fields = self
+            .structural_record_fields(dest_ty)
+            .ok_or_else(|| EmitError::new("record spread at a type with no record fields"))?;
+        let mut field_text = Vec::new();
+        for field in fields {
+            let field_name = self.context.names().field_text(self.mir, field.name);
+            let presence = presence_storage::is_presence_field(self.mir, *name, field.name);
+            let written = entries
+                .iter()
+                .find(|(entry, _)| *entry == field.name)
+                .map(|(_, operand)| operand);
+            let mut value = match written {
+                Some(operand) => {
+                    let value = self.record_field_value_at_slot_abi(
+                        self.value_at_type(operand, field.ty)?.into_string(),
+                        dest_ty,
+                        &field,
+                    )?;
+                    if presence {
+                        presence_storage::present_expr(&value)
+                    } else {
+                        value
+                    }
+                }
+                None if presence => RustExpr::path(presence_storage::ABSENT),
+                None => self.default_value(field.ty)?,
+            };
+            for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
+                value = self.spread_copy_expr(source, &field, presence, &value)?;
+            }
+            field_text.push(format!("{field_name}: {}", value.delimited()));
+        }
+        self.finish_record_literal(*name, args.len(), dest_ty, field_text)
+    }
+
+    /// `earlier` overwritten by field `field` of the spread source `source`
+    /// when the source carries the key; `presence` says whether the target
+    /// field stores its presence.
+    fn spread_copy_expr(
+        &self,
+        source: &Operand,
+        field: &MirField,
+        presence: bool,
+        earlier: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let source_ty = self.operand_ty(source)?;
+        let source_field = self
+            .structural_record_fields(source_ty)
+            .and_then(|fields| {
+                fields
+                    .into_iter()
+                    .find(|candidate| candidate.name == field.name)
+            })
+            .ok_or_else(|| EmitError::new("record spread source lacks the copied field"))?;
+        let receiver = self.operand_borrow_expr(source)?;
+        let cell = if self.is_reference_class_type(source_ty) {
+            ".0.borrow()"
+        } else {
+            ""
+        };
+        let storage = receiver.postfix(format!(
+            "{cell}.{}",
+            self.context.names().field_text(self.mir, field.name)
+        ));
+        let source_presence =
+            presence_storage::is_presence_field_of_type(self.mir, source_ty, field.name);
+        // The source's value at the target field's type.
+        let source_value = |value: &RustExpr| -> Result<RustExpr, EmitError> {
+            if source_field.ty == field.ty {
+                return Ok(value.clone());
+            }
+            self.rendered_at_type(value, source_field.ty, field.ty, &self.render_scope())
+        };
+        Ok(match (source_presence, presence) {
+            (true, true) if source_field.ty == field.ty => RustExpr::chain(format!(
+                "{}.or({})",
+                storage.cloned_value().tight(),
+                earlier.delimited()
+            )),
+            (true, true) => {
+                let value = source_value(&presence_storage::read_place(&storage).cloned_value())?;
+                RustExpr::atom(format!(
+                    "if {} {{ {} }} else {{ {} }}",
+                    presence_storage::is_present_expr(&storage).delimited(),
+                    presence_storage::present_expr(&value).delimited(),
+                    earlier.delimited()
+                ))
+            }
+            (true, false) => {
+                let value = source_value(&presence_storage::read_place(&storage).cloned_value())?;
+                RustExpr::atom(format!(
+                    "if {} {{ {} }} else {{ {} }}",
+                    presence_storage::is_present_expr(&storage).delimited(),
+                    value.delimited(),
+                    earlier.delimited()
+                ))
+            }
+            (false, true) => {
+                let value = source_value(&storage.cloned_value())?;
+                RustExpr::chain(format!(
+                    "{}.or({})",
+                    presence_storage::from_option_expr(&value).tight(),
+                    earlier.delimited()
+                ))
+            }
+            (false, false) => {
+                let value = source_value(&storage.cloned_value())?;
+                RustExpr::chain(format!("{}.or({})", value.tight(), earlier.delimited()))
+            }
+        })
+    }
+}

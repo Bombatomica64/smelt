@@ -1285,6 +1285,15 @@ return out;
 /// `Partial<X>` of a plain record is its own struct with every field optional,
 /// and an object spread at a record type builds that struct field by field:
 /// an optional source field writes only when present.
+///
+/// Corrected expectation (decision B1, `docs/design/optional-field-presence.md`).
+/// Old requirement: `max_age` stayed `Option<f64>`, so `{ ...base, ...options }`
+/// kept `base.maxAge` when `options` held `{ maxAge: undefined }`. New
+/// requirement: a spread observes its source's keys, so the optional field
+/// stores its presence (`SmeltPresence<f64>`), and a present `undefined`
+/// overrides as in JavaScript (`({ ...{ maxAge: 1 }, ...{ maxAge: undefined } }).maxAge`
+/// is `undefined` in Node). `origin` is required in the spread target and keeps
+/// the value-level `??` rule, so it stays `Option<JsString>`.
 fn partial_records_and_typed_spreads_build_structs() {
     let source = source_for(
         r"
@@ -1298,7 +1307,7 @@ export function merge(base: Options, options: Partial<Options>): Options {
         rust_items(&source, &["struct PartialOptions", "sig merge"]),
         r"struct PartialOptions {
 origin: Option<JsString>,
-max_age: Option<f64>,
+max_age: SmeltPresence<f64>,
 }
 
 fn merge(base: Options, options: PartialOptions) -> Options"

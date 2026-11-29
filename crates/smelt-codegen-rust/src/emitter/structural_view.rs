@@ -94,10 +94,16 @@ impl FunctionEmitter<'_> {
         if let Some((get, _)) = self.field_view_accessors(base_ty, field) {
             return Ok(format!("(*{get}(&*{base}.0.borrow()))"));
         }
-        Ok(format!(
+        let place = format!(
             "{base}.0.borrow().{}",
             self.context.names().field_text(self.mir, field)
-        ))
+        );
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(crate::presence_storage::read_place(&RustExpr::chain(place))
+                .delimited()
+                .to_owned());
+        }
+        Ok(place)
     }
 
     /// [`Self::reference_field_read_place`] over a rendered receiver, as an
@@ -117,10 +123,14 @@ impl FunctionEmitter<'_> {
                 field,
             )?));
         }
-        Ok(base.postfix(format!(
+        let place = base.postfix(format!(
             ".0.borrow().{}",
             self.context.names().field_text(self.mir, field)
-        )))
+        ));
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(crate::presence_storage::read_place(&place));
+        }
+        Ok(place)
     }
 
     /// [`Self::reference_field_read_place`] for writing:
@@ -139,10 +149,18 @@ impl FunctionEmitter<'_> {
         if let Some((_, get_mut)) = self.field_view_accessors(base_ty, field) {
             return Ok(format!("(*{get_mut}(&mut *{base}.0.borrow_mut()))"));
         }
-        Ok(format!(
+        let place = format!(
             "{base}.0.borrow_mut().{}",
             self.context.names().field_text(self.mir, field)
-        ))
+        );
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(
+                crate::presence_storage::write_place(&RustExpr::chain(place))
+                    .delimited()
+                    .to_owned(),
+            );
+        }
+        Ok(place)
     }
 
     /// The place of declared property `field` of the reference handle
@@ -166,10 +184,16 @@ impl FunctionEmitter<'_> {
         {
             return self.reference_field_read_place(base_text, base_ty, field);
         }
-        Ok(format!(
+        let place = format!(
             "{base_text}{}",
             self.reference_field_read_suffix(local, base_ty, field)
-        ))
+        );
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(crate::presence_storage::read_place(&RustExpr::chain(place))
+                .delimited()
+                .to_owned());
+        }
+        Ok(place)
     }
 
     /// [`Self::reference_field_read_place_at`] over a rendered receiver, as an
@@ -185,7 +209,11 @@ impl FunctionEmitter<'_> {
         {
             return self.reference_field_read_expr(base, base_ty, field);
         }
-        Ok(base.postfix(self.reference_field_read_suffix(local, base_ty, field)))
+        let place = base.postfix(self.reference_field_read_suffix(local, base_ty, field));
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(crate::presence_storage::read_place(&place));
+        }
+        Ok(place)
     }
 
     /// [`Self::reference_field_read_place_at`] for writing.
@@ -200,7 +228,15 @@ impl FunctionEmitter<'_> {
         {
             return self.reference_field_write_place(base_text, base_ty, field);
         }
-        Ok(self.reference_field_write_text(base_text, local, base_ty, field))
+        let place = self.reference_field_write_text(base_text, local, base_ty, field);
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(
+                crate::presence_storage::write_place(&RustExpr::chain(place))
+                    .delimited()
+                    .to_owned(),
+            );
+        }
+        Ok(place)
     }
 
     /// The two distinct object shapes of a record-to-record conversion.

@@ -871,6 +871,20 @@ impl FunctionEmitter<'_> {
                     } else {
                         field_place(field.name, &field_name)?.cloned_value()
                     };
+                    // A field stored with its presence keeps exactly the keys
+                    // the record carries: an absent one is omitted, a present
+                    // `undefined` erases to `undefined`.
+                    if !accessor && crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
+                        let storage = field_place(field.name, &field_name)?;
+                        let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), stored)?;
+                        return Ok(format!(
+                            "if {present} {{ smelt_object_entries.push(({source_name:?}.to_owned(), match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }}",
+                            present = crate::presence_storage::is_present_expr(&storage).delimited(),
+                            read = crate::presence_storage::read_place(&storage).cloned_value().delimited(),
+                            field_value = field_value.delimited()
+                        ));
+                    }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
                         // A `p: T | null` field holds `null` when its `Option` is

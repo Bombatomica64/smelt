@@ -2614,6 +2614,58 @@ fn union_field_read_arm_types() -> TestResult {
     ensure_fixture_program_typed("union_field_read_arm_types")
 }
 
+/// Decision B1 (`docs/design/optional-field-presence.md`): an optional field
+/// whose key presence the program observes keeps `{ f: undefined }` apart from
+/// `{}` through `in`, `Object.keys`, `Object.hasOwn`, a spread, `for…in`, a
+/// write, `delete` and a dynamic-key matcher over an erased view; a union with
+/// an optional discriminant keeps typed arms and narrows by `===`, `!==` and
+/// `=== undefined`.
+#[test]
+fn optional_discriminant_presence() -> TestResult {
+    verify_node_parity("optional_discriminant_presence")?;
+    // Type preservation, on the same source: the observed fields store their
+    // presence, the unobserved `Plain.a` stays an `Option`, and the narrowing
+    // functions read the union's typed arms (no erased value), where the
+    // optional discriminant used to erase the whole union.
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::copy(
+        fixtures.join("optional_discriminant_presence.ts"),
+        root.join("src/main.ts"),
+    )?;
+    fs::write(
+        root.join("Smelt.toml"),
+        "[project]\nname = \"presence\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+    )?;
+    smelt_in(root, &["build"])?;
+    let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
+    let types = fs::read_to_string(root.join("dist/src/main.rs"))?;
+    let all = format!("{types}\n{program}");
+    ensure(
+        all.contains("mode: SmeltPresence<") && all.contains("label: SmeltPresence<"),
+        "the observed `Opts` fields store their presence",
+    )?;
+    ensure(
+        all.contains("a: Option<f64>") && !all.contains("a: SmeltPresence<"),
+        "the unobserved `Plain.a` stays an `Option`",
+    )?;
+    for function in ["kind", "not_one", "absent", "has_key"] {
+        let start = program
+            .find(&format!("fn {function}("))
+            .ok_or_else(|| format!("no fn {function} in the generated program"))?;
+        let rest = program.get(start..).unwrap_or_default();
+        let end = rest.find("\n}").unwrap_or(rest.len());
+        let body = rest.get(..end).unwrap_or_default();
+        ensure(
+            !body.contains("SmeltUnknown") && !body.contains("smelt_get_unknown_field"),
+            format!("`{function}` reads an erased value: {body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A typed function value keeps its creation name through a reassigned class
 /// field, a parameter, a list element, a record entry and a reassigned local.
 #[test]

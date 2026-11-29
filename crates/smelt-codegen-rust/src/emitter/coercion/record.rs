@@ -47,10 +47,36 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 // is what an object spread, `in` and `Object.keys` observe. A
                 // spread of `{ ...defaults, ...options }` used to copy an
                 // `undefined` over every default the caller left out.
+                let is_presence = |field: &smelt_mir::MirField| {
+                    accessor_owner.is_some_and(|owner| {
+                        crate::presence_storage::is_presence_field(mir, owner, field.name)
+                    })
+                };
+                // A field stored with its presence omits its key exactly when
+                // the record lacks it; a present `undefined` stays.
+                let presence_keys = fields
+                    .iter()
+                    .filter(|field| field.visibility.is_own_property() && is_presence(field))
+                    .map(|field| {
+                        let key = mir
+                            .names
+                            .get(field.name)
+                            .or_else(|| mir.symbols.get(field.name))
+                            .unwrap_or("field")
+                            .to_owned();
+                        (key, context.names().field(mir, field.name).into_string())
+                    })
+                    .collect::<Vec<_>>();
+                for (index, (_, field_name)) in presence_keys.iter().enumerate() {
+                    fn_writer.line(format!(
+                        "let smelt_present_{index} = self.{field_name}.is_present();"
+                    ));
+                }
                 let absent_keys = fields
                     .iter()
                     .filter(|field| {
-                        field.visibility.is_own_property()
+                        !is_presence(field)
+                            && field.visibility.is_own_property()
                             && matches!(mir.types.get(field.ty), Some(Type::Optional(..)))
                             && decode_facts
                                 .iter()
@@ -119,7 +145,9 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     });
                     // An accessor is read by running its getter now: the erased
                     // view holds the value the property answers at erase time.
-                    let field_source = if accessor_owner
+                    let field_source = if is_presence(field) {
+                        RustExpr::atom(format!("{}.into_value()", RustExpr::path(format!("self.{field_name}")).tight()))
+                    } else if accessor_owner
                         .is_some_and(|owner| accessor_prelude::is_accessor_field(mir, owner, field.name))
                     {
                         RustExpr::atom(format!("({})", accessor_prelude::read_expr(&RustExpr::from(format!("self.{field_name}"))).delimited()))
@@ -159,12 +187,25 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                         crate::class_identity::CLASS_IDENTITY_FIELD
                     ));
                 }
-                if absent_keys.is_empty() && !proto_entries {
+                let presence_tests = presence_keys
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (key, _))| format!("!(smelt_key.as_str() == {key:?} && !smelt_present_{index})"))
+                    .collect::<Vec<_>>();
+                let presence_filter =
+                    presence_tests.iter().fold(String::new(), |mut filter, test| {
+                        filter.push_str(" && ");
+                        filter.push_str(test);
+                        filter
+                    });
+                if absent_keys.is_empty() && presence_keys.is_empty() && !proto_entries {
                     fn_writer.line("])))");
-                } else if absent_keys.is_empty() {
+                } else if absent_keys.is_empty() && presence_keys.is_empty() {
                     fn_writer.line(format!("]).into_iter(){chain_proto}.collect::<Vec<_>>()))"));
+                } else if absent_keys.is_empty() {
+                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, _)| {}){chain_proto}.collect::<Vec<_>>()))", presence_tests.join(" && ")));
                 } else {
-                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))){chain_proto}.collect::<Vec<_>>()))"));
+                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str())){presence_filter}){chain_proto}.collect::<Vec<_>>()))"));
                 }
             });
         },
@@ -237,6 +278,10 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
 /// key, or a field the projection skips all fall back to `Default`, which every
 /// generated record derives. Private fields are not part of the erased object
 /// view, so they take that default too.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the impl needs the record's presence owner beside its existing facts"
+)]
 pub(crate) fn emit_record_from_smelt_unknown_impl(
     writer: &mut CodeWriter,
     mir: &Mir,
@@ -247,6 +292,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
     fields: &[smelt_mir::MirField],
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
     identity: Option<smelt_hir::Symbol>,
+    presence_owner: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     writer.block(
         format!("impl{impl_generics} SmeltFromUnknown for {name}{type_args}"),
@@ -319,6 +365,12 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             let read = if hidden {
                                 let hidden_key = format!("{}{key}", crate::class_proto::METHOD_KEY_PREFIX);
                                 format!("object.get({hidden_key:?})")
+                            } else if presence_owner.is_some_and(|owner| {
+                                crate::presence_storage::is_presence_field(mir, owner, field.name)
+                            }) {
+                                // A presence field keeps a present `undefined`,
+                                // which the member read answers as missing.
+                                format!("object.get({key:?})")
                             } else {
                                 format!("smelt_erased_member(&object, {key:?})")
                             };
@@ -332,7 +384,15 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                     } else {
                                         "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
                                     };
-                                    assign.line(format!("result.{field_name} = {converted};"));
+                                    // A key the erased object carries is present,
+                                    // even when it holds `undefined`.
+                                    if presence_owner.is_some_and(|owner| {
+                                        crate::presence_storage::is_presence_field(mir, owner, field.name)
+                                    }) {
+                                        assign.line(format!("result.{field_name} = SmeltPresence::Present({converted});"));
+                                    } else {
+                                        assign.line(format!("result.{field_name} = {converted};"));
+                                    }
                                 },
                             );
                             // A clone of an instance does not get its `#private` fields, and that is

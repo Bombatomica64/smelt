@@ -230,6 +230,7 @@ mod tests {
                 name: mir.symbols.intern("status"),
                 ty: declared_field,
                 visibility: Visibility::Public,
+                optional: false,
             }],
             methods: Vec::new(),
             decode_facts: Vec::new(),

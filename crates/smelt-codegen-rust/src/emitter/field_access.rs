@@ -354,12 +354,14 @@ impl FunctionEmitter<'_> {
                 .reference_field_read_expr(receiver_text, receiver_ty, field)?
                 .cloned_value());
         }
-        Ok(receiver_text
-            .postfix(format!(
-                ".{}",
-                self.context.names().field_text(self.mir, field)
-            ))
-            .cloned_value())
+        let storage = receiver_text.postfix(format!(
+            ".{}",
+            self.context.names().field_text(self.mir, field)
+        ));
+        if crate::presence_storage::is_presence_field_of_type(self.mir, receiver_ty, field) {
+            return Ok(crate::presence_storage::read_place(&storage).cloned_value());
+        }
+        Ok(storage.cloned_value())
     }
 
     /// Emits a bound closure for class method references such as `this.set`.

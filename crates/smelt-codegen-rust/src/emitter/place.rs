@@ -582,6 +582,13 @@ impl FunctionEmitter<'_> {
                         "{base_write_text}.{}",
                         self.context.names().field_text(self.mir, *field)
                     );
+                    // A write makes a presence field's key present.
+                    if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, *field)
+                    {
+                        let presence_place =
+                            crate::presence_storage::write_place(&RustExpr::chain(text));
+                        return self.place_target_through(*base, presence_place.into_string());
+                    }
                     return self.place_target_through(*base, text);
                 }
                 Ok(PlaceTarget::Direct(self.place_expr(place)?))
@@ -1650,6 +1657,13 @@ impl FunctionEmitter<'_> {
                     crate::accessor_prelude::read_expr(&RustExpr::path(format!(
                         "_smelt_value.{field_name}"
                     )))
+                } else if crate::presence_storage::is_presence_field_of_type(
+                    self.mir, *inner, field,
+                ) {
+                    crate::presence_storage::read_place(&RustExpr::path(format!(
+                        "_smelt_value.{field_name}"
+                    )))
+                    .cloned_value()
                 } else {
                     RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
                 };
@@ -1816,6 +1830,12 @@ impl FunctionEmitter<'_> {
             return Ok(self
                 .reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
                 .cloned_value());
+        }
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            let receiver = self.local_value(base)?;
+            return Ok(crate::presence_storage::read_place(&receiver.postfix(
+                format!(".{}", self.context.names().field_text(self.mir, field)),
+            )));
         }
         let field_text = {
             let receiver = self.local_value(base)?;

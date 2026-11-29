@@ -118,6 +118,11 @@ pub struct Mir {
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
     pub accessor_fields: Vec<(Symbol, Symbol)>,
+    /// Optional record fields whose key presence the program observes, as
+    /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
+    /// value instead of an `Option`; see [`crate::presence`].
+    #[serde(default)]
+    pub presence_fields: Vec<(Symbol, Symbol)>,
     /// The types inherited member copies are emitted at: a base class's method
     /// or constructor re-emitted into a subclass with the base's type
     /// parameters substituted by the subclass's arguments. No function holds
@@ -185,6 +190,7 @@ impl Mir {
             symbols,
             names,
             accessor_fields: Vec::new(),
+            presence_fields: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             index: crate::index::MirIndex::default(),
@@ -444,6 +450,11 @@ pub struct MirField {
     pub ty: TypeId,
     /// Visibility of the field.
     pub visibility: Visibility,
+    /// Whether the source declares the field optional (`f?: T`): a value of
+    /// the record may lack the key. Class fields are never optional here (an
+    /// instance owns every declared field).
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// MIR representation of a materialized class-level field.
