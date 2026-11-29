@@ -61,34 +61,44 @@ impl Row {
         self.coeffs.is_empty().then_some(self.bound >= 0)
     }
 
-    /// `a * self + b * other` for non-negative `a`, `b` (a valid consequence).
-    fn combine(&self, a: i64, other: &Self, b: i64) -> Option<Self> {
+    /// `own_scale * self + other_scale * other` for non-negative scales (a
+    /// valid consequence of the two rows).
+    fn combine(&self, own_scale: i64, other: &Self, other_scale: i64) -> Option<Self> {
         let mut coeffs: Vec<(Var, i64)> = Vec::new();
         for (var, coeff) in &self.coeffs {
-            coeffs.push((*var, coeff.checked_mul(a)?));
+            coeffs.push((*var, coeff.checked_mul(own_scale)?));
         }
         for (var, coeff) in &other.coeffs {
-            coeffs.push((*var, coeff.checked_mul(b)?));
+            coeffs.push((*var, coeff.checked_mul(other_scale)?));
         }
-        let bound = self.bound.checked_mul(a)?.checked_add(other.bound.checked_mul(b)?)?;
+        let bound = self
+            .bound
+            .checked_mul(own_scale)?
+            .checked_add(other.bound.checked_mul(other_scale)?)?;
         Self::new(coeffs, bound).map(Self::reduced)
     }
 
     /// The row divided by the gcd of its coefficients and bound (same set).
     fn reduced(self) -> Self {
-        let divisor = self
+        let common = self
             .coeffs
             .values()
             .fold(self.bound.unsigned_abs(), |acc, coeff| gcd(acc, coeff.unsigned_abs()));
-        let Ok(divisor) = i64::try_from(divisor) else {
+        let Ok(divisor) = i64::try_from(common) else {
             return self;
         };
         if divisor <= 1 {
             return self;
         }
-        Self {
-            coeffs: self.coeffs.into_iter().map(|(var, coeff)| (var, coeff / divisor)).collect(),
-            bound: self.bound / divisor,
+        // Exact: the divisor divides every coefficient and the bound.
+        let divided: Option<BTreeMap<Var, i64>> = self
+            .coeffs
+            .iter()
+            .map(|(var, coeff)| coeff.checked_div(divisor).map(|quotient| (*var, quotient)))
+            .collect();
+        match (divided, self.bound.checked_div(divisor)) {
+            (Some(coeffs), Some(bound)) => Self { coeffs, bound },
+            _ => self,
         }
     }
 
@@ -106,14 +116,16 @@ impl Row {
 }
 
 /// Greatest common divisor (`gcd(0, 0) = 0`).
-const fn gcd(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        let rest = a % b;
-        a = b;
-        b = rest;
+const fn gcd(mut left: u64, mut right: u64) -> u64 {
+    while let Some(rest) = left.checked_rem(right) {
+        left = right;
+        right = rest;
     }
-    a
+    left
 }
+
+/// The rows a predicate selects, and the others.
+type Partition<T> = (Vec<T>, Vec<T>);
 
 /// A conjunction of rows; `rows` empty means "nothing known".
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -126,15 +138,13 @@ impl Facts {
     /// Adds `row`. Returns `false` when the row is unsatisfiable on its own
     /// (`0 <= negative`), which makes the whole conjunction empty.
     pub(super) fn add(&mut self, row: Row) -> bool {
-        match row.constant_truth() {
-            Some(truth) => truth,
-            None => {
-                if self.rows.len() < MAX_ROWS {
-                    self.rows.insert(row.reduced());
-                }
-                true
-            }
+        if let Some(truth) = row.constant_truth() {
+            return truth;
         }
+        if self.rows.len() < MAX_ROWS {
+            self.rows.insert(row.reduced());
+        }
+        true
     }
 
     /// Adds `lhs = rhs` for two affine forms given as `(coeffs, constant)`:
@@ -144,17 +154,19 @@ impl Facts {
         let Some(negated) = constant.checked_neg() else {
             return true;
         };
-        let upper = Row::new(difference.iter().copied(), negated);
-        let lower = Row::new(
-            difference.iter().filter_map(|(var, coeff)| coeff.checked_neg().map(|c| (*var, c))),
-            constant,
-        );
-        let (Some(upper), Some(lower)) = (upper, lower) else {
+        let Some(negated_terms) = difference
+            .iter()
+            .map(|(var, coeff)| coeff.checked_neg().map(|negated_coeff| (*var, negated_coeff)))
+            .collect::<Option<Vec<(Var, i64)>>>()
+        else {
             return true;
         };
-        if lower.coeffs.len() != upper.coeffs.len() {
+        let (Some(upper), Some(lower)) = (
+            Row::new(difference.iter().copied(), negated),
+            Row::new(negated_terms, constant),
+        ) else {
             return true;
-        }
+        };
         self.add(upper) && self.add(lower)
     }
 
@@ -162,10 +174,10 @@ impl Facts {
     /// states some value of `var` extends to a state of `self` (over the
     /// rationals). Returns `false` when a combination is unsatisfiable.
     pub(super) fn eliminate(&mut self, var: Var) -> bool {
-        let (mentioning, kept): (Vec<Row>, Vec<Row>) =
+        let (mentioning, kept): Partition<Row> =
             std::mem::take(&mut self.rows).into_iter().partition(|row| row.mentions(var));
         self.rows = kept.into_iter().collect();
-        let (positive, negative): (Vec<&Row>, Vec<&Row>) =
+        let (positive, negative): Partition<&Row> =
             mentioning.iter().partition(|row| row.coeff(var) > 0);
         if positive.len().saturating_mul(negative.len()) > MAX_COMBINATIONS {
             return true;
@@ -173,10 +185,11 @@ impl Facts {
         for upper in &positive {
             for lower in &negative {
                 // c_u > 0, c_l < 0: (-c_l) * upper + c_u * lower cancels var.
-                let a = lower.coeff(var).checked_neg();
-                let b = upper.coeff(var);
-                let Some(a) = a else { continue };
-                if let Some(row) = upper.combine(a, lower, b)
+                let Some(upper_scale) = lower.coeff(var).checked_neg() else {
+                    continue;
+                };
+                let lower_scale = upper.coeff(var);
+                if let Some(row) = upper.combine(upper_scale, lower, lower_scale)
                     && !self.add(row)
                 {
                     return false;
@@ -208,12 +221,11 @@ impl Facts {
     pub(super) fn component(&self, seed: &Row) -> Vec<&Row> {
         let mut vars: BTreeSet<Var> = seed.coeffs.keys().copied().collect();
         let mut taken = vec![false; self.rows.len()];
-        let rows: Vec<&Row> = self.rows.iter().collect();
         loop {
             let mut grew = false;
-            for (position, row) in rows.iter().enumerate() {
-                if !taken[position] && row.coeffs.keys().any(|var| vars.contains(var)) {
-                    taken[position] = true;
+            for (row, done) in self.rows.iter().zip(taken.iter_mut()) {
+                if !*done && row.coeffs.keys().any(|var| vars.contains(var)) {
+                    *done = true;
                     vars.extend(row.coeffs.keys().copied());
                     grew = true;
                 }
@@ -222,9 +234,10 @@ impl Facts {
                 break;
             }
         }
-        rows.into_iter()
+        self.rows
+            .iter()
             .zip(taken)
-            .filter_map(|(row, taken)| taken.then_some(row))
+            .filter_map(|(row, done)| done.then_some(row))
             .collect()
     }
 }
@@ -235,6 +248,7 @@ mod tests {
 
     use super::{Facts, Row};
 
+    #[expect(clippy::expect_used, reason = "the test rows are small; overflow is a test bug")]
     fn row(coeffs: &[(u32, i64)], bound: i64) -> Row {
         Row::new(coeffs.iter().copied(), bound).expect("small coefficients")
     }
