@@ -48,3 +48,29 @@ const counter = {
 const inc = counter.inc;
 attempt("counter", () => inc());
 console.log("n", counter.n);
+
+// The original object dropped while only a detached method holds it: the
+// method pins its object (no use-after-drop), and keeps reading it.
+function detachedCounter(): () => number {
+  const local = {
+    n: 0,
+    inc() {
+      this.n += 1;
+      return this.n;
+    },
+  };
+  return local.inc;
+}
+const orphan = detachedCounter();
+attempt("orphan", () => orphan());
+attempt("orphan again", () => orphan());
+
+// A spread copy outliving its original: the copy's bound method still
+// writes the (pinned) original, not the copy.
+function copyOfFresh(): Account {
+  const fresh = open(1);
+  return { ...fresh };
+}
+const survivor = copyOfFresh();
+attempt("survivor", () => survivor.deposit(2));
+console.log("survivor balance", survivor.balance);
