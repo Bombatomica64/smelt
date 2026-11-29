@@ -173,6 +173,11 @@ impl FunctionEmitter<'_> {
     /// trial-render its body to decide whether real generics are safe (the body
     /// must keep each type parameter opaque).
     pub(super) fn emit_body(&self, out: &mut String) -> Result<(), EmitError> {
+        // A memoized function's store is an item of its own body
+        // (`emitter/py_memo.rs`).
+        if let Some(store) = self.py_memo_store_declaration()? {
+            out.push_str(&store);
+        }
         // A generator takes its receiver when CALLED, in its wrapper, not on
         // its first resume (`emit_generator_wrapper`).
         if !self.function.is_generator

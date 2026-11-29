@@ -227,6 +227,10 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Declared functions and methods whose statements lower once every
     /// module-level declaration exists, in declaration order.
     deferred_bodies: Vec<DeferredBody>,
+    /// The store of each `@lru_cache` / `@cache` function of this module, by
+    /// the hidden name its wrapper's template passes to the `PyMemo*`
+    /// operations (`lowering/functools.rs`).
+    memo_stores: HashMap<String, MemoStore>,
 }
 
 /// What kind of body the lowering cursor is in.
@@ -515,6 +519,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),
+            memo_stores: HashMap::new(),
         }
     }
 

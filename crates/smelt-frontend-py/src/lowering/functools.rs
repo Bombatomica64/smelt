@@ -12,10 +12,13 @@
 //   left unbound; a partial bound to a name also keeps its call shape, so a
 //   call through the name may still pass keywords and override a bound one.
 // * `@lru_cache` / `@cache` on a module-level function is rewritten, before
-//   lowering, into the undecorated function, a module-global typed `dict`
-//   keyed by the argument values, and a wrapper with the function's own name
-//   and signature that consults the dict (`memoized_module`). A recursive
-//   call names the wrapper, as it does in Python, so recursion is memoized.
+//   lowering, into the undecorated function and a wrapper with the
+//   function's own name and signature that consults the function's store
+//   through the typed `PyMemo*` operations (`memoized_module`): a hash map
+//   from the argument values to the result, or an O(1) LRU for
+//   `maxsize=n` (codegen's `emitter/py_memo.rs`, the runtime's
+//   `py_memo.rs`). A recursive call names the wrapper, as it does in Python,
+//   so recursion is memoized.
 //
 // `functools.wraps` needs nothing here: a decorator's wrapper chain is
 // materialized from the build-time run (`lowering/specialization.rs`), which
@@ -39,6 +42,24 @@ enum MemoBound {
     /// `maxsize <= 0`: `CPython` calls straight through and caches nothing.
     Disabled,
 }
+
+/// The store of one memoized function, as its wrapper's template names it.
+#[derive(Debug, Clone)]
+struct MemoStore {
+    /// The store's identity and bound, carried by every `PyMemo*` operation.
+    cache: smelt_hir::PyMemoCache,
+    /// The function's return annotation: the store's value type.
+    returns: Expr,
+}
+
+/// The template spellings of the three store operations a memoized
+/// function's wrapper calls (`memo_store_call`). The `__smelt` prefix is the
+/// one no Python source uses; each call's first argument names the store.
+const MEMO_CONTAINS: &str = "__smelt_memo_contains";
+/// See [`MEMO_CONTAINS`].
+const MEMO_GET: &str = "__smelt_memo_get";
+/// See [`MEMO_CONTAINS`].
+const MEMO_STORE: &str = "__smelt_memo_store";
 
 /// A `name = functools.partial(func, *args, **kwargs)` bound to a name of the
 /// scope that binds it exactly once.
@@ -120,21 +141,6 @@ impl ruff_python_ast::visitor::transformer::Transformer for RelocateFragment {
     }
 }
 
-/// Replaces each `Name` a fragment spells as a placeholder with an expression.
-struct SubstituteNames<'a>(&'a HashMap<String, Expr>);
-
-impl ruff_python_ast::visitor::transformer::Transformer for SubstituteNames<'_> {
-    fn visit_expr(&self, expr: &mut Expr) {
-        if let Expr::Name(name) = expr
-            && let Some(replacement) = self.0.get(name.id.as_str())
-        {
-            *expr = replacement.clone();
-            return;
-        }
-        ruff_python_ast::visitor::transformer::walk_expr(self, expr);
-    }
-}
-
 /// Parse a synthesized statement fragment and place it at `range`.
 fn synthesized_statements(source: &str, range: TextRange) -> Vec<Stmt> {
     use ruff_python_ast::visitor::transformer::Transformer as _;
@@ -179,7 +185,7 @@ impl ModuleBuilder<'_> {
     /// The rewrite runs before any lowering, so the memoized function is
     /// declared, specialized and lowered like any undecorated `def`: the
     /// build-time materialization never sees the decorator it replaces.
-    fn memoized_module(&self, module: &ModModule) -> Result<Option<ModModule>, Vec<SmeltError>> {
+    fn memoized_module(&mut self, module: &ModModule) -> Result<Option<ModModule>, Vec<SmeltError>> {
         let mut stmts: Vec<Stmt> = Vec::with_capacity(module.body.len());
         let mut rewritten = false;
         let mut errors = Vec::new();
@@ -188,9 +194,12 @@ impl ModuleBuilder<'_> {
                 stmts.push(stmt.clone());
                 continue;
             };
-            match self.memo_decorator(func).and_then(|bound| {
-                bound.map(|stated| self.memoized_function(func, stated)).transpose()
-            }) {
+            let rewrite = match self.memo_decorator(func) {
+                Ok(Some(bound)) => self.memoized_function(func, bound).map(Some),
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
+            };
+            match rewrite {
                 Ok(Some(replacement)) => {
                     stmts.extend(replacement);
                     rewritten = true;
@@ -323,41 +332,48 @@ impl ModuleBuilder<'_> {
     ///
     /// ```text
     /// def __smelt_uncached_f(a: A, b: B) -> R: <f's body>
-    /// __smelt_lru_cache_f: dict[tuple[A, B], R] = {}
     /// def f(a: A, b: B = default) -> R:
     ///     __smelt_key = (a, b)
-    ///     if __smelt_key in __smelt_lru_cache_f:
-    ///         return __smelt_lru_cache_f[__smelt_key]
+    ///     if __smelt_memo_contains(__smelt_memo_f, __smelt_key):
+    ///         return __smelt_memo_get(__smelt_memo_f, __smelt_key)
     ///     __smelt_value = __smelt_uncached_f(a, b)
-    ///     __smelt_lru_cache_f[__smelt_key] = __smelt_value
+    ///     __smelt_memo_store(__smelt_memo_f, __smelt_key, __smelt_value)
     ///     return __smelt_value
     /// ```
     ///
+    /// `__smelt_memo_f` is no value: it names `f`'s store, recorded in
+    /// `memo_stores`, and each `__smelt_memo_*` call lowers to the typed
+    /// operation on it (`memo_store_call`). Codegen declares the store inside
+    /// the wrapper as a `HashMap<K, R>` (`@cache`, `maxsize=None`) or an
+    /// O(1) LRU of `maxsize` entries.
+    ///
     /// Behaviour: the body runs once per distinct argument tuple (until it
     /// is evicted), exactly when `CPython`'s `lru_cache` runs it. A recursive
-    /// call in the body names `f`, the wrapper, so it is memoized too; a
-    /// key a recursive call inserted while the body ran is overwritten with
-    /// the equal value the unbounded cache computes, and kept as is by the
-    /// bounded one (`CPython`'s `bounded_lru_cache_wrapper` does the same).
-    /// With a bound the dict's insertion order is the recency order: a hit
-    /// moves its entry to the end, and a miss on a full cache evicts the
-    /// first, least recently used, entry before inserting.
+    /// call in the body names `f`, the wrapper, so it is memoized too. The
+    /// result is stored after the body returns: the unbounded store sets the
+    /// key even if a recursive call stored it meanwhile, the bounded one keeps
+    /// that entry (`CPython`'s two wrappers do the same). A bounded hit makes
+    /// its entry the most recently used, and a store into a full bounded
+    /// cache evicts the least recently used entry first. A body that raises
+    /// stores nothing.
     ///
-    /// Types: the cache is `dict[K, R]` with `K` the parameter type for one
-    /// parameter, the tuple of them for several, and `bool` (one key, `True`)
-    /// for none, and `R` the declared return type, so every lookup is typed.
-    /// Parameters must key that dict by value: `int`, `str`, `bool` and
-    /// tuples of them (`annotation_is_value_hashable`).
-    fn memoized_function(&self, func: &StmtFunctionDef, bound: MemoBound) -> Result<Vec<Stmt>, SmeltError> {
+    /// Types: the store is keyed by `K`, the parameter type for one parameter,
+    /// the tuple of them for several and `bool` (one key, `True`) for none,
+    /// and holds `R`, the declared return type, so every read is typed.
+    /// Parameters must key it by value: `int`, `str`, `bool` and tuples of
+    /// them (`annotation_is_value_hashable`).
+    fn memoized_function(&mut self, func: &StmtFunctionDef, bound: MemoBound) -> Result<Vec<Stmt>, SmeltError> {
         let name = func.name.as_str();
         let span = self.span(func.range);
         let refuse = |why: &str| Err(SmeltError::unsupported(span, format!("`{name}` cannot be memoized: {why}")));
         let mut undecorated = func.clone();
         undecorated.decorator_list = Vec::new().into_iter().collect();
-        if bound == MemoBound::Disabled {
+        let capacity = match bound {
             // `maxsize=0` caches nothing: the function is called as written.
-            return Ok(vec![Stmt::FunctionDef(undecorated)]);
-        }
+            MemoBound::Disabled => return Ok(vec![Stmt::FunctionDef(undecorated)]),
+            MemoBound::Unbounded => None,
+            MemoBound::Lru(maxsize) => Some(maxsize),
+        };
         if func.is_async {
             return refuse("an `async def` caches its coroutine, which can be awaited once");
         }
@@ -387,7 +403,17 @@ impl ModuleBuilder<'_> {
 
         let range = TextRange::empty(func.range.start());
         let uncached = format!("__smelt_uncached_{name}");
-        let cache = format!("__smelt_lru_cache_{name}");
+        let store = format!("__smelt_memo_{name}");
+        self.memo_stores.insert(
+            store.clone(),
+            MemoStore {
+                cache: smelt_hir::PyMemoCache {
+                    function: format!("{}.{name}", module_name_from_path(&self.path)),
+                    capacity,
+                },
+                returns: returns.clone(),
+            },
+        );
 
         // The body under a hidden name. Its own defaults are never used (the
         // wrapper always passes every argument), so it declares none.
@@ -395,31 +421,6 @@ impl ModuleBuilder<'_> {
         inner.name = ruff_python_ast::Identifier::new(uncached.as_str(), func.name.range);
         for param in inner.parameters.posonlyargs.iter_mut().chain(inner.parameters.args.iter_mut()).chain(inner.parameters.kwonlyargs.iter_mut()) {
             param.default = None;
-        }
-
-        // `dict[K, R]`, with placeholders for each annotation.
-        let key_ty = match all.len() {
-            0 => "bool".to_owned(),
-            1 => "__smelt_key_ty_0".to_owned(),
-            count => format!(
-                "tuple[{}]",
-                (0..count).map(|index| format!("__smelt_key_ty_{index}")).collect::<Vec<_>>().join(", ")
-            ),
-        };
-        let mut placeholders: HashMap<String, Expr> = HashMap::new();
-        for (index, param) in all.iter().enumerate() {
-            if let Some(annotation) = param.parameter.annotation.as_deref() {
-                placeholders.insert(format!("__smelt_key_ty_{index}"), annotation.clone());
-            }
-        }
-        placeholders.insert("__smelt_return_ty".to_owned(), returns.clone());
-        let mut cache_decl = synthesized_statements(&format!("{cache}: dict[{key_ty}, __smelt_return_ty] = {{}}\n"), range);
-        {
-            use ruff_python_ast::visitor::transformer::Transformer as _;
-            let substitute = SubstituteNames(&placeholders);
-            for stmt in &mut cache_decl {
-                substitute.visit_stmt(stmt);
-            }
         }
 
         let names: Vec<&str> = all.iter().map(|param| param.parameter.name.as_str()).collect();
@@ -434,37 +435,74 @@ impl ModuleBuilder<'_> {
             .chain(params.kwonlyargs.iter().map(|param| format!("{0}={0}", param.parameter.name)))
             .collect::<Vec<_>>()
             .join(", ");
-        let wrapper_body = match bound {
-            MemoBound::Unbounded => format!(
-                "__smelt_key = {key}\n\
-                 if __smelt_key in {cache}:\n    return {cache}[__smelt_key]\n\
-                 __smelt_value = {uncached}({call_args})\n\
-                 {cache}[__smelt_key] = __smelt_value\n\
-                 return __smelt_value\n"
-            ),
-            MemoBound::Lru(maxsize) => format!(
-                "__smelt_key = {key}\n\
-                 if __smelt_key in {cache}:\n    __smelt_value = {cache}.pop(__smelt_key)\n    {cache}[__smelt_key] = __smelt_value\n    return __smelt_value\n\
-                 __smelt_value = {uncached}({call_args})\n\
-                 if __smelt_key not in {cache}:\n    if len({cache}) >= {maxsize}:\n        del {cache}[list({cache})[0]]\n    {cache}[__smelt_key] = __smelt_value\n\
-                 return __smelt_value\n"
-            ),
-            MemoBound::Disabled => String::new(),
-        };
+        let wrapper_body = format!(
+            "__smelt_key = {key}\n\
+             if {MEMO_CONTAINS}({store}, __smelt_key):\n    return {MEMO_GET}({store}, __smelt_key)\n\
+             __smelt_value = {uncached}({call_args})\n\
+             {MEMO_STORE}({store}, __smelt_key, __smelt_value)\n\
+             return __smelt_value\n"
+        );
         let mut wrapper = undecorated;
         wrapper.body = synthesized_statements(&wrapper_body, range).into_iter().collect();
-        Ok(vec![Stmt::FunctionDef(inner), cache_decl.into_iter().next().ok_or_else(|| {
-            SmeltError::unsupported(span, "internal error: the cache declaration did not parse")
-        })?, Stmt::FunctionDef(wrapper)])
+        Ok(vec![Stmt::FunctionDef(inner), Stmt::FunctionDef(wrapper)])
+    }
+
+    /// Lower a store operation of a memoized function's wrapper
+    /// (`memoized_function`'s template), or `None` when `call` is not one.
+    ///
+    /// The template calls `__smelt_memo_contains(store, key)`,
+    /// `__smelt_memo_get(store, key)` and `__smelt_memo_store(store, key,
+    /// value)`, whose first argument is a store `memo_stores` recorded; a call
+    /// of those names on anything else is no store operation, so it lowers as
+    /// an ordinary call. Types: `contains` is a `bool`, `get` the function's
+    /// declared return type `R` and `store` takes an `R` and is `None`, so a
+    /// hit reaches the caller at the type the body returns.
+    fn memo_store_call(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expr::Name(callee) = call.func.as_ref() else {
+            return Ok(None);
+        };
+        let operation = callee.id.as_str();
+        if ![MEMO_CONTAINS, MEMO_GET, MEMO_STORE].contains(&operation) {
+            return Ok(None);
+        }
+        let (store, key_arg, value_arg) = match call.arguments.args.as_ref() {
+            [Expr::Name(store), key] if operation != MEMO_STORE => (store, key, None),
+            [Expr::Name(store), key, value] if operation == MEMO_STORE => (store, key, Some(value)),
+            _ => return Ok(None),
+        };
+        let Some(memo) = self.memo_stores.get(store.id.as_str()).cloned() else {
+            return Ok(None);
+        };
+        let span = self.span(call.range());
+        let value_ty = self.annotation_to_hir(&memo.returns)?;
+        let key = self.expression(key_arg, body)?;
+        let (kind, ty) = match value_arg {
+            None if operation == MEMO_CONTAINS => (
+                ExprKind::PyMemoContains { key, cache: memo.cache, value_ty },
+                self.intern_type(Type::Bool),
+            ),
+            None => (ExprKind::PyMemoGet { key, cache: memo.cache, value_ty }, value_ty),
+            Some(stored) => {
+                let value = self.expression(stored, body)?;
+                (
+                    ExprKind::PyMemoStore { key, value, cache: memo.cache, value_ty },
+                    self.intern_type(Type::None),
+                )
+            }
+        };
+        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
     /// Whether an annotation names a type whose values hash and compare by
-    /// value and key the shared, insertion-ordered dict a cache must be (a
-    /// module global every call mutates in place): `int`, `str`, `bool`, and
-    /// tuples of up to six of them (`dict_key_uses_smelt_record` in
-    /// `smelt-codegen-rust`). `float` keys need NaN's identity rules and
-    /// optional keys a `None` member, neither of which that dict models, so
-    /// they are refused rather than cached wrongly.
+    /// value in Rust exactly as in Python, so they key a memo store: `int`,
+    /// `str`, `bool`, and tuples of up to six of them. `float` keys are
+    /// refused rather than cached wrongly: Rust's `f64` has no `Hash`, and
+    /// Python's rules (`-0.0` and `0.0` are one key, a NaN matches only
+    /// itself) would need a key adapter; optional keys are refused too.
     ///
     /// Names are resolved by binding at the `def` (`EvalScope::Module`), so a
     /// program class that happens to be called `str` is never mistaken for

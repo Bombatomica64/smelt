@@ -828,6 +828,40 @@ impl FunctionEmitter<'_> {
                 self.dict_setdefault_expr(dict, key, default, dest_ty)
             }
             Rvalue::DictClear { dict } => self.collection_clear_expr(dict, dest_ty, "dict"),
+            Rvalue::PyMemoContains {
+                key,
+                cache,
+                value_ty,
+            } => self.py_memo_expr(
+                py_memo::PyMemoAccess::Contains,
+                cache.capacity.is_some(),
+                key,
+                *value_ty,
+                dest_ty,
+            ),
+            Rvalue::PyMemoGet {
+                key,
+                cache,
+                value_ty,
+            } => self.py_memo_expr(
+                py_memo::PyMemoAccess::Get,
+                cache.capacity.is_some(),
+                key,
+                *value_ty,
+                dest_ty,
+            ),
+            Rvalue::PyMemoStore {
+                key,
+                value: stored,
+                cache,
+                value_ty,
+            } => self.py_memo_expr(
+                py_memo::PyMemoAccess::Store(stored),
+                cache.capacity.is_some(),
+                key,
+                *value_ty,
+                dest_ty,
+            ),
             Rvalue::DictPop { dict, key, default } => {
                 self.dict_pop_expr(dict, key, default.as_ref(), dest_ty)
             }

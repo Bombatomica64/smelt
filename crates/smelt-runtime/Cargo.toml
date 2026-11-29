@@ -100,6 +100,7 @@ compiled = [
     "dep:hyper-util",
     "dep:icu_collator",
     "dep:indexmap",
+    "dep:lru",
     "dep:md-5",
     "dep:num-bigint",
     "dep:num-integer",
@@ -136,6 +137,7 @@ hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio", "server"], optional = true }
 icu_collator = { version = "~2.3", optional = true }
 indexmap = { version = "2", optional = true }
+lru = { version = "0.18", optional = true }
 md-5 = { version = "0.10", optional = true }
 num-bigint = { version = "0.4", optional = true }
 num-integer = { version = "0.1", optional = true }

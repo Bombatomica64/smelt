@@ -37,6 +37,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyCounter"),
     Entry::Item("SmeltPyDefaultDict"),
     Entry::Item("SmeltPyOrderedDict"),
+    Entry::Item("SmeltPyCache"),
+    Entry::Item("SmeltPyLruCache"),
     Entry::Item("smelt_py_json_loads"),
     Entry::Item("smelt_py_json_indent"),
     Entry::Item("smelt_string_to_number"),

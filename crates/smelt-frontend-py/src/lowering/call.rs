@@ -31,6 +31,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.lambda_template_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.memo_store_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.partial_binding_call(call, body, type_hint)? {
             return Ok(expr);
         }

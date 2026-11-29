@@ -101,6 +101,15 @@ pub enum BackendDependency {
     /// per-process random order. `IndexMap` keeps the hashed lookup and adds the
     /// order; it is what `serde_json`'s `preserve_order` uses for the same reason.
     IndexMap,
+    /// `lru` for Python's `@functools.lru_cache(maxsize=n)`.
+    ///
+    /// The bounded cache keeps its results in recency order and evicts the
+    /// least recently used one: a hash map threaded with an intrusive doubly
+    /// linked list, so a hit, a miss and an eviction are each O(1). That is
+    /// the whole of the `lru` crate, the one a Rust team would reach for
+    /// rather than hand-roll the unsafe list. A program with no bounded
+    /// `lru_cache` pays for none of it.
+    Lru,
 }
 
 /// One crate a generated manifest depends on, as the runtime text that uses it
@@ -201,7 +210,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -222,6 +231,7 @@ impl BackendDependency {
         Self::BigInt,
         Self::IndexMap,
         Self::IcuCollator,
+        Self::Lru,
     ];
 
     /// The crates this dependency brings into a generated manifest.
@@ -352,6 +362,10 @@ impl BackendDependency {
             }
             Self::IndexMap => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("indexmap", "2")];
+                CRATES
+            }
+            Self::Lru => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("lru", "0.18")];
                 CRATES
             }
         }

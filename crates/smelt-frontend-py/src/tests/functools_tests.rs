@@ -1,18 +1,54 @@
 //! `functools`: `reduce`, `partial`, `lru_cache` / `cache` lowering and refusals.
 use super::*;
 
-/// The type of the module global named `name`.
-fn global_type<'ctx>(ctx: &'ctx HirCtx, name: &str) -> Result<&'ctx Type, String> {
-    ctx.krate
+/// Every memo store operation of the function named `name`: its key type,
+/// its store and the store's value type.
+fn memo_ops(
+    ctx: &HirCtx,
+    name: &str,
+) -> Result<Vec<(smelt_hir::TypeId, smelt_hir::PyMemoCache, smelt_hir::TypeId)>, String> {
+    let body_id = ctx
+        .krate
         .items
         .iter()
         .find_map(|item| match item {
-            Item::MutableGlobal(global) if ctx.krate.symbols.get(global.name) == Some(name) => {
-                ctx.krate.types.get(global.ty)
+            Item::Function(function) if ctx.krate.symbols.get(function.name) == Some(name) => {
+                function.body
             }
             _ => None,
         })
-        .ok_or_else(|| format!("missing module global `{name}`"))
+        .ok_or_else(|| format!("missing function `{name}`"))?;
+    let body = ctx
+        .krate
+        .bodies
+        .get(usize::try_from(body_id.0).map_err(|error| error.to_string())?)
+        .ok_or("missing body")?;
+    Ok(body
+        .exprs
+        .iter()
+        .filter_map(|expr| match &expr.kind {
+            ExprKind::PyMemoContains {
+                key,
+                cache,
+                value_ty,
+            }
+            | ExprKind::PyMemoGet {
+                key,
+                cache,
+                value_ty,
+            }
+            | ExprKind::PyMemoStore {
+                key,
+                cache,
+                value_ty,
+                ..
+            } => {
+                let key_ty = body.exprs.get(usize::try_from(key.0).ok()?)?.ty;
+                Some((key_ty, cache.clone(), *value_ty))
+            }
+            _ => None,
+        })
+        .collect())
 }
 
 /// The first diagnostic's message, which must mention `needle`.
@@ -27,10 +63,11 @@ fn ensure_refused(source: &str, needle: &str) -> TestResult {
 }
 
 /// `@lru_cache` keeps the function's name and signature on a wrapper, moves
-/// the body to a hidden function, and caches in a module-global dict keyed
-/// by the argument tuple and valued by the declared return type.
+/// the body to a hidden function, and caches in the wrapper's store, keyed by
+/// the argument tuple and valued by the declared return type: a contains, a
+/// get and a store, all on one unbounded store.
 #[test]
-fn lru_cache_lowers_to_a_typed_cache_and_wrapper() -> TestResult {
+fn lru_cache_lowers_to_a_typed_store_and_wrapper() -> TestResult {
     let mut ctx = HirCtx::new();
     lower_module(
         py!(r#"
@@ -46,6 +83,8 @@ def cost(word: str, n: int) -> int:
         &mut ctx,
     )?;
     let int = ctx.krate.types.intern(Type::PyInt);
+    let text = ctx.krate.types.intern(Type::PyStr);
+    let pair = ctx.krate.types.intern(Type::Tuple(vec![text, int]));
     let wrapper =
         smelt_hir::function_signature(&ctx.krate, "cost").ok_or("missing the `cost` wrapper")?;
     let body = smelt_hir::function_signature(&ctx.krate, "__smelt_uncached_cost")
@@ -54,43 +93,45 @@ def cost(word: str, n: int) -> int:
         wrapper.replace("cost", "") == body.replace("__smelt_uncached_cost", ""),
         format!("wrapper `{wrapper}` and body `{body}` signatures differ"),
     )?;
-    match global_type(&ctx, "__smelt_lru_cache_cost")? {
-        Type::Dict(key, value) => {
-            let Some(Type::Tuple(members)) = ctx.krate.types.get(*key) else {
-                return Err(format!(
-                    "cache key is not a tuple: {:?}",
-                    ctx.krate.types.get(*key)
-                ));
-            };
-            ensure(
-                members.len() == 2 && members[1] == int,
-                "cache key is (str, int)",
-            )?;
-            ensure(*value == int, "cache value is the declared return type")
-        }
-        other => Err(format!("cache is not a dict: {other:?}")),
-    }
+    let ops = memo_ops(&ctx, "cost")?;
+    ensure(
+        ops.len() == 3,
+        format!("contains, get and store, got {ops:?}"),
+    )?;
+    ensure(
+        ops.iter().all(|(key, cache, value)| {
+            *key == pair
+                && *value == int
+                && cache.capacity.is_none()
+                && cache.function.split('.').next_back() == Some("cost")
+        }),
+        format!("every operation is on the unbounded (str, int) -> int store: {ops:?}"),
+    )
 }
 
-/// One parameter keys the cache by itself, not a 1-tuple.
+/// One parameter keys the store by itself, not a 1-tuple; `maxsize=n` bounds it.
 #[test]
-fn single_parameter_cache_is_keyed_by_the_parameter() -> TestResult {
+fn single_parameter_store_is_keyed_by_the_parameter() -> TestResult {
     let mut ctx = HirCtx::new();
     lower_module(
         py!(r#"
-from functools import cache
+from functools import lru_cache
 
 
-@cache
+@lru_cache(maxsize=3)
 def fib(n: int) -> int:
     return n if n < 2 else fib(n - 1) + fib(n - 2)
 "#),
         &mut ctx,
     )?;
     let int = ctx.krate.types.intern(Type::PyInt);
+    let ops = memo_ops(&ctx, "fib")?;
     ensure(
-        matches!(global_type(&ctx, "__smelt_lru_cache_fib")?, Type::Dict(key, value) if *key == int && *value == int),
-        "fib's cache is dict[int, int]",
+        !ops.is_empty()
+            && ops.iter().all(|(key, cache, value)| {
+                *key == int && *value == int && cache.capacity == Some(3)
+            }),
+        format!("fib's store is a 3-entry LRU of int -> int: {ops:?}"),
     )
 }
 

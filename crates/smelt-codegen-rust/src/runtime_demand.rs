@@ -204,6 +204,11 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
+    PyMemo,
+    /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
+    /// (`SmeltPyLruCache`), over the `lru` crate.
+    PyLruCache,
     /// Python's typed `json.loads` (`py_json.rs`).
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
@@ -1601,6 +1606,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::PyInt, BackendDependency::BigInt),
         (Need::DepMd5, BackendDependency::Md5),
         (Need::DepIndexMap, BackendDependency::IndexMap),
+        (Need::PyLruCache, BackendDependency::Lru),
     ]
     .into_iter()
     .filter_map(|(need, dependency)| demand.has(need).then_some(dependency))

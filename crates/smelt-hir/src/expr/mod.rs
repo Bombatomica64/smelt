@@ -25,7 +25,7 @@ pub use ops::{
     DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, FormDataOp,
     HashOp, HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, ListCallbackOp,
     ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp,
-    NumericRoundOp, NumericUnaryFuncOp, PathOp, PrimitiveCastOp, PyNumericOp, PyStrOp,
+    NumericRoundOp, NumericUnaryFuncOp, PathOp, PrimitiveCastOp, PyMemoCache, PyNumericOp, PyStrOp,
     PythonDivisionOp, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp,
     ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp,
     StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
