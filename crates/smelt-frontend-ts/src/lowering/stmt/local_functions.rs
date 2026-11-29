@@ -138,15 +138,29 @@ impl ModuleBuilder<'_> {
             let local =
                 self.local_arrow_binding_local(name, symbol, fn_ty, self.span(start, end), body);
             self.scope.bind(name.to_owned(), local);
-            let pat = body.push_pattern(Pattern::Binding(local));
-            body.push_stmt_to_block(
-                block,
-                Stmt::Let {
-                    pat,
+            if self.is_block_entry_local(local) {
+                // Reserved at its block's entry (a self-recursive arrow in a
+                // loop body or block, `predeclare_block_forward_reads`): the
+                // declaration initializes that binding. A second `let` would
+                // open a fresh per-iteration binding AFTER the arrow captured
+                // the reserved one, leaving the arrow's self-reference unbound.
+                let target = body.push_expr(Expr {
+                    kind: ExprKind::Local(local),
                     ty: fn_ty,
-                    value: Some(value),
-                },
-            );
+                    span: self.span(start, end),
+                });
+                body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            } else {
+                let pat = body.push_pattern(Pattern::Binding(local));
+                body.push_stmt_to_block(
+                    block,
+                    Stmt::Let {
+                        pat,
+                        ty: fn_ty,
+                        value: Some(value),
+                    },
+                );
+            }
             Ok(())
         })();
         self.pop_type_parameter_scope();

@@ -52,10 +52,20 @@
 //! a strong capture (`SmeltWeakReceiver::clone`), because it may outlive the
 //! call that created it (a promise continuation, a stored callback).
 //!
+//! The same rule covers a listener the constructor registers on an emitter
+//! held in one of the instance's own fields (`this.em.on('data', () =>
+//! this.n++)`): the instance owns the emitter, the emitter owns the
+//! listener, the listener owns the instance. The listener captures the
+//! instance weakly; it can run only when that emitter emits, and the emitter
+//! is reachable without the instance only through another handle on it,
+//! which the drop check sees (`SmeltClosureShare` of the emitter: its
+//! listener list is shared) and answers by pinning, as for a copied field
+//! closure. The field must be written only by that constructor, once.
+//!
 //! Anything else keeps the strong capture: a closure that is stored and also
 //! passed elsewhere, one created outside the constructor, one stored into a
 //! different object. Those are not proven cycle-only, so correctness wins and
-//! they keep leaking as before.
+//! they keep leaking as before (`docs/design/memory.md` lists them).
 
 use crate::rust::RustExpr;
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
@@ -80,6 +90,8 @@ pub(crate) struct WeakReceiverPlan {
     /// Listener closures registered on an emitter they capture, with the
     /// enclosing body's emitter local (see [`listener_registrations`]).
     listeners: HashMap<ClosureId, LocalId>,
+    /// Whether some weak field holds an emitter (see [`field_emitter_listeners`]).
+    emitter_fields: bool,
 }
 
 impl WeakReceiverPlan {
@@ -120,6 +132,25 @@ impl WeakReceiverPlan {
                 plan.closures.insert(closure);
                 plan.fields.insert((class.name, field));
                 plan.classes.insert(class.name);
+            }
+            for (closure, field) in field_emitter_listeners(function, instance) {
+                let Some(declared) = class
+                    .fields
+                    .iter()
+                    .find(|candidate| candidate.name == field)
+                else {
+                    continue;
+                };
+                if !is_event_emitter(mir, declared.ty)
+                    || field_written_elsewhere(mir, constructor, class.name, field)
+                    || field_stores(function, instance, field) != 1
+                {
+                    continue;
+                }
+                plan.closures.insert(closure);
+                plan.fields.insert((class.name, field));
+                plan.classes.insert(class.name);
+                plan.emitter_fields = true;
             }
         }
         for function in &mir.functions {
@@ -189,13 +220,19 @@ impl WeakReceiverPlan {
     pub(crate) fn is_empty(&self) -> bool {
         self.classes.is_empty()
     }
+
+    /// Whether some weak field holds an emitter, so the prelude needs the
+    /// emitter's share check.
+    pub(crate) fn has_emitter_fields(&self) -> bool {
+        self.emitter_fields
+    }
 }
 
 /// Where the closure of a field of type `ty` lives, for the drop-time check.
 ///
 /// `Some("")` for a value the check reads directly (a function, an optional
-/// function, an erased value), `Some(".__smelt_call")` for a callable
-/// interface's call slot, `None` for a type the check cannot see into.
+/// function, an erased value, an emitter holding the listener), `Some(".__smelt_call")`
+/// for a callable interface's call slot, `None` for a type the check cannot see into.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only a function, an optional function or a callable record holds a closure slot"
@@ -206,6 +243,7 @@ pub(crate) fn closure_slot(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static 
         Type::Optional(inner, _) if matches!(mir.types.get(*inner), Some(Type::Function(_))) => {
             Some("")
         }
+        Type::Class { .. } if is_event_emitter(mir, ty) => Some(""),
         Type::Class { name, .. } => {
             let call = |field: &smelt_mir::MirField| {
                 mir.names
@@ -360,6 +398,132 @@ fn listener_registrations(blocks: &[BasicBlock]) -> Vec<(ClosureId, LocalId)> {
         }
     }
     found
+}
+
+/// Whether `ty` is Node's `EventEmitter` (the runtime's `SmeltEventEmitter`).
+fn is_event_emitter(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    matches!(mir.types.get(ty), Some(Type::Class { name, .. })
+        if crate::stdlib::stdlib_class_of_class_symbol(mir, *name)
+            == Some(smelt_stdlib::StdlibClass::EventEmitter))
+}
+
+/// How many statements of `function` store into `field` of `instance`.
+fn field_stores(function: &MirFunction, instance: LocalId, field: Symbol) -> usize {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| block.statements.iter())
+        .filter(|statement| {
+            matches!(statement, Statement::AssignPlace { place: Place::Field { base, field: written }, .. }
+                if *base == instance && *written == field)
+        })
+        .count()
+}
+
+/// Listener closures registered on an emitter held in a field of `instance`.
+///
+/// The third shape of the cycle (see the module docs): in the constructor,
+/// `%c = closure [.., copy this, ..]; on(copy this.F, evt, move %c)` (or with
+/// `this.F` read into a local first), where registering is the closure's only
+/// use. Returns each closure with the field `F`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "shape recogniser: only a field read of the instance and an on/once registration qualify"
+)]
+fn field_emitter_listeners(function: &MirFunction, instance: LocalId) -> Vec<(ClosureId, Symbol)> {
+    let statements = || {
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| block.statements.iter())
+    };
+    // The locals that hold a field of the instance, with that field.
+    let field_reads: HashMap<LocalId, Symbol> = statements()
+        .filter_map(|statement| match statement {
+            Statement::Assign {
+                dest,
+                value:
+                    Rvalue::Use(
+                        Operand::Copy(Place::Field { base, field })
+                        | Operand::Move(Place::Field { base, field }),
+                    ),
+            } if *base == instance => Some((*dest, *field)),
+            _ => None,
+        })
+        .collect();
+    let mut found = Vec::new();
+    for statement in statements() {
+        let Statement::Assign {
+            dest,
+            value: Rvalue::Closure { id, captures },
+        } = statement
+        else {
+            continue;
+        };
+        if !captures
+            .iter()
+            .any(|capture| operand_is_local(capture, instance))
+        {
+            continue;
+        }
+        let registered_on = statements().find_map(|candidate| {
+            let Statement::Assign {
+                value:
+                    Rvalue::EventEmitterOp {
+                        op: smelt_hir::EventEmitterOp::On | smelt_hir::EventEmitterOp::Once,
+                        emitter: Operand::Copy(place) | Operand::Move(place),
+                        args,
+                    },
+                ..
+            } = candidate
+            else {
+                return None;
+            };
+            if !args
+                .get(1)
+                .is_some_and(|listener| operand_is_local(listener, *dest))
+            {
+                return None;
+            }
+            // The emitter operand is the field place itself, or a local the
+            // field was read into.
+            match place {
+                Place::Field { base, field } if *base == instance => Some(*field),
+                Place::Local(emitter) => field_reads.get(emitter).copied(),
+                _ => None,
+            }
+        });
+        let Some(field) = registered_on else {
+            continue;
+        };
+        if local_uses(&function.blocks, *dest) == 1 {
+            found.push((*id, field));
+        }
+    }
+    found
+}
+
+/// How many statements and terminators in `blocks` read `local`.
+fn local_uses(blocks: &[BasicBlock], local: LocalId) -> usize {
+    let statements = blocks
+        .iter()
+        .flat_map(|block| block.statements.iter())
+        .filter(|statement| {
+            statement
+                .value()
+                .is_some_and(|value| value.reads_local(local))
+        })
+        .count();
+    let terminators = blocks
+        .iter()
+        .filter(|block| {
+            block
+                .terminator
+                .as_ref()
+                .is_some_and(|terminator| terminator.reads_local(local))
+        })
+        .count();
+    statements.saturating_add(terminators)
 }
 
 /// Whether `operand` reads exactly the local `local` (not a projection of it).
@@ -526,11 +690,15 @@ fn smelt_keep_receiver_alive<H: SmeltReferenceHandle>(erased: SmeltUnknown, rece
 }"#;
 
 /// Emit the weak-receiver runtime; `needs_unknown` adds the erasure helpers,
-/// `needs_erased_function` the share check of `SmeltErasedFunction`.
+/// `needs_erased_function` the share check of `SmeltErasedFunction`,
+/// `needs_emitter` the share check of an emitter field (its listener list is
+/// shared when any other handle on the emitter exists, and only through such a
+/// handle can a listener run without the instance).
 pub(crate) fn emit_prelude(
     writer: &mut crate::rust::CodeWriter,
     needs_unknown: bool,
     needs_erased_function: bool,
+    needs_emitter: bool,
 ) {
     for line in PRELUDE.lines() {
         writer.line(line);
@@ -544,6 +712,10 @@ pub(crate) fn emit_prelude(
     }
     if needs_erased_function {
         writer.line("impl SmeltClosureShare for SmeltErasedFunction { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.callback) > 1 } }");
+        writer.blank_line();
+    }
+    if needs_emitter {
+        writer.line("impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }");
         writer.blank_line();
     }
 }

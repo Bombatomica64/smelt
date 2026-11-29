@@ -59,6 +59,16 @@ impl ModuleBuilder<'_> {
         ) {
             return false;
         }
+        self.initializer_captures_own_binding(initializer, name)
+    }
+
+    /// Whether `initializer` reads the binding `name` it initializes from a
+    /// closure (with `name` made visible for the walk, then restored).
+    pub(in crate::lowering) fn initializer_captures_own_binding(
+        &mut self,
+        initializer: &Expression<'_>,
+        name: &str,
+    ) -> bool {
         let previous = self
             .scope
             .bind(name.to_owned(), smelt_hir::LocalId(u32::MAX));
@@ -169,9 +179,22 @@ impl ModuleBuilder<'_> {
                         initializer,
                         binding.name.as_str(),
                     );
+                // In a nested block (a loop body, a block statement) only a
+                // SELF-RECURSIVE arrow is reserved: `const g = (x) => x <= 0 ?
+                // 0 : g(x - 1)` names its own binding from its body, which does
+                // not exist yet while the arrow lowers. Unreserved, the read fell
+                // through to the unresolved-global fallback and the recursive
+                // call returned `NaN`. The function-body path reserves every
+                // const arrow, so it already covered this.
                 let direct_arrow = match initializer {
                     Expression::ArrowFunctionExpression(arrow)
-                        if is_const && !self_binding_only && nested_block.is_none() =>
+                        if is_const
+                            && !self_binding_only
+                            && (nested_block.is_none()
+                                || self.initializer_captures_own_binding(
+                                    initializer,
+                                    binding.name.as_str(),
+                                )) =>
                     {
                         Some(arrow)
                     }
@@ -251,7 +274,9 @@ impl ModuleBuilder<'_> {
                     // The declaration must write into THIS slot: a second local
                     // would leave the earlier capture reading a slot nothing
                     // ever assigns. The arrow and self-binding shapes are
-                    // already routed there by their own declaration paths.
+                    // already routed there by their own declaration paths
+                    // (`local_arrow_callback_declaration` assigns a block-entry
+                    // arrow binding rather than redeclaring it).
                     self.reserve_forward_local(binding.name.as_str().to_owned());
                 }
             }

@@ -186,6 +186,19 @@ fn python_reasons(source: &str) -> BTreeSet<DetectionReason> {
     reasons
 }
 
+/// The standard library's container classes whose names are lowercase: the
+/// builtins and `collections`' `deque` and `defaultdict`. Constructing one
+/// builds a value; it runs no definition-time code of the program's.
+const PYTHON_LOWERCASE_CONTAINER_CLASSES: &[&str] = &[
+    "dict",
+    "list",
+    "set",
+    "frozenset",
+    "tuple",
+    "deque",
+    "defaultdict",
+];
+
 /// Returns whether a Python line is a conservative exported factory binding.
 fn is_python_factory_binding(line: &str) -> bool {
     if line.starts_with([' ', '\t', '#', '_']) || !line.contains('=') {
@@ -200,11 +213,12 @@ fn is_python_factory_binding(line: &str) -> bool {
         .split_once('(')
         .map(|(callee, _)| callee.trim())
         .unwrap_or_default();
-    let constructor_like = callee
-        .rsplit('.')
-        .next()
-        .and_then(|segment| segment.chars().next())
-        .is_some_and(char::is_uppercase);
+    let class_name = callee.rsplit('.').next().unwrap_or_default();
+    // A class is constructed, not a factory run: a capitalized name, or one
+    // of the standard library's lowercase container classes, whose
+    // construction the frontend lowers as a value.
+    let constructor_like = class_name.chars().next().is_some_and(char::is_uppercase)
+        || PYTHON_LOWERCASE_CONTAINER_CLASSES.contains(&class_name);
     !name.is_empty()
         && name.chars().all(|character| {
             character == '_' || character.is_ascii_alphanumeric() || character == ':'
@@ -443,6 +457,23 @@ mod tests {
         assert!(
             detected.is_empty(),
             "ordinary class construction is not a factory binding"
+        );
+    }
+
+    /// A standard-library container built at module level (`queue =
+    /// deque()`, `groups = collections.defaultdict(list)`) is a value the
+    /// frontend lowers, not definition-time code.
+    #[test]
+    fn a_lowercase_container_construction_is_not_a_factory_binding() {
+        let detected = detect_specialization_modules(&[module(
+            "main.py",
+            HostLanguage::Python,
+            "import collections\nfrom collections import deque\nqueue = deque()\ngroups = collections.defaultdict(list)\n",
+            &[],
+        )]);
+        assert!(
+            detected.is_empty(),
+            "container construction is not a factory binding"
         );
     }
 

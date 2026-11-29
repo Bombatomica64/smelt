@@ -116,7 +116,7 @@ Each row is a rule that used to be prose here. The check's error names the fix; 
 | es-toolkit corpus: avoidable erasure only stays equal or falls | `blocker-logs/smelt-unknown-baseline-es-toolkit.json`, `--fail-on-regression`, blocking |
 | remeda, hono corpora: a diff reference | `blocker-logs/smelt-unknown-baseline-remeda.json`, `blocker-logs/smelt-unknown-baseline-hono.json`, never block |
 | A scan that found no files, or lost >10% of the baseline's, judges nothing and never rewrites it | `coverage_loss` in `crates/smelt-transpiler/src/unknown_report/baseline.rs` |
-| No program's erased count rises (per kind, and in total); a regression cannot be snapshotted | `smelt typedness-report --fail-on-regression`: `blocker-logs/typedness-baseline.json` and `blocker-logs/typedness-baseline-es-toolkit.json` block, `blocker-logs/typedness-baseline-remeda.json` is advisory |
+| No program's erased count rises (per kind, and in total); a regression cannot be snapshotted | `smelt typedness-report --fail-on-regression`: `blocker-logs/typedness-baseline.json`, `blocker-logs/typedness-baseline-es-toolkit.json` and `blocker-logs/typedness-baseline-python.json` block, `blocker-logs/typedness-baseline-remeda.json` is advisory |
 | A baseline program that is no longer measured fails the gate; one removed on purpose is named with `--retire-program` | `vanished` in `crates/smelt-transpiler/src/typedness_report.rs` |
 
 ## Subagents

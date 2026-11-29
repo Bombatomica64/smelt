@@ -110,6 +110,7 @@ mod runtime {
     include!("runtime/for_in.rs");
     include!("runtime/form_data.rs");
     include!("runtime/function_object.rs");
+    include!("runtime/function_token.rs");
     include!("runtime/generator.rs");
     include!("runtime/host_method.rs");
     include!("runtime/host_module.rs");
@@ -142,6 +143,7 @@ mod runtime {
     include!("runtime/py_format.rs");
     include!("runtime/py_sort.rs");
     include!("runtime/py_json.rs");
+    include!("runtime/py_collections.rs");
     include!("runtime/regexp.rs");
     include!("runtime/regexp_match.rs");
     include!("runtime/sqlite.rs");

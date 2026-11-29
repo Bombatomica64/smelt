@@ -48,7 +48,7 @@ fn smelt_builtin_prototype_object(class: &str) -> SmeltUnknown {
     let value = SmeltUnknown::Object(prototype.clone());
     SMELT_BUILTIN_PROTOTYPES.with(|cache| { cache.borrow_mut().insert(class.to_owned(), value.clone()); });
     let base = match class { "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" | "DOMException" => smelt_builtin_prototype_object("Error"), "File" => smelt_builtin_prototype_object("Blob"), _ => SmeltUnknown::String("__smelt_proto:object".into()) };
-    smelt_register_object_prototype(prototype.id, base);
+    smelt_register_object_prototype(&prototype, base);
     value
 }
 

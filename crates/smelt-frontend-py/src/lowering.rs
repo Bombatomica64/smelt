@@ -161,6 +161,11 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The classes of this module in a multiple-inheritance hierarchy
     /// (`collect_multiple_inheritance_classes`).
     multiple_inheritance_classes: HashSet<String>,
+    /// The attribute names a class's `__match_args__` lists (class patterns'
+    /// positional sub-patterns, `lowering/match.rs`).
+    class_match_args: HashMap<Symbol, Vec<String>>,
+    /// The `Enum` classes of this module by name (`lowering/enums.rs`).
+    enum_classes: HashMap<String, EnumClass>,
     /// The names the module body binds exactly once (`single_binding_names`).
     module_single_binding: HashSet<String>,
     /// The base of each class of this module an `isinstance` compared before
@@ -198,6 +203,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// User exception classes of this module, each with its chain: its own
     /// name, then each base up to `BaseException`.
     exception_classes: HashMap<String, Vec<String>>,
+    /// The `typing.NamedTuple` classes of this module, each with its field
+    /// names in declaration order (see `lowering/named_tuple.rs`).
+    named_tuple_fields: HashMap<String, Vec<String>>,
     /// How each user exception class is constructed: whether it keeps its
     /// constructor's positional arguments as `args` and whether it has an
     /// `__init__` of its own or a program base's
@@ -481,6 +489,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
             multiple_inheritance_classes: HashSet::new(),
+            class_match_args: HashMap::new(),
+            enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             type_aliases: HashMap::new(),
@@ -495,6 +505,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             resolved_types: analysis.resolved_types,
             bindings: analysis.bindings,
             exception_classes: HashMap::new(),
+            named_tuple_fields: HashMap::new(),
             exception_constructors: HashMap::new(),
             exception_args_getters: HashMap::new(),
             handled_exceptions: Vec::new(),
@@ -563,6 +574,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
         self.collect_exception_classes(module);
+        self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
         self.collect_multiple_inheritance_classes();
         self.collect_super_called_methods(&module.body, None);
@@ -574,6 +586,16 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // the *final* item table could disagree with what pass 1 actually did.
         // Pass 0 — module variables, so functions lowered in pass 1 read and
         // write them as module globals.
+        // The top-level imports bind their names before any global's type is
+        // read from its annotation (`groups: collections.defaultdict[..]`):
+        // pass 0 resolves annotations through the import aliases.
+        for stmt in &module.body {
+            match stmt {
+                Stmt::Import(import) => self.record_import_aliases(import),
+                Stmt::ImportFrom(import) => self.record_import_from_aliases(import),
+                _ => {}
+            }
+        }
         self.declare_module_variables(module, &mut hir_module);
         let mut declared = vec![false; module.body.len()];
         // Pass 1 declares signatures only: each top-level function's and
@@ -754,6 +776,8 @@ include!("lowering/type_name.rs");
 include!("lowering/class_init.rs");
 // Multiple inheritance: MRO lookups, `__init__` as a method.
 include!("lowering/multiple_inheritance.rs");
+// `enum.Enum` classes: singleton members, lookup, text.
+include!("lowering/enums.rs");
 // Function signature and pytest parametrization helpers.
 include!("lowering/function.rs");
 // Function and method bodies lowered after every module-level declaration.
@@ -793,6 +817,10 @@ include!("lowering/format.rs");
 include!("lowering/str_format.rs");
 // Map/dict and module-call lowering helpers.
 include!("lowering/map.rs");
+// Python's `collections` containers (`deque`, `Counter`, `defaultdict`, `OrderedDict`).
+include!("lowering/stdlib_py_collections.rs");
+// `typing.NamedTuple` classes: tuple indexing, unpacking, `_replace`, `_asdict`.
+include!("lowering/named_tuple.rs");
 // Member access and constant import lowering helpers.
 include!("lowering/member.rs");
 // Type inference, built-in item, and interning helpers.
