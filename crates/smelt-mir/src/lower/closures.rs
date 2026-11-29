@@ -164,6 +164,7 @@ impl LoweringCtx<'_> {
             languages: self.languages,
             rebound_host_classes: self.rebound_host_classes,
             loop_index_ty: self.loop_index_ty,
+            loop_usize_ty: self.loop_usize_ty,
             loop_bool_ty: self.loop_bool_ty,
             thrown_ty: self.thrown_ty,
             py_thrown_ty: self.py_thrown_ty,

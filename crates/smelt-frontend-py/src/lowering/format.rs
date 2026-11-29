@@ -312,7 +312,9 @@ impl ModuleBuilder<'_> {
             ));
         };
         let separator = self.expression(&attr.value, body)?;
-        let items = self.expression(items_expr, body)?;
+        // `join` drains its argument before concatenating (`drained_iterable`).
+        let drained = self.drained_iterable(items_expr, body)?;
+        let items = self.generator_as_list(drained, body).unwrap_or(drained);
         let string_ty = self.intern_type(Type::PyStr);
         if self.ctx.krate.types.get(Self::expr_ty(body, separator)) != Some(&Type::PyStr)
             || self.ctx.krate.types.get(Self::expr_ty(body, items)) != Some(&Type::List(string_ty))

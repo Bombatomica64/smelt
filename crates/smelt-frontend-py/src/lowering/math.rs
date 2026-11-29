@@ -359,11 +359,15 @@ impl ModuleBuilder<'_> {
                 "Python min() and max() require at least one argument",
             ));
         }
+        // A generator expression as the only argument is drained before any
+        // comparison (`drained_iterable`), unless a `key=` callback runs per
+        // item: `CPython` interleaves those calls with the pulls.
+        let keyed = call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == "key"));
         let args = call
             .arguments
             .args
             .iter()
-            .map(|arg| self.expression(arg, body))
+            .map(|arg| if keyed || call.arguments.args.len() != 1 { self.expression(arg, body) } else { self.drained_iterable(arg, body) })
             .collect::<Result<Vec<_>, _>>()?;
         // `min(iterable)` / `max(iterable)`: one positional iterable argument
         // compares its items (raising `ValueError` when it is empty), or with

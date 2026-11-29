@@ -440,8 +440,21 @@ impl ModuleBuilder<'_> {
         use ruff_python_ast::visitor::Visitor as _;
         let mut read = NamesRead::default();
         read.visit_expr(closure_expr);
+        self.captures_of_names(read.names, locals, closure_body, body)
+    }
+
+    /// Capture, by reference, each of `names` that is a local of the
+    /// enclosing scope and not already in `locals` (a parameter or a name the
+    /// closure binds itself, which shadows it), in the order given.
+    fn captures_of_names<'n>(
+        &mut self,
+        names: impl IntoIterator<Item = &'n str>,
+        locals: &mut HashMap<String, smelt_hir::LocalId>,
+        closure_body: &mut Body,
+        body: &Body,
+    ) -> Vec<ClosureCapture> {
         let mut captures = Vec::new();
-        for name in read.names {
+        for name in names {
             if locals.contains_key(name) {
                 continue;
             }
