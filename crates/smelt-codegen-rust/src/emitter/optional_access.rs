@@ -990,7 +990,8 @@ impl FunctionEmitter<'_> {
         if !from_end {
             return Ok(RustExpr::atom(format!(
                 "usize::try_from({}).ok()",
-                self.js_element_position(index, &index_text, index_ty).delimited()
+                self.js_element_position(index, &index_text, index_ty)
+                    .delimited()
             )));
         }
         Ok(RustExpr::atom(format!(

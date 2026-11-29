@@ -845,7 +845,8 @@ impl FunctionEmitter<'_> {
             // second borrow of the receiver inside its own `get(..)` argument.
             NegativeIndex::OutOfRange => format!(
                 "let smelt_normalized = {};",
-                self.js_element_position(index, &index_text, index_ty).delimited()
+                self.js_element_position(index, &index_text, index_ty)
+                    .delimited()
             ),
         };
         Ok(RustExpr::atom(format!(
