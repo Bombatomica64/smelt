@@ -4724,7 +4724,7 @@ impl Registry {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
-    return Ok(_smelt_tmp_5.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()));
+    return Ok(_smelt_tmp_5.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()));
     }
     fn add(&self, name: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());

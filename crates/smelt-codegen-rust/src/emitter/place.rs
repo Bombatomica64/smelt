@@ -4,6 +4,11 @@ use super::*;
 use crate::emitter::local_binding::PlaceTarget;
 use crate::rust::RustExpr;
 
+/// `Number.MAX_SAFE_INTEGER` (2^53 - 1): the largest magnitude below which every
+/// integral `f64` converts to `i64` exactly; [`FunctionEmitter::js_element_position`]'s
+/// bound, and the literal its emitted test spells.
+const JS_MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
 impl FunctionEmitter<'_> {
     /// Render a dotted property name as the concrete key type of a dictionary.
     ///
@@ -698,7 +703,19 @@ impl FunctionEmitter<'_> {
             len_expr,
             index,
             negative,
-            "usize::try_from(smelt_normalized).expect(\"negative index out of bounds\")",
+            match negative {
+                NegativeIndex::FromEnd => {
+                    "usize::try_from(smelt_normalized).expect(\"negative index out of bounds\")"
+                }
+                // A JavaScript key that is not an array index (`-1`, `1.5`,
+                // `NaN`, `Infinity`) names an ordinary property. A `Vec`
+                // element store has no slot for a property, and redirecting
+                // the write to some element (what `1.5 as i64` did) would
+                // silently corrupt the array, so the write stops loudly.
+                NegativeIndex::OutOfRange => {
+                    "usize::try_from(smelt_normalized).expect(\"array write to a key that is not an array index\")"
+                }
+            },
         )
     }
 
@@ -826,16 +843,73 @@ impl FunctionEmitter<'_> {
             // No `len` binding: nothing consults the length when a negative
             // index cannot reach a slot, and emitting it anyway would take a
             // second borrow of the receiver inside its own `get(..)` argument.
-            NegativeIndex::OutOfRange => {
-                format!(
-                    "let smelt_normalized = {index_text} as i64;",
-                    index_text = index_text.as_cast_operand()
-                )
-            }
+            NegativeIndex::OutOfRange => format!(
+                "let smelt_normalized = {};",
+                self.js_element_position(index, &index_text, index_ty)
+                    .delimited()
+            ),
         };
         Ok(RustExpr::atom(format!(
             "{{ {normalize} {usize_conversion} }}"
         )))
+    }
+
+    /// The element position a JavaScript subscript key names, as an `i64`
+    /// that is negative when the key names no element.
+    ///
+    /// In JavaScript `xs[k]` is a property access: `k` becomes the property
+    /// key `ToString(k)`, and only a canonical array index (an integral number
+    /// in range) is an element. `xs[1.5]`, `xs[-0.5]`, `xs[NaN]` and
+    /// `xs[Infinity]` name properties an array (or string) does not have, so
+    /// they read `undefined`; `xs[-0]` is `xs["0"]`, element 0. Rust's
+    /// `as i64` is the wrong conversion for this: it truncates toward zero
+    /// (`1.5` and `-0.5` read elements 1 and 0), maps `NaN` to 0 and saturates
+    /// infinities, turning each property miss into an element hit.
+    ///
+    /// An integral key at or below 2^53 - 1 in magnitude converts exactly, so
+    /// a real index keeps its slot and a negative one stays negative (the
+    /// miss). Every other key (fractional, `NaN`, infinite, or an integer too
+    /// large to be exact) becomes `-1`. No array has 2^53 elements, so mapping
+    /// the huge integers to a miss loses no hit, and none can saturate into
+    /// one. An integer-typed key is already an exact integer and converts as
+    /// it is. A constant key folds here, by the same rule, to the position
+    /// it names (`xs[1]` stays `1_i64` rather than a runtime test).
+    ///
+    /// This is a SUBSCRIPT rule only. `at`, `charAt` and `charCodeAt` take
+    /// their argument through `ToIntegerOrInfinity`, which does truncate, so
+    /// they keep their own conversion. Python subscripts
+    /// ([`NegativeIndex::FromEnd`]) reject a float key at the source and never
+    /// come here.
+    pub(super) fn js_element_position(
+        &self,
+        index: &Operand,
+        index_text: &RustExpr,
+        index_ty: TypeId,
+    ) -> RustExpr {
+        if let Operand::Const(Constant::Float(key)) = index {
+            // `+ 0.0` turns `-0` into `0`: `xs[-0]` is element 0.
+            let position = if key.fract() == 0.0_f64 && key.abs() <= JS_MAX_SAFE_INTEGER {
+                format!("{:.0}_i64", key + 0.0_f64)
+            } else {
+                "-1_i64".to_owned()
+            };
+            // A negative literal is a unary minus, which binds as a cast does.
+            return if position.starts_with('-') {
+                RustExpr::cast(position)
+            } else {
+                RustExpr::atom(position)
+            };
+        }
+        if matches!(self.mir.types.get(index_ty), Some(Type::Int)) {
+            return RustExpr::cast(format!(
+                "{index_text} as i64",
+                index_text = index_text.as_cast_operand()
+            ));
+        }
+        RustExpr::atom(format!(
+            "{{ let smelt_key: f64 = {index_text}; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 {{ smelt_key as i64 }} else {{ -1 }} }}",
+            index_text = index_text.delimited()
+        ))
     }
 
     /// A JS element read that flows into an optional slot keeps its fallibility.
@@ -1213,27 +1287,43 @@ impl FunctionEmitter<'_> {
         } else {
             base_text.clone()
         };
+        // How the numeric key picks a slot is the source language's subscript
+        // rule. A JavaScript key is a property key: only a canonical array
+        // index names an element, so `-1`, `1.5` and `NaN` miss
+        // (`js_element_position`) rather than counting back from the end or
+        // truncating onto a real slot. Python counts a negative index back
+        // from the end.
+        let normalize = |len: &str| {
+            if self.function.language == smelt_hir::Language::TypeScript {
+                format!(
+                    "let smelt_normalized = {};",
+                    self.js_element_position(index, &numeric_index_text, index_ty)
+                        .delimited()
+                )
+            } else {
+                format!(
+                    "let smelt_len = {len} as i64; let smelt_index = {numeric_index_text} as i64; let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};",
+                    numeric_index_text = numeric_index_text.as_cast_operand(),
+                )
+            }
+        };
         let element_read = RustExpr::atom(format!(
             r"match {base_text} {{
                     SmeltUnknown::String(smelt_value) => {{
-                        let smelt_len = {string_len} as i64;
-                        let smelt_index = {numeric_index_text} as i64;
-                        let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};
+                        {normalize_string}
                         usize::try_from(smelt_normalized).ok().and_then(|smelt_position| {char_at}.map(|smelt_ch| SmeltUnknown::String(smelt_ch.into()))).unwrap_or(SmeltUnknown::Undefined)
                     }}
                     SmeltUnknown::Array(smelt_values) => {{
-                        let smelt_len = smelt_values.len() as i64;
-                        let smelt_index = {numeric_index_text} as i64;
-                        let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};
+                        {normalize_array}
                         usize::try_from(smelt_normalized).ok().and_then(|smelt_position| smelt_values.get(smelt_position).cloned()).unwrap_or(SmeltUnknown::Undefined)
                     }}
                 {object_arm}
                 _ => SmeltUnknown::Undefined,
             }}",
-            string_len = self.string_len_text("smelt_value"),
+            normalize_string = normalize(&self.string_len_text("smelt_value")),
+            normalize_array = normalize("smelt_values.len()"),
             char_at = self.string_char_at_text("smelt_value", "smelt_position"),
             base_text = element_base.delimited(),
-            numeric_index_text = numeric_index_text.as_cast_operand(),
         ));
         if !erased_key {
             return Ok(element_read);

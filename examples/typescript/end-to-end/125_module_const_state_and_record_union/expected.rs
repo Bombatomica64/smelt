@@ -4894,8 +4894,8 @@ fn main() {
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if _smelt_tmp_14 {
     __smelt_for_item = Into::<SmeltList<_>>::into(pairs.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
-    name = (usize::try_from(0.0 as i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
-    value = (usize::try_from(1.0 as i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
+    name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
+    value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
     if closure_arg_0 {
     _smelt_tmp_17 = match results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())).clone().into_smelt_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     if _smelt_tmp_17 {

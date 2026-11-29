@@ -1931,7 +1931,7 @@ export function pick(arr: number[], index: number): number {
         "a TypeScript element read must not count a negative index from the end:\n{source}"
     );
     assert!(
-        source.contains("let smelt_normalized = index as i64;"),
+        source.contains("let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } };"),
         "the index must reach the out-of-range machinery unchanged:\n{source}"
     );
 }
@@ -1972,9 +1972,41 @@ export function put(arr: number[], index: number, value: number): void {
     );
 
     assert!(
-        source
-            .contains("usize::try_from(smelt_normalized).expect(\"negative index out of bounds\")"),
+        source.contains(
+            "usize::try_from(smelt_normalized).expect(\"array write to a key that is not an array index\")"
+        ),
         "a write to a negative normalized index must still fail loudly:\n{source}"
+    );
+}
+
+#[test]
+fn a_javascript_subscript_key_names_an_element_only_when_it_is_an_array_index() {
+    // `xs[k]` is a property access in JavaScript: `1.5`, `-0.5`, `NaN` and
+    // `Infinity` are property keys that name no element, so the read misses
+    // and the write cannot pick an element. `as i64` truncated each of them
+    // onto a real slot (`xs[1.5]` read `xs[1]`, `xs[NaN]` read `xs[0]`). Both
+    // directions go through the one key rule, which keeps an integral key in
+    // exact range and sends every other key to the miss.
+    let source = source_for(
+        r"
+export function get(arr: number[], index: number): number {
+  return arr[index];
+}
+export function put(arr: number[], index: number, value: number): void {
+  arr[index] = value;
+}
+",
+    );
+
+    let key_rule = "{ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }";
+    assert_eq!(
+        source.matches(key_rule).count(),
+        2,
+        "the read and the write must both convert the key by the array-index rule:\n{source}"
+    );
+    assert!(
+        !source.contains("index as i64"),
+        "no subscript may truncate a float key with `as i64`:\n{source}"
     );
 }
 

@@ -660,7 +660,7 @@ function read(values: Array<number | undefined>, index: number): number | undefi
     assert_eq!(
         rust_items(&source, &["fn read"]),
         r"fn read(values: SmeltList<Option<f64>>, index: f64) -> Option<f64> {
-let _smelt_tmp_2: Option<f64> = (usize::try_from(index as i64).ok()).and_then(|smelt_index| values.clone().borrow().get(smelt_index).cloned().flatten());
+let _smelt_tmp_2: Option<f64> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| values.clone().borrow().get(smelt_index).cloned().flatten());
 return _smelt_tmp_2;
 }"
     );

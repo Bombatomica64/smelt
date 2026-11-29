@@ -5121,7 +5121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from(":");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &closure_arg_0.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone();
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &closure_arg_0.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone();
     _smelt_tmp_4.clone()
     });
     let _smelt_tmp_12: SmeltList<JsString> = leaf.map(&*_smelt_tmp_11);

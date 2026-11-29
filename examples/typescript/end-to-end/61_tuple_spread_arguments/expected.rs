@@ -817,12 +817,12 @@ fn main() {
     _smelt_tmp_4.clone()
     });
     via_closure = _smelt_tmp_23.clone();
-    __smelt_spread_2 = routes.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_2 = routes.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
     let _ = { println!("{}", _smelt_tmp_24); };
     let _smelt_tmp_26: Sink = Sink::new();
     sink = _smelt_tmp_26;
-    __smelt_spread_3 = routes.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_3 = routes.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0.clone(), __smelt_spread_3.1.clone(), __smelt_spread_3.2);
     let _ = { println!("{}", _smelt_tmp_27); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
@@ -834,7 +834,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_33); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
     one_route = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_35.clone()]; smelt_list_items }));
-    __smelt_spread_5 = one_route.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_5 = one_route.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
     let _ = { println!("{}", _smelt_tmp_37); };
     return;

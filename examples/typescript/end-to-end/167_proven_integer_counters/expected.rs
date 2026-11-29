@@ -1015,7 +1015,7 @@ pub(crate) fn chars(s: JsString) -> JsString {
     _smelt_tmp_4 = i < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
     _smelt_tmp_8 = i as f64;
-    _smelt_tmp_5 = out + &s.char_at({ let smelt_normalized = _smelt_tmp_8 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default().clone();
+    _smelt_tmp_5 = out + &s.char_at({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_8; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default().clone();
     _smelt_tmp_9 = i as f64;
     out = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
     i = i + 1;
@@ -1148,7 +1148,7 @@ pub(crate) fn from_start(start: f64, xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_4 = xs.len() as f64;
     _smelt_tmp_5 = i < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    acc = acc + xs.borrow().get({ let smelt_normalized = i as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
+    acc = acc + xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
     i = i + 1.0;
     }
     _smelt_tmp_8 = acc + i;

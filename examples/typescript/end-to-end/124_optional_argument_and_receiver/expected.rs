@@ -4603,7 +4603,7 @@ fn main() {
     let _smelt_tmp_21: JsString;
     let _smelt_tmp_22: JsString;
     let _smelt_tmp_24: JsString;
-    let _smelt_tmp_2: Option<JsString> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0.0 as i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
+    let _smelt_tmp_2: Option<JsString> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
     let _smelt_tmp_3: bool = _smelt_tmp_2.clone() == Some(JsString::from("/"));
     if _smelt_tmp_3 {
     _smelt_tmp_4 = JsString::new();
@@ -4632,7 +4632,7 @@ fn main() {
     _smelt_tmp_16 = JsString::from("/");
     }
     _smelt_tmp_17 = JsString::new() + &_smelt_tmp_16.clone();
-    _smelt_tmp_18 = closure_arg_1.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0.0 as i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
+    _smelt_tmp_18 = closure_arg_1.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
     _smelt_tmp_19 = _smelt_tmp_18.clone() == Some(JsString::from("/"));
     if _smelt_tmp_19 {
     _smelt_tmp_21 = closure_arg_1.clone().expect("optional value was absent after narrowing");

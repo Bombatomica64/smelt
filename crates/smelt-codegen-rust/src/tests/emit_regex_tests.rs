@@ -178,7 +178,7 @@ const usesMultiline = pattern.multiline;
 let _smelt_tmp_5: SmeltRegExp = SmeltRegExp::new(JsString::from("x"), JsString::from("u"));
 let _smelt_tmp_6: SmeltRegExp = SmeltRegExp::new(JsString::from("x"), JsString::from("gimu"));
 let patterns: SmeltList<SmeltRegExp> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5.clone(), _smelt_tmp_6.clone()]; smelt_list_items }));
-let pattern: SmeltRegExp = patterns.borrow().get({ let smelt_normalized = 1.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRegExp::new(String::new(), String::new()));
+let pattern: SmeltRegExp = patterns.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRegExp::new(String::new(), String::new()));
 let uses_global: bool = pattern.has_flag('g');
 let ignores_case: bool = pattern.has_flag('i');
 let uses_multiline: bool = pattern.has_flag('m');

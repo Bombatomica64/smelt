@@ -1357,9 +1357,9 @@ let out: T;
 let touched: f64 = cb(1.0);
 let _smelt_tmp_5: bool = touched < 0.0;
 if _smelt_tmp_5 {
-return SmeltUnion4::M0(items.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
+return SmeltUnion4::M0(items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
 } else {
-out = items.borrow().get({ let smelt_normalized = 0.0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
+out = items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
 return SmeltUnion4::M0(out);
 }
 }"
