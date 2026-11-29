@@ -444,6 +444,7 @@ pub(crate) fn emit_runtime_prelude(
             &mut writer,
             needs_unknown,
             context.demand().has(Need::ErasedFunction),
+            context.weak_receivers().has_emitter_fields(),
         );
     }
     Ok((writer.finish(), needs_unknown))

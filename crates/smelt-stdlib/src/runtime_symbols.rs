@@ -410,6 +410,9 @@ pub mod markers {
     pub const SMELT_ABORT_FOLLOWS: &str = "__smelt_abort_follows";
     /// `__smelt_abort_listeners`.
     pub const SMELT_ABORT_LISTENERS: &str = "__smelt_abort_listeners";
+    /// `__smelt_abort_pin`: a dependent signal's callable that makes its source hold it strongly while it has
+    /// `abort` listeners (`smelt_abort_follower`).
+    pub const SMELT_ABORT_PIN: &str = "__smelt_abort_pin";
     /// `__smelt_abortcontroller`.
     pub const SMELT_ABORTCONTROLLER: &str = "__smelt_abortcontroller";
     /// `__smelt_abortsignal`.
@@ -646,6 +649,7 @@ pub mod markers {
     pub const ALL: &[&str] = &[
         SMELT_ABORT_FOLLOWS,
         SMELT_ABORT_LISTENERS,
+        SMELT_ABORT_PIN,
         SMELT_ABORTCONTROLLER,
         SMELT_ABORTSIGNAL,
         SMELT_ARGUMENTS,

@@ -93,12 +93,17 @@ impl SmeltObject {
     //~ property of how the object was written, and a `HashMap` argument would
     //~ have thrown that away before the constructor could see it. Duplicate
     //~ keys keep the first key's position and take the last value, as in JS.
-    fn new<K: Into<JsString>>(entries: Vec<(K, SmeltUnknown)>) -> Self { Self::with_id(smelt_next_object_id(), entries) }
+    fn new<K: Into<JsString>>(entries: Vec<(K, SmeltUnknown)>) -> Self { Self::filled(smelt_next_object_id(), entries) }
     //~ Build an erased object that keeps a source value's reference identity.
+    //~ The new store becomes an owner of that identity's recorded prototype
+    //~ (`smelt_object_prototype_adopt`): it can name the object as long as
+    //~ it lives.
+    fn with_id<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self::filled(id, entries); smelt_object_prototype_adopt(id, || object.store.borrow_mut().smelt_liveness()); object }
+    //~ A store holding `entries` under the identity `id`.
 // @smelt:if reference_origins
-    fn with_id<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::with_capacity(entries.len()))) }; for (key, value) in entries { object.insert(key, value); } object }
+    fn filled<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::with_capacity(entries.len()))) }; for (key, value) in entries { object.insert(key, value); } object }
 // @smelt:else
-//=     fn with_id<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::with_capacity(entries.len()))) }; for (key, value) in entries { object.insert(key, value); } object }
+//=     fn filled<K: Into<JsString>>(id: usize, entries: Vec<(K, SmeltUnknown)>) -> Self { let object = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::with_capacity(entries.len()))) }; for (key, value) in entries { object.insert(key, value); } object }
 // @smelt:end
     fn from_unknown_record(record: SmeltRecord<JsString, SmeltUnknown>) -> Self { Self { id: record.id, store: record.store } }
     fn len(&self) -> usize { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
@@ -155,6 +160,7 @@ impl SmeltObject {
     fn smelt_live_view<T: SmeltLiveObject + Clone + 'static>(id: usize, record: T) -> Self {
         let object = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
         *object.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(record)));
+        smelt_object_prototype_adopt(id, || object.store.borrow_mut().smelt_liveness());
         object
     }
     //~ Make this plain erased object a view of `record`, the typed record
@@ -173,7 +179,7 @@ impl SmeltObject {
 // @smelt:end
     //~ Build an erased object whose entries `build` produces on first use (see `SmeltStoreCell`).
     #[allow(dead_code)]
-    fn lazy_with_id<K: Into<JsString>>(id: usize, build: impl FnOnce() -> Vec<(K, SmeltUnknown)> + 'static) -> Self { Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::lazy(SmeltFieldStore::default(), Box::new(move || build().into_iter().map(|(key, value)| (key.into(), value)).collect()), |store, entries| { for (key, value) in entries { store.insert(key, value); } })) } }
+    fn lazy_with_id<K: Into<JsString>>(id: usize, build: impl FnOnce() -> Vec<(K, SmeltUnknown)> + 'static) -> Self { let object = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::lazy(SmeltFieldStore::default(), Box::new(move || build().into_iter().map(|(key, value)| (key.into(), value)).collect()), |store, entries| { for (key, value) in entries { store.insert(key, value); } })) }; smelt_object_prototype_adopt(id, || object.store.borrow_mut().smelt_liveness()); object }
 // @smelt:end
 }
 // @smelt:if reference_origins

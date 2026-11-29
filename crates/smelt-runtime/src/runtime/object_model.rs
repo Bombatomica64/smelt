@@ -82,19 +82,83 @@ fn smelt_typeof(value: &SmeltUnknown) -> &'static str { match value { SmeltUnkno
 // @smelt:item-end
 
 // @smelt:item SMELT_OBJECT_PROTOTYPES when unknown
-thread_local! {
-    //~ `[[Prototype]]` of objects built by `Object.create`, keyed by object identity.
-    static SMELT_OBJECT_PROTOTYPES: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+//~ An entry lives exactly as long as some store that carries its object's
+//~ identity: the store it was recorded for, and every store later built
+//~ with the same id (a typed record recovered from the object, an erased
+//~ view of that record; `smelt_object_prototype_adopt`). When all of them
+//~ are dead nothing can name the object again, so the amortized sweep drops
+//~ the entry and the prototype value it holds. Before, the table kept every
+//~ `Object.create` result's prototype for the rest of the program, one
+//~ entry per call (a per-request `Object.create` grew without bound).
+//~ Known gap, the same as JavaScript's with a reference count instead of a
+//~ collector: a prototype that itself holds the object (`p.child =
+//~ Object.create(p)`) keeps its owner alive, so that pair is never swept.
+/// The `[[Prototype]]` of one object identity, and the stores that keep it.
+struct SmeltObjectPrototype { prototype: SmeltUnknown, owners: Vec<::std::rc::Weak<()>> }
+
+impl SmeltObjectPrototype {
+    //~ Whether some store that can still name this object is alive.
+    fn is_live(&self) -> bool { self.owners.iter().any(|owner| owner.strong_count() != 0) }
+    //~ Record an owner: the liveness token of a store carrying this object's id (`SmeltFieldStore::smelt_liveness`).
+    fn own(&mut self, owner: ::std::rc::Weak<()>) { if !self.owners.iter().any(|known| known.ptr_eq(&owner)) { self.owners.retain(|known| known.strong_count() != 0); self.owners.push(owner); } }
 }
 
-/// Record the `[[Prototype]]` of the object with this identity.
-fn smelt_register_object_prototype(id: usize, prototype: SmeltUnknown) { SMELT_OBJECT_PROTOTYPES.with(|prototypes| { prototypes.borrow_mut().insert(id, prototype); }); }
+/// Recorded prototypes by object identity, swept like `SmeltAddressTable`.
+struct SmeltObjectPrototypeTable { entries: SmeltAddressMap<SmeltObjectPrototype>, sweep_at: usize }
+
+thread_local! {
+    //~ `[[Prototype]]` of objects built by `Object.create`, keyed by object identity.
+    static SMELT_OBJECT_PROTOTYPES: ::std::cell::RefCell<SmeltObjectPrototypeTable> = ::std::cell::RefCell::new(SmeltObjectPrototypeTable { entries: SmeltAddressMap::default(), sweep_at: SMELT_ADDRESS_TABLE_MIN_SWEEP });
+}
+
+/// Drop every entry no live store can name, until a pass frees nothing.
+//~ Cascades like `smelt_sweep_address_table`: a dropped prototype can be the
+//~ last holder of another recorded object.
+fn smelt_sweep_object_prototypes(table: &::std::cell::RefCell<SmeltObjectPrototypeTable>) {
+    loop {
+        let dead: Vec<SmeltObjectPrototype> = table.borrow_mut().entries.extract_if(|_, entry| !entry.is_live()).map(|(_, entry)| entry).collect();
+        if dead.is_empty() { break; }
+        drop(dead);
+    }
+    let mut table = table.borrow_mut();
+    table.sweep_at = (SMELT_ADDRESS_TABLE_GROWTH * table.entries.len()).max(SMELT_ADDRESS_TABLE_MIN_SWEEP);
+}
+
+/// Record the `[[Prototype]]` of `object`, owned by its store.
+fn smelt_register_object_prototype(object: &SmeltObject, prototype: SmeltUnknown) {
+    SMELT_OBJECT_PROTOTYPES.with(|table| {
+        if table.borrow().entries.len() >= table.borrow().sweep_at && !table.borrow().entries.contains_key(&object.id) { smelt_sweep_object_prototypes(table); }
+    });
+    let owner = object.store.borrow_mut().smelt_liveness();
+    SMELT_OBJECT_PROTOTYPES.with(|table| {
+        let mut table = table.borrow_mut();
+        let entry = table.entries.entry(object.id).or_insert_with(|| SmeltObjectPrototype { prototype: SmeltUnknown::Undefined, owners: Vec::new() });
+        entry.prototype = prototype;
+        entry.own(owner);
+    });
+}
+
+/// Make `store`, a new store built with the identity `id`, an owner of that object's prototype, if one is recorded.
+#[allow(dead_code)]
+//~ `liveness` is asked only when the identity has an entry, so a store
+//~ whose object has no recorded prototype never makes a token.
+//~ The token is made outside the table's borrow: making it can run a lazy
+//~ store's fill, which may build objects of its own.
+fn smelt_object_prototype_adopt(id: usize, liveness: impl FnOnce() -> ::std::rc::Weak<()>) {
+    if !SMELT_OBJECT_PROTOTYPES.with(|table| table.try_borrow().is_ok_and(|table| table.entries.contains_key(&id))) { return; }
+    let owner = liveness();
+    SMELT_OBJECT_PROTOTYPES.with(|table| { if let Ok(mut table) = table.try_borrow_mut() && let Some(entry) = table.entries.get_mut(&id) { entry.own(owner); } });
+}
 
 /// The recorded `[[Prototype]]` of the object with this identity, if it has one.
-fn smelt_recorded_object_prototype(id: usize) -> Option<SmeltUnknown> { SMELT_OBJECT_PROTOTYPES.with(|prototypes| prototypes.borrow().get(&id).cloned()) }
+fn smelt_recorded_object_prototype(id: usize) -> Option<SmeltUnknown> { SMELT_OBJECT_PROTOTYPES.with(|table| table.borrow().entries.get(&id).map(|entry| entry.prototype.clone())) }
+
+/// How many prototype entries the table holds, live or not yet swept (the leak probe reads it).
+#[allow(dead_code)]
+fn smelt_object_prototype_entries() -> usize { SMELT_OBJECT_PROTOTYPES.with(|table| table.borrow().entries.len()) }
 
 /// Create a fresh erased object from a runtime prototype value (`Object.create`).
-fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mut fields: Vec<(JsString, SmeltUnknown)> = Vec::new(); match &prototype { SmeltUnknown::String(sentinel) if sentinel.eq_str("__smelt_proto:class") => { fields.push(("__smelt_class".into(), SmeltUnknown::Bool(true))); }, SmeltUnknown::Object(map) if smelt_class_prototype_tag(map).is_some() => { if let Some(tag) = smelt_class_prototype_tag(map) { fields.push(("__smelt_class".into(), SmeltUnknown::String(tag))); } }, SmeltUnknown::Object(map) => { for (key, value) in map.iter() { if key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_proto:") { fields.push((key, value)); } else { fields.push((JsString::from(format!("__smelt_proto:{key}")), value)); } } }, _ => {} } let object = SmeltObject::new(fields); if smelt_prototype_slot_is_observable(&prototype) { smelt_register_object_prototype(object.id, prototype); } SmeltUnknown::Object(object) }
+fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mut fields: Vec<(JsString, SmeltUnknown)> = Vec::new(); match &prototype { SmeltUnknown::String(sentinel) if sentinel.eq_str("__smelt_proto:class") => { fields.push(("__smelt_class".into(), SmeltUnknown::Bool(true))); }, SmeltUnknown::Object(map) if smelt_class_prototype_tag(map).is_some() => { if let Some(tag) = smelt_class_prototype_tag(map) { fields.push(("__smelt_class".into(), SmeltUnknown::String(tag))); } }, SmeltUnknown::Object(map) => { for (key, value) in map.iter() { if key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_proto:") { fields.push((key, value)); } else { fields.push((JsString::from(format!("__smelt_proto:{key}")), value)); } } }, _ => {} } let object = SmeltObject::new(fields); if smelt_prototype_slot_is_observable(&prototype) { smelt_register_object_prototype(&object, prototype); } SmeltUnknown::Object(object) }
 // @smelt:item-end
 
 // `Object.defineProperty(o, k, d)` and `Object.defineProperties(o, ds)`
@@ -194,7 +258,7 @@ fn smelt_class_prototype(tag: &str) -> SmeltUnknown {
     let value = SmeltUnknown::Object(prototype.clone());
     SMELT_CLASS_PROTOTYPES.with(|prototypes| { prototypes.borrow_mut().insert(tag.to_owned(), value.clone()); });
     let base = match smelt_program_class(tag) { Some(base) if !base.is_empty() && base != tag => smelt_class_prototype(base), _ => SmeltUnknown::String("__smelt_proto:object".into()) };
-    smelt_register_object_prototype(prototype.id, base);
+    smelt_register_object_prototype(&prototype, base);
     value
 }
 
@@ -274,7 +338,7 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
             SmeltUnknown::Object(_) | SmeltUnknown::Null => { map.remove("__smelt_class"); }
             _ => return target,
         }
-        smelt_register_object_prototype(map.id, prototype);
+        smelt_register_object_prototype(map, prototype);
     }
     target
 }

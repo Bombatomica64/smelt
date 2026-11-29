@@ -793,6 +793,15 @@ pub struct SmeltRequest {
     //~ is cloned on every handle copy, and seven owned strings per clone were
     //~ a measurable share of a served request.
     init: ::std::rc::Rc<SmeltRequestInit>,
+// @smelt:if unknown
+    //~ The request's `AbortSignal`, minted on its first read
+    //~ (`smelt_request_signal`) and shared by every handle copy, so
+    //~ `request.signal === request.signal` holds. It lives in the request
+    //~ itself, not in a table keyed by the request's id, so it is freed with
+    //~ the last handle: the id-keyed table kept one signal per request that
+    //~ was ever asked for one.
+    signal: ::std::rc::Rc<::std::cell::OnceCell<SmeltObject>>,
+// @smelt:end
 }
 
 impl PartialEq for SmeltRequest { fn eq(&self, other: &Self) -> bool { self.url == other.url && self.method == other.method && self.headers == other.headers && self.body == other.body && self.init == other.init } }
@@ -800,7 +809,7 @@ impl ::std::fmt::Debug for SmeltRequest { fn fmt(&self, formatter: &mut ::std::f
 //~ A class holding a `Request` field derives `Default` for its storage
 //~ struct, like every other modeled fetch value (`SmeltResponse`,
 //~ `SmeltHeaders`); the constructor always assigns the real request.
-impl Default for SmeltRequest { fn default() -> Self { let headers = SmeltHeaders::new(); let body = SmeltBody::empty(); Self { id: smelt_next_object_id(), url: String::new(), method: "GET".to_owned(), headers, body, init: smelt_default_request_init() } } }
+impl Default for SmeltRequest { fn default() -> Self { let headers = SmeltHeaders::new(); let body = SmeltBody::empty(); Self { id: smelt_next_object_id(), url: String::new(), method: "GET".to_owned(), headers, body, init: smelt_default_request_init()/*@if unknown*/, signal: ::std::rc::Rc::default()/*@end*/ } } }
 
 //~ Emit [`URL_FAST_PATH`].
 /// Whether `input` is an http(s) URL already in its WHATWG serialization (see `fetch_types_prelude`).
@@ -847,7 +856,7 @@ impl SmeltRequest {
         if let Some(content_type) = body.content_type() { if !headers.has("content-type") {
             headers.append("content-type", &content_type);
         } }
-        Self { id: smelt_next_object_id(), url, method: Self::normalize_method(&method), headers, body, init }
+        Self { id: smelt_next_object_id(), url, method: Self::normalize_method(&method), headers, body, init/*@if unknown*/, signal: ::std::rc::Rc::default()/*@end*/ }
     }
     //~ The spec's method normalization.
     //~
