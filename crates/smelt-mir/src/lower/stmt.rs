@@ -748,18 +748,33 @@ impl LoweringCtx<'_> {
         // iterates that value, so one temporary is both what the semantics ask
         // for and what the emitter needs.
         let iter_local = self.materialize_operand_local(iter_operand, iter_ty, iter_span)?;
-        let float_ty = self.loop_index_ty;
+        // The counter is synthesized here and read only as the iterable's
+        // index and against its length, so its type is unobservable to the
+        // program. A Python body counts in `usize` (0, +1, `.len()`): a
+        // hand-written Rust loop's index, never a float. A TypeScript body
+        // keeps its `number` counter, which `opt::IntegerRange` retypes to
+        // `usize` where it proves the JavaScript semantics unchanged.
+        let (counter_ty, zero, one) =
+            if self.source_language(iter_span) == smelt_hir::Language::Python {
+                (self.loop_usize_ty, Constant::Int(0), Constant::Int(1))
+            } else {
+                (
+                    self.loop_index_ty,
+                    Constant::Float(0.0),
+                    Constant::Float(1.0),
+                )
+            };
         let bool_ty = self.loop_bool_ty;
-        let idx = self.push_temp(float_ty, iter_span);
+        let idx = self.push_temp(counter_ty, iter_span);
         self.block_mut()?.statements.push(Statement::Assign {
             dest: idx,
-            value: Rvalue::Use(Operand::Const(Constant::Float(0.0))),
+            value: Rvalue::Use(Operand::Const(zero)),
         });
 
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
-        let len = self.push_temp(float_ty, self.block()?.span);
+        let len = self.push_temp(counter_ty, self.block()?.span);
         self.block_mut()?.statements.push(Statement::Assign {
             dest: len,
             value: Rvalue::Len {
@@ -820,7 +835,7 @@ impl LoweringCtx<'_> {
             update_block,
         )?;
         self.switch_to(update_block);
-        let one = Operand::Const(Constant::Float(1.0));
+        let one = Operand::Const(one);
         self.block_mut()?.statements.push(Statement::AssignPlace {
             place: Place::Local(idx),
             value: Rvalue::Binary {
@@ -876,19 +891,29 @@ impl LoweringCtx<'_> {
         let chosen = self.push_temp(dest_ty, span);
         let join = self.function.push_block(span);
         let last = element_types.len().saturating_sub(1);
+        // The position in the counter's own type: `usize` for a Python loop,
+        // `number` otherwise (`lower_for`).
+        let usize_counter = self
+            .function
+            .locals
+            .get(usize::try_from(index.0).unwrap_or(usize::MAX))
+            .is_some_and(|decl| decl.ty == self.loop_usize_ty);
         for (position, element_ty) in element_types.iter().copied().enumerate() {
             let read_block = if position < last {
                 let read_block = self.function.push_block(span);
                 let next_test = self.function.push_block(span);
                 let matches = self.push_temp(bool_ty, span);
+                let position_constant = if usize_counter {
+                    Constant::Int(i64::try_from(position).unwrap_or(i64::MAX))
+                } else {
+                    Constant::Float(f64::from(u32::try_from(position).unwrap_or(u32::MAX)))
+                };
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest: matches,
                     value: Rvalue::Binary {
                         op: smelt_hir::BinOp::Eq,
                         lhs: Operand::Copy(Place::Local(index)),
-                        rhs: Operand::Const(Constant::Float(f64::from(
-                            u32::try_from(position).unwrap_or(u32::MAX),
-                        ))),
+                        rhs: Operand::Const(position_constant),
                     },
                 });
                 self.terminate(Terminator::Switch {

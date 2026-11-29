@@ -148,7 +148,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        let iterable = self.expression(&call.arguments.args[0], body)?;
+        let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
         let mut list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);
@@ -332,7 +332,7 @@ impl ModuleBuilder<'_> {
                 "sorted() currently supports exactly one list argument",
             ));
         }
-        let iterable = self.expression(&call.arguments.args[0], body)?;
+        let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
         let list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {

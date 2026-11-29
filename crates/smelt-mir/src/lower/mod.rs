@@ -227,6 +227,8 @@ struct HelperTypes {
     none: TypeId,
     /// The float type used for generated index-based loop counters.
     loop_index_ty: TypeId,
+    /// The `usize` type of a Python `for` loop's index counter.
+    loop_usize_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
@@ -292,6 +294,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::None),
         loop_index_ty: mir.types.intern(Type::Float),
+        loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
         loop_bool_ty: mir.types.intern(Type::Bool),
         thrown_ty: krate
             .bodies
@@ -817,6 +820,7 @@ fn lower_item_functions(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             loop_index_ty: helpers.loop_index_ty,
+            loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -915,6 +919,7 @@ fn lower_module_bodies(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             loop_index_ty: helpers.loop_index_ty,
+            loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,

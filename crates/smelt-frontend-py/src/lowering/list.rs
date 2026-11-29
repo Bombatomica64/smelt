@@ -2,7 +2,7 @@
 /// expressions are lowered.
 #[derive(Clone, Copy)]
 enum ComprehensionSource<'a> {
-    /// `[elt ...]` and `(elt ...)` generator expressions.
+    /// `[elt ...]`, and `(elt ...)` drained at once (`drained_iterable`).
     List(&'a Expr),
     /// `{elt ...}` set comprehensions.
     Set(&'a Expr),
@@ -33,12 +33,12 @@ struct ComprehensionLevel<'a> {
 }
 
 /// Shared context threaded through the comprehension loop builder: the
-/// accumulator local and type, how to append, and the comprehension span.
+/// accumulator local and type (none for a generator expression, which
+/// yields), how to append, and the comprehension span.
 struct ComprehensionBuild<'a> {
-    /// Mutable local holding the comprehension's accumulator collection.
-    acc_local: smelt_hir::LocalId,
-    /// Type of the accumulator collection.
-    acc_ty: TypeId,
+    /// Mutable local holding the comprehension's accumulator collection, and
+    /// its type.
+    acc: Option<(smelt_hir::LocalId, TypeId)>,
     /// How each produced element is appended to the accumulator.
     append: &'a ComprehensionAppend,
     /// Source span of the comprehension expression.
@@ -47,7 +47,8 @@ struct ComprehensionBuild<'a> {
 
 /// How a comprehension appends each produced element to its accumulator.
 enum ComprehensionAppend {
-    /// `acc.push(item)` — list comprehensions and generator expressions.
+    /// `acc.push(item)` — list comprehensions, and generator expressions a
+    /// sink drains at once (`drained_iterable`).
     List {
         /// Lowered element expression.
         item: smelt_hir::ExprId,
@@ -63,6 +64,12 @@ enum ComprehensionAppend {
         key: smelt_hir::ExprId,
         /// Lowered value expression.
         value: smelt_hir::ExprId,
+    },
+    /// `yield item` — a lazy generator expression's body
+    /// (`lowering/lazy_iteration.rs`); there is no accumulator.
+    Yield {
+        /// Lowered element expression.
+        item: smelt_hir::ExprId,
     },
 }
 
@@ -270,7 +277,7 @@ impl ModuleBuilder<'_> {
         {
             return Ok(Some(expr));
         }
-        let source = self.expression(arg, body)?;
+        let source = self.drained_iterable(arg, body)?;
         if let Some(collected) = self.generator_as_list(source, body) {
             return Ok(Some(collected));
         }
@@ -495,18 +502,29 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// Lower a Python generator expression `(elt for t in it if cond ...)`.
+    /// The value of `arg`, the iterable argument of a sink that drains it
+    /// completely before using any of its values (`list(...)`, `sum(...)`,
+    /// `sorted(...)`, `" ".join(...)`, ...).
     ///
-    /// Generator expressions are materialized eagerly into a list, which is
-    /// correct for the common eager sinks (`list(...)`, `sum(...)`,
-    /// `" ".join(...)`) but does not preserve laziness.
-    pub(crate) fn generator_expression(
-        &mut self,
-        comp: &ruff_python_ast::ExprGenerator,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let span = self.span(comp.range);
-        self.comprehension(&comp.generators, ComprehensionSource::List(&comp.elt), span, body)
+    /// A generator expression written as that argument lowers as the
+    /// equivalent list comprehension instead of a lazy generator
+    /// (`generator_expression`) that the sink then collects. Requirement:
+    /// both run the same code in the same order — the first iterable where
+    /// the expression is written, then every clause, guard and element in
+    /// loop order, all before the sink's own work begins — because a sink
+    /// that drains first runs nothing of its own between two pulls, and no
+    /// other code runs between the expression's creation and the drain, so
+    /// a later write to a captured variable cannot be observed either. This
+    /// holds whatever the source (an infinite one never ends in either
+    /// form, as in `CPython`) and whatever the effects of the element and
+    /// guards. Types: the list's item type is the element's type, which is
+    /// the lazy generator's yield type. Any other argument lowers as usual.
+    pub(crate) fn drained_iterable(&mut self, arg: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Expr::Generator(comp) = arg {
+            let span = self.span(comp.range);
+            return self.comprehension(&comp.generators, ComprehensionSource::List(&comp.elt), span, body);
+        }
+        self.expression(arg, body)
     }
 
     /// Lower any comprehension form to an imperative accumulator loop wrapped in
@@ -547,37 +565,7 @@ impl ModuleBuilder<'_> {
         // later iterables and conditions can reference earlier loop variables.
         let mut levels: Vec<ComprehensionLevel<'_>> = Vec::with_capacity(generators.len());
         for generator in generators {
-            if generator.is_async {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "async comprehensions are not supported",
-                ));
-            }
-            // A name or a (nested) tuple/list target binds as a `for`
-            // statement's target does (`for k, v in d.items()`).
-            if !matches!(&generator.target, Expr::Name(_) | Expr::Tuple(_) | Expr::List(_)) {
-                return Err(SmeltError::unsupported(
-                    self.span(generator.target.range()),
-                    "comprehension targets must be a name or a tuple of names",
-                ));
-            }
-            let raw_iter = self.expression(&generator.iter, body)?;
-            let iter = self.for_iterable(raw_iter, body);
-            let iter_ty = Self::expr_ty(body, iter);
-            let Some(item_ty) = self.iter_item_type(iter_ty) else {
-                return Err(SmeltError::unsupported(
-                    self.span(generator.iter.range()),
-                    "comprehensions can only iterate over a list, set, dict, or string",
-                ));
-            };
-            let pat = self.binding_pattern_from_target(&generator.target, body, Some(item_ty))?;
-            let is_generator = matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
-            levels.push(ComprehensionLevel {
-                pat,
-                iter,
-                ifs: &generator.ifs,
-                generator: is_generator,
-            });
+            levels.push(self.comprehension_level(generator, None, span, body)?);
         }
 
         // Lower the element/key/value while all loop targets are in scope and
@@ -622,6 +610,9 @@ impl ModuleBuilder<'_> {
             ComprehensionAppend::List { .. } => ExprKind::ListLit(Vec::new()),
             ComprehensionAppend::Set { .. } => ExprKind::SetLit(Vec::new()),
             ComprehensionAppend::Dict { .. } => ExprKind::DictLit(Vec::new()),
+            ComprehensionAppend::Yield { .. } => {
+                return Err(SmeltError::unsupported(span, "internal error: a collecting comprehension yields"));
+            }
         };
         let init = body.push_expr(HirExpr {
             kind: init_kind,
@@ -641,8 +632,7 @@ impl ModuleBuilder<'_> {
 
         // Build the nested for/if structure with the append at the innermost.
         let build = ComprehensionBuild {
-            acc_local,
-            acc_ty,
+            acc: Some((acc_local, acc_ty)),
             append: &append,
             span,
         };
@@ -663,6 +653,48 @@ impl ModuleBuilder<'_> {
             ty: acc_ty,
             span,
         }))
+    }
+
+    /// Bind one `for` clause of a comprehension or generator expression: its
+    /// target becomes a pattern typed by the iterable's items, and its
+    /// iterable is `iter` when the caller already lowered it (a generator
+    /// expression's first iterable, evaluated where the expression is
+    /// written), else lowered here, in the current scope.
+    fn comprehension_level<'g>(
+        &mut self,
+        generator: &'g ruff_python_ast::Comprehension,
+        iter: Option<smelt_hir::ExprId>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<ComprehensionLevel<'g>, SmeltError> {
+        if generator.is_async {
+            return Err(SmeltError::unsupported(span, "async comprehensions are not supported"));
+        }
+        // A name or a (nested) tuple/list target binds as a `for`
+        // statement's target does (`for k, v in d.items()`).
+        if !matches!(&generator.target, Expr::Name(_) | Expr::Tuple(_) | Expr::List(_)) {
+            return Err(SmeltError::unsupported(
+                self.span(generator.target.range()),
+                "comprehension targets must be a name or a tuple of names",
+            ));
+        }
+        let iter = match iter {
+            Some(iter) => iter,
+            None => {
+                let raw_iter = self.expression(&generator.iter, body)?;
+                self.for_iterable(raw_iter, body)
+            }
+        };
+        let iter_ty = Self::expr_ty(body, iter);
+        let Some(item_ty) = self.iter_item_type(iter_ty) else {
+            return Err(SmeltError::unsupported(
+                self.span(generator.iter.range()),
+                "comprehensions can only iterate over a list, set, dict, or string",
+            ));
+        };
+        let pat = self.binding_pattern_from_target(&generator.target, body, Some(item_ty))?;
+        let is_generator = matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
+        Ok(ComprehensionLevel { pat, iter, ifs: &generator.ifs, generator: is_generator })
     }
 
     /// Emit the nested `for` loop for the first remaining generator level into
@@ -736,13 +768,15 @@ impl ModuleBuilder<'_> {
         build: &ComprehensionBuild<'_>,
         body: &mut Body,
     ) -> Result<HirStmt, SmeltError> {
-        let ComprehensionBuild {
-            acc_local,
-            acc_ty,
-            append,
-            span,
-        } = *build;
+        let ComprehensionBuild { acc, append, span } = *build;
         let none_ty = self.intern_type(Type::None);
+        if let ComprehensionAppend::Yield { item } = append {
+            let suspend = body.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: *item }, ty: none_ty, span });
+            return Ok(HirStmt::Expr(suspend));
+        }
+        let Some((acc_local, acc_ty)) = acc else {
+            return Err(SmeltError::unsupported(span, "internal error: a comprehension without an accumulator"));
+        };
         let acc = body.push_expr(HirExpr {
             kind: ExprKind::Local(acc_local),
             ty: acc_ty,
@@ -777,6 +811,7 @@ impl ModuleBuilder<'_> {
                     value: *value,
                 })
             }
+            ComprehensionAppend::Yield { .. } => Err(SmeltError::unsupported(span, "internal error: yield handled above")),
         }
     }
 
@@ -951,7 +986,10 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let source = self.expression(arg, body)?;
+        // Drained at once: a generator expression is its list comprehension,
+        // a generator object is collected (`drained_iterable`).
+        let drained = self.drained_iterable(arg, body)?;
+        let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Set(_)) => (ExprKind::SetCopy { set: source }, source_ty),
@@ -986,10 +1024,14 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let source = self.expression(arg, body)?;
-        if let Some(entries) = self.py_collection_to_dict(source, span, body) {
+        // Drained at once: a generator expression is its list comprehension,
+        // a generator object is collected (`drained_iterable`); a
+        // `collections` mapping converts to its entries.
+        let drained = self.drained_iterable(arg, body)?;
+        if let Some(entries) = self.py_collection_to_dict(drained, span, body) {
             return Ok(Some(entries));
         }
+        let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Dict(_, _)) => (ExprKind::DictCopy { dict: source }, source_ty),
@@ -1029,7 +1071,10 @@ impl ModuleBuilder<'_> {
         span: Span,
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let source = self.expression(arg, body)?;
+        // Drained at once: a generator expression is its list comprehension,
+        // a generator object is collected (`drained_iterable`).
+        let drained = self.drained_iterable(arg, body)?;
+        let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
         match self.ctx.krate.types.get(source_ty) {
             Some(Type::Tuple(_)) => Ok(Some(source)),

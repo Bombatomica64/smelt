@@ -1,5 +1,12 @@
-// Lazy consumers of a generator object: `any`, `all`, `enumerate`, `zip`.
+// Lazy generator objects and their lazy consumers: generator expressions,
+// `any`, `all`, `enumerate`, `zip`.
 // Included into lowering.rs via include!, so this file uses plain comments.
+//
+// A generator expression is a generator object (`generator_expression`):
+// a synthesized generator closure over its first iterable, resumed by its
+// consumer one value at a time. Only a sink that drains it at once before
+// doing anything else lowers it as the equivalent list comprehension
+// (`drained_iterable` in `lowering/list.rs`), which is observably the same.
 //
 // CPython's builtins pull from an iterator one value at a time and stop as
 // soon as they can, so a generator's effects interleave with the consumer's
@@ -289,8 +296,24 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        self.generator_closure(adapter, params, Vec::new(), generator_ty, span, body)
+    }
+
+    /// The generator closure `generator` as a value: a function of `params`
+    /// answering the generator of type `generator_ty`, reading the enclosing
+    /// locals `captures` names (by reference, as a Python closure does).
+    #[expect(clippy::too_many_arguments, reason = "the generator body, its signature and captures, and its lowering position")]
+    fn generator_closure(
+        &mut self,
+        generator: Body,
+        params: Vec<Param>,
+        captures: Vec<ClosureCapture>,
+        generator_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
-        let body_id = self.ctx.krate.push_body(adapter);
+        let body_id = self.ctx.krate.push_body(generator);
         let closure_ty = self.intern_type(Type::Function(FunctionType {
             params: param_tys,
             rest: None,
@@ -306,7 +329,7 @@ impl ModuleBuilder<'_> {
                 rest: None,
                 required_params: None,
                 return_ty: generator_ty,
-                captures: Vec::new(),
+                captures,
                 body: body_id,
                 name: None,
                 length: None,
@@ -317,5 +340,107 @@ impl ModuleBuilder<'_> {
             ty: closure_ty,
             span,
         })
+    }
+
+    /// Lower a generator expression `(elt for t in it if c ...)` as the lazy
+    /// generator object `CPython` makes: the generator
+    ///
+    /// ```text
+    /// def __smelt_genexp(source):
+    ///     for t in source:             # each further `for` clause nested
+    ///         if c:                     # each `if` clause nested
+    ///             yield elt
+    /// ```
+    ///
+    /// called with the first clause's iterable, evaluated where the
+    /// expression is written (`CPython` evaluates it, and only it, eagerly).
+    /// Every other name the expression reads is an enclosing local captured
+    /// by reference, so a write made before the generator is resumed is the
+    /// value it reads, and a list source mutated before consumption is
+    /// iterated as it stands then. Requirements: nothing of the body runs
+    /// until a consumer resumes the generator, each resumption runs the
+    /// clauses only up to the next element (so an infinite source is fine
+    /// as long as the consumer stops), and the element and guard effects
+    /// interleave with the consumer's. Types: the generator yields the
+    /// element's lowered type, the loop targets are typed by their
+    /// iterables' items, as in a comprehension. A sink that drains its
+    /// argument at once lowers a generator expression argument through
+    /// `drained_iterable` instead, which is observably identical.
+    pub(crate) fn generator_expression(
+        &mut self,
+        comp: &ruff_python_ast::ExprGenerator,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(comp.range);
+        let Some((first, rest)) = comp.generators.split_first() else {
+            return Err(SmeltError::unsupported(span, "comprehension requires at least one `for` clause"));
+        };
+        if comp.generators.iter().any(|clause| clause.is_async) {
+            return Err(SmeltError::unsupported(span, "async generator expressions are not supported"));
+        }
+        let raw_source = self.expression(&first.iter, body)?;
+        let source = self.for_iterable(raw_source, body);
+        let source_ty = Self::expr_ty(body, source);
+        let none_ty = self.intern_type(Type::None);
+        let mut generator = Body::new(None, span);
+        generator.set_generator(true);
+        let params = self.adapter_params(&mut generator, &[("__smelt_genexp_source", source_ty)], span);
+        let Some(source_param) = params.first().map(|param| param.local) else {
+            return Err(SmeltError::unsupported(span, "internal error: generator expression parameter"));
+        };
+        let mut locals = HashMap::new();
+        let free = Self::generator_expression_free_names(comp);
+        let captures = self.captures_of_names(free.iter().map(String::as_str), &mut locals, &mut generator, body);
+        let mut callbacks = self.scope.local_callbacks.clone();
+        for callback in callbacks.values_mut() {
+            callback.defaults.fill(None);
+        }
+        let lambda_templates = self.scope.lambda_templates.clone();
+        let globals = self.scope.globals.clone();
+        let yield_ty = self.with_fn_scope(FnKind::Sync, |this| -> Result<TypeId, SmeltError> {
+            this.scope.locals = locals;
+            this.scope.local_callbacks = callbacks;
+            this.scope.lambda_templates = lambda_templates;
+            this.scope.globals = globals;
+            let source_read = generator.push_expr(HirExpr { kind: ExprKind::Local(source_param), ty: source_ty, span });
+            let mut levels = Vec::with_capacity(comp.generators.len());
+            levels.push(this.comprehension_level(first, Some(source_read), span, &mut generator)?);
+            for clause in rest {
+                levels.push(this.comprehension_level(clause, None, span, &mut generator)?);
+            }
+            let item = this.expression(&comp.elt, &mut generator)?;
+            let yield_ty = Self::expr_ty(&generator, item);
+            this.scope.generator = Some(GeneratorScope { yielded: yield_ty, sent: none_ty, returned: none_ty });
+            let append = ComprehensionAppend::Yield { item };
+            let build = ComprehensionBuild { acc: None, append: &append, span };
+            let root = generator.root;
+            this.emit_comprehension_levels(root, &levels, &build, &mut generator)?;
+            Ok(yield_ty)
+        })?;
+        let generator_ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
+        let closure = self.generator_closure(generator, params, captures, generator_ty, span, body);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::ClosureCall { callee: closure, args: vec![source] }, ty: generator_ty, span }))
+    }
+
+    /// The names a generator expression's body reads from the enclosing
+    /// scope, first read first: every name its element, guards and later
+    /// iterables read, less the names its targets bind (local to the
+    /// expression). The first iterable is evaluated outside, so its names
+    /// are not among them unless read again inside.
+    fn generator_expression_free_names(comp: &ruff_python_ast::ExprGenerator) -> Vec<String> {
+        use ruff_python_ast::visitor::Visitor as _;
+        let mut bound = NamesRead::default();
+        let mut read = NamesRead::default();
+        for (index, clause) in comp.generators.iter().enumerate() {
+            bound.visit_expr(&clause.target);
+            if index > 0 {
+                read.visit_expr(&clause.iter);
+            }
+            for condition in &clause.ifs {
+                read.visit_expr(condition);
+            }
+        }
+        read.visit_expr(&comp.elt);
+        read.names.iter().filter(|name| !bound.names.contains(*name)).map(|name| (*name).to_owned()).collect()
     }
 }

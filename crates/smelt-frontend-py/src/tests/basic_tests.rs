@@ -675,12 +675,64 @@ def collected(xs: list[int]) -> list[int]:
     return list(x for x in xs)
 ");
     let mut ctx = HirCtx::new();
-    // Generator expressions materialize eagerly; lowering should succeed.
+    // `list` drains its argument at once, so the generator expression is the
+    // equivalent list comprehension (`drained_iterable`): no generator closure.
     lower_module(source, &mut ctx)?;
     ensure_signature(
         &ctx,
         "collected",
         "collected(xs: List<PyInt>) -> List<PyInt>",
+    )?;
+    ensure(
+        !ctx.krate.bodies.iter().any(|body| {
+            body.exprs
+                .iter()
+                .any(|expr| matches!(expr.kind, ExprKind::Closure(_)))
+        }),
+        "a drained generator expression lowers without a generator closure",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn generator_expression_value_is_a_lazy_generator() -> TestResult {
+    let source = py!(r"
+from typing import Iterator
+
+def scaled(xs: list[int], k: int) -> Iterator[int]:
+    return (x * k for x in xs if x > 0)
+");
+    let mut ctx = HirCtx::new();
+    // Not drained: a generator object, a generator closure over the first
+    // iterable that captures `k` and yields `PyInt`.
+    lower_module(source, &mut ctx)?;
+    ensure_signature(
+        &ctx,
+        "scaled",
+        "scaled(xs: List<PyInt>, k: PyInt) -> Generator<PyInt, None, None>",
+    )?;
+    let closure = ctx
+        .krate
+        .bodies
+        .iter()
+        .flat_map(|body| body.exprs.iter())
+        .find_map(|expr| match &expr.kind {
+            ExprKind::Closure(closure) => Some(closure),
+            _ => None,
+        })
+        .ok_or("expected a generator closure")?;
+    ensure(
+        closure.captures.len() == 1 && closure.params.len() == 1,
+        "the closure takes the source and captures `k`",
+    )?;
+    let generator_body = ctx
+        .krate
+        .bodies
+        .get(usize::try_from(closure.body.0)?)
+        .ok_or("closure body")?;
+    ensure(
+        generator_body.is_generator(),
+        "the closure body is a generator",
     )?;
     Ok(())
 }

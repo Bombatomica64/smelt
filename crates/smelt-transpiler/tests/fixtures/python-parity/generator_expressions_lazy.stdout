@@ -1,0 +1,24 @@
+[6, 8, 10]
+created
+filter 1
+got 10
+filter 2
+filter 3
+got 30
+filter 4
+filter 5
+rest [50]
+1 4
+9
+[2, 4, 6, 8]
+[110, 120]
+['A', 'B', 'x', 'y']
+a ['apple', 'avocado']
+b ['banana', 'blueberry']
+c ['cherry']
+[1, 5, 14, 30]
+[3, 6, 15, 21]
+(1, 0)
+[(2, 0), (2, 1)]
+10 3
+[-3, -2, -1] 1 2

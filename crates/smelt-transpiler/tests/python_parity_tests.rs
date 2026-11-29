@@ -895,3 +895,16 @@ fn itertools_basics() -> TestResult {
     verify_python_parity("itertools_basics")
 >>>>>>> 52ba61869 (Python itertools: lazy typed adapters via source templates)
 }
+
+/// Generator expressions are lazy generator objects (eager lists before:
+/// `islice` over a filtered `count` never ended): an infinite source cut by
+/// `islice`, a printing guard interleaved with the consuming loop and
+/// nothing run before the first pull, `next()` twice, a list source mutated
+/// and a captured variable rebound after creation (both seen), `chain`/
+/// `groupby`/`accumulate` fed by generator expressions, nested `for`
+/// clauses, and the draining sinks (`list`, `sum`, `max`, `sorted`, `join`).
+/// Requirements: `CPython`'s output.
+#[test]
+fn generator_expressions_lazy() -> TestResult {
+    verify_python_parity("generator_expressions_lazy")
+}
