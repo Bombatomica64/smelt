@@ -322,11 +322,8 @@ mod collections_reject_a_tests;
 mod collections_reject_b_tests;
 mod exception_class_tests;
 mod fn_scope_tests;
-<<<<<<< HEAD
 mod functools_tests;
-=======
 mod itertools_tests;
->>>>>>> 52ba61869 (Python itertools: lazy typed adapters via source templates)
 mod lang_features_tests;
 mod name_resolution_tests;
 mod packages_tests;
