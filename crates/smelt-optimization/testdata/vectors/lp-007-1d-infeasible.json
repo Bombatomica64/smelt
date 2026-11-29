@@ -1,0 +1,34 @@
+{
+ "kind": "lp",
+ "name": "1d-infeasible",
+ "tags": [
+  "infeasible"
+ ],
+ "notes": "",
+ "n": 1,
+ "m": 2,
+ "A": [
+  [
+   "1"
+  ],
+  [
+   "-1"
+  ]
+ ],
+ "b": [
+  "0",
+  "-1"
+ ],
+ "c": [
+  "1"
+ ],
+ "expect": {
+  "status": "infeasible",
+  "rank_A": 1,
+  "y": [
+   "1",
+   "1"
+  ],
+  "support": 2
+ }
+}

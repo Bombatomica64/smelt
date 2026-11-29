@@ -1,0 +1,44 @@
+{
+ "kind": "lp",
+ "name": "2d-infeasible-triangle",
+ "tags": [
+  "infeasible",
+  "support=rank+1"
+ ],
+ "notes": "",
+ "n": 2,
+ "m": 3,
+ "A": [
+  [
+   "1",
+   "1"
+  ],
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "1",
+  "-1",
+  "-1"
+ ],
+ "c": [
+  "1",
+  "0"
+ ],
+ "expect": {
+  "status": "infeasible",
+  "rank_A": 2,
+  "y": [
+   "1",
+   "1",
+   "1"
+  ],
+  "support": 3
+ }
+}

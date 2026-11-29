@@ -1,0 +1,36 @@
+{
+ "kind": "lp",
+ "name": "2d-unbounded-free-variable",
+ "tags": [
+  "unbounded",
+  "rank-deficient"
+ ],
+ "notes": "",
+ "n": 2,
+ "m": 1,
+ "A": [
+  [
+   "0",
+   "1"
+  ]
+ ],
+ "b": [
+  "1"
+ ],
+ "c": [
+  "1",
+  "0"
+ ],
+ "expect": {
+  "status": "unbounded",
+  "rank_A": 1,
+  "x": [
+   "0",
+   "0"
+  ],
+  "d": [
+   "1",
+   "0"
+  ]
+ }
+}

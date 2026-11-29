@@ -1,0 +1,77 @@
+{
+ "kind": "lp",
+ "name": "3d-degenerate-pyramid",
+ "tags": [
+  "optimal",
+  "degenerate",
+  "dual-nonunique"
+ ],
+ "notes": "apex (0,0,1) lies on four facets",
+ "n": 3,
+ "m": 5,
+ "A": [
+  [
+   "1",
+   "0",
+   "1"
+  ],
+  [
+   "-1",
+   "0",
+   "1"
+  ],
+  [
+   "0",
+   "1",
+   "1"
+  ],
+  [
+   "0",
+   "-1",
+   "1"
+  ],
+  [
+   "0",
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "1",
+  "1",
+  "1",
+  "1",
+  "0"
+ ],
+ "c": [
+  "0",
+  "0",
+  "1"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 3,
+  "value": "1",
+  "x": [
+   "0",
+   "0",
+   "1"
+  ],
+  "y": [
+   "1/4",
+   "1/4",
+   "1/4",
+   "1/4",
+   "0"
+  ],
+  "strictly_complementary": true,
+  "unique_x": true,
+  "unique_y": false,
+  "tight_at_every_optimum": [
+   0,
+   1,
+   2,
+   3
+  ]
+ }
+}

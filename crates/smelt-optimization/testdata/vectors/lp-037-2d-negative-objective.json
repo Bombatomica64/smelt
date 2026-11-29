@@ -1,0 +1,61 @@
+{
+ "kind": "lp",
+ "name": "2d-negative-objective",
+ "tags": [
+  "optimal",
+  "unique"
+ ],
+ "notes": "",
+ "n": 2,
+ "m": 4,
+ "A": [
+  [
+   "1",
+   "1"
+  ],
+  [
+   "1",
+   "-1"
+  ],
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "5",
+  "1",
+  "0",
+  "0"
+ ],
+ "c": [
+  "-1",
+  "-2"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 2,
+  "value": "0",
+  "x": [
+   "0",
+   "0"
+  ],
+  "y": [
+   "0",
+   "0",
+   "1",
+   "2"
+  ],
+  "strictly_complementary": true,
+  "unique_x": true,
+  "unique_y": true,
+  "tight_at_every_optimum": [
+   2,
+   3
+  ]
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "kind": "tropical",
+ "name": "homogenized-constant-feasible",
+ "tags": [
+  "feasible",
+  "homogenized"
+ ],
+ "notes": "coordinate 0 plays the constant term (Section 9 remark)",
+ "m": 3,
+ "n": 3,
+ "A": [
+  [
+   "0",
+   "1",
+   "-inf"
+  ],
+  [
+   "-1/2",
+   "-inf",
+   "0"
+  ],
+  [
+   "-inf",
+   "0",
+   "0"
+  ]
+ ],
+ "B": [
+  [
+   "-inf",
+   "0",
+   "1"
+  ],
+  [
+   "0",
+   "0",
+   "-inf"
+  ],
+  [
+   "2",
+   "-inf",
+   "-inf"
+  ]
+ ],
+ "expect": {
+  "status": "feasible",
+  "x": [
+   "0",
+   "0",
+   "0"
+  ],
+  "certificates": {},
+  "agg_game_values": [
+   "1/4",
+   "1/4",
+   "1/4",
+   "1/4",
+   "1/4",
+   "1/4"
+  ]
+ }
+}

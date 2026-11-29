@@ -1,0 +1,47 @@
+{
+ "kind": "lp",
+ "name": "2d-zero-objective-unbounded-region",
+ "tags": [
+  "optimal",
+  "feasibility",
+  "c=0"
+ ],
+ "notes": "unbounded feasible region but c = 0: optimal, value 0",
+ "n": 2,
+ "m": 2,
+ "A": [
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "0",
+  "0"
+ ],
+ "c": [
+  "0",
+  "0"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 2,
+  "value": "0",
+  "x": [
+   "1/2",
+   "1/2"
+  ],
+  "y": [
+   "0",
+   "0"
+  ],
+  "strictly_complementary": true,
+  "unique_x": false,
+  "unique_y": true,
+  "tight_at_every_optimum": []
+ }
+}
