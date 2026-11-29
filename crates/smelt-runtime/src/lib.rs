@@ -83,9 +83,14 @@ pub mod source;
     clippy::derivable_impls,
     reason = "generated-crate text, held verbatim: each of these wants a rewrite that changes the bytes of every generated crate"
 )]
+#[expect(
+    clippy::ref_option,
+    reason = "`SmeltPresence::value` lends the field's `Option<T>` place, which every generated read of a presence field derefs (`*field.value()`); an `Option<&T>` is no place"
+)]
 mod runtime {
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
+    include!("runtime/presence.rs");
     include!("runtime/array.rs");
     include!("runtime/bigint.rs");
     include!("runtime/binding.rs");

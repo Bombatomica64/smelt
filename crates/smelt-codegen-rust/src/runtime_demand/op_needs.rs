@@ -644,6 +644,7 @@ impl RuntimeDemand {
             | Rvalue::DictAssign { .. }
             | Rvalue::CallableObjectAssign { .. }
             | Rvalue::DictCopy { .. }
+            | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
             | Rvalue::CollectionLen { .. }
             | Rvalue::CollectionAt { .. }

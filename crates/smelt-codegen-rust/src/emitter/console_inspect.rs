@@ -367,7 +367,9 @@ pub(crate) fn emit_console_inspect_support(
             .iter()
             .filter(|field| field.visibility.is_own_property())
             .map(|field| -> Result<InspectField, EmitError> {
+                let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
                 Ok(InspectField {
+                    presence,
                     key: mir
                         .names
                         .get(field.name)
@@ -378,7 +380,8 @@ pub(crate) fn emit_console_inspect_support(
                     // Only an `undefined` layer (an optional property) makes a
                     // field absent; a `T | null` field holds `null` when empty
                     // and is printed.
-                    skip_when_absent: record.is_shape
+                    skip_when_absent: !presence
+                        && record.is_shape
                         && matches!(
                             mir.types.get(field.ty),
                             Some(Type::Optional(_, smelt_hir::Absence::Undefined))
@@ -388,7 +391,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape =>
+                            if record.is_shape && !presence =>
                         {
                             emitter.console_inspector(*inner)?
                         }

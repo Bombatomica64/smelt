@@ -1,0 +1,25 @@
+one is-one set:one true type {"type":"one"}
+two not-one:two set:two true type {"type":"two"}
+none not-one:undefined undef false  {}
+none not-one:undefined undef true type {}
+matcher one
+matcher two
+matcher no-key
+matcher undefined-key
+mark false true
+mark false false
+mark true false
+mark false false
+false n false default
+true mode|n false default
+true mode|label|n true fast
+spread true mode|n
+merged slow true
+overridden undefined true
+for-in mode
+for-in n
+w0 false n
+w1 true undefined mode|n
+w2 true slow
+w3 false undefined
+plain -1 x

@@ -103,6 +103,9 @@ pub(crate) struct InspectField {
     /// one) is drawn, when its Rust type's impl would draw it wrong: a closure
     /// from `FunctionEmitter::console_inspector` (a `T | null` inside it).
     pub inspector: Option<String>,
+    /// The field stores its key presence (`crate::presence_storage`): drawn,
+    /// `undefined` included, exactly when the record carries the key.
+    pub presence: bool,
 }
 
 /// What inspecting a view target needs beyond its own fields (see
@@ -190,6 +193,12 @@ pub(crate) fn struct_impl_text(
             continue;
         };
         let name = &field.rust_name;
+        // A presence field is drawn from its value, an `Option` place.
+        let place = if field.presence {
+            format!("*{receiver}.{name}.value()")
+        } else {
+            format!("{receiver}.{name}")
+        };
         text.push_str(&format!(
             "        let smelt_inspect_{index}: SmeltInspector<'_, _> = &{inspector};\n"
         ));
@@ -199,7 +208,7 @@ pub(crate) fn struct_impl_text(
             ));
         } else {
             text.push_str(&format!(
-                "        let smelt_field_{index} = SmeltInspectWith {{ value: &{receiver}.{name}, inspect: smelt_inspect_{index} }};\n"
+                "        let smelt_field_{index} = SmeltInspectWith {{ value: &{place}, inspect: smelt_inspect_{index} }};\n"
             ));
         }
     }
@@ -207,6 +216,17 @@ pub(crate) fn struct_impl_text(
     for (index, field) in fields.iter().enumerate() {
         let key = &field.key;
         let name = &field.rust_name;
+        if field.presence {
+            let value = if field.inspector.is_some() {
+                format!("&smelt_field_{index}")
+            } else {
+                format!("&*{receiver}.{name}.value()")
+            };
+            text.push_str(&format!(
+                "        if {receiver}.{name}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
+            ));
+            continue;
+        }
         if field.inspector.is_some() && field.skip_when_absent {
             text.push_str(&format!(
                 "        if let Some(value) = &smelt_field_{index} {{ entries.push(({key:?}, value)); }}\n"
@@ -313,12 +333,14 @@ mod tests {
                     rust_name: "x".to_owned(),
                     skip_when_absent: false,
                     inspector: None,
+                    presence: false,
                 },
                 InspectField {
                     key: "label".to_owned(),
                     rust_name: "label".to_owned(),
                     skip_when_absent: true,
                     inspector: None,
+                    presence: false,
                 },
             ],
             false,
@@ -345,6 +367,7 @@ mod tests {
                 rust_name: "next".to_owned(),
                 skip_when_absent: false,
                 inspector: None,
+                presence: false,
             }],
             true,
             false,

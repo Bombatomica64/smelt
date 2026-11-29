@@ -208,8 +208,15 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 true,
             ),
         };
+        // A presence field keeps a present `undefined`, which the member read
+        // answers as missing; its storage converts to `Present`.
+        let read = if crate::presence_storage::is_presence_field(mir, class, field.name) {
+            format!("smelt_object.get({key:?})")
+        } else {
+            format!("smelt_erased_member(&smelt_object, {key:?})")
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = smelt_erased_member(&smelt_object, {key:?}) {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
         ));
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");

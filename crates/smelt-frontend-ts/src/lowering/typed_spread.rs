@@ -8,9 +8,9 @@
 //! - an explicit property `f: v` writes `v`;
 //! - a spread source whose type declares `f` as REQUIRED writes `src.f`;
 //! - a spread source whose type declares `f` as OPTIONAL writes `src.f` only
-//!   when it is present: `src.f ?? previous` (with `Option<T>`, an absent
-//!   property and an `undefined` one are the same case, see memory "strict
-//!   types over JS nullish").
+//!   when it carries the key. For an optional target field the record keeps
+//!   the source's presence (`ExprKind::RecordSpread`'s `copies`); a required
+//!   target field over an optional source is `src.f ?? previous`.
 //!
 //! The generic path builds an erased record (`dict_assign` over
 //! `SmeltRecord<String, SmeltUnknown>`) and converts it back to the struct,
@@ -27,7 +27,7 @@
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use crate::lowering::support::source_spelling;
 use oxc::ast::ast::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey};
-use smelt_hir::{Body, Expr, ExprKind, Field, Literal, Type};
+use smelt_hir::{Body, Expr, ExprKind, Field, Type};
 use std::borrow::Cow;
 
 use super::ModuleBuilder;
@@ -153,7 +153,10 @@ impl ModuleBuilder<'_> {
             ));
         }
         // Committed: from here on every expression is part of the result.
+        // Per target field: the value of the last property that always writes
+        // it, then the optional spread sources after it, in source order.
         let mut current: Vec<Option<smelt_hir::ExprId>> = vec![None; target_fields.len()];
+        let mut copies: Vec<Vec<smelt_hir::ExprId>> = vec![Vec::new(); target_fields.len()];
         for piece in pieces {
             match piece {
                 Piece::Spread {
@@ -174,6 +177,14 @@ impl ModuleBuilder<'_> {
                             ty: source_ty,
                             span,
                         });
+                        if source_field.optional && target_field.optional {
+                            // The source writes the field only when it carries
+                            // the key; the record keeps the source's presence.
+                            if let Some(entry) = copies.get_mut(slot) {
+                                entry.push(receiver);
+                            }
+                            continue;
+                        }
                         let read = body.push_expr(Expr {
                             kind: ExprKind::Field {
                                 receiver,
@@ -185,7 +196,8 @@ impl ModuleBuilder<'_> {
                         let previous = current.get(slot).copied().flatten();
                         let value = match previous {
                             Some(previous) if source_field.optional => {
-                                // Present writes, absent keeps what an earlier
+                                // A required field over an optional source:
+                                // present writes, absent keeps what an earlier
                                 // property wrote.
                                 let previous_ty = Self::expr_ty(body, previous);
                                 body.push_expr(Expr {
@@ -201,6 +213,9 @@ impl ModuleBuilder<'_> {
                         };
                         if let Some(entry) = current.get_mut(slot) {
                             *entry = Some(value);
+                        }
+                        if let Some(entry) = copies.get_mut(slot) {
+                            entry.clear();
                         }
                     }
                 }
@@ -222,20 +237,20 @@ impl ModuleBuilder<'_> {
                     if let Some(entry) = current.get_mut(slot) {
                         *entry = Some(read);
                     }
+                    if let Some(entry) = copies.get_mut(slot) {
+                        entry.clear();
+                    }
                 }
             }
         }
-        let string_ty = self.ctx.krate.types.intern(Type::String);
         let mut entries = Vec::new();
-        for (field, value) in target_fields.iter().zip(current) {
-            let value = match value {
-                Some(value) => value,
-                // Nothing wrote an optional field: it is absent.
-                None if field.optional => body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
-                    ty: field.ty,
-                    span,
-                }),
+        let mut copy_pairs = Vec::new();
+        for ((field, value), sources) in target_fields.iter().zip(current).zip(copies) {
+            match value {
+                Some(value) => entries.push((field.name, value)),
+                // Nothing always writes an optional field: absent unless a
+                // spread source carries it.
+                None if field.optional => {}
                 // Every required field has a writer (checked above).
                 None => {
                     return Err(SmeltError::unsupported(
@@ -243,19 +258,14 @@ impl ModuleBuilder<'_> {
                         "internal: a required record field lost its writer",
                     ));
                 }
-            };
-            let key_text = source_spelling(&self.ctx.krate, field.name)
-                .unwrap_or_default()
-                .to_owned();
-            let key = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(key_text)),
-                ty: string_ty,
-                span,
-            });
-            entries.push((key, value));
+            }
+            copy_pairs.extend(sources.into_iter().map(|source| (field.name, source)));
         }
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictLit(entries),
+            kind: ExprKind::RecordSpread {
+                entries,
+                copies: copy_pairs,
+            },
             ty: target,
             span,
         })))

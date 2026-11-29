@@ -875,6 +875,9 @@ impl FunctionEmitter<'_> {
                 spreads,
             } => self.callable_object_assign_expr(callable, props, spreads, dest_ty),
             Rvalue::DictCopy { dict } => self.dict_copy_expr(dict, dest_ty),
+            Rvalue::RecordSpread { entries, copies } => {
+                self.record_spread_expr(entries, copies, dest_ty)
+            }
             Rvalue::DictProjection { op, dict } => self.dict_projection_expr(*op, dict),
             Rvalue::CollectionIterator {
                 op,

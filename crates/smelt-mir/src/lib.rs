@@ -48,6 +48,8 @@ pub mod list_escape;
 mod lower;
 /// MIR optimization passes.
 pub mod opt;
+
+pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
 /// The IR's own read/define traversal.

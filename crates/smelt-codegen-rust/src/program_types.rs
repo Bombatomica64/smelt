@@ -29,7 +29,7 @@ use crate::reference_storage::{
 use crate::runtime_demand::Need;
 use crate::rust::CodeWriter;
 use crate::type_substitution::TypeSubstitution;
-use crate::{EmitError, accessor_prelude};
+use crate::{EmitError, accessor_prelude, presence_storage};
 
 /// Emit the program's own types: interfaces, classes, unions and JSON decoders.
 ///
@@ -237,6 +237,16 @@ fn emit_interface_type(
             .unwrap_or_else(|_| "SmeltUnknown".to_owned());
             let field_ty = if accessor_prelude::is_accessor_field(mir, interface.name, field.name) {
                 accessor_prelude::storage_type_text(&field_ty)
+            } else if presence_storage::is_presence_field(mir, interface.name, field.name) {
+                presence_storage::storage_type_text(
+                    &FunctionEmitter::type_text_for_with_scoped_type_params(
+                        mir,
+                        context,
+                        presence_storage::stored_value_type(mir, field.ty),
+                        &TypeSubstitution::lexical(&scoped_type_params),
+                    )
+                    .unwrap_or_else(|_| "SmeltUnknown".to_owned()),
+                )
             } else {
                 field_ty
             };
@@ -256,6 +266,7 @@ fn emit_interface_type(
             writer,
             mir,
             context,
+            Some(interface.name),
             Some(interface.name),
             &name,
             &impl_generics,
@@ -279,6 +290,7 @@ fn emit_interface_type(
             writer,
             mir,
             context,
+            Some(interface.name),
             Some(interface.name),
             &name,
             &default_generics,
@@ -351,6 +363,7 @@ fn emit_interface_type(
             &fields,
             &scoped_type_params,
             None,
+            Some(interface.name),
         )?;
     }
     emitter::deep_equality::emit_deep_eq_impl(
@@ -544,6 +557,7 @@ fn emit_class_type(
             mir,
             context,
             None,
+            None,
             &name,
             &default_generics,
             &type_params,
@@ -676,6 +690,7 @@ fn emit_class_type(
             &fields,
             &scoped_type_params,
             Some(class.name),
+            None,
         )?;
     }
     writer.blank_line();

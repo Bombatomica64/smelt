@@ -99,6 +99,7 @@ pub(crate) fn emit_default_impl_for_storage_type(
     mir: &Mir,
     context: &EmitContext,
     accessor_owner: Option<smelt_hir::Symbol>,
+    presence_owner: Option<smelt_hir::Symbol>,
     name: &str,
     impl_generics: &str,
     type_args: &str,
@@ -162,6 +163,25 @@ pub(crate) fn emit_default_impl_for_storage_type(
                 field_name,
                 RustType::raw(accessor_prelude::storage_type_text(field_type.as_str())),
                 accessor_prelude::constant_expr(&default_value),
+                true,
+            ));
+            continue;
+        }
+        // A presence field defaults to an absent key, which needs nothing of
+        // its value type.
+        if presence_owner
+            .is_some_and(|owner| crate::presence_storage::is_presence_field(mir, owner, field.name))
+        {
+            let stored = FunctionEmitter::rust_type_with_scoped_type_params(
+                mir,
+                context,
+                crate::presence_storage::stored_value_type(mir, field.ty),
+                &TypeSubstitution::lexical(scoped_type_params),
+            )?;
+            field_defaults.push((
+                field_name,
+                RustType::raw(crate::presence_storage::storage_type_text(stored.as_str())),
+                RustExpr::path(crate::presence_storage::ABSENT),
                 true,
             ));
             continue;
@@ -531,9 +551,10 @@ pub(crate) fn interface_is_json_serializable(
     interface: &smelt_mir::MirInterface,
 ) -> bool {
     let mut seen = vec![interface.name];
-    effective_interface_fields(mir, interface)
-        .iter()
-        .all(|field| type_is_json_serializable(mir, is_reference, field.ty, &mut seen))
+    !crate::presence_storage::record_has_presence_fields(mir, interface.name)
+        && effective_interface_fields(mir, interface)
+            .iter()
+            .all(|field| type_is_json_serializable(mir, is_reference, field.ty, &mut seen))
 }
 
 /// Return whether generated serde can represent a type as natural JSON.
@@ -558,7 +579,12 @@ fn type_is_json_serializable(
                 && type_is_json_serializable(mir, is_reference, *value, seen)
         }
         Some(Type::Class { name, .. }) => {
-            if is_reference(*name) {
+            // A record holding a field stored with its presence derives no
+            // serde: the key a derived impl would write is the one presence
+            // decides.
+            if is_reference(*name)
+                || crate::presence_storage::record_has_presence_fields(mir, *name)
+            {
                 return false;
             }
             if seen.contains(name) {

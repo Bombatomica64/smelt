@@ -159,6 +159,9 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
         && crate::classes::find_class(mir, name).is_none()
         && !crate::classify::is_callable_shape(mir, interface)
         && !crate::classify::has_accessor_fields(mir, interface)
+        // A field stored with its presence is no plain property a view's
+        // accessor lends.
+        && !crate::presence_storage::record_has_presence_fields(mir, name)
         && !crate::classify::class_has_index_store(mir, name))
     .then_some(interface)
 }

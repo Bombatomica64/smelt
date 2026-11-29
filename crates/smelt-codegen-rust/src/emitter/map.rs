@@ -48,6 +48,20 @@ impl FunctionEmitter<'_> {
             // docs/design: `Option<T>` stands for `T | undefined`).
             if let Some(symbol) = self.optional_data_field_symbol(dict_ty, &field) {
                 let receiver = self.operand_borrow_expr(dict)?;
+                // A field stored with its presence answers from the key, so
+                // `{ era: undefined }` has it and `{}` does not.
+                if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
+                    let cell = if self.is_reference_class_type(dict_ty) {
+                        ".0.borrow()"
+                    } else {
+                        ""
+                    };
+                    let storage = receiver.postfix(format!(
+                        "{cell}.{}",
+                        self.context.names().field_text(self.mir, symbol)
+                    ));
+                    return Ok(crate::presence_storage::is_present_expr(&storage));
+                }
                 let read = self.field_access_expr(&receiver, dict_ty, symbol)?;
                 return Ok(read.postfix(".is_some()"));
             }
@@ -615,6 +629,18 @@ impl FunctionEmitter<'_> {
             // The handle may be a structural view or a widened class's view:
             // the write goes through the same place a field assignment uses.
             let record_text = self.operand_expr(record)?.delimited().to_owned();
+            // `delete` leaves a field stored with its presence absent.
+            if crate::presence_storage::is_presence_field(self.mir, *name, field.name)
+                && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
+                    record
+            {
+                let storage =
+                    self.reference_field_write_text(&record_text, *local, record_ty, field.name);
+                return Ok(Some(RustExpr::atom(format!(
+                    "{{ {storage} = {}; true }}",
+                    crate::presence_storage::ABSENT
+                ))));
+            }
             let place = match record {
                 Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => self
                     .reference_field_write_place_at(&record_text, *local, record_ty, field.name)?,

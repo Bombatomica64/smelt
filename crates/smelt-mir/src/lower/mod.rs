@@ -386,6 +386,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     }
     mir.functions = slots.finish()?;
     run_finalization_passes(&mut mir, &facts).map_err(|error| vec![error])?;
+    mir.presence_fields = crate::presence::observed_fields(&mir);
     Ok(mir)
 }
 
@@ -632,6 +633,7 @@ fn lower_class_table_entry(
                 name: field.name,
                 ty: field.ty,
                 visibility: field.visibility,
+                optional: false,
             })
             .collect(),
         static_fields: class
@@ -744,6 +746,7 @@ fn lower_interface_table_entry(
                 name: field.name,
                 ty: field.ty,
                 visibility: field.visibility,
+                optional: field.optional,
             })
             .collect(),
         methods: interface.methods.clone(),

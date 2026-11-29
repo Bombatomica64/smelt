@@ -1621,8 +1621,8 @@ impl FunctionEmitter<'_> {
                 .zip(&presence)
                 .enumerate()
                 .map(|(index, (member, arm))| match arm {
-                    ArmFieldPresence::Optional(read) => {
-                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}.is_some()")
+                    ArmFieldPresence::Optional(test) => {
+                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {test}")
                     }
                     ArmFieldPresence::ByTag => format!(
                         "{union_enum_name}::M{index}(_) => {}",
@@ -1740,6 +1740,14 @@ impl FunctionEmitter<'_> {
                 // A reference class keeps its fields in its shared cell.
                 let read = if self.is_reference_class_type(*member) {
                     self.reference_field_read_place("smelt_union_arm", *member, field)?
+                } else if crate::presence_storage::is_presence_field_of_type(
+                    self.mir, *member, field,
+                ) {
+                    crate::presence_storage::read_place(&RustExpr::path(format!(
+                        "smelt_union_arm.{field_name}"
+                    )))
+                    .delimited()
+                    .to_owned()
                 } else {
                     format!("smelt_union_arm.{field_name}")
                 };
@@ -2432,6 +2440,18 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(declared.ty), Some(Type::Optional(..))) {
             return Some(ArmFieldPresence::ByTag);
         }
+        // A field stored with its presence answers from its key.
+        if crate::presence_storage::is_presence_field(self.mir, *name, declared.name) {
+            let cell = if self.is_reference_class_type(member) {
+                ".0.borrow()"
+            } else {
+                ""
+            };
+            return Some(ArmFieldPresence::Optional(format!(
+                "smelt_union_arm{cell}.{}.is_present()",
+                self.context.names().field_text(self.mir, declared.name)
+            )));
+        }
         let read = if self.is_reference_class_type(member) {
             self.reference_field_read_place("smelt_union_arm", member, declared.name)
                 .ok()?
@@ -2441,7 +2461,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, declared.name)
             )
         };
-        Some(ArmFieldPresence::Optional(read))
+        Some(ArmFieldPresence::Optional(format!("{read}.is_some()")))
     }
 
     /// Return whether a named MIR interface declares a field (own or inherited).
@@ -2765,7 +2785,9 @@ pub(super) enum UnionArmRead {
 enum ArmFieldPresence {
     /// The arm's tag decides: the arm always has the property, or never does.
     ByTag,
-    /// The arm stores the property as an `Option`; the read decides.
+    /// The arm stores the property as an optional field; this boolean test
+    /// of `smelt_union_arm` decides (`is_some()` on an `Option`,
+    /// `is_present()` on a field stored with its presence).
     Optional(String),
 }
 

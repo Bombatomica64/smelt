@@ -92,6 +92,7 @@ impl ModuleBuilder<'_> {
     /// 2`): the discriminant of a discriminated union arm.
     pub(in crate::lowering) fn type_literal_has_literal_property(
         literal: &oxc::ast::ast::TSTypeLiteral<'_>,
+        required_only: bool,
     ) -> bool {
         fn is_literal(ty: &TSType<'_>) -> bool {
             match ty {
@@ -108,7 +109,7 @@ impl ModuleBuilder<'_> {
         }
         literal.members.iter().any(|member| {
             matches!(member, TSSignature::TSPropertySignature(property)
-                if !property.optional && property
+                if (!required_only || !property.optional) && property
                     .type_annotation
                     .as_ref()
                     .is_some_and(|annotation| is_literal(&annotation.type_annotation)))

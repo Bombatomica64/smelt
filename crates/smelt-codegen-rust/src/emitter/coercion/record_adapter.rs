@@ -141,6 +141,18 @@ impl FunctionEmitter<'_> {
         let mut field_text = Vec::new();
         for (source_field_match, target_field) in adapted_fields {
             let field_name = self.context.names().field_text(self.mir, target_field.name);
+            // A field stored with its presence keeps the source's key, or
+            // takes it from a plain `Option` (`crate::presence_storage`).
+            if crate::presence_storage::is_presence_field(self.mir, *name, target_field.name) {
+                let value = match &source_field_match {
+                    Some(source_field) => {
+                        self.presence_field_from_source(source, source_field, &target_field, scope)?
+                    }
+                    None => RustExpr::path(crate::presence_storage::ABSENT),
+                };
+                field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+                continue;
+            }
             let mut value_at_slot_abi = false;
             let value = if let Some(value) =
                 self.virtual_method_storage_field_expr(source, target, target_field.name)?
@@ -168,6 +180,16 @@ impl FunctionEmitter<'_> {
                         source,
                         source_field.name,
                     )?)
+                    .cloned_value()
+                } else if crate::presence_storage::is_presence_field_of_type(
+                    self.mir,
+                    source,
+                    source_field.name,
+                ) {
+                    crate::presence_storage::read_place(
+                        &RustExpr::path("smelt_struct_value")
+                            .postfix(format!(".{source_field_name}")),
+                    )
                     .cloned_value()
                 } else {
                     RustExpr::path("smelt_struct_value")
@@ -266,6 +288,43 @@ impl FunctionEmitter<'_> {
             field_text.join(", "),
             value_text = value_text.tight()
         ))))
+    }
+
+    /// The presence storage of target field `target_field` adapted from
+    /// `source_field` of the record `smelt_struct_value` (of type `source`):
+    /// the source's own key when it stores its presence too, else its
+    /// `Option` value, whose `None` is absent.
+    fn presence_field_from_source(
+        &self,
+        source: TypeId,
+        source_field: &MirField,
+        target_field: &MirField,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let source_field_name = self.context.names().field_text(self.mir, source_field.name);
+        let cell = if self.is_reference_class_type(source) {
+            ".0.borrow()"
+        } else {
+            ""
+        };
+        let storage =
+            RustExpr::path("smelt_struct_value").postfix(format!("{cell}.{source_field_name}"));
+        if crate::presence_storage::is_presence_field_of_type(self.mir, source, source_field.name) {
+            let value = crate::presence_storage::read_place(&storage).cloned_value();
+            let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;
+            if adapted == value {
+                return Ok(storage.cloned_value());
+            }
+            return Ok(RustExpr::atom(format!(
+                "if {} {{ {} }} else {{ {} }}",
+                crate::presence_storage::is_present_expr(&storage).delimited(),
+                crate::presence_storage::present_expr(&adapted).delimited(),
+                crate::presence_storage::ABSENT
+            )));
+        }
+        let value = storage.cloned_value();
+        let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;
+        Ok(crate::presence_storage::from_option_expr(&adapted))
     }
 
     /// The call to a hoisted adapter from `source` to `target`, registering
@@ -498,6 +557,20 @@ impl FunctionEmitter<'_> {
             // object asserted to a callable type is observably fine until it is
             // called, and then it throws. Remeda hands `pipe` plain
             // `{ lazy, lazyArgs }` definitions through exactly that assertion.
+            // A field stored with its presence is present exactly when the
+            // source carries the key as an own property, even holding
+            // `undefined` (which the member read above answers as missing).
+            let presence_probe = crate::presence_storage::is_presence_field(
+                self.mir, *name, field.name,
+            )
+            .then(|| {
+                let probe_key = if hidden {
+                    format!("{}{field_key}", crate::class_proto::METHOD_KEY_PREFIX)
+                } else {
+                    field_key.to_owned()
+                };
+                format!("smelt_record_map.get_text({probe_key:?}).is_some()")
+            });
             let lookup_text = if source_is_erased && field_key == SMELT_CALL {
                 format!("{own_read}.or_else(|| Some(smelt_not_callable_slot()))")
             } else {
@@ -614,6 +687,14 @@ impl FunctionEmitter<'_> {
             } else {
                 self.default_value_with_scoped_type_params(field.ty, &TypeSubstitution::erased())?
             };
+            if let Some(probe) = presence_probe {
+                field_text.push(format!(
+                    "{field_name}: if {probe} {{ {} }} else {{ {} }}",
+                    crate::presence_storage::present_expr(&value).delimited(),
+                    crate::presence_storage::ABSENT
+                ));
+                continue;
+            }
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
@@ -914,6 +995,13 @@ impl FunctionEmitter<'_> {
                     source,
                     field.name,
                 )?)
+                .cloned_value()
+            } else if crate::presence_storage::is_presence_field_of_type(
+                self.mir, source, field.name,
+            ) {
+                crate::presence_storage::read_place(&RustExpr::path(format!(
+                    "smelt_struct_value.{field_name}"
+                )))
                 .cloned_value()
             } else {
                 RustExpr::path(format!("smelt_struct_value.{field_name}")).cloned_value()

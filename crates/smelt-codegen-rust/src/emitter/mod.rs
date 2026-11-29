@@ -119,6 +119,7 @@ mod closure_call;
 mod closures;
 mod coercion;
 mod proto_argument;
+mod record_spread;
 mod render_state;
 mod structured_clone;
 pub(crate) mod typedness;

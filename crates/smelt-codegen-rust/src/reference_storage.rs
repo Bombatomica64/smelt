@@ -303,6 +303,7 @@ pub(crate) fn emit_reference_record_storage(
                     &phantom_args,
                     identity.is_some(),
                     function_token,
+                    *declared_name,
                 );
                 // A widened record's view slot (`crate::class_widening`).
                 if context.is_widened_class(*declared_name) {
@@ -345,6 +346,7 @@ pub(crate) fn emit_reference_record_storage(
             mir,
             context,
             None,
+            Some(*declared_name),
             &inner_name,
             &default_generics,
             type_args,
@@ -373,6 +375,7 @@ pub(crate) fn emit_reference_record_storage(
                     &phantom_args,
                     false,
                     function_token,
+                    *declared_name,
                 );
             },
         );
@@ -814,6 +817,7 @@ fn emit_reference_inner_fields(
     phantom_args: &str,
     identity: bool,
     function_token: bool,
+    declared_name: smelt_hir::Symbol,
 ) {
     // A nested record holds its base's record first
     // (`crate::class_polymorphism`).
@@ -825,13 +829,25 @@ fn emit_reference_inner_fields(
     }
     for field in fields {
         let field_name = context.names().field(mir, field.name).into_string();
-        let field_ty = FunctionEmitter::type_text_for_with_scoped_type_params(
+        // A field stored with its presence (`crate::presence_storage`).
+        let presence = crate::presence_storage::is_presence_field(mir, declared_name, field.name);
+        let value_ty = if presence {
+            crate::presence_storage::stored_value_type(mir, field.ty)
+        } else {
+            field.ty
+        };
+        let value_ty_text = FunctionEmitter::type_text_for_with_scoped_type_params(
             mir,
             context,
-            field.ty,
+            value_ty,
             &TypeSubstitution::lexical(scoped_type_params),
         )
         .unwrap_or_else(|_| "SmeltUnknown".to_owned());
+        let field_ty = if presence {
+            crate::presence_storage::storage_type_text(&value_ty_text)
+        } else {
+            value_ty_text
+        };
         block_writer.line(format!("{field_name}: {field_ty},"));
     }
     if !phantom_args.is_empty() {
@@ -966,12 +982,16 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         field.name,
                         false,
                     );
-                    let value = record_field_unknown_expr(
-                        mir,
-                        &RustExpr::path(place).cloned_value(),
-                        stored_ty,
-                    )
-                    .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"));
+                    let presence = declared_record(mir, name).is_some_and(|record| {
+                        crate::presence_storage::is_presence_field(mir, record, field.name)
+                    });
+                    let read = if presence {
+                        crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
+                    } else {
+                        RustExpr::path(place).cloned_value()
+                    };
+                    let value = record_field_unknown_expr(mir, &read, stored_ty)
+                        .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"));
                     // A closure capturing this instance weakly must hold it
                     // strongly once it is reachable from an erased view.
                     let value = if weak_fields.contains(&field.name) {
@@ -1001,6 +1021,20 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // has no key at all, which `Object.keys`, `in` and spread observe.
                 let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
                 for field in fields {
+                    // A field stored with its presence drops its key exactly
+                    // when the record lacks it.
+                    if field.visibility.is_own_property()
+                        && declared.is_some_and(|interface| {
+                            crate::presence_storage::is_presence_field(mir, interface.name, field.name)
+                        })
+                    {
+                        let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
+                        let field_name = context.names().field(mir, field.name).into_string();
+                        fn_writer.line(format!(
+                            "if !__smelt_inner.{field_name}.is_present() {{ __smelt_entries.retain(|(smelt_key, _)| smelt_key != {key:?}); }}"
+                        ));
+                        continue;
+                    }
                     let may_be_absent = declared.is_some_and(|interface| {
                         interface.decode_facts.iter().any(|facts| facts.name == field.name && facts.may_be_absent)
                     });
@@ -1126,4 +1160,12 @@ fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool
             .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
         Some(_) => true,
     }
+}
+
+/// The record (object shape) whose rendered type name is `name`, if any.
+fn declared_record(mir: &Mir, name: &str) -> Option<smelt_hir::Symbol> {
+    mir.interfaces
+        .iter()
+        .find(|interface| mir.symbols.get(interface.name) == Some(name))
+        .map(|interface| interface.name)
 }

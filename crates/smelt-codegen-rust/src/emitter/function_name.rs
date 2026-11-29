@@ -341,7 +341,12 @@ impl FunctionEmitter<'_> {
                 _ => None,
             };
             let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *class, field.name);
+            let presence = crate::presence_storage::is_presence_field(self.mir, *class, field.name);
             let value = match read {
+                // A member the function owns is a present key; one it does
+                // not own is absent.
+                Some(own) if presence => crate::presence_storage::present_expr(&own),
+                None if presence => RustExpr::path(crate::presence_storage::ABSENT),
                 Some(own) if accessor => crate::accessor_prelude::constant_expr(&own),
                 Some(own) => {
                     self.record_field_value_at_slot_abi(own.into_string(), target, &field)?
