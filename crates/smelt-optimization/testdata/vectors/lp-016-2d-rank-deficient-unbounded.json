@@ -1,0 +1,42 @@
+{
+ "kind": "lp",
+ "name": "2d-rank-deficient-unbounded",
+ "tags": [
+  "unbounded",
+  "rank-deficient",
+  "lineality"
+ ],
+ "notes": "c not in the row space of A",
+ "n": 2,
+ "m": 2,
+ "A": [
+  [
+   "1",
+   "1"
+  ],
+  [
+   "-1",
+   "-1"
+  ]
+ ],
+ "b": [
+  "3",
+  "0"
+ ],
+ "c": [
+  "1",
+  "0"
+ ],
+ "expect": {
+  "status": "unbounded",
+  "rank_A": 1,
+  "x": [
+   "0",
+   "0"
+  ],
+  "d": [
+   "1",
+   "-1"
+  ]
+ }
+}

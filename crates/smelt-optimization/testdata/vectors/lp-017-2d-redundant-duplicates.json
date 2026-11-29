@@ -1,0 +1,83 @@
+{
+ "kind": "lp",
+ "name": "2d-redundant-duplicates",
+ "tags": [
+  "optimal",
+  "redundant",
+  "dual-nonunique"
+ ],
+ "notes": "",
+ "n": 2,
+ "m": 7,
+ "A": [
+  [
+   "1",
+   "2"
+  ],
+  [
+   "1",
+   "2"
+  ],
+  [
+   "2",
+   "4"
+  ],
+  [
+   "3",
+   "1"
+  ],
+  [
+   "6",
+   "2"
+  ],
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "4",
+  "4",
+  "8",
+  "6",
+  "12",
+  "0",
+  "0"
+ ],
+ "c": [
+  "1",
+  "1"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 2,
+  "value": "14/5",
+  "x": [
+   "8/5",
+   "6/5"
+  ],
+  "y": [
+   "6/25",
+   "2/25",
+   "1/25",
+   "4/25",
+   "1/50",
+   "0",
+   "0"
+  ],
+  "strictly_complementary": true,
+  "unique_x": true,
+  "unique_y": false,
+  "tight_at_every_optimum": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ }
+}

@@ -1,0 +1,55 @@
+{
+ "kind": "lp",
+ "name": "2d-bits-016-feasible-sliver",
+ "tags": [
+  "optimal",
+  "bit-growth",
+  "tiny-gap"
+ ],
+ "notes": "feasible sliver of width 2^-16",
+ "n": 2,
+ "m": 3,
+ "A": [
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ],
+  [
+   "1",
+   "1"
+  ]
+ ],
+ "b": [
+  "-1/2",
+  "-32767/65536",
+  "1"
+ ],
+ "c": [
+  "1",
+  "1"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 2,
+  "value": "1",
+  "x": [
+   "65537/131072",
+   "65535/131072"
+  ],
+  "y": [
+   "0",
+   "0",
+   "1"
+  ],
+  "strictly_complementary": true,
+  "unique_x": false,
+  "unique_y": true,
+  "tight_at_every_optimum": [
+   2
+  ]
+ }
+}

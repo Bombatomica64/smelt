@@ -1,0 +1,38 @@
+{
+ "kind": "lp",
+ "name": "1d-zero-row-c0",
+ "tags": [
+  "optimal",
+  "rank-0",
+  "feasibility"
+ ],
+ "notes": "",
+ "n": 1,
+ "m": 1,
+ "A": [
+  [
+   "0"
+  ]
+ ],
+ "b": [
+  "1"
+ ],
+ "c": [
+  "0"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 0,
+  "value": "0",
+  "x": [
+   "0"
+  ],
+  "y": [
+   "0"
+  ],
+  "strictly_complementary": true,
+  "unique_x": false,
+  "unique_y": true,
+  "tight_at_every_optimum": []
+ }
+}

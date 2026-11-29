@@ -1,0 +1,44 @@
+{
+ "kind": "tropical",
+ "name": "2x2-feasible",
+ "tags": [
+  "feasible"
+ ],
+ "notes": "",
+ "m": 2,
+ "n": 2,
+ "A": [
+  [
+   "0",
+   "1"
+  ],
+  [
+   "2",
+   "0"
+  ]
+ ],
+ "B": [
+  [
+   "1",
+   "1"
+  ],
+  [
+   "3",
+   "0"
+  ]
+ ],
+ "expect": {
+  "status": "feasible",
+  "x": [
+   "0",
+   "0"
+  ],
+  "certificates": {},
+  "agg_game_values": [
+   "1/2",
+   "1/2",
+   "1/2",
+   "1/2"
+  ]
+ }
+}

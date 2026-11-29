@@ -1,0 +1,99 @@
+{
+ "kind": "game",
+ "name": "meanpayoff-mdp-one-player",
+ "objective": "meanpayoff",
+ "vertices": [
+  {
+   "id": 0,
+   "owner": "max"
+  },
+  {
+   "id": 1,
+   "owner": "max"
+  },
+  {
+   "id": 2,
+   "owner": "max"
+  },
+  {
+   "id": 3,
+   "owner": "max"
+  }
+ ],
+ "edges": [
+  {
+   "from": 0,
+   "to": 1,
+   "weight": "1"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "weight": "1"
+  },
+  {
+   "from": 1,
+   "to": 3,
+   "weight": "2"
+  },
+  {
+   "from": 2,
+   "to": 2,
+   "weight": "3/2"
+  },
+  {
+   "from": 3,
+   "to": 1,
+   "weight": "0"
+  },
+  {
+   "from": 3,
+   "to": 3,
+   "weight": "5/4"
+  }
+ ],
+ "tags": [
+  "meanpayoff",
+  "one-player"
+ ],
+ "notes": "",
+ "expect": {
+  "values": {
+   "0": "3/2",
+   "1": "3/2",
+   "2": "3/2",
+   "3": "3/2"
+  },
+  "strategy_max": {
+   "0": 2,
+   "1": 0,
+   "2": 2,
+   "3": 1
+  },
+  "strategy_min": {},
+  "certificate": {
+   "kind": "gain_bias",
+   "h_lower": [
+    "2",
+    "3/2",
+    "7/2",
+    "0"
+   ],
+   "h_upper": [
+    "0",
+    "1/2",
+    "0",
+    "0"
+   ]
+  },
+  "optimal_positional_strategies": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

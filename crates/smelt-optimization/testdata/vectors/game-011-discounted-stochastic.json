@@ -1,0 +1,112 @@
+{
+ "kind": "game",
+ "name": "discounted-stochastic",
+ "objective": "discounted",
+ "vertices": [
+  {
+   "id": 0,
+   "owner": "max"
+  },
+  {
+   "id": 1,
+   "owner": "random"
+  },
+  {
+   "id": 2,
+   "owner": "min"
+  },
+  {
+   "id": 3,
+   "owner": "random"
+  },
+  {
+   "id": 4,
+   "owner": "max"
+  }
+ ],
+ "edges": [
+  {
+   "from": 0,
+   "to": 1,
+   "weight": "1"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "weight": "2",
+   "prob": "1/3"
+  },
+  {
+   "from": 1,
+   "to": 3,
+   "weight": "-1",
+   "prob": "2/3"
+  },
+  {
+   "from": 2,
+   "to": 3,
+   "weight": "3"
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "weight": "-2"
+  },
+  {
+   "from": 3,
+   "to": 4,
+   "weight": "1",
+   "prob": "1/2"
+  },
+  {
+   "from": 3,
+   "to": 2,
+   "weight": "0",
+   "prob": "1/2"
+  },
+  {
+   "from": 4,
+   "to": 4,
+   "weight": "1/2"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "weight": "0"
+  }
+ ],
+ "lambda": "9/10",
+ "tags": [
+  "discounted",
+  "stochastic"
+ ],
+ "notes": "",
+ "expect": {
+  "values": {
+   "0": "1237/292",
+   "1": "525/146",
+   "2": "5/2",
+   "3": "31/8",
+   "4": "5"
+  },
+  "strategy_max": {
+   "0": 1,
+   "4": 4
+  },
+  "strategy_min": {
+   "2": 4
+  },
+  "certificate": {
+   "kind": "bellman"
+  },
+  "optimal_positional_strategies": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

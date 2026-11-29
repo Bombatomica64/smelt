@@ -1,0 +1,67 @@
+{
+ "kind": "game",
+ "name": "discounted-blackwell-switch-lambda-99over100",
+ "objective": "discounted",
+ "vertices": [
+  {
+   "id": 0,
+   "owner": "max"
+  },
+  {
+   "id": 1,
+   "owner": "max"
+  },
+  {
+   "id": 2,
+   "owner": "max"
+  }
+ ],
+ "edges": [
+  {
+   "from": 0,
+   "to": 1,
+   "weight": "10"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 1,
+   "weight": "0"
+  },
+  {
+   "from": 2,
+   "to": 2,
+   "weight": "1"
+  }
+ ],
+ "lambda": "99/100",
+ "tags": [
+  "discounted",
+  "blackwell"
+ ],
+ "notes": "lambda=99/100: prefer the reward-1 loop forever",
+ "expect": {
+  "values": {
+   "0": "99",
+   "1": "0",
+   "2": "100"
+  },
+  "strategy_max": {
+   "0": 2,
+   "1": 1,
+   "2": 2
+  },
+  "strategy_min": {},
+  "certificate": {
+   "kind": "bellman"
+  },
+  "optimal_positional_strategies": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

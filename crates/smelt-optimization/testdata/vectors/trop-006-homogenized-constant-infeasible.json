@@ -1,0 +1,54 @@
+{
+ "kind": "tropical",
+ "name": "homogenized-constant-infeasible",
+ "tags": [
+  "infeasible",
+  "homogenized"
+ ],
+ "notes": "x0 <= x1 - 1 and x1 <= x0: no finite solution; constant coordinate 0 forced to -inf",
+ "m": 2,
+ "n": 2,
+ "A": [
+  [
+   "0",
+   "-inf"
+  ],
+  [
+   "-inf",
+   "0"
+  ]
+ ],
+ "B": [
+  [
+   "-inf",
+   "-1"
+  ],
+  [
+   "0",
+   "-inf"
+  ]
+ ],
+ "expect": {
+  "status": "infeasible",
+  "x": [
+   "-inf",
+   "-inf"
+  ],
+  "certificates": {
+   "0": {
+    "0": 0,
+    "1": 1
+   },
+   "1": {
+    "0": 0,
+    "1": 1
+   }
+  },
+  "agg_game_values": [
+   "-1/4",
+   "-1/4",
+   "-1/4",
+   "-1/4"
+  ]
+ }
+}

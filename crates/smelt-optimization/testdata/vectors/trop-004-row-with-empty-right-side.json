@@ -1,0 +1,56 @@
+{
+ "kind": "tropical",
+ "name": "row-with-empty-right-side",
+ "tags": [
+  "infeasible",
+  "empty-max"
+ ],
+ "notes": "row 0 has right side -inf, forcing x1 = -inf; x0 then needs x1 or x2",
+ "m": 2,
+ "n": 3,
+ "A": [
+  [
+   "-inf",
+   "0",
+   "-inf"
+  ],
+  [
+   "0",
+   "-inf",
+   "-inf"
+  ]
+ ],
+ "B": [
+  [
+   "-inf",
+   "-inf",
+   "-inf"
+  ],
+  [
+   "-inf",
+   "1",
+   "0"
+  ]
+ ],
+ "expect": {
+  "status": "infeasible",
+  "x": [
+   "0",
+   "-inf",
+   "0"
+  ],
+  "certificates": {
+   "1": {
+    "0": 1,
+    "1": 0
+   }
+  },
+  "agg_game_values": [
+   "0",
+   "-1",
+   "0",
+   "-1",
+   "0"
+  ]
+ }
+}
