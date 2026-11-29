@@ -370,6 +370,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "unknown_assign" => Need::UnknownAssign,
         "reg_exp_compile" => Need::RegExpCompile,
         "vitest_mock" => Need::VitestMock,
+        "test_runner" => Need::TestRunner,
         "fast_check" => Need::FastCheck,
         "structured_clone" => Need::StructuredClone,
         "structured_clone_typed" => Need::StructuredCloneTyped,

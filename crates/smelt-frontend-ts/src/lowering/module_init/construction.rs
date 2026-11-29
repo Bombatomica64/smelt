@@ -88,6 +88,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             unchecked_params: HashSet::new(),
             function_names: HashMap::new(),
             test_counts_assertions: false,
+            test_plan: crate::lowering::testing::TestPlanBuilder::default(),
             defining_local_functions: Vec::new(),
             unknown_index_access,
             object_namespaces: crate::context::Published::default(),

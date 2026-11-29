@@ -69,6 +69,61 @@ pub struct Crate {
     /// a crate-unique `f__module_<id>` item reports `"f"`).
     #[serde(default)]
     pub function_js_names: Vec<(ItemId, Symbol)>,
+    /// How each test module's tests run; see [`TestPlan`].
+    #[serde(default)]
+    pub test_plans: Vec<TestPlan>,
+}
+
+/// How one test module's tests run, in vitest's file model.
+///
+/// Vitest evaluates a test file ONCE: its top-level statements run, every
+/// `describe` body runs and registers its tests and hooks, and then the tests
+/// run one after another in source order, in that single module instance. So
+/// a module binding one test writes is what the next test reads, a
+/// `beforeAll` runs once before the first test of its `describe` and an
+/// `afterAll` once after the last. The plan records what the backend needs to
+/// reproduce that: the module body to evaluate first, the `describe` scopes
+/// with their once-per-scope hooks, and each test's scope. Tests and hooks are
+/// named by the [`BodyId`] of the function the frontend lowered them to.
+///
+/// A test function no plan lists (a Python `def test_...`) runs in the file
+/// scope of its module's implicit plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestPlan {
+    /// The module body evaluated once before the module's first test, when the
+    /// module has one.
+    pub module_body: Option<BodyId>,
+    /// The `describe` scopes; scope 0 is the file itself, and every other
+    /// scope's parent precedes it.
+    pub scopes: Vec<TestScope>,
+    /// The tests, in source order.
+    pub tests: Vec<PlannedTest>,
+}
+
+/// One `describe` scope of a [`TestPlan`] (or the file, scope 0).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestScope {
+    /// The enclosing scope (the file scope is its own parent).
+    pub parent: u32,
+    /// `beforeAll` hooks, run in order before the scope's first test runs.
+    pub before_all: Vec<BodyId>,
+    /// `afterAll` hooks, in registration order; they run after the scope's
+    /// last test, last registered first (vitest's `stack` hook order).
+    pub after_all: Vec<BodyId>,
+    /// `afterEach` hooks, in registration order; they run after each test of
+    /// the scope and its inner scopes, innermost scope first and last
+    /// registered first, whether the test passed or failed.
+    #[serde(default)]
+    pub after_each: Vec<BodyId>,
+}
+
+/// One test of a [`TestPlan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedTest {
+    /// The test function's body.
+    pub body: BodyId,
+    /// The innermost `describe` scope the test belongs to.
+    pub scope: u32,
 }
 
 impl Crate {

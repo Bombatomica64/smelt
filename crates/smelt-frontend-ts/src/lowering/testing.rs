@@ -9,10 +9,13 @@ mod fake_timers;
 /// The `expect` matchers and the shared assertion site.
 pub(in crate::lowering) mod matchers;
 mod mocks;
+mod plan;
 mod recognition;
+mod suite_hooks;
 mod suites;
 mod to_throw;
 mod type_tests;
 
 pub(in crate::lowering) use matchers::LoweredActual;
 pub(in crate::lowering) use mocks::is_test_mock_namespace;
+pub(in crate::lowering) use plan::TestPlanBuilder;

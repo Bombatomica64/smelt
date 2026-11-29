@@ -418,6 +418,10 @@ const MODULES: &[RuntimeModule] = &[
         name: "vitest_mock",
         source: include_str!("runtime/vitest_mock.rs"),
     },
+    RuntimeModule {
+        name: "test_runner",
+        source: include_str!("runtime/test_runner.rs"),
+    },
 ];
 
 /// Returns every runtime module whose source is indexed for emission.

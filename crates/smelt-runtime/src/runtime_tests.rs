@@ -1973,3 +1973,107 @@ mod py_collections_family {
         assert_eq!(ordered.py_repr(), "OrderedDict()");
     }
 }
+
+/// The generated test runner (`test_runner.rs`): vitest's file model.
+mod test_runner_family {
+    use super::*;
+
+    thread_local! {
+        /// What the planned steps did, in order.
+        static LOG: ::std::cell::RefCell<Vec<&'static str>> = const { ::std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Records `entry` in the step log, answering as a passing step does.
+    #[expect(clippy::unnecessary_wraps, reason = "a planned step answers a step result")]
+    fn log(entry: &'static str) -> SmeltTestResult {
+        LOG.with(|log| log.borrow_mut().push(entry));
+        Ok(())
+    }
+
+    /// The outcomes as short words.
+    fn words(outcomes: &[SmeltTestOutcome]) -> Vec<String> {
+        outcomes.iter().map(|outcome| match outcome { SmeltTestOutcome::NotRun => "not run".to_owned(), SmeltTestOutcome::Passed => "passed".to_owned(), SmeltTestOutcome::Failed(message) => format!("failed: {message}") }).collect()
+    }
+
+    static NESTED: SmeltTestPlan = SmeltTestPlan {
+        module_path: "fixture::__smelt_module_a_test",
+        setup: &[SmeltTestStep::Blocking(|| log("module"))],
+        scopes: &[
+            SmeltTestScope { parent: 0, before_all: &[SmeltTestStep::Blocking(|| log("file beforeAll"))], after_all: &[SmeltTestStep::Blocking(|| log("file afterAll 1")), SmeltTestStep::Blocking(|| log("file afterAll 2"))], after_each: &[SmeltTestStep::Blocking(|| log("file afterEach"))] },
+            SmeltTestScope { parent: 0, before_all: &[SmeltTestStep::Blocking(|| log("suite beforeAll"))], after_all: &[SmeltTestStep::Blocking(|| log("suite afterAll"))], after_each: &[SmeltTestStep::Blocking(|| log("suite afterEach 1")), SmeltTestStep::Blocking(|| log("suite afterEach 2"))] },
+        ],
+        tests: &[
+            SmeltTestCase { name: "test_first", scope: 0, step: SmeltTestStep::Blocking(|| log("first")) },
+            SmeltTestCase { name: "test_suite_a", scope: 1, step: SmeltTestStep::Blocking(|| log("suite a")) },
+            SmeltTestCase { name: "test_suite_b", scope: 1, step: SmeltTestStep::Blocking(|| { log("suite b")?; Err("b failed".into()) }) },
+            SmeltTestCase { name: "test_last", scope: 0, step: SmeltTestStep::Async(|| -> SmeltTestFuture { Box::pin(async { log("last") }) }) },
+        ],
+        outcomes: ::std::sync::OnceLock::new(),
+    };
+
+    #[test]
+    fn a_file_runs_once_in_source_order_with_each_scope_hook_once() {
+        // vitest: the module body first, then the tests in source order; a
+        // scope's `beforeAll` before its first test and its `afterAll` after
+        // its last, the file's last registered first; `afterEach` after every
+        // test, failed ones too, innermost scope first and last registered
+        // first; one test's failure is its own.
+        LOG.with(|log| log.borrow_mut().clear());
+        let outcomes = smelt_test_run_plan(&NESTED, &[true; 4]);
+        assert_eq!(LOG.with(|log| log.borrow().clone()), ["module", "file beforeAll", "first", "file afterEach", "suite beforeAll", "suite a", "suite afterEach 2", "suite afterEach 1", "file afterEach", "suite b", "suite afterEach 2", "suite afterEach 1", "file afterEach", "suite afterAll", "last", "file afterEach", "file afterAll 2", "file afterAll 1"]);
+        assert_eq!(words(&outcomes), ["passed", "passed", "failed: Error: \"b failed\"", "passed"]);
+    }
+
+    #[test]
+    fn a_scope_with_no_selected_test_runs_no_hook() {
+        // `vitest -t first`: the suite's hooks never run.
+        LOG.with(|log| log.borrow_mut().clear());
+        let outcomes = smelt_test_run_plan(&NESTED, &[true, false, false, false]);
+        assert_eq!(LOG.with(|log| log.borrow().clone()), ["module", "file beforeAll", "first", "file afterEach", "file afterAll 2", "file afterAll 1"]);
+        assert_eq!(words(&outcomes), ["passed", "not run", "not run", "not run"]);
+    }
+
+    static FAILING_HOOKS: SmeltTestPlan = SmeltTestPlan {
+        module_path: "fixture",
+        setup: &[],
+        scopes: &[
+            SmeltTestScope { parent: 0, before_all: &[], after_all: &[SmeltTestStep::Blocking(|| Err("cleanup".into()))], after_each: &[] },
+            SmeltTestScope { parent: 0, before_all: &[SmeltTestStep::Blocking(|| panic!("no database"))], after_all: &[SmeltTestStep::Blocking(|| log("suite afterAll"))], after_each: &[SmeltTestStep::Blocking(|| log("never: the scope's tests did not run"))] },
+        ],
+        tests: &[
+            SmeltTestCase { name: "test_suite", scope: 1, step: SmeltTestStep::Blocking(|| log("suite")) },
+            SmeltTestCase { name: "test_last", scope: 0, step: SmeltTestStep::Blocking(|| log("last")) },
+        ],
+        outcomes: ::std::sync::OnceLock::new(),
+    };
+
+    #[test]
+    fn a_failing_before_all_fails_its_scope_and_a_failing_after_all_its_last_test() {
+        // A `beforeAll` that throws fails every test of its scope without
+        // running them (its `afterAll` still runs); an `afterAll` that throws
+        // has no suite result in libtest, so the scope's last test carries it.
+        LOG.with(|log| log.borrow_mut().clear());
+        let outcomes = smelt_test_run_plan(&FAILING_HOOKS, &[true, true]);
+        assert_eq!(LOG.with(|log| log.borrow().clone()), ["suite afterAll", "last"]);
+        assert_eq!(words(&outcomes), ["failed: beforeAll hook failed: no database", "failed: afterAll hook failed: Error: \"cleanup\""]);
+    }
+
+    #[test]
+    fn the_command_line_selects_tests_as_libtest_does() {
+        let parse = |args: &[&str]| SmeltTestFilter::parse(args.iter().map(|arg| (*arg).to_owned()));
+        let name = smelt_test_full_name("fixture::__smelt_module_a_test", "test_suite_b");
+        assert_eq!(name, "__smelt_module_a_test::test_suite_b");
+        assert_eq!(smelt_test_full_name("fixture", "test_b"), "test_b");
+        assert!(parse(&[]).selects(&name));
+        assert!(parse(&["suite", "--test-threads", "4"]).selects(&name));
+        // An option's value is not a filter.
+        assert!(parse(&["--test-threads", "other"]).selects(&name));
+        assert!(!parse(&["other"]).selects(&name));
+        assert!(!parse(&["--skip", "suite"]).selects(&name));
+        assert!(!parse(&["--skip=suite_b"]).selects(&name));
+        assert!(parse(&["--exact", "__smelt_module_a_test::test_suite_b"]).selects(&name));
+        assert!(!parse(&["--exact", "test_suite_b"]).selects(&name));
+        assert!(!parse(&["--ignored"]).selects(&name));
+        assert!(parse(&["--nocapture", "-q", "a_test"]).selects(&name));
+    }
+}

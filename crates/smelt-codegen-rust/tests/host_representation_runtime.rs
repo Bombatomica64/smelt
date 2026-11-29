@@ -327,6 +327,53 @@ test("instanceof a deleted global throws a TypeError", () => {
 
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn instanceof_a_runtime_value_checks_its_right_hand_side() {
+    // `x instanceof f` with `f` known only at run time follows
+    // `InstanceofOperator`: a primitive right-hand side throws `TypeError`
+    // ("is not an object"), an object with a `[Symbol.hasInstance]` method
+    // answers through it, and any other non-callable object throws `TypeError`
+    // ("is not callable"); a constructor still walks the prototype chain.
+    // Smelt answered `false` for every non-callable value, so a program's
+    // `catch` never ran (Node agrees with this fixture).
+    let source = r#"
+import { test, expect } from "vitest";
+class Animal {}
+function check(value: any, target: any): boolean {
+  return value instanceof target;
+}
+function thrownName(value: any, target: any): string {
+  try {
+    check(value, target);
+    return "none";
+  } catch (error: any) {
+    return error instanceof TypeError ? "TypeError" : "other";
+  }
+}
+test("a constructor value still walks the prototype chain", () => {
+  expect(check(new Animal(), Animal)).toBe(true);
+  expect(check({}, Animal)).toBe(false);
+});
+test("a primitive right-hand side throws a TypeError", () => {
+  expect(thrownName({}, 42)).toBe("TypeError");
+  expect(thrownName({}, "Animal")).toBe("TypeError");
+  expect(thrownName({}, undefined)).toBe("TypeError");
+  expect(thrownName({}, null)).toBe("TypeError");
+});
+test("a non-callable object throws a TypeError", () => {
+  expect(thrownName({}, {})).toBe("TypeError");
+  expect(thrownName(new Animal(), [Animal])).toBe("TypeError");
+});
+test("an object with Symbol.hasInstance answers through it", () => {
+  const even: any = { [Symbol.hasInstance]: (value: any) => value % 2 === 0 };
+  expect(check(4, even)).toBe(true);
+  expect(check(3, even)).toBe(false);
+});
+"#;
+    run_fixture(source, "smelt_instance_of_value_type_error");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
 fn builtin_members_are_first_class_callable_values() {
     // A builtin's members are ordinary properties: `Array.prototype.slice` is a
     // function VALUE long before it is a call, and code stores it, probes it

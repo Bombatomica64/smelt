@@ -156,6 +156,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_widened_cold"),
     Entry::Blank("vitest_mock"),
     Entry::Item("SmeltVitestMockOutcome"),
+    Entry::Item("SmeltTestPlan"),
     Entry::Item("smelt_test_check"),
     Entry::Blank("fast_check"),
     Entry::Item("smelt_fast_check_namespace"),

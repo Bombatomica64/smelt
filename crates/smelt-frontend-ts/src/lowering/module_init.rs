@@ -81,7 +81,6 @@ impl ModuleBuilder<'_> {
         let class_scope = self.declare_class_scope(program, bindings);
         let (signatures, facts) = self.declare_signatures(program, &mut errors, class_scope);
         let ModuleFacts {
-            test_module,
             implemented_functions,
         } = facts;
         let mut forward_arrow_consts = self.forward_arrow_const_names(program);
@@ -139,6 +138,8 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             previous = Some(statement);
+            self.test_plan
+                .set_top_level_setup_len(top_level_test_setup.len());
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
             );
@@ -210,6 +211,19 @@ impl ModuleBuilder<'_> {
                     Err(error) => errors.push(error),
                 }
                 continue;
+            }
+            if let Statement::ExpressionStatement(expr_stmt) = statement {
+                match self.once_per_scope_hook(&expr_stmt.expression, &top_level_test_setup, &[]) {
+                    Ok(Some(item)) => {
+                        module.items.push(item);
+                        continue;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        errors.push(error);
+                        continue;
+                    }
+                }
             }
             if let Statement::ExpressionStatement(expr_stmt) = statement
                 && self.collect_lifecycle_hook(
@@ -295,11 +309,16 @@ impl ModuleBuilder<'_> {
             }
             // Any other top-level expression statement of a test module is part
             // of the module evaluation every test runs after
-            // (`Object.assign(global, { .. })` installing a host mock), so it
-            // replays in each test's setup in source order beside the
-            // top-level bindings — exactly as statements inside a `describe`
-            // body already do. It is still lowered into the module body below.
-            if test_module && matches!(statement, Statement::ExpressionStatement(_)) {
+            // (`Object.assign(global, { .. })` installing a host mock). It is
+            // lowered into the module body below, which the generated test
+            // runner evaluates ONCE, before the file's first test, as vitest
+            // evaluates a test file once (`smelt_hir::TestPlan`); replaying it
+            // in every test would repeat its effects on the module state the
+            // tests share. A test-framework configuration call is the
+            // exception (`is_test_framework_configuration`).
+            if let Statement::ExpressionStatement(expr_stmt) = statement
+                && self.is_test_framework_configuration(&expr_stmt.expression)
+            {
                 top_level_test_setup.push(statement);
             }
             if let Statement::ExportDeclaration(export) = statement
@@ -455,6 +474,15 @@ impl ModuleBuilder<'_> {
                 continue;
             }
 
+            // A top-level hook registration is the test plan's (a scope hook)
+            // or each test's (inlined per test), never module evaluation: the
+            // module body runs once before the file's first test, and running
+            // the hook's callback there too would repeat it.
+            if let Statement::ExpressionStatement(expr_stmt) = statement
+                && self.is_lifecycle_hook_call(&expr_stmt.expression)
+            {
+                continue;
+            }
             if let Err(error) = self.statement(statement, &mut body) {
                 errors.push(error);
             }
@@ -503,6 +531,9 @@ impl ModuleBuilder<'_> {
         }
         let body_id = self.ctx.krate.push_body(body);
         module.body = Some(body_id);
+        if let Some(plan) = std::mem::take(&mut self.test_plan).finish(module.body) {
+            self.ctx.krate.test_plans.push(plan);
+        }
         self.finish_int32_bodies(first_body, &module.items)
             .map_err(|error| vec![error])?;
         Ok(self.ctx.krate.push_module(module))

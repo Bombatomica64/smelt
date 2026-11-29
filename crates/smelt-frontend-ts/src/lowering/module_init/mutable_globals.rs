@@ -160,6 +160,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         program: &Program<'_>,
         read_in_items: &HashSet<String>,
+        test_only_reads: &HashSet<String>,
         module: &mut Module,
     ) {
         if read_in_items.is_empty() {
@@ -167,13 +168,33 @@ impl ModuleBuilder<'_> {
         }
         let called = Self::collect_called_identifiers(program);
         let identity_observed = Self::collect_identity_observed_names(program);
+        // Names an item context reaches though they are no item yet: arrow
+        // consts lowered to items once their dependencies are (the
+        // forward-arrow queue), and ambient `declare` bindings, which resolve
+        // through the host.
+        let mut later_items = self.forward_arrow_const_names(program);
+        later_items.extend(Self::object_namespace_arrow_const_names(program));
+        self.retain_capturable_arrow_consts(program, &mut later_items);
+        for statement in &program.body {
+            if let Statement::VariableDeclaration(variable) = statement
+                && variable.declare
+            {
+                later_items.extend(variable.declarations.iter().flat_map(|declarator| {
+                    declarator
+                        .id
+                        .get_binding_identifiers()
+                        .into_iter()
+                        .map(|binding| binding.name.to_string())
+                }));
+            }
+        }
         for statement in &program.body {
             match statement {
                 Statement::VariableDeclaration(variable) => {
                     self.register_class_value_global_decl(
                         variable,
                         read_in_items,
-                        &called,
+                        (&called, &later_items, test_only_reads),
                         &identity_observed,
                         Visibility::Private,
                         module,
@@ -184,7 +205,7 @@ impl ModuleBuilder<'_> {
                         self.register_class_value_global_decl(
                             variable,
                             read_in_items,
-                            &called,
+                            (&called, &later_items, test_only_reads),
                             &identity_observed,
                             Visibility::Public,
                             module,
@@ -206,7 +227,11 @@ impl ModuleBuilder<'_> {
         &mut self,
         decl: &oxc::ast::ast::VariableDeclaration<'_>,
         read_in_items: &HashSet<String>,
-        called: &HashSet<String>,
+        (called, later_items, test_only_reads): (
+            &HashSet<String>,
+            &HashSet<String>,
+            &HashSet<String>,
+        ),
         identity_observed: &HashSet<String>,
         visibility: Visibility,
         module: &mut Module,
@@ -310,6 +335,33 @@ impl ModuleBuilder<'_> {
             if matches!(init.without_parentheses(), Expression::ClassExpression(_))
                 || (is_erased && called.contains(name))
             {
+                continue;
+            }
+            // A binding only a test module's tests and hooks read (it was a
+            // per-test copy until those reads made it module state) takes a
+            // slot only when the slot's initializer, which runs in an item
+            // context as well, reads module bindings an item context can
+            // reach: a slot, an item, or a folded value. A binding that kept a module-body-only
+            // path (an erased binding the program calls, a function-valued
+            // binding on the function-value path) would be fabricated there:
+            // `const first = { run: wrapped }` would hold a default instead of
+            // `wrapped`. Such a binding keeps its existing path too. A binding
+            // an initializer reads is declared before it, so its decision is
+            // already made.
+            let reads_unreachable_binding = test_only_reads.contains(name)
+                && Self::expression_free_names(init).iter().any(|free| {
+                    free != name
+                        && self.module_globals.contains_key(free)
+                        && self.mutable_global_ref(free).is_none()
+                        && !self.items.contains_key(free)
+                        && !later_items.contains(free)
+                        && self.imports.import_source(free).is_none()
+                        && self.consts.literal(free).is_none()
+                        && self.consts.object(free).is_none()
+                        && self.consts.collection(free).is_none()
+                        && self.consts.regexp(free).is_none()
+                });
+            if reads_unreachable_binding {
                 continue;
             }
             // An EXPORTED object/array literal never reaches the fabricating

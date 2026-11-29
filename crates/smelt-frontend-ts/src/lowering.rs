@@ -167,6 +167,12 @@ impl ConstLiteral {
         }
     }
 
+    /// Whether this constant is a unique `Symbol(d)`: its folded keys assume
+    /// the declaration is evaluated once (see [`Self::unique_symbol_member_name`]).
+    pub(in crate::lowering) fn is_unique_symbol(&self) -> bool {
+        self.unique_symbol_member_name().is_some()
+    }
+
     /// Return the member key a unique `Symbol(...)` bound to a const names.
     ///
     /// Separate from [`Self::symbol_literal_member_name`] because it is only
@@ -1117,6 +1123,9 @@ struct ModuleBuilder<'ctx> {
     defining_local_functions: Vec<String>,
     /// Whether the test being lowered counts its assertions (`expect.assertions`).
     test_counts_assertions: bool,
+    /// The test plan of this module's tests and suite hooks; see
+    /// [`testing::TestPlanBuilder`].
+    test_plan: testing::TestPlanBuilder,
     /// Whether lowering may index erased unknown metadata, and why; see
     /// [`state::lowering_mode::UnknownIndexAccess`].
     unknown_index_access: state::lowering_mode::UnknownIndexAccess,

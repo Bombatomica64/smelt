@@ -95,7 +95,33 @@ impl ModuleBuilder<'_> {
     /// This recursively flattens nested suite organization into Rust test
     /// functions while preserving inherited setup statements, lifecycle hooks,
     /// and literal table bindings from enclosing `describe.each` rows.
+    ///
+    /// The body is a `describe` scope of the module's test plan: its tests and
+    /// once-per-scope hooks are recorded in a child of the enclosing scope.
     pub(in crate::lowering) fn describe_body_declarations<'a>(
+        &mut self,
+        statements: &'a [Statement<'a>],
+        group_name: &str,
+        inherited_setup: Vec<&'a Statement<'a>>,
+        inherited_before_each: Vec<&'a oxc::ast::ast::ArrowFunctionExpression<'a>>,
+        inherited_after_each: Vec<&'a oxc::ast::ast::ArrowFunctionExpression<'a>>,
+        table_bindings: &[(&'a str, TableBindingValue<'a>)],
+    ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
+        let parent = self.test_plan.enter_scope();
+        let items = self.describe_scope_declarations(
+            statements,
+            group_name,
+            inherited_setup,
+            inherited_before_each,
+            inherited_after_each,
+            table_bindings,
+        );
+        self.test_plan.leave_scope(parent);
+        items
+    }
+
+    /// [`Self::describe_body_declarations`] inside the scope it opened.
+    fn describe_scope_declarations<'a>(
         &mut self,
         statements: &'a [Statement<'a>],
         group_name: &str,
@@ -186,6 +212,12 @@ impl ModuleBuilder<'_> {
                 table_bindings,
             )? {
                 items.extend(unrolled);
+                continue;
+            }
+            if let Some(hook) =
+                self.once_per_scope_hook(&expr_stmt.expression, &setup, table_bindings)?
+            {
+                items.push(hook);
                 continue;
             }
             if self.collect_lifecycle_hook(&expr_stmt.expression, &mut before_each, &mut after_each)
@@ -495,7 +527,9 @@ impl ModuleBuilder<'_> {
             let case_group = format!("{group_name} case {case_index}");
             let mut bindings = table_bindings.to_vec();
             bindings.push((param_name, TableBindingValue::Element(element)));
-            items.extend(self.describe_body_declarations(
+            // The callback's body is plain control flow inside the enclosing
+            // suite, not a `describe` scope of its own.
+            items.extend(self.describe_scope_declarations(
                 body,
                 &case_group,
                 setup.to_vec(),
@@ -559,7 +593,9 @@ impl ModuleBuilder<'_> {
         table_bindings: &[(&'a str, TableBindingValue<'a>)],
     ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
         match statement {
-            Statement::BlockStatement(block) => self.describe_body_declarations(
+            // A branch is control flow inside the enclosing suite, not a
+            // `describe` scope of its own.
+            Statement::BlockStatement(block) => self.describe_scope_declarations(
                 &block.body,
                 group_name,
                 setup.to_vec(),
@@ -828,7 +864,8 @@ impl ModuleBuilder<'_> {
             if let Err(error) = this.property_test_statement(prop_call, predicate, &mut body) {
                 errors.push(error);
             }
-            for hook in after_each {
+            // Innermost and last registered first: vitest's `stack` order.
+            for hook in after_each.iter().rev() {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
             (body, errors)
@@ -843,6 +880,7 @@ impl ModuleBuilder<'_> {
         }
         let name = self.intern_source_name(&test_name);
         let body_id = self.ctx.krate.push_body(body);
+        self.test_plan.add_test(body_id);
         let none = self.ctx.krate.types.intern(Type::None);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
@@ -961,7 +999,8 @@ impl ModuleBuilder<'_> {
             if this.test_counts_assertions {
                 this.verify_planned_assertions(arrow.span, &mut body);
             }
-            for hook in after_each {
+            // Innermost and last registered first: vitest's `stack` order.
+            for hook in after_each.iter().rev() {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
             (body, errors)
@@ -983,6 +1022,7 @@ impl ModuleBuilder<'_> {
 
         let name = self.intern_source_name(test_name);
         let body_id = self.ctx.krate.push_body(body);
+        self.test_plan.add_test(body_id);
         let none = self.ctx.krate.types.intern(Type::None);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
@@ -1070,7 +1110,8 @@ impl ModuleBuilder<'_> {
                     errors.push(error);
                 }
             }
-            for hook in after_each {
+            // Innermost and last registered first: vitest's `stack` order.
+            for hook in after_each.iter().rev() {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
             (body, errors)
@@ -1088,6 +1129,7 @@ impl ModuleBuilder<'_> {
 
         let name = self.intern_source_name(test_name);
         let body_id = self.ctx.krate.push_body(body);
+        self.test_plan.add_test(body_id);
         let none = self.ctx.krate.types.intern(Type::None);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
@@ -1361,7 +1403,30 @@ impl ModuleBuilder<'_> {
         errors: &mut Vec<SmeltError>,
     ) {
         let mut pending = table_bindings.iter().peekable();
-        for statement in setup {
+        let top_level = self.test_plan.top_level_setup_len();
+        for (index, statement) in setup.iter().enumerate() {
+            // A module-level binding a test reads is a module slot or a folded
+            // value (`collect_item_context_reads`). A slot is evaluated once
+            // with the module body, as vitest evaluates the declaration once:
+            // replaying it here would evaluate its initializer again in every
+            // test. So would a unique `Symbol()`, whose folded keys name the
+            // symbol of the one evaluation the module body made (a second is a
+            // different symbol). Other folded values replay, keeping the
+            // binding's declared type (`null as unknown as {}`).
+            if index < top_level
+                && super::suite_hooks::is_slot_declaration(statement)
+                && super::suite_hooks::declared_names(statement)
+                    .iter()
+                    .all(|name| {
+                        self.mutable_global_ref(name).is_some()
+                            || self
+                                .consts
+                                .literal(name)
+                                .is_some_and(crate::lowering::ConstLiteral::is_unique_symbol)
+                    })
+            {
+                continue;
+            }
             let statement_start = statement.span().start;
             while let Some((name, value)) =
                 pending.next_if(|(_, value)| value.source_span().start < statement_start)

@@ -161,7 +161,7 @@ fn a_type_argument_without_an_impl_keeps_the_handles_equality() {
          function mixed(first: number | string): Box<number | string>[] {{ const list: Box<number | string>[] = [{{ value: 0, label: 'a' }}]; fill(list[0], first); return list; }}\n\
          test('mixed', () => {{ const all = mixed(1); expect(all).toEqual(all); }});\n"
     ));
-    let test = rust_fn(&source, "test_mixed");
+    let test = rust_fn(&source, "smelt_test_body_test_mixed");
     assert!(!test.contains("smelt_deep_eq"), "{test}");
     // The positive half: the matcher still compares, through `PartialEq`. A
     // `toEqual` dropped or folded to `true` also has no `smelt_deep_eq`.

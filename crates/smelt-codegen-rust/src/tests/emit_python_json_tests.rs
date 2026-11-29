@@ -447,8 +447,8 @@ def test_truth():
 
     assert!(source.contains("#[test]\nfn test_truth()"), "{source}");
     assert_eq!(
-        rust_fn(&source, "test_truth"),
-        r#"fn test_truth() -> Result<(), Box<dyn std::error::Error>> {
+        rust_fn(&source, "smelt_test_body_test_truth"),
+        r#"fn smelt_test_body_test_truth() -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_0: bool = !(true);
 if _smelt_tmp_0 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", "assertion failed".to_owned())).into());

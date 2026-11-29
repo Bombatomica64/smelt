@@ -19,9 +19,11 @@ const GLOBALS_PER_BLOCK: usize = 64;
 
 /// Emit the `thread_local!` block declaring every mutable global's cell.
 ///
-/// Each `#[test]` runs on its own thread, so a `thread_local!` cell gives every
-/// test a fresh copy of module state initialized from the source literal —
-/// deterministic, mirroring vitest's per-file module isolation. Copy primitives
+/// A test file's tests all run on one worker thread of its test runner
+/// (`crate::test_plan`), so a `thread_local!` cell is the file's one module
+/// instance: every test sees the writes of the tests before it, and the next
+/// file starts from the source initializers again — vitest's per-file module
+/// isolation. Copy primitives
 /// (`f64`/`i64`/`bool`) use a `const`-initialized [`std::cell::Cell`]; strings
 /// use a [`std::cell::RefCell`] with the non-const initializer form because a
 /// `.to_owned()` initializer cannot appear in a `const` block.

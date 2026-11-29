@@ -435,18 +435,11 @@ const NODE_DIVERGENCES: &[(&str, &str)] = &[
 /// wrong there and the fix is not made yet: each is an open defect, with what
 /// Node does. Like [`NODE_DIVERGENCES`] they must keep failing under Node; one
 /// that passes there must leave this list.
-const NODE_OPEN_DEFECTS: &[(&str, &str)] = &[
-    (
-        "JSON matching a declared type decodes",
-        "a key the declared type does not name (legal under structural typing) is dropped by the typed \
+const NODE_OPEN_DEFECTS: &[(&str, &str)] = &[(
+    "JSON matching a declared type decodes",
+    "a key the declared type does not name (legal under structural typing) is dropped by the typed \
          decode, so re-serializing loses it; Node keeps it",
-    ),
-    (
-        "writes accumulate rather than replacing the container",
-        "vitest runs a file's tests in one module instance, so the previous test's key is still there; \
-         Smelt's generated tests each start from fresh module state",
-    ),
-];
+)];
 
 /// What the Node oracle reported for one fixture.
 #[derive(Debug)]

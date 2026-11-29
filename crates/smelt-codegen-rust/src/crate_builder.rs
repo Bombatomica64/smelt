@@ -282,9 +282,9 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
     fn emit_mutable_globals(&mut self) -> Result<(), EmitError> {
         let (mir, context, out) = (self.mir, self.context, &mut self.out);
         // Emit one thread-local cell per module-level mutable global. These are
-        // program-specific mangled names (not fixed runtime symbols): each `#[test]`
-        // thread observes fresh module state initialized from the source literal,
-        // deterministic and mirroring vitest's per-file module isolation. Copy
+        // program-specific mangled names (not fixed runtime symbols): each test
+        // file's runner thread observes one module instance initialized from the
+        // source literal, mirroring vitest's per-file module isolation. Copy
         // primitives use a `const`-initialized `Cell`; strings use the non-const
         // `RefCell` form because a `.to_owned()` initializer cannot be `const`.
         if !mir.globals.is_empty() {
@@ -303,6 +303,7 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
         self.emit_mutable_globals()?;
         let (mir, context, out) = (self.mir, self.context, &mut self.out);
         let mut has_emitted_root_function = false;
+        let mut homes = std::collections::HashMap::new();
         for function in &mir.functions {
             if matches!(
                 function.origin,
@@ -320,6 +321,7 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                         &mut emitted_function_source,
                         emitter::FreeFunctionVisibility::Crate,
                     )?;
+                    homes.insert(function.id, Some(module.clone()));
                     self.module_functions
                         .push((module, emitted_function_source));
                 }
@@ -328,12 +330,20 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                         &mut emitted_function_source,
                         emitter::FreeFunctionVisibility::Private,
                     )?;
+                    homes.insert(function.id, None);
                     if has_emitted_root_function || !mir.classes.is_empty() {
                         out.push('\n');
                     }
                     out.push_str(&emitted_function_source);
                     has_emitted_root_function = true;
                 }
+            }
+        }
+        // Each module that holds tests ends with its test runner.
+        for (home, runner) in crate::test_plan::emit_test_runners(mir, context, &homes)? {
+            match home {
+                Some(module) => self.module_functions.push((module, runner)),
+                None => out.push_str(&runner),
             }
         }
         Ok(self.advance())

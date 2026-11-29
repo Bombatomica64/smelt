@@ -9,11 +9,21 @@
 // class, and compares an array's own named properties too; `toStrictEqual`
 // also compares classes, `undefined` properties and sparseness.
 
+//
+// Hooks follow vitest's defaults: the file's `describe` bodies run at import
+// (collection), then the tests run in source order; a scope's `beforeAll` runs
+// before its first test and its `afterAll` after its last (later-registered
+// first), `beforeEach` hooks run outermost first and `afterEach` hooks
+// innermost and last-registered first, even after the test failed. A failing
+// `beforeAll` fails every test of its scope.
+
 const tests = [];
 const prefixes = [];
+const root = { parent: null, beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] };
+let scope = root;
 
 function register(name, fn) {
-  tests.push({ name: [...prefixes, name].join(" > "), fn });
+  tests.push({ name: [...prefixes, name].join(" > "), fn, scope });
 }
 
 export function test(name, fn) {
@@ -22,14 +32,33 @@ export function test(name, fn) {
 export const it = test;
 export function describe(name, body) {
   prefixes.push(name);
+  const parent = scope;
+  scope = { parent, beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] };
   try {
     body();
   } finally {
     prefixes.pop();
+    scope = parent;
   }
 }
-export function beforeEach() {}
-export function afterEach() {}
+export function beforeAll(fn) {
+  scope.beforeAll.push(fn);
+}
+export function afterAll(fn) {
+  scope.afterAll.push(fn);
+}
+export function beforeEach(fn) {
+  scope.beforeEach.push(fn);
+}
+export function afterEach(fn) {
+  scope.afterEach.push(fn);
+}
+
+function chainOf(scope) {
+  const chain = [];
+  for (let current = scope; current; current = current.parent) chain.unshift(current);
+  return chain;
+}
 
 function className(value) {
   return Object.prototype.toString.call(value);
@@ -342,9 +371,41 @@ setTimeout(async () => {
   let passed = 0;
   let failed = 0;
   const lines = [];
-  for (const { name, fn } of tests) {
+  // The open scopes, outermost first, each with its `beforeAll` failure.
+  const open = [];
+  const close = async (kept) => {
+    while (open.length > kept) {
+      const { scope } = open.pop();
+      for (const hook of [...scope.afterAll].reverse()) await hook();
+    }
+  };
+  for (const { name, fn, scope } of tests) {
+    const chain = chainOf(scope);
+    let kept = 0;
+    while (kept < open.length && kept < chain.length && open[kept].scope === chain[kept]) kept++;
+    await close(kept);
+    for (const entered of chain.slice(kept)) {
+      let failure = open.length > 0 ? open[open.length - 1].failure : null;
+      if (!failure) {
+        try {
+          for (const hook of entered.beforeAll) await hook();
+        } catch (error) {
+          failure = error;
+        }
+      }
+      open.push({ scope: entered, failure });
+    }
     try {
-      await fn();
+      const failure = open[open.length - 1].failure;
+      if (failure) throw failure;
+      try {
+        for (const entered of chain) for (const hook of entered.beforeEach) await hook();
+        await fn();
+      } finally {
+        for (const entered of [...chain].reverse()) {
+          for (const hook of [...entered.afterEach].reverse()) await hook();
+        }
+      }
       passed++;
       lines.push(`##smelt-oracle## ok ${name}`);
     } catch (error) {
@@ -353,6 +414,7 @@ setTimeout(async () => {
       lines.push(`##smelt-oracle## fail ${name}: ${message.split("\n")[0]}`);
     }
   }
+  await close(0);
   console.log(lines.join("\n"));
   console.log(`##smelt-oracle## summary ${passed} ${failed}`);
 }, 0);
