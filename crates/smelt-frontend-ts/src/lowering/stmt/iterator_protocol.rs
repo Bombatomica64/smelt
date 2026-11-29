@@ -131,6 +131,13 @@ enum ProtocolArg {
 }
 
 impl ModuleBuilder<'_> {
+    /// Whether `ty` is a record type (an interface or a synthesized record),
+    /// not a class: a value of a class type reaching an iterator slot is the
+    /// class adapter's to judge.
+    fn find_interface_of_type(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. }) if self.find_interface(*name).is_some())
+    }
+
     /// Whether `ty` is a class or interface the program declares (its item, or
     /// the signatures the class prepass collected for one still lowering), the
     /// only types whose members a protocol probe asks about. A host class (a
@@ -978,7 +985,18 @@ impl ModuleBuilder<'_> {
                 if self.is_erased_record(value_ty) {
                     return Err(SmeltError::unsupported(
                         span,
-                        "an iterator object with state members or a `next` that reads `this` is not lowered yet (Smelt lowers an object literal with methods as an erased record; keep the state in closures or a class)",
+                        "an iterator object kept as an erased record (its literal's uses keep it a map: see `literal_record_uses`) is not lowered yet",
+                    ));
+                }
+                // A record the adapter cannot drive (its `next()` is not typed
+                // as answering `IteratorResult<T>`) would reach Rust where a
+                // `SmeltGenerator` is expected.
+                if matches!(self.ctx.krate.types.get(value_ty), Some(Type::Class { .. }))
+                    && self.find_interface_of_type(value_ty)
+                {
+                    return Err(SmeltError::unsupported(
+                        span,
+                        "an iterator record whose `next()` is not typed as answering `IteratorResult<T>` is not lowered yet (declare `next(): IteratorResult<T>`)",
                     ));
                 }
                 Ok(value)
@@ -1050,7 +1068,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The static name of an object literal property key, when it is one.
-    fn literal_key_name<'k>(key: &'k PropertyKey<'_>) -> Option<&'k str> {
+    pub(in crate::lowering) fn literal_key_name<'k>(key: &'k PropertyKey<'_>) -> Option<&'k str> {
         match key {
             PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.as_str()),
             PropertyKey::StringLiteral(literal) => literal.value.as_str(),
@@ -1284,6 +1302,10 @@ impl ModuleBuilder<'_> {
             ))
         };
         let mut members: Vec<(ProtocolCall, &Expression<'_>)> = Vec::new();
+        // Members besides the protocol's, or a protocol method reading its
+        // own `this`: the literal is a record with bound methods
+        // (`stmt::stateful_iterator`).
+        let mut stateful = false;
         for property in &object.properties {
             let ObjectPropertyKind::ObjectProperty(property) = property else {
                 return refuse(self, object.span, "with a spread member");
@@ -1306,13 +1328,15 @@ impl ModuleBuilder<'_> {
                 Some("return") => ProtocolCall::Return,
                 Some("throw") => ProtocolCall::Throw,
                 _ => {
-                    return refuse(
-                        self,
-                        property.span,
-                        "with members besides `next`, `return` and `throw` (keep its state in closures or a class)",
-                    );
+                    stateful = true;
+                    continue;
                 }
             };
+            if let Expression::FunctionExpression(function) = &property.value
+                && crate::lowering::own_this::function_reads_own_this(function)
+            {
+                stateful = true;
+            }
             if members.iter().any(|(seen, _)| *seen == call) {
                 return refuse(self, property.span, "with a repeated protocol member");
             }
@@ -1334,17 +1358,14 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: false,
         }));
+        if stateful {
+            return self
+                .stateful_iterator_literal(object, generator_ty, step_fn, body)
+                .map(Some);
+        }
         // Members evaluate in source order.
         let mut lowered = Vec::with_capacity(members.len());
         for (call, member) in members {
-            if let Expression::FunctionExpression(function) = member
-                && crate::lowering::own_this::function_reads_own_this(function)
-            {
-                return Err(SmeltError::unsupported(
-                    self.span(function.span.start, function.span.end),
-                    "an iterator object literal whose `next`/`return`/`throw` reads `this` is not lowered yet (use an arrow over closure state, or a class)",
-                ));
-            }
             let value = self.expression_with_hint(member, body, Some(step_fn))?;
             let value_ty = Self::expr_ty(body, value);
             let answers_step = self

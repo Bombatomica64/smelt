@@ -127,6 +127,17 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
+        Some(self.mint_anonymous_record(fields, decode_facts))
+    }
+
+    /// The synthesized struct of the anonymous record with `fields` (an
+    /// optional field already admitting `undefined`), named by its structure
+    /// (see [`Self::anonymous_record_name`]): the same shape shares one struct.
+    pub(in crate::lowering) fn mint_anonymous_record(
+        &mut self,
+        fields: Vec<Field>,
+        decode_facts: Vec<smelt_hir::FieldDecodeFacts>,
+    ) -> smelt_hir::TypeId {
         let minted = self.anonymous_record_name(&fields, &decode_facts);
         let name = self.intern_synthesized_type_name(&minted);
         let name_text = minted.as_str().to_owned();
@@ -158,7 +169,7 @@ impl ModuleBuilder<'_> {
             );
             self.items.insert(name_text, item);
         }
-        Some(self.ctx.krate.types.intern(Type::Class { name, args }))
+        self.ctx.krate.types.intern(Type::Class { name, args })
     }
 
     /// Lower an inline type literal that declares a METHOD to its synthesized

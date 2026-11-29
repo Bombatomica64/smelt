@@ -139,7 +139,7 @@ the declared `T`/`R` (refused when not assignable). Nothing erases: the iterator
 An unannotated `[Symbol.iterator]()` that answers an object literal, and an unannotated `next()` that answers step
 literals, take their protocol type from the structure the TypeScript checker infers for their result
 (`lowering/checker_types/iterator_shape.rs`). The rule is the checker's own (`getIterationTypesOfIterator`): an
-iterator is an object whose `next` is a nullary function, with no members besides `return`, `throw` and
+iterator is an object whose `next` is a nullary function, with no function members besides `return`, `throw` and
 `[Symbol.iterator]`; each of `next`'s results is a `{ value, done }` object with a boolean `done`. The yield type is
 the union of the values of the steps whose `done` is not `true`, the return type that of the steps whose `done` is not
 `false`, and a value that is only `undefined` leaves `TReturn` open. The result is spelled as the annotation would
@@ -152,13 +152,22 @@ still refused.
 
 ## 5. Not covered
 
-* An iterator with **state members** besides `next`/`return` (`{ i: 0, next() { return this.i++ … } }`), or whose
-  `next`/`return` reads its own `this`. Smelt lowers every object literal with function-valued members as an erased
-  record (`Dict<string, unknown>`), not only iterators, so no typed adapter can drive it. A literal written in an
-  `Iterator<T>` slot is refused as before. One held in a variable and then returned into that slot is now refused too
-  (it reached rustc as an erased record where a `SmeltGenerator` was expected). Typing it needs object literals with
-  methods to lower as typed records whose methods bind `this`, a redesign of object-literal lowering in general. Keep
-  the state in closures (section 0) or a class.
+* An iterator literal **with state members, or whose `next`/`return` reads its own `this`** is a record whose
+  protocol methods are bound to it (decision A1, `docs/design/record-identity.md` section 8;
+  `lowering/stmt/stateful_iterator.rs`): each state member is a field of the type its value lowers to, `next` and
+  `return` are fields typed by the slot (`() => IteratorResult<T, R>`), and a method reading `this` captures the
+  record (`this.cur++` is a field write). The record then goes through the adapter every record whose `next()`
+  answers `IteratorResult<T, R>` goes through. Spelled in place in an `Iterator<T>` slot, TypeScript itself types
+  such a method's `this` as the slot's `Iterator<T>` (so `this.cur` does not type-check); the forms that do are an
+  unannotated `[Symbol.iterator]() { return { cur: 0, next() { .. this.cur .. } }; }` (section 4 now admits state
+  members: properties that are not functions) and a binding returned or passed at an iterator type
+  (`const it = { n, next(): IteratorResult<number> { .. this.n .. } }; return it;`): an `Iterator<T>` slot shares
+  the record (`checker_slot_is_iterator`), and a part computed elsewhere (`n: from`) is a primitive field when the
+  checker types it as one. Still refused: a protocol method that reads `this` and declares parameters
+  (`next(sent)`, `throw(e)`), members besides the protocol's that are functions, a state member of no static type,
+  and a binding whose `next()` is unannotated (its record type is the checker's object type, not
+  `IteratorResult<T>`; annotate `next(): IteratorResult<T>`), which is refused where it reaches the slot rather
+  than reaching rustc mistyped.
 * **Identity through a by-value class.** The carrier takes its identity from a reference class's handle. A class that
   is never compared by `===` and has no other reason to be a reference (its `next()` writes a field, as almost every
   iterator's does) is a by-value struct with no identity, so two adapters of it compare as two objects
