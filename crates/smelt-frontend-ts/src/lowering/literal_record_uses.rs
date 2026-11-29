@@ -1339,7 +1339,9 @@ mod tests {
         let checked: Vec<&str> = uses
             .primitive_values(start)
             .iter()
-            .map(|&(from, to)| &source[from as usize..to as usize])
+            .filter_map(|&(from, to)| {
+                source.get(usize::try_from(from).ok()?..usize::try_from(to).ok()?)
+            })
             .collect();
         assert_eq!(checked, ["from", "f()"]);
     }

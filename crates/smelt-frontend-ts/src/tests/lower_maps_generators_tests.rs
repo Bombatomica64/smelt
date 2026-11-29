@@ -1889,34 +1889,51 @@ fn rejects_iterator_with_untyped_steps() -> Result<(), String> {
     Ok(())
 }
 
-/// An iterator object literal keeps its state in closures: a literal with a
-/// state member, or a `next` method reading its own `this`, is refused with
-/// that advice instead of building an erased record.
+/// An iterator object literal with state is a record with bound methods
+/// (decision A1, `stmt::stateful_iterator`); the shapes that stay refused are
+/// a protocol method reading `this` that declares parameters, and a member
+/// besides the protocol's that is a function.
+///
+/// Corrected expectation: this test used to require that ANY literal with a
+/// state member, or a `next` reading its own `this`, was refused ("keep the
+/// state in closures"), because object literals with methods lowered as
+/// erased records no adapter could drive. They now lower as typed records
+/// whose methods bind `this` (`docs/design/iterator-protocol.md` section 5,
+/// checked against Node by `node-parity/iterator_literal_state.ts`), so the
+/// requirement is now on the shapes that record cannot hold.
 #[test]
-fn rejects_iterator_literal_with_own_state() -> Result<(), String> {
-    for literal in [
-        "{ i: 0, next: () => ({ value: 1, done: false }) }",
-        "{ next() { return { value: this.toString().length, done: false }; } }",
+fn rejects_iterator_literal_shapes_a_record_cannot_hold() -> Result<(), String> {
+    for (literal, needle) in [
+        (
+            "{ i: 0, next(sent?: number) { return { value: this.i, done: false }; } }",
+            "reads `this` and declares parameters",
+        ),
+        (
+            "{ i: 0, step() { return 1; }, next: () => ({ value: 1, done: false }) }",
+            "with methods besides `next`, `return` and `throw`",
+        ),
     ] {
         let mut ctx = HirCtx::new();
         let source = format!(
             "class C {{\n  [Symbol.iterator](): Iterator<number> {{\n    return {literal};\n  }}\n}}\nfor (const v of new C()) console.log(v);\n"
         );
         let errors = lowering_errors(&source, &mut ctx)?;
-        assert_unsupported_ts(&errors, "an iterator object literal")?;
+        assert_unsupported_ts(&errors, needle)?;
     }
     Ok(())
 }
 
-/// An iterator held in an object literal with a state member and a `next`
-/// method reading `this` is lowered as an erased record (Smelt's lowering of
-/// an object literal with methods), which no typed adapter can drive: handing
-/// it to an `Iterator<number>` slot is refused, not passed on as the erased
-/// record (which failed to compile as a `SmeltGenerator`).
+/// An iterator held in an object literal binding that its uses keep a map
+/// (here: without checker facts, nothing types the binding's record) is an
+/// erased record no typed adapter can drive: handing it to an
+/// `Iterator<number>` slot is refused, not passed on as the erased record
+/// (which failed to compile as a `SmeltGenerator`). Corrected message: the
+/// refusal now names why the record is erased; with checker facts this binding
+/// is a typed record (`node-parity/iterator_literal_state.ts`).
 #[test]
 fn rejects_erased_record_in_an_iterator_slot() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let source = "class C {\n  [Symbol.iterator](): Iterator<number> {\n    const it = {\n      i: 0,\n      next(): IteratorResult<number> {\n        return this.i < 3 ? { value: this.i++, done: false } : { value: undefined, done: true };\n      },\n    };\n    return it;\n  }\n}\nfor (const v of new C()) console.log(v);\n";
     let errors = lowering_errors(source, &mut ctx)?;
-    assert_unsupported_ts(&errors, "an iterator object with state members")
+    assert_unsupported_ts(&errors, "an iterator object kept as an erased record")
 }

@@ -1202,10 +1202,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// [`Self::checker_record_type`] with a literal whose values share one
-    /// type lowered as its own record struct, not a dictionary
-    /// (`uniform_literal_lowering`). `None` when it still lowers to something
-    /// else than a record.
     /// Whether the checker types the expression at `start..end` as a
     /// primitive: a string, number, boolean or bigint, a literal of one, or a
     /// union of those. `false` without checker facts.
@@ -1219,6 +1215,10 @@ impl ModuleBuilder<'_> {
         checker_type_is_primitive(facts, id, 0)
     }
 
+    /// [`Self::checker_record_type`] with a literal whose values share one
+    /// type lowered as its own record struct, not a dictionary
+    /// (`uniform_literal_lowering`). `None` when it still lowers to something
+    /// else than a record.
     fn checker_own_record_type(&mut self, start: u32, end: u32) -> Option<TypeId> {
         let previous = std::mem::replace(
             &mut self.uniform_literal_lowering,
