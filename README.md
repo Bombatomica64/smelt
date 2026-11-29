@@ -64,7 +64,7 @@ behind a pin or a baseline.
 | Library | Result | Gate | Source |
 | --- | --- | --- | --- |
 | remeda | exactly 1789 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `remeda-regression` |
-| es-toolkit | 1059 tests; at least 1048 passed; 11 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
+| es-toolkit | 1059 tests; at least 1049 passed; 10 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
 | hono | 454 tests; at least 444 passed; 10 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
 | radash | exactly 381 passed, 6 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `radash-regression` |
 | ts-pattern | exactly 437 passed, 1 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `ts-pattern-build` |

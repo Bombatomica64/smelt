@@ -427,6 +427,19 @@ impl ModuleBuilder<'_> {
                 body,
             );
         }
+        // An optional class instance whose class converts through its own
+        // `toString` (or `Error.prototype.toString`) converts its PRESENT
+        // value by those same rules: `String(maybeVersion)` is
+        // `maybeVersion.toString()` when present. It rendered `""` (the
+        // optional-structure placeholder of codegen's string seam).
+        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(operand_ty).cloned()
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Class { .. }))
+            && (self.declares_to_string(inner)
+                || self.inherits_error_to_string(inner)
+                || self.type_is_known_date_value(inner))
+        {
+            return self.optional_class_to_string(operand, operand_ty, start, end, body);
+        }
         if !matches!(
             self.ctx.krate.types.get(operand_ty),
             Some(Type::Optional(..))
@@ -490,6 +503,84 @@ impl ModuleBuilder<'_> {
         });
         let else_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::String("null".to_owned())),
+            ty: string_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond,
+                then_expr,
+                else_expr,
+            },
+            ty: string_ty,
+            span,
+        })
+    }
+
+    /// `ToString` of an optional class instance `operand` (of `operand_ty`)
+    /// whose class converts through a method:
+    /// `x !== undefined ? ToString(x!) : "undefined"` (`"null"` where the
+    /// checker types the absent case as `null`), with `x` bound once and the
+    /// present arm converted by [`Self::string_conversion_operand`].
+    fn optional_class_to_string(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        operand_ty: smelt_hir::TypeId,
+        start: u32,
+        end: u32,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let span = self.span(start, end);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let absent_word = if self.checker_absent_is_null(start, end) {
+            "null"
+        } else {
+            "undefined"
+        };
+        let name = self.intern_synthesized_name("__smelt_optional_object");
+        let local = self.capture_bind_value(operand, operand_ty, name, span, body);
+        let tested = body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: operand_ty,
+            span,
+        });
+        let absent = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Undefined),
+            ty: none_ty,
+            span,
+        });
+        let cond = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: BinOp::JsStrictNotEq,
+                lhs: tested,
+                rhs: absent,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let present = body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: operand_ty,
+            span,
+        });
+        let present = self.non_null_assertion_value(present, span, body);
+        let converted = self.string_conversion_operand(present, start, end, body);
+        let then_expr = if Self::expr_ty(body, converted) == string_ty {
+            converted
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: PrimitiveCastOp::ToString,
+                    operand: converted,
+                },
+                ty: string_ty,
+                span,
+            })
+        };
+        let else_expr = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String(absent_word.to_owned())),
             ty: string_ty,
             span,
         });

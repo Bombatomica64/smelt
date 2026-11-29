@@ -174,6 +174,11 @@ impl ModuleBuilder<'_> {
         // See `intern_private_name`; a `#`-spelled name matches no builtin
         // or stdlib member either, which is exactly right.
         let private_name = format!("#{}", member.field.name.as_str());
+        if let Some(expr) =
+            self.class_static_method_call_named(call, &member.object, &private_name, body)?
+        {
+            return Ok(expr);
+        }
         if let Some(expr) = self.private_callable_field_call(call, member, body)? {
             return Ok(expr);
         }

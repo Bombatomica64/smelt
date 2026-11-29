@@ -69,13 +69,23 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// A setter's replacement timestamp `text`, stored back into the receiver.
+    /// A setter's replacement time value `text`, stored into its receiver in
+    /// place; the setter answers the stored time value (a number), as every
+    /// JavaScript `Date` setter does.
     ///
-    /// A concrete `Date` is a shared handle, so `d.setDate(1)` writes the new
-    /// time value into the SAME cell every alias reads, and answers that date
-    /// (MIR re-binds the receiver to the setter's result). Any other receiver or
-    /// destination keeps the erased path, which rebuilds the marker record and
-    /// copies its metadata (`__smelt_timezone`, subclass fields) across.
+    /// A `Date` is a mutable reference object, so `d.setDate(1)`,
+    /// `obj.at.setTime(t)` and `dates[i].setUTCHours(0)` all change the date
+    /// every alias of it sees, whatever place the receiver was read from:
+    ///
+    /// - a concrete `Date` (or a `D: DateLike` receiver) is a shared handle,
+    ///   and the new time value goes into its cell (`SmeltDate::set_time`,
+    ///   which applies `TimeClip`);
+    /// - an erased `Date` (a `Date` subclass, an erased union) is its marker
+    ///   record on a shared field store, and the new time value replaces the
+    ///   record's `__smelt_date` field, keeping its other fields
+    ///   (`__smelt_timezone`, subclass fields);
+    /// - a timestamp number has no object to write; the frontend re-binds a
+    ///   local receiver to the answered time value instead.
     pub(super) fn date_setter_result_expr(
         &self,
         text: &RustExpr,
@@ -84,26 +94,55 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
         let receiver_text = self.operand_expr(receiver)?;
-        if let Some(handle) = self.date_handle_expr(&receiver_text, receiver_ty)
-            && self
-                .date_handle_expr(&RustExpr::path("_"), dest_ty)
-                .is_some()
-        {
-            // The setter answers its receiver: the same date for a concrete
-            // `Date`, the same `D` for a `D: DateLike` receiver.
-            let answer = if receiver_ty == dest_ty {
-                receiver_text.clone()
-            } else {
-                handle.clone()
-            };
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_time_ms = ({text}) as f64; {handle}.set_time(smelt_time_ms); {answer} }}",
-                text = text.delimited(),
+        let float_ty = self.type_id(Type::Float)?;
+        let time_value = self.date_timestamp_result_expr(text, float_ty)?;
+        let stored = if let Some(handle) = self.date_handle_expr(&receiver_text, receiver_ty) {
+            RustExpr::chain(format!(
+                "{handle}.set_time({time_value}).get_time()",
                 handle = handle.tight(),
-                answer = answer.delimited()
-            )));
+                time_value = time_value.delimited()
+            ))
+        } else if self.has_dynamic_shape(receiver_ty)
+            && self.concrete_union_members(receiver_ty).is_none()
+        {
+            RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "{{ let smelt_time_ms = {time_value}; if let SmeltUnknown::Object(smelt_receiver) = &{receiver_text} {{ smelt_receiver.insert(\"{SMELT_DATE}\", SmeltUnknown::Number(smelt_time_ms)); }} smelt_time_ms }}",
+                time_value = time_value.delimited(),
+                receiver_text = receiver_text.tight()
+            )))
+        } else {
+            time_value
+        };
+        self.date_time_value_result_expr(stored, dest_ty)
+    }
+
+    /// The `f64` time value `stored` at a setter's destination type: the
+    /// number itself, or that number erased for a dynamic destination.
+    fn date_time_value_result_expr(
+        &self,
+        stored: RustExpr,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        match self.mir.types.get(dest_ty) {
+            Some(Type::Float) => Ok(stored),
+            Some(Type::Optional(inner, _)) => {
+                let present = self.date_time_value_result_expr(stored, *inner)?;
+                Ok(RustExpr::chain(format!(
+                    "Some({present})",
+                    present = present.delimited()
+                )))
+            }
+            _ if self.has_dynamic_shape(dest_ty) => Ok(RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "SmeltUnknown::Number({stored})",
+                    stored = stored.delimited()
+                ),
+            ))),
+            _ => Err(EmitError::new(
+                "a Date setter answers its time value, a number",
+            )),
         }
-        self.date_timestamp_result_preserving_receiver_expr(text, dest_ty, receiver)
     }
 
     /// Store a replacement timestamp into an erased Date receiver and answer it.

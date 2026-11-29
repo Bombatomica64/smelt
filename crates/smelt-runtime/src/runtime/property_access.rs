@@ -256,7 +256,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ `get`/`has` and the mutators ask the typed store directly (no refresh:
     //~ they never walk the marker array); `size` likewise.
 // @smelt:if live_containers
-    if (map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && smelt_live_hook(map).is_some() { match field { "size" => { if let Some(size) = smelt_live_container_call(map, "size", Vec::new()) { return size; } } "get" | "has" => { let view = map.clone(); let op = field.to_owned(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok(smelt_live_container_call(&view, &op, args).unwrap_or(SmeltUnknown::Undefined)))); } "set" | "add" | "delete" | "clear" => {} _ => smelt_live_container_refresh(map) } }
+    if ["__smelt_map", "__smelt_set", "__smelt_weakmap", "__smelt_weakset"].iter().any(|marker| map.contains_key(marker)) && smelt_live_hook(map).is_some() { match field { "size" => { if let Some(size) = smelt_live_container_call(map, "size", Vec::new()) { return size; } } "get" | "has" => { let view = map.clone(); let op = field.to_owned(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok(smelt_live_container_call(&view, &op, args).unwrap_or(SmeltUnknown::Undefined)))); } "set" | "add" | "delete" | "clear" => {} _ => smelt_live_container_refresh(map) } }
 // @smelt:end
     if field == "size" { if let Some(SmeltUnknown::Array(pairs)) = map.get("__smelt_map") { return SmeltUnknown::Number(pairs.len() as f64); } }
     //~ Same synthesis for an erased `Set` (`{ __smelt_set: [members...] }`):
@@ -296,7 +296,12 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ identity is SameValueZero (`same_js_key`) and the return values are
     //~ JavaScript's: `set` answers the map, `delete` a boolean, `clear`
     //~ `undefined`.
-    if let Some(SmeltUnknown::Array(pairs)) = map.get("__smelt_map") {
+    //~ An erased `WeakMap` (`{ __smelt_weakmap: [..] }`) has the same store
+    //~ but only `get`/`has`/`set`/`delete`: it is neither iterable nor sized.
+    let weak_map = map.contains_key("__smelt_weakmap");
+    if let Some(SmeltUnknown::Array(pairs)) = map.get(if weak_map { "__smelt_weakmap" } else { "__smelt_map" })
+        && (!weak_map || matches!(field, "get" | "has" | "set" | "delete"))
+    {
         //~ The live handle, kept alongside the read-only snapshot the accessors
         //~ below close over: a mutator must reach the shared storage, not a copy.
         let entry_store = pairs.clone();
@@ -329,7 +334,11 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ member array (Set keys equal values); `entries` yields `[value, value]`
     //~ pairs; `has` applies SameValueZero (`same_js_key`); `forEach` invokes the
     //~ callback with `(value, value, set)` per JS semantics.
-    if let Some(SmeltUnknown::Array(members)) = map.get("__smelt_set") {
+    //~ An erased `WeakSet` has only `add`/`has`/`delete` (see `WeakMap` above).
+    let weak_set = map.contains_key("__smelt_weakset");
+    if let Some(SmeltUnknown::Array(members)) = map.get(if weak_set { "__smelt_weakset" } else { "__smelt_set" })
+        && (!weak_set || matches!(field, "add" | "has" | "delete"))
+    {
         let member_store = members.clone();
         let members = members.into_vec();
         match field {

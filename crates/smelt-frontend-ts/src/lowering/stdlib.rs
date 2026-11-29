@@ -29,6 +29,7 @@ mod math;
 mod member_call;
 mod numbers;
 mod object_assign;
+mod object_integrity;
 mod objects;
 mod overload_resolution;
 mod primitive_casts;

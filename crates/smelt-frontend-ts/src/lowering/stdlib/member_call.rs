@@ -874,21 +874,39 @@ impl ModuleBuilder<'_> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(None);
         };
+        self.class_static_method_call_named(
+            call,
+            &member.object,
+            member.property.name.as_str(),
+            body,
+        )
+    }
+
+    /// [`Self::class_static_method_call`] for the static method keyed `name`
+    /// of the class `receiver` names: the source key, `#m` for a private
+    /// static method, so `C.#m()` calls the class's own private static as
+    /// `C.m()` calls a public one.
+    pub(in crate::lowering) fn class_static_method_call_named(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        receiver: &Expression<'_>,
+        name: &str,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         // The receiver must be a bare class name not shadowed by a local, or
         // `this` in a static field initializer (the class itself).
-        let Some(object) = self.static_method_receiver_class(&member.object) else {
+        let Some(object) = self.static_method_receiver_class(receiver) else {
             return Ok(None);
         };
         let Some(class_item) = self.classes.item(&object) else {
-            return Ok(None);
+            return self.in_flight_static_method_call(call, &object, name, body);
         };
         let Item::Class(class) = self.item_ref(class_item) else {
             return Ok(None);
         };
-        let Some(static_item) = self.resolve_class_static_method(
-            &self.static_methods_through_chain(class),
-            member.property.name.as_str(),
-        ) else {
+        let Some(static_item) =
+            self.resolve_class_static_method(&self.static_methods_through_chain(class), name)
+        else {
             return Ok(None);
         };
         // `this.m()` in a static method calls the RECEIVER class's `m`, and
@@ -897,7 +915,7 @@ impl ModuleBuilder<'_> {
         let named_class = class.name;
         let own_static = class.static_methods.contains(&static_item);
         let receiver_this = self
-            .static_method_receiver(&member.object)
+            .static_method_receiver(receiver)
             .map(|(_, receiver_class)| receiver_class);
         let Item::Function(function) = self.item_ref(static_item) else {
             return Ok(None);
@@ -953,15 +971,15 @@ impl ModuleBuilder<'_> {
         };
         let dispatch = match receiver_this {
             Some(receiver_class) => Some((None, receiver_class)),
-            None if !own_static && matches!(member.object, Expression::Identifier(_)) => {
+            None if !own_static && matches!(receiver, Expression::Identifier(_)) => {
                 Some((Some(named_class), named_class))
             }
             None => None,
         };
-        if let Some((receiver, bound)) = dispatch {
+        if let Some((dispatch_receiver, bound)) = dispatch {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::StaticDispatch {
-                    receiver,
+                    receiver: dispatch_receiver,
                     class: bound,
                     member: smelt_hir::StaticMember::Call(method_name),
                     args,
@@ -979,6 +997,54 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
             span,
+        })))
+    }
+
+    /// `Class.m(args)` (or `Class.#m(args)`) inside a body of `Class` itself,
+    /// before the class has an item: a [`ExprKind::StaticDispatch`] on the
+    /// class to its static method `name`, typed by the signature the class
+    /// published for its own bodies (`ClassRegistry::static_method_in_flight`).
+    /// `None` when `class` is no class in flight or declares no such
+    /// non-generic static method, or the call spreads or passes a rest list.
+    fn in_flight_static_method_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        class: &str,
+        name: &str,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let symbols = &self.ctx.krate.symbols;
+        let Some((class_symbol, sig)) = self
+            .classes
+            .static_method_in_flight(class, |method| {
+                symbols.get(method) == Some(name) || symbols.source(method) == Some(name)
+            })
+            .map(|(class_symbol, sig)| (class_symbol, sig.clone()))
+        else {
+            return Ok(None);
+        };
+        if sig.rest.is_some()
+            || call.arguments.len() > sig.params.len()
+            || call
+                .arguments
+                .iter()
+                .any(|argument| matches!(argument, Argument::SpreadElement(_)))
+        {
+            return Ok(None);
+        }
+        let mut args = Vec::with_capacity(call.arguments.len());
+        for (argument, param) in call.arguments.iter().zip(&sig.params) {
+            args.push(self.argument_with_hint(argument, body, Some(param.ty))?);
+        }
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::StaticDispatch {
+                receiver: Some(class_symbol),
+                class: class_symbol,
+                member: smelt_hir::StaticMember::Call(sig.name),
+                args,
+            },
+            ty: sig.return_ty,
+            span: self.span(call.span.start, call.span.end),
         })))
     }
 

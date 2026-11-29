@@ -344,6 +344,12 @@ impl RuntimeDemand {
                     self.add(Need::DateLocalTime);
                 }
             }
+            Rvalue::DateSetTime { .. } => self.add(Need::DepChrono),
+            // The map or set it marks carries its own needs.
+            Rvalue::WeakCollection { .. } => {}
+            Rvalue::ObjectIntegritySet { .. }
+            | Rvalue::ObjectIntegrityTest { .. }
+            | Rvalue::ObjectIntegrityGuard { .. } => self.add(Need::ObjectIntegrity),
             Rvalue::UrlField { .. } => {
                 self.add(Need::DepUrl);
             }

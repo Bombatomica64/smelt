@@ -445,6 +445,13 @@ pub struct HirCtx {
     /// absent from this set keeps byte-identical presence folding and native
     /// construction (pay-for-use).
     pub written_host_globals: HashSet<String>,
+    /// Whether any source of the crate sets an object integrity level
+    /// (`Object.freeze`, `Object.seal`, `Object.preventExtensions`,
+    /// `Reflect.preventExtensions`), read or called; see
+    /// `scan_sets_integrity_levels`. Only then are property writes guarded
+    /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
+    /// keeps byte-identical output (pay-for-use).
+    pub sets_integrity_levels: bool,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -574,6 +581,7 @@ impl HirCtx {
             callable_fields: Published::default(),
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
+            sets_integrity_levels: false,
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),

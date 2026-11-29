@@ -956,9 +956,27 @@ impl ModuleBuilder<'_> {
         } else {
             None
         };
-        // The accumulator seed type: the initial value's type, or (with no
-        // initial) the element type, which seeds the fold from the first element.
-        let seed_ty = initial.map_or(element_ty, |initial| Self::expr_ty(body, initial));
+        // The accumulator seed type: an explicit `reduce<U>(cb, initial)` type
+        // argument, else the initial value's type, or (with no initial) the
+        // element type, which seeds the fold from the first element.
+        //
+        // The explicit `U` is the accumulator TypeScript checked the callback
+        // against: `xs.reduce<T | undefined>((m, x) => .., undefined)` folds a
+        // `T | undefined`, not the `undefined` the seed alone spells. Typing
+        // it from the seed made `m === undefined` a constant `true` and the
+        // fold answered `undefined` for every list (requirement: the fold
+        // carries `U`; the seed is coerced into it below).
+        let explicit_accumulator_ty = match (
+            initial,
+            call.type_arguments
+                .as_ref()
+                .map(|args| args.params.as_slice()),
+        ) {
+            (Some(_), Some([accumulator])) => Some(self.ts_type_to_hir(accumulator)?),
+            _ => None,
+        };
+        let seed_ty = explicit_accumulator_ty
+            .unwrap_or_else(|| initial.map_or(element_ty, |initial| Self::expr_ty(body, initial)));
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         // Contextual callback parameter types `(acc, cur, index, array)`. The
         // arrow path lowers its body with `seed_ty` as the return hint; the

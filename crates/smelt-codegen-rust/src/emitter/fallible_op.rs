@@ -569,6 +569,12 @@ impl FunctionEmitter<'_> {
                 ),
                 self.type_id(Type::Unknown)?,
             ),
+            Rvalue::ObjectIntegrityGuard {
+                object,
+                op: change,
+                key,
+                index,
+            } => self.integrity_guard_call(object, *change, key, index)?,
             Rvalue::GeneratorCollect { generator } => self.generator_collect_call(generator)?,
             Rvalue::GeneratorTake { generator, count } => {
                 self.generator_take_call(generator, *count)?

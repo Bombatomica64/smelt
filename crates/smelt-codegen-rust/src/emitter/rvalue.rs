@@ -984,6 +984,23 @@ impl FunctionEmitter<'_> {
                 let text = self.date_set_part_expr(*part, *zone, timestamp_ms, values)?;
                 self.date_setter_result_expr(&text, dest_ty, timestamp_ms)
             }
+            // A guard is fallible: it is a call terminator (`fallible_op`).
+            Rvalue::ObjectIntegrityGuard { .. } => Err(EmitError::new(
+                "an integrity guard is emitted as a call terminator",
+            )),
+            Rvalue::ObjectIntegritySet { object, op } => self.integrity_set_expr(object, *op),
+            Rvalue::ObjectIntegrityTest { object, op } => self.integrity_test_expr(object, *op),
+            Rvalue::WeakCollection { collection } => {
+                let collection_text = self.operand_expr(collection)?;
+                Ok(RustExpr::chain(format!(
+                    "{collection}.into_weak()",
+                    collection = collection_text.tight()
+                )))
+            }
+            Rvalue::DateSetTime { date, time_ms } => {
+                let text = self.date_timestamp_expr(time_ms)?;
+                self.date_setter_result_expr(&text, dest_ty, date)
+            }
             Rvalue::UrlField { field, url } => self.url_field_expr(*field, url),
             Rvalue::FileReadText { path } => self.file_read_expr(path),
             Rvalue::FileWriteText { path, text } => self.file_write_expr(path, text),

@@ -307,6 +307,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "date_local_time" => Need::DateLocalTime,
         "date_timezone_context" => Need::DateTimezoneContext,
         "date_local_string" => Need::DateLocalString,
+        "object_integrity" => Need::ObjectIntegrity,
         "date" => Need::Date,
         "math_round" => Need::MathRound,
         "math_extrema" => Need::MathExtrema,

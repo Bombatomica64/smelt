@@ -54,6 +54,9 @@
 // @smelt:item SmeltJsSet when unknown
 pub struct SmeltJsSet<T> {
     id: usize,
+    //~ Whether this is a `WeakSet` (see `SmeltJsMap::weak`): an instance of
+    //~ `WeakSet`, never of `Set`, erased under `__smelt_weakset`.
+    weak: bool,
     store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>,
 }
 
@@ -164,11 +167,11 @@ impl<T> SmeltJsSetStore<T> {
 
 //~ Hand-written `Clone`: the derive would demand `T: Clone` even though
 //~ sharing the store needs nothing of `T`.
-impl<T> Clone for SmeltJsSet<T> { fn clone(&self) -> Self { Self { id: self.id, store: self.store.clone() } } }
+impl<T> Clone for SmeltJsSet<T> { fn clone(&self) -> Self { Self { id: self.id, weak: self.weak, store: self.store.clone() } } }
 //~ Hand-written `Debug` so the store stays invisible and the rendering keeps
 //~ reading `SmeltJsSet { id: 1, entries: [..] }`, as it did when the members
 //~ were an inline field.
-impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltJsSet").field("id", &self.id).field("entries", &self.store.borrow().entries).finish() } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsSet"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<T> SmeltJsSet<T> {
     //~ The member at insertion position `index`, read live (see
@@ -181,7 +184,13 @@ impl<T> SmeltJsSet<T> {
     fn smelt_entry_at(&self, index: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(index).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     //~ Build an empty set that keeps a caller-supplied JavaScript object identity.
-    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
+    fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
+    //~ This set as a `WeakSet` (`new WeakSet()`), set once at construction.
+    #[allow(dead_code)]
+    const fn into_weak(mut self) -> Self { self.weak = true; self }
+    //~ Whether this is a `WeakSet` rather than a `Set` (`instanceof`).
+    #[allow(dead_code)]
+    const fn is_weak(&self) -> bool { self.weak }
     //~ Drop every member, in the shared store: every handle sees the set empty.
     //~ Needs no `T: Clone` and never copies the members it is about to drop.
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { *self.store.borrow_mut() = SmeltJsSetStore::new(); }
@@ -196,7 +205,7 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
     fn member_key(value: &T) -> Option<u64> { smelt_js_member_hash_key(&value.clone().into_smelt_unknown()) }
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     //~ Slot of `value` in the members, comparing only the ones that share `key`
     //~ — every SameValueZero-equal member is guaranteed to be one of them.
     fn position_with_key(&self, value: &T, key: Option<u64>) -> Option<usize> { let store = self.store.borrow(); store.index.slots(key).iter().copied().find(|slot| Self::same_member(&store.entries[*slot], value)) }
@@ -244,7 +253,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> { fn into_s
 impl<T: Clone> SmeltJsSet<T> {
     //~ The erased `__smelt_set` marker object, each member erased by `erase`
     //~ (see `SmeltJsMap::into_smelt_unknown_with`).
-    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let object = Vec::from([("__smelt_set".to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakset" } else { "__smelt_set" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
 //~ The hash side of `SmeltJsKeyEq::same_js_key`, used to bucket `SmeltJsSet`

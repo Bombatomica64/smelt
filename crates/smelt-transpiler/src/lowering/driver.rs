@@ -27,7 +27,8 @@ use smelt_hir::{FileId, ModuleId};
 
 use super::{
     ManifestDiagnostic, SourceLang, manifest_declared_type_names, manifest_diagnostics,
-    manifest_module_identities, manifest_type_renames, scan_written_host_globals,
+    manifest_module_identities, manifest_type_renames, scan_sets_integrity_levels,
+    scan_written_host_globals,
 };
 use crate::manifest::ManifestSource;
 use crate::python::{PyEnumMembers, PyModuleNamespaces};
@@ -37,6 +38,9 @@ pub(super) struct ManifestSeed {
     /// Modeled host constructor names reassigned via `globalThis.<Name> =`
     /// anywhere in the crate; see `HirCtx::written_host_globals`.
     written_host_globals: HashSet<String>,
+    /// Whether any source sets an object integrity level; see
+    /// `HirCtx::sets_integrity_levels`.
+    sets_integrity_levels: bool,
     /// Project source files the dependency closure did not reach; see
     /// `HirCtx::project_sources_outside_crate`.
     project_sources_outside_crate: HashSet<String>,
@@ -64,6 +68,7 @@ impl ManifestSeed {
         let declared = manifest_declared_type_names(sources);
         Self {
             written_host_globals: scan_written_host_globals(sources),
+            sets_integrity_levels: scan_sets_integrity_levels(sources),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
             top_level_type_names: declared.into_iter().flatten().collect(),
@@ -92,6 +97,7 @@ impl SeededLowering {
     pub(super) fn new(seed: ManifestSeed) -> Self {
         let ts = smelt_frontend_ts::HirCtx {
             written_host_globals: seed.written_host_globals,
+            sets_integrity_levels: seed.sets_integrity_levels,
             project_sources_outside_crate: seed.project_sources_outside_crate,
             type_renames: seed.type_renames,
             top_level_type_names: seed.top_level_type_names,

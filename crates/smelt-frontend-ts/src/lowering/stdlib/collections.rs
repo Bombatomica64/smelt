@@ -4,6 +4,7 @@
 //! dict/set operations. The impl block below documents the concern in detail.
 
 use crate::SmeltError;
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::resolve::HostGlobal;
 use crate::lowering::{ArrayExpressionElement, ModuleBuilder};
@@ -963,6 +964,48 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The keyed collection a constructor named `name` builds: `Map` for `Map`
+    /// and `WeakMap`, `Set` for `Set` and `WeakSet`.
+    ///
+    /// A `WeakMap`/`WeakSet` is the same keyed store as its strong class (an
+    /// object key is compared by identity, which `SameValueZero` already does);
+    /// what differs is its class, which [`Self::weak_collection_of`] marks on
+    /// the constructed value. Its methods are the strong class's subset
+    /// (`get`/`set`/`has`/`delete`, `add`/`has`/`delete`), so a TypeScript
+    /// program reaches only those.
+    pub(in crate::lowering) fn keyed_collection_class(
+        name: &str,
+    ) -> Option<smelt_stdlib::StdlibClass> {
+        match name {
+            "WeakMap" => Some(smelt_stdlib::StdlibClass::Map),
+            "WeakSet" => Some(smelt_stdlib::StdlibClass::Set),
+            _ => smelt_stdlib::typescript_stdlib_class(name),
+        }
+    }
+
+    /// The constructed collection `value`, marked a `WeakMap`/`WeakSet` when
+    /// the constructor `host` is one ([`Self::keyed_collection_class`]):
+    /// `new WeakMap()` is not an instance of `Map`, erases under
+    /// `__smelt_weakmap`, and `Object.prototype.toString` names it
+    /// `[object WeakMap]`.
+    pub(in crate::lowering) fn weak_collection_of(
+        host: HostGlobal<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if !matches!(host.name(), "WeakMap" | "WeakSet") {
+            return value;
+        }
+        let Some((ty, span)) = body.expr_at(value).map(|expr| (expr.ty, expr.span)) else {
+            return value;
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::WeakCollection { collection: value },
+            ty,
+            span,
+        })
+    }
+
     /// Lower `new Set(...)` from an array literal or annotated empty constructor.
     pub(in crate::lowering) fn set_constructor_expression(
         &mut self,
@@ -971,7 +1014,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !Self::is_ts_stdlib_class_name(host.name(), smelt_stdlib::StdlibClass::Set) {
+        if Self::keyed_collection_class(host.name()) != Some(smelt_stdlib::StdlibClass::Set) {
             return Ok(None);
         }
         // With no Set-shaped hint, the set TypeScript resolved for this `new`
@@ -1246,7 +1289,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !Self::is_ts_stdlib_class_name(host.name(), smelt_stdlib::StdlibClass::Map) {
+        if Self::keyed_collection_class(host.name()) != Some(smelt_stdlib::StdlibClass::Map) {
             return Ok(None);
         }
         let (entries, ty) = match Self::constructor_iterable_arguments(new_expr) {

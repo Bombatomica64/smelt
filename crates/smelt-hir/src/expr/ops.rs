@@ -1610,6 +1610,45 @@ impl DateZone {
     }
 }
 
+/// An object integrity operation (ECMA-262 `SetIntegrityLevel`,
+/// `TestIntegrityLevel`, and the strict-mode property changes they refuse).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IntegrityOp {
+    /// `Object.preventExtensions(o)`: no property can be added.
+    PreventExtensions,
+    /// `Object.seal(o)`: nor deleted.
+    Seal,
+    /// `Object.freeze(o)`: nor written.
+    Freeze,
+    /// `Object.isExtensible(o)`.
+    IsExtensible,
+    /// `Object.isSealed(o)`.
+    IsSealed,
+    /// `Object.isFrozen(o)`.
+    IsFrozen,
+    /// A write of an existing property (`o.a = v`, `xs[i] = v`, `xs.sort()`).
+    Write,
+    /// A new property (`xs.push(v)`, `xs[xs.length] = v`).
+    Add,
+    /// A removed property (`delete o.a`, `xs.pop()`).
+    Delete,
+}
+
+impl IntegrityOp {
+    /// The level `Object.preventExtensions`/`seal`/`freeze` set (1, 2, 3), the
+    /// test an `is*` query runs (0, 1, 2), or the change a guard checks (0
+    /// write, 1 add, 2 delete): the runtime's `smelt_integrity_*` encoding.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::IsExtensible | Self::Write => 0,
+            Self::PreventExtensions | Self::IsSealed | Self::Add => 1,
+            Self::Seal | Self::IsFrozen | Self::Delete => 2,
+            Self::Freeze => 3,
+        }
+    }
+}
+
 /// Which local-time string method a `DateToString` renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DateStringStyle {

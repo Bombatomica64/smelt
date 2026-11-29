@@ -383,6 +383,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/fast_check.rs"),
     },
     RuntimeModule {
+        name: "integrity",
+        source: include_str!("runtime/integrity.rs"),
+    },
+    RuntimeModule {
         name: "to_string_tag",
         source: include_str!("runtime/to_string_tag.rs"),
     },

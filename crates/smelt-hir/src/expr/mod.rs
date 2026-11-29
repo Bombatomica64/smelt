@@ -23,7 +23,7 @@ pub use literals::{Literal, UnknownKind};
 pub use ops::{
     AbortSignalOp, Base64Op, BigIntOp, BlobOp, BoolFoldOp, ByteArrayOp, CryptoOp, DatePart,
     DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, FormDataOp,
-    HashOp, HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, ListCallbackOp,
+    HashOp, HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp,
     ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp,
     NumericRoundOp, NumericUnaryFuncOp, PathOp, PrimitiveCastOp, PyMemoCache, PyNumericOp, PyStrOp,
     PythonDivisionOp, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp,

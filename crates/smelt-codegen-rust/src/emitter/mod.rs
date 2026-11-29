@@ -175,6 +175,7 @@ mod local_use;
 mod map;
 mod mut_list_call;
 mod numeric;
+mod object_integrity;
 mod operand;
 mod optional_access;
 mod place;

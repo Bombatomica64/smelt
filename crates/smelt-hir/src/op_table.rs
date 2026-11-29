@@ -2295,8 +2295,63 @@ macro_rules! op_group_transcribed {
                 timestamp_ms: one,
             }
                 => (format!("date_get_{part:?}{} {timestamp_ms}", zone.op_suffix()));
-            /// Return a timestamp with a date component replaced, in local time
-            /// (`setHours`) or UTC (`setUTCHours`).
+            /// Raise an object's integrity level (`Object.preventExtensions`,
+            /// `seal`, `freeze`; `op` is one of those three). Answers nothing: the
+            /// call's value, its argument, is the target itself.
+            ObjectIntegritySet {
+                /// The object; a primitive has no level to raise.
+                object: one,
+                /// Which level.
+                op: [$crate::IntegrityOp],
+            }
+                // The level is state every later test and guard reads.
+                side_effect(true)
+                => (format!("object_integrity_set_{op:?} {object}"));
+            /// `Object.isExtensible`/`isSealed`/`isFrozen` (`op`) of a value.
+            ObjectIntegrityTest {
+                /// The value tested; a primitive is frozen and sealed, never extensible.
+                object: one,
+                /// Which test.
+                op: [$crate::IntegrityOp],
+            }
+                => (format!("object_integrity_test_{op:?} {object}"));
+            /// Check that an object admits a property change (`op`: write, add or
+            /// delete) before it is made; throws the strict-mode `TypeError` when
+            /// the object's integrity level refuses it. Emitted only in a crate
+            /// that sets integrity levels.
+            ObjectIntegrityGuard {
+                /// The object about to change.
+                object: one,
+                /// The change.
+                op: [$crate::IntegrityOp],
+                /// The changed property key, for the error message.
+                key: [String],
+                /// For a write at an index (`xs[i] = v`), the index: at or past
+                /// the length it adds an element instead.
+                index: many,
+            }
+                fallible(true)
+                call("@object_integrity_guard".to_owned())
+                => (format!("object_integrity_guard_{op:?} {object} {key:?} [{}]", index.join(", ")));
+            /// A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
+            /// `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
+            /// class only, erased under its own marker.
+            WeakCollection {
+                /// The new map or set.
+                collection: one,
+            }
+                => (format!("weak_collection {collection}"));
+            /// Store a new time value into a date in place (`setTime`), answering
+            /// the stored time value (`NaN` for an Invalid Date), as JavaScript does.
+            DateSetTime {
+                /// The date written: every alias of it observes the new time value.
+                date: one,
+                /// Replacement time value in milliseconds since the epoch.
+                time_ms: one,
+            }
+                => (format!("date_set_time {date}, {time_ms}"));
+            /// Replace a date component in place, in local time (`setHours`) or
+            /// UTC (`setUTCHours`), answering the stored time value.
             DateSetPart {
                 /// Component to replace.
                 part: [$crate::DatePart],

@@ -171,10 +171,10 @@ impl ModuleBuilder<'_> {
         };
         if let Some(host) = host_callee {
             if let Some(expr) = self.set_constructor_expression(host, new_expr, body, type_hint)? {
-                return Ok(expr);
+                return Ok(Self::weak_collection_of(host, expr, body));
             }
             if let Some(expr) = self.map_constructor_expression(host, new_expr, body, type_hint)? {
-                return Ok(expr);
+                return Ok(Self::weak_collection_of(host, expr, body));
             }
             if let Some(expr) =
                 self.promise_constructor_expression(host, new_expr, body, type_hint)?

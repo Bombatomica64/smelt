@@ -628,6 +628,25 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if unary.operator == UnaryOperator::Delete {
+            if let Some(member) = unary.argument.as_member_expression() {
+                let key = member.static_property_name().map_or_else(
+                    || "property".to_owned(),
+                    |name| js_str_text(name).into_owned(),
+                );
+                let index = match member {
+                    oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
+                        Some(&computed.expression)
+                    }
+                    _ => None,
+                };
+                self.guard_property_change(
+                    member.object(),
+                    smelt_hir::IntegrityOp::Delete,
+                    &key,
+                    index,
+                    body,
+                )?;
+            }
             return self.delete_unary_expression(unary, body);
         }
         if unary.operator == UnaryOperator::Typeof {
@@ -889,6 +908,15 @@ impl ModuleBuilder<'_> {
         }
         let operand_ty = Self::expr_ty(body, operand);
         let ty = self.ctx.krate.types.intern(Type::String);
+        // A keyed record read is retyped to the lookup it is
+        // (`Self::keyed_read_as_lookup`), and `typeof` is taken of that value.
+        if self.keyed_read_as_lookup(operand, body) {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeofValue { value: operand },
+                ty,
+                span: self.span(unary.span.start, unary.span.end),
+            }));
+        }
         // When the operand has no statically-known `typeof` spelling (erased
         // `unknown`/`any`, unions, type params, futures — everything
         // `typeof_type_name` returns `None` for), the JavaScript `typeof` must be
@@ -908,6 +936,47 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(unary.span.start, unary.span.end),
         }))
+    }
+
+    /// Retype a keyed record read `operand` (`cache[i]` of a `Record<K, V>`
+    /// whose `V` admits no `undefined`) to the lookup it is, `V | undefined`,
+    /// for a `typeof` of it; `false` (and no change) for any other operand.
+    ///
+    /// TypeScript without `noUncheckedIndexedAccess` types the read as `V`,
+    /// but a missing key reads `undefined`, and `typeof cache[i] ===
+    /// "string"` is how a program asks which (Hono's `basePath` cache). Typed
+    /// `V`, the read folded to `V`'s spelling for a missing key too, so the
+    /// guard always held and read `V`'s default. This is the retyping
+    /// `keyed_read_into_optional_slot` does for an optional slot.
+    pub(in crate::lowering) fn keyed_read_as_lookup(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> bool {
+        let operand_ty = Self::expr_ty(body, operand);
+        if self.typeof_type_name(operand_ty).is_none() || self.is_nullishable_type(operand_ty) {
+            return false;
+        }
+        let Some(ExprKind::Index { receiver, .. }) =
+            body.expr_at(operand).map(|expr| expr.kind.clone())
+        else {
+            return false;
+        };
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+            Some(Type::Dict(..))
+        ) {
+            return false;
+        }
+        let lookup_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Optional(operand_ty, smelt_hir::Absence::Undefined));
+        if let Some(expr) = body.expr_at_mut(operand) {
+            expr.ty = lookup_ty;
+        }
+        true
     }
 }
 

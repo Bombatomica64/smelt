@@ -2536,6 +2536,14 @@ fn build_shares_a_date_between_aliases_and_compares_it_by_identity() -> TestResu
     // date, and mutating the copy leaves `a` alone), `<` compares time values,
     // and an Invalid Date stays invalid through a setter. Types: a
     // `Date` parameter is `SmeltDate`, never `SmeltUnknown`.
+    //
+    // Old requirement: `bump(mut d: SmeltDate)`, because a setter re-bound its
+    // receiver local to the date it answered. New requirement: `bump(d:
+    // SmeltDate)`: a setter writes the shared cell in place and answers the
+    // time value (a number), so nothing re-binds `d` (and `obj.at.setTime(t)`,
+    // which had no local to re-bind, is no longer dropped; see the
+    // `date_setters_in_place` Node-parity fixture). The printed values, which
+    // pin the shared-handle behaviour, are unchanged.
     let files: &[(&str, &str)] = &[(
         "src/main.ts",
         r"function bump(d: Date): void {
@@ -2561,7 +2569,7 @@ console.log(isNaN(bad.getTime()), String(bad), bad === bad)
     ensure_emitted_signature(
         &generated,
         "bump",
-        "pub(crate) fn bump(mut d: SmeltDate) -> () {",
+        "pub(crate) fn bump(d: SmeltDate) -> () {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(
@@ -2584,7 +2592,9 @@ fn build_lifts_a_date_bounded_generic_to_date_like() -> TestResult {
     // The program holds no erased value, so the bounds are the carrier-free set
     // (`classes::generated_type_param_bounds`), not `+ IntoSmeltUnknown +
     // SmeltFromUnknown`, which every generic item carried when any generic item
-    // demanded the carrier.
+    // demanded the carrier. `date` is no longer `mut`: the setter writes the
+    // date through its handle in place instead of re-binding the parameter to
+    // the setter's answer (which is now the time value, a number).
     let files: &[(&str, &str)] = &[(
         "src/main.ts",
         r"function addDays<D extends Date>(date: D, amount: number): D {
@@ -2608,7 +2618,7 @@ console.log(isValid(start), isValid(invalid), isValid(addDays(invalid, 1)))
     ensure_emitted_signature(
         &generated,
         "add_days",
-        "pub(crate) fn add_days<D: DateLike + Clone + Default + 'static>(mut date: D, amount: f64) -> D {",
+        "pub(crate) fn add_days<D: DateLike + Clone + Default + 'static>(date: D, amount: f64) -> D {",
     )?;
     ensure_emitted_signature(
         &generated,

@@ -371,6 +371,10 @@ impl ModuleBuilder<'_> {
                 // Source static fields whose initializer is an expression, in
                 // declaration order: lowered once the class is registered.
                 let mut static_initializers: Vec<(smelt_hir::Symbol, &Expression<'_>)> = Vec::new();
+                // `static { .. }` blocks, in declaration order: each runs once
+                // when the class definition is evaluated, after the class exists
+                // (`Self::lower_static_blocks`).
+                let mut static_blocks: Vec<&oxc::ast::ast::StaticBlock<'_>> = Vec::new();
                 // Source static fields declared without an initializer, whose
                 // storage starts at `undefined`.
                 let mut uninitialized_statics: Vec<smelt_hir::Symbol> = Vec::new();
@@ -749,6 +753,12 @@ impl ModuleBuilder<'_> {
                 }
                 this.classes
                     .push_statics_in_flight(class_source_name.clone(), static_fields.clone());
+                let static_method_sigs = this.class_static_method_signatures(&class.body.body)?;
+                this.classes.push_static_methods_in_flight(
+                    class_source_name.clone(),
+                    class_name,
+                    static_method_sigs,
+                );
                 let method_sigs = this.class_method_signatures(&class.body.body)?;
                 let generic_methods = this.generic_method_names(&class.body.body)?;
                 let mut virtual_method_fields =
@@ -1097,10 +1107,16 @@ impl ModuleBuilder<'_> {
                             ));
                         }
                         ClassElement::StaticBlock(block) => {
-                            return Err(SmeltError::unsupported(
-                                this.span(block.span.start, block.span.end),
-                                "static blocks are not lowered yet",
-                            ));
+                            if evaluation.is_some() {
+                                // A class re-created per evaluation keeps its
+                                // statics in a frame (`evaluation_statics`); a
+                                // block there would run once per evaluation.
+                                return Err(SmeltError::unsupported(
+                                    this.span(block.span.start, block.span.end),
+                                    "a static block of a class created once per evaluation (declared in a function, or extending a computed base) is not lowered yet",
+                                ));
+                            }
+                            static_blocks.push(block);
                         }
                         ClassElement::TSIndexSignature(_) => {
                             // The class index signature's value type is collected in the
@@ -1275,12 +1291,12 @@ impl ModuleBuilder<'_> {
                         class_span,
                     )?;
                 }
-                Ok((item, static_initializers))
+                Ok((item, static_initializers, static_blocks))
             },
         );
         self.classes.truncate_statics_in_flight(statics_depth);
         self.lowering_evaluation_statics = saved_evaluation;
-        let (item, static_initializers) = item?;
+        let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
         self.validate_implements(item)?;
         // A per-evaluation class declared at module level (it extends a
@@ -1291,6 +1307,7 @@ impl ModuleBuilder<'_> {
         for (field, value) in static_initializers {
             self.lower_static_field_initializer(&class_source_name, item, field, value)?;
         }
+        self.lower_static_blocks(&class_source_name, item, &static_blocks)?;
         Ok(item)
     }
 

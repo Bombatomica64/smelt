@@ -90,6 +90,7 @@ holds_no_types!(
     crate::DatePart,
     crate::DateStringStyle,
     crate::DateZone,
+    crate::IntegrityOp,
     crate::DictProjectionOp,
     crate::EventEmitterOp,
     crate::FormDataOp,

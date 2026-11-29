@@ -495,6 +495,7 @@ impl ModuleBuilder<'_> {
         let absent_is_null = self.checker_absent_is_null(argument_span.start, argument_span.end);
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
+            self.keyed_read_as_lookup(value, body);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
             if absent_is_null
@@ -580,6 +581,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let value = self.expression(&unary.argument, body)?;
+        self.keyed_read_as_lookup(value, body);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // A `null` (or a `T | null` holding it) is an `"object"`: the absent
