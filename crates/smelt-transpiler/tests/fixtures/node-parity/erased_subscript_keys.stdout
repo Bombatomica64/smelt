@@ -1,0 +1,17 @@
+any[1] = 20; anyString[1] = b
+any[-1] = undefined; anyString[-1] = undefined
+any[1.5] = undefined; anyString[1.5] = undefined
+any[-0.5] = undefined; anyString[-0.5] = undefined
+any[NaN] = undefined; anyString[NaN] = undefined
+any[Infinity] = undefined; anyString[Infinity] = undefined
+any[-Infinity] = undefined; anyString[-Infinity] = undefined
+any[0] = 10; anyString[0] = a
+any[1152921504606847000] = undefined; anyString[1152921504606847000] = undefined
+any[-1152921504606847000] = undefined; anyString[-1152921504606847000] = undefined
+any[2] = 30; anyString[2] = c
+any[0/2] = 10; anyString[0/2] = a
+any[1/2] = undefined; anyString[1/2] = undefined
+any[2/2] = 20; anyString[2/2] = b
+any[3/2] = undefined; anyString[3/2] = undefined
+any[4/2] = 30; anyString[4/2] = c
+any[5/2] = undefined; anyString[5/2] = undefined

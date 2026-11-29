@@ -21,14 +21,7 @@ fn read_optional (FuncId(2)) -> Optional<Float>
     %2 = copy %0?.[copy %1]
     return move %2
 
-fn read_erased (FuncId(3)) -> Unknown
-  locals
-    %0 param v: Unknown
-    %1 param i: Float
-  bb0:
-    return copy %0[copy %1]
-
-fn describe (FuncId(4)) -> String
+fn describe (FuncId(3)) -> String
   locals
     %0 param value: Optional<Float | String>
     %1 temp: Bool
@@ -48,7 +41,7 @@ fn describe (FuncId(4)) -> String
   bb3:
     return move %2
 
-fn main (FuncId(5)) -> None
+fn main (FuncId(4)) -> None
   locals
     %0 user xs: List<Float>
     %1 user s: String
@@ -89,43 +82,31 @@ fn main (FuncId(5)) -> None
     %36 temp: String
     %37 temp: String
     %38 temp: None
-    %39 temp: String
-    %40 temp: String
-    %41 temp: Unknown
+    %39 temp: Bool
+    %40 temp: Float
+    %41 temp: String
     %42 temp: String
     %43 temp: String
     %44 temp: String
     %45 temp: String
     %46 temp: String
-    %47 temp: Unknown
-    %48 temp: String
+    %47 temp: String
+    %48 temp: Optional<String>
     %49 temp: String
-    %50 temp: None
-    %51 temp: Bool
+    %50 temp: String
+    %51 temp: None
     %52 temp: Float
-    %53 temp: String
-    %54 temp: String
-    %55 temp: String
-    %56 temp: String
-    %57 temp: String
-    %58 temp: String
+    %53 temp: usize
+    %54 temp: usize
+    %55 temp: Bool
+    %56 temp: Bool
+    %57 temp: Float
+    %58 temp: Float
     %59 temp: String
-    %60 temp: Optional<String>
-    %61 temp: String
-    %62 temp: String
-    %63 temp: None
-    %64 temp: Float
-    %65 temp: usize
-    %66 temp: usize
-    %67 temp: Bool
-    %68 temp: Bool
-    %69 temp: Float
-    %70 temp: Float
-    %71 temp: String
-    %72 temp: None
-    %73 temp: Float
-    %74 temp: Float
-    %75 temp: Float
+    %60 temp: None
+    %61 temp: Float
+    %62 temp: Float
+    %63 temp: Float
   bb0:
     %0 = [10.0, 20.0, 30.0]
     %1 = "abc"
@@ -153,9 +134,9 @@ fn main (FuncId(5)) -> None
     goto bb1
   bb4:
     %4 = 0
-    goto bb17
+    goto bb14
   bb5:
-    %24 = call fn4(move %23) -> bb6
+    %24 = call fn3(move %23) -> bb6
   bb6:
     %25 = move %22 + move %24
     %26 = call @console_log(move %25) -> bb7
@@ -164,88 +145,73 @@ fn main (FuncId(5)) -> None
     %28 = move %27 + "] = "
     %29 = call fn1(copy %1, copy %3) -> bb8
   bb8:
-    %30 = call fn4(move %29) -> bb9
+    %30 = call fn3(move %29) -> bb9
   bb9:
     %31 = move %28 + move %30
     %32 = call @console_log(move %31) -> bb10
   bb10:
     %33 = "xs?.[" + copy %3
     %34 = move %33 + "] = "
-    %35 = call fn2(copy %0, copy %3) -> bb11
+    %35 = call fn2(copy %0, move %3) -> bb11
   bb11:
-    %36 = call fn4(move %35) -> bb12
+    %36 = call fn3(move %35) -> bb12
   bb12:
     %37 = move %34 + move %36
     %38 = call @console_log(move %37) -> bb13
   bb13:
-    %39 = "any[" + copy %3
-    %40 = move %39 + "] = "
-    %41 = call fn3(copy %0, copy %3) -> bb14
-  bb14:
-    %42 = primitive_cast_string move %41
-    %43 = move %40 + move %42
-    %44 = move %43 + "; anyString["
-    %45 = move %44 + copy %3
-    %46 = move %45 + "] = "
-    %47 = call fn3(copy %1, move %3) -> bb15
-  bb15:
-    %48 = primitive_cast_string move %47
-    %49 = move %46 + move %48
-    %50 = call @console_log(move %49) -> bb16
-  bb16:
     goto bb3
-  bb17:
-    %51 = copy %4 < 6
-    switch move %51 ? bb18 : bb20
-  bb18:
-    %73 = primitive_cast_float copy %4
-    %5 = move %73 / 2.0
-    %74 = primitive_cast_float copy %4
-    %53 = "xs[" + move %74
-    %54 = move %53 + "/2] = "
-    %55 = call fn4(copy %0[copy %5]) -> bb21
-  bb19:
+  bb14:
+    %39 = copy %4 < 6
+    switch move %39 ? bb15 : bb17
+  bb15:
+    %61 = primitive_cast_float copy %4
+    %5 = move %61 / 2.0
+    %62 = primitive_cast_float copy %4
+    %41 = "xs[" + move %62
+    %42 = move %41 + "/2] = "
+    %43 = call fn3(copy %0[copy %5]) -> bb18
+  bb16:
     %4 = move %4 + 1
-    goto bb17
-  bb20:
+    goto bb14
+  bb17:
     %6 = 0.0
-    %65 = 0
-    goto bb25
+    %53 = 0
+    goto bb22
+  bb18:
+    %44 = move %42 + move %43
+    %45 = move %44 + "; s["
+    %63 = primitive_cast_float copy %4
+    %46 = move %45 + move %63
+    %47 = move %46 + "/2] = "
+    %48 = call fn1(copy %1, move %5) -> bb19
+  bb19:
+    %49 = call fn3(move %48) -> bb20
+  bb20:
+    %50 = move %47 + move %49
+    %51 = call @console_log(move %50) -> bb21
   bb21:
-    %56 = move %54 + move %55
-    %57 = move %56 + "; s["
-    %75 = primitive_cast_float copy %4
-    %58 = move %57 + move %75
-    %59 = move %58 + "/2] = "
-    %60 = call fn1(copy %1, move %5) -> bb22
+    goto bb16
   bb22:
-    %61 = call fn4(move %60) -> bb23
+    %54 = len copy %2
+    %55 = copy %53 < move %54
+    switch move %55 ? bb23 : bb25
   bb23:
-    %62 = move %59 + move %61
-    %63 = call @console_log(move %62) -> bb24
-  bb24:
-    goto bb19
-  bb25:
-    %66 = len copy %2
-    %67 = copy %65 < move %66
-    switch move %67 ? bb26 : bb28
-  bb26:
-    %7 = copy %2[copy %65]
+    %7 = copy %2[copy %53]
     %8 = copy %0[copy %7]
-    %68 = copy %8 != undefined
-    switch move %68 ? bb29 : bb30
-  bb27:
-    %65 = copy %65 + 1
-    goto bb25
-  bb28:
-    %71 = "hits sum to " + move %6
-    %72 = call @console_log(move %71) -> bb31
-  bb29:
-    %69 = move %8
-    %6 = move %6 + move %69
-    goto bb30
-  bb30:
+    %56 = copy %8 != undefined
+    switch move %56 ? bb26 : bb27
+  bb24:
+    %53 = copy %53 + 1
+    goto bb22
+  bb25:
+    %59 = "hits sum to " + move %6
+    %60 = call @console_log(move %59) -> bb28
+  bb26:
+    %57 = move %8
+    %6 = move %6 + move %57
     goto bb27
-  bb31:
+  bb27:
+    goto bb24
+  bb28:
     return none
 

@@ -2878,3 +2878,13 @@ fn flat_depth_typed() -> TestResult {
 fn object_literal_bound_methods() -> TestResult {
     verify_node_parity("object_literal_bound_methods")
 }
+
+/// A subscript on an erased (`any`) array or string reads an element only for
+/// a canonical array index: a fractional, `NaN`, infinite, negative or
+/// out-of-range key is a property the value does not have, so `undefined` (an
+/// erased negative key used to count back from the end). The typed reads of
+/// the same keys are example 206.
+#[test]
+fn erased_subscript_keys() -> TestResult {
+    verify_node_parity("erased_subscript_keys")
+}

@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 8853,
+      "concrete": 9019,
       "generic": 193,
       "erased": 56
     },
     "reads": {
-      "concrete": 981,
+      "concrete": 995,
       "generic": 50,
       "erased": 20
     },
     "calls": {
-      "concrete": 2480,
+      "concrete": 2524,
       "generic": 16,
       "erased": 2
     }
@@ -1769,6 +1769,57 @@
         "erased": 0
       }
     },
+    "examples/typescript/end-to-end/204_self_recursive_arrow_in_a_block/input.ts": {
+      "values": {
+        "concrete": 55,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 16,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/205_listener_on_its_own_field_emitter/input.ts": {
+      "values": {
+        "concrete": 39,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 12,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/206_fractional_index_is_a_property_key/input.ts": {
+      "values": {
+        "concrete": 70,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 14,
+        "generic": 0,
+        "erased": 0
+      }
+    },
     "examples/typescript/end-to-end/20_method_call/input.ts": {
       "values": {
         "concrete": 9,
@@ -2638,7 +2689,7 @@
     },
     "examples/typescript/end-to-end/74_typed_array_views/input.ts": {
       "values": {
-        "concrete": 150,
+        "concrete": 152,
         "generic": 0,
         "erased": 0
       },
@@ -2648,7 +2699,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 41,
+        "concrete": 43,
         "generic": 0,
         "erased": 0
       }
