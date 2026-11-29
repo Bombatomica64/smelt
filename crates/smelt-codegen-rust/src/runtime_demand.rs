@@ -779,7 +779,8 @@ impl RuntimeDemand {
     /// Whether the program demands `need`.
     #[must_use]
     pub(crate) const fn has(&self, need: Need) -> bool {
-        self.needs[word(need)] & bit(need) != 0
+        let [low, high] = self.needs;
+        (if word(need) == 0 { low } else { high }) & bit(need) != 0
     }
 
     /// The proof that the program demands `need`, which the emitter needs to
@@ -811,14 +812,22 @@ impl RuntimeDemand {
             .map(|_| CarrierUse { _proof: () })
     }
 
+    /// The word of the bitset that holds `need`'s bit. [`word`] is 0 or 1 (the
+    /// assertion at [`DEMAND_WORDS`] bounds [`Need::ALL`]), so the destructured
+    /// pair needs no panicking index.
+    const fn word_mut(&mut self, need: Need) -> &mut u128 {
+        let [low, high] = &mut self.needs;
+        if word(need) == 0 { low } else { high }
+    }
+
     /// Records `need` as demanded.
     const fn add(&mut self, need: Need) {
-        self.needs[word(need)] |= bit(need);
+        *self.word_mut(need) |= bit(need);
     }
 
     /// Withdraws `need`.
     const fn remove(&mut self, need: Need) {
-        self.needs[word(need)] &= !bit(need);
+        *self.word_mut(need) &= !bit(need);
     }
 
     /// Records what one body of `language` demands, resolving its shared
@@ -1422,13 +1431,14 @@ fn operand_reads_erased_prototype(mir: &Mir, locals: &[LocalDecl], operand: &Ope
         && mir.names.get(*field).or_else(|| mir.symbols.get(*field)) == Some("prototype")
 }
 
-/// The word of [`RuntimeDemand`]'s bitset that holds a [`Need`]'s bit.
+/// The word of [`RuntimeDemand`]'s bitset that holds a [`Need`]'s bit: the
+/// discriminant divided by 128, as a shift.
 #[expect(
     clippy::as_conversions,
     reason = "a fieldless enum's discriminant has no other const conversion"
 )]
 const fn word(need: Need) -> usize {
-    need as usize / 128
+    need as usize >> 7
 }
 
 /// The bit of a [`Need`] within its [`word`].

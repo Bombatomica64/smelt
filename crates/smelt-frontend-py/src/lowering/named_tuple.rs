@@ -106,7 +106,11 @@ impl ModuleBuilder<'_> {
             ));
         };
         let count = i64::try_from(fields.len()).unwrap_or(i64::MAX);
-        let at = if position < 0 { position + count } else { position };
+        let at = if position < 0 {
+            position.checked_add(count).ok_or_else(|| SmeltError::unsupported(span, "tuple index out of range"))?
+        } else {
+            position
+        };
         let field = usize::try_from(at)
             .ok()
             .and_then(|at| fields.get(at))
@@ -250,8 +254,8 @@ impl ModuleBuilder<'_> {
         if let Expr::Call(constructed) = &mut rewritten {
             for keyword in &mut constructed.arguments.keywords {
                 if let Expr::Name(placeholder) = &keyword.value
-                    && let Some(index) = placeholder.id.as_str().strip_prefix("__smelt_replace_")
-                    && let Ok(index) = index.parse::<usize>()
+                    && let Some(digits) = placeholder.id.as_str().strip_prefix("__smelt_replace_")
+                    && let Ok(index) = digits.parse::<usize>()
                     && let Some(written) = call.arguments.keywords.get(index)
                 {
                     keyword.value = written.value.clone();
