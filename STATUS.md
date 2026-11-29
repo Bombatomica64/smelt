@@ -31,10 +31,11 @@ or on the community-revised page as of the pause.
   `cargo test`; regenerate typedness / SmeltUnknown reports if the PR regenerates a corpus.
 - Not covered: string reads, element stores, constant indices (plain folding, no LP), `Math.floor` midpoints, `2*i+1`, Python.
 
-## Decisions pending (Lorenzo)
-1. A missed read on a `string` (`s[10]` past the end) gives `""` instead of `undefined` (pre-existing; needs a string
-   slot representation change). Take it on?
-2. Land `smelt-optimization` (+fixes) and `--certified-bounds` as experimental, opt-in? Proposed order: optimization-fixes → certified-bounds.
+## Decisions (Lorenzo, 29 Nov)
+1. LANDING APPROVED, after the pause (Fri 4 Dec 17:00+): fix remaining issues, then land on main as experimental features
+   behind a flag, off by default, default output byte-identical. Order: `splp/optimization-fixes` first, then
+   `splp/certified-bounds`. Scheduled resume task: Fri 4 Dec 17:05 Europe/Rome in this thread.
+2. `s[10]` past the end of a `string` gives `""` instead of `undefined` (pre-existing): NOT decided — leave it.
 
 ## Findings worth keeping (details in docs/research/strongly-polynomial-lp/)
 - The paper's price search / calibration / compression are galactic (≥ 2^76 probes at N = 1; ~10^19-bit compression
