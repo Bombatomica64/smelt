@@ -11,7 +11,7 @@
 use num_traits::ToPrimitive;
 
 use crate::arith::Rat;
-use crate::linalg::hadamard_log2_bound;
+use crate::linalg::{hadamard_log2_bound, row_basis};
 use crate::lp::paper::subspace::SidePair;
 use crate::lp::{Feasibility, LpError, LpProblem, ReferenceSimplex};
 use crate::prices::{Hypothesis, LabelOracle, PriceSearchConfig, Sign, Slot, extremal_prices};
@@ -121,7 +121,12 @@ impl ExtremalPriceSides {
 /// `⌊log2 u_s⌋ - min + 1` lie in `[1, L + 2]`.
 #[must_use]
 pub fn demand_bound(pair: &SidePair) -> u64 {
-    hadamard_log2_bound(pair.primal()).max(hadamard_log2_bound(pair.dual())) + 2
+    let side_bound = |rows: &[Vec<Rat>]| {
+        // Any basis drawn from the spanning rows, or the eliminated basis, bounds the
+        // minors; take the smaller of the two Hadamard bounds.
+        hadamard_log2_bound(rows).min(hadamard_log2_bound(&row_basis(rows, pair.dim())))
+    };
+    side_bound(pair.primal()).max(side_bound(pair.dual())) + 2
 }
 
 /// Number of one-sided hypotheses containing a fixed coordinate, saturating.

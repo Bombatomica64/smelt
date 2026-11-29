@@ -43,12 +43,9 @@ pub fn recover_circuit(oracle: &dyn SideOracle, pair: &SidePair, coord: usize) -
             zeros = trial;
         }
     }
-    let line = oriented.restricted(&zeros);
-    let [generator] = line.primal() else {
-        return Err(LpError::Internal(format!(
-            "circuit recovery ended with a {}-dimensional subspace",
-            line.primal().len()
-        )));
+    let basis = oriented.restricted(&zeros).primal_basis();
+    let [generator] = basis.as_slice() else {
+        return Err(LpError::Internal(format!("circuit recovery ended with a {}-dimensional subspace", basis.len())));
     };
     let vector: Vec<Rat> = if generator[coord].is_negative() {
         generator.iter().map(|v| -v).collect()
