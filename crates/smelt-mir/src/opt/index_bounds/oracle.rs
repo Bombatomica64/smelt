@@ -96,13 +96,13 @@ pub(super) struct Oracle<'axioms> {
     /// Facts true by type.
     axioms: &'axioms Axioms,
     /// Accumulated counters.
-    pub(super) stats: QueryStats,
+    stats: QueryStats,
     /// Answers of [`Self::implies`] by (relevant rows, goal): the round-robin
     /// fixpoint asks the same merge implications again every round.
     memo: std::collections::HashMap<Query, bool>,
     /// Test hook: corrupt every solver answer before checking it.
     #[cfg(test)]
-    pub(super) corrupt: bool,
+    corrupt: bool,
 }
 
 /// An implication query: the relevant rows and the goal row.
@@ -132,6 +132,17 @@ impl<'axioms> Oracle<'axioms> {
             #[cfg(test)]
             corrupt: false,
         }
+    }
+
+    /// The counters of every query so far.
+    pub(super) const fn stats(&self) -> &QueryStats {
+        &self.stats
+    }
+
+    /// Test hook: corrupt (`true`) every later solver answer before checking it.
+    #[cfg(test)]
+    pub(super) const fn set_corrupt(&mut self, corrupt: bool) {
+        self.corrupt = corrupt;
     }
 
     /// Whether `facts` implies `goal`, by a checked proof (a vacuous one
