@@ -220,7 +220,7 @@ pub fn run() -> CliResult<()> {
                     &manifest_path,
                     &settings,
                     type_errors,
-                    &options,
+                    options,
                 )?;
             }
         }
@@ -256,7 +256,7 @@ pub fn run() -> CliResult<()> {
                 .check()?
                 .into_measured()
                 .lower()?;
-            pipeline::print_mir(&lowered.krate, &bounds.options(false))?;
+            pipeline::print_mir(&lowered.krate, bounds.options(false))?;
         }
         Command::DumpAst { file } => match SourceLang::from_path(&file)? {
             SourceLang::Python | SourceLang::PythonDeclaration => pipeline::dump_python_ast(&file)?,

@@ -46,7 +46,7 @@ pub(crate) fn print_hir(
 /// Prints optimized MIR in compact format.
 pub(crate) fn print_mir(
     krate: &smelt_hir::Crate,
-    options: &smelt_mir::CompileOptions,
+    options: smelt_mir::CompileOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mir = lowering::lower_to_emittable_mir(krate, options)?.mir;
     let mut stdout = io::stdout().lock();
@@ -64,7 +64,7 @@ pub(crate) fn build_rust_crate(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let settings = erasure::ErasureSettings::new(config.erasure_layers(), &[])?;
     let options = crate::cli_parser::CertifiedBoundsFlag::default().options(config.certified_bounds());
-    build_rust_crate_with_erasure(config, manifest_path, &settings, type_errors, &options)
+    build_rust_crate_with_erasure(config, manifest_path, &settings, type_errors, options)
 }
 
 /// Builds a Rust crate from manifest configuration.
@@ -87,7 +87,7 @@ pub(crate) fn build_rust_crate_with_erasure(
     manifest_path: &Path,
     settings: &erasure::ErasureSettings,
     type_errors: TypeErrorPolicy,
-    options: &smelt_mir::CompileOptions,
+    options: smelt_mir::CompileOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let lowered = timing::measure(
         "manifest.lower",
@@ -140,8 +140,8 @@ pub(crate) fn build_rust_crate_with_erasure(
         &output_dir.join(typedness_report::SIDECAR_FILE_NAME),
         &typedness,
     )?;
-    if let Some(bounds) = &bounds {
-        bounds_report::write_sidecar(&output_dir, bounds)?;
+    if let Some(report) = &bounds {
+        bounds_report::write_sidecar(&output_dir, report)?;
     }
     let denied = erasure::print_diagnostics(&erasures);
     if denied > 0 {
