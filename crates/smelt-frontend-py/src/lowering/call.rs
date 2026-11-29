@@ -47,6 +47,12 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        if let Some(expr) = self.py_collection_call_expression(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.named_tuple_call_expression(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.stdlib_module_call_expression(call, body)? {
             return Ok(expr);
         }
@@ -602,7 +608,7 @@ impl ModuleBuilder<'_> {
                     .collect::<Result<_, _>>()?;
                 // `print(x)` writes `str(x)`: a class instance's own text.
                 for arg in &mut args {
-                    if self.class_text_method(Self::expr_ty(body, *arg), false).is_some() {
+                    if self.class_text_method(Self::expr_ty(body, *arg), false).is_some() || self.py_collection_item_type(Self::expr_ty(body, *arg)).is_some() {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
                     }
@@ -627,6 +633,13 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let operand = self.expression(operand_expr, body)?;
+                if let Some(count) = self.named_tuple_len(operand, span, body) {
+                    return Ok(Some(count));
+                }
+                if let Some(len) = self.py_collection_len(operand, span, body) {
+                    let ty = self.intern_type(Type::PyInt);
+                    return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: len }, ty, span })));
+                }
                 let operand_ty = Self::expr_ty(body, operand);
                 if !self.supports_stdlib_len(operand_ty) {
                     return Err(SmeltError::unsupported(
@@ -638,6 +651,59 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// The arguments of a class construction that passes keywords, in the
+    /// constructor's parameter order: each keyword binds the parameter of its
+    /// name, and a parameter left out takes its default (`None` here, which
+    /// the constructor replaces), exactly as a function call's arguments do.
+    /// A class with no constructor of its own takes no keywords.
+    #[expect(clippy::too_many_arguments, reason = "the call, the constructor and class it builds, the span, and the body")]
+    fn constructor_keyword_args(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        constructor: Option<ItemId>,
+        class_name: &str,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        let Some(Item::Function(function)) = constructor.map(|item| self.item_ref(item).clone()) else {
+            return Err(SmeltError::unsupported(
+                span,
+                format!("class '{class_name}' takes no keyword arguments"),
+            ));
+        };
+        let params = function.params.iter().map(|param| param.ty).collect::<Vec<_>>();
+        let param_names = function
+            .params
+            .iter()
+            .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
+            .collect::<Vec<_>>();
+        let required = function.required_params.unwrap_or(params.len());
+        let defaults = params
+            .iter()
+            .enumerate()
+            .map(|(index, param)| {
+                // A defaulted dataclass field is an `Optional` parameter whose
+                // `None` the constructor's prologue replaces with the default.
+                let defaulted = index >= required
+                    || matches!(self.ctx.krate.types.get(*param), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
+                defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
+            })
+            .collect::<Vec<_>>();
+        self.callable_call_args(
+            call,
+            body,
+            &CallableCallSignature {
+                params: &params,
+                param_names: Some(&param_names),
+                vararg: None,
+                kwarg: None,
+                defaults: &defaults,
+                label: "constructor",
+                type_params: &[],
+            },
+        )
     }
 
     /// Lower a named function call or class constructor call resolved by item table.
@@ -673,16 +739,22 @@ impl ModuleBuilder<'_> {
                             ));
                         }
                         let class_sym = c.name;
+                        let constructor = c.constructor;
                         let class_ty = self.intern_type(Type::Class {
                             name: class_sym,
                             args: vec![],
                         });
-                        let args: Vec<_> = call
-                            .arguments
-                            .args
-                            .iter()
-                            .map(|a| self.expression(a, body))
-                            .collect::<Result<_, _>>()?;
+                        let args: Vec<_> = if call.arguments.keywords.is_empty() {
+                            call.arguments
+                                .args
+                                .iter()
+                                .map(|a| self.expression(a, body))
+                                .collect::<Result<_, _>>()?
+                        } else {
+                            // `Point(x=3, y=4)`: keywords bind the constructor's
+                            // parameters by name, as for a function call.
+                            self.constructor_keyword_args(call, constructor, name_str, span, body)?
+                        };
                         return Ok(Some(body.push_expr(HirExpr {
                             kind: ExprKind::New {
                                 class: class_sym,

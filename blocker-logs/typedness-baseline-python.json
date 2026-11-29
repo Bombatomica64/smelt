@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9537,
+      "concrete": 10010,
       "generic": 6,
       "erased": 1
     },
     "reads": {
-      "concrete": 643,
+      "concrete": 678,
       "generic": 0,
       "erased": 1
     },
     "calls": {
-      "concrete": 2620,
+      "concrete": 2732,
       "generic": 1,
       "erased": 0
     }
@@ -218,6 +218,23 @@
       },
       "calls": {
         "concrete": 65,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/collections_basics.py": {
+      "values": {
+        "concrete": 473,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 35,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 112,
         "generic": 0,
         "erased": 0
       }

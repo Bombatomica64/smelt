@@ -27,7 +27,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The diagnostic for a use of an imported name Smelt has no mapping for:
-    /// `deque()` after `from collections import deque`, `collections.deque`,
+    /// `Fraction(1, 3)` after `from fractions import Fraction`, `fractions.Fraction`,
     /// `sys.argv`. It names the API, where the generic fallback would only say
     /// that the call or name is not understood. `None` when `callee` does not
     /// reach through an import, or reaches a module of this program.

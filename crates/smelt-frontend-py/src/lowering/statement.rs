@@ -54,11 +54,13 @@ impl ModuleBuilder<'_> {
                     return self.starred_unpacking_assign(target_expr, &s.value, s.range, body, block);
                 }
                 if Self::is_destructuring_target(target_expr) && self.destructuring_stores(target_expr) {
-                    let value = self.expression(&s.value, body)?;
+                    let written = self.expression(&s.value, body)?;
+                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
                     return self.destructuring_assign(target_expr, value, body, block);
                 }
                 if Self::is_destructuring_target(target_expr) {
-                    let value = self.expression(&s.value, body)?;
+                    let written = self.expression(&s.value, body)?;
+                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
                     let value_ty = Self::expr_ty(body, value);
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
@@ -103,8 +105,11 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
-                let target = self.expression(target_expr, body)?;
-                let target = Self::subscript_store_target(target, body);
+                if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
+                    return Ok(());
+                }
+                let element = self.expression(target_expr, body)?;
+                let target = Self::subscript_store_target(element, body);
                 let value = self.expression(&s.value, body)?;
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
@@ -354,6 +359,9 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
+            if self.py_collection_delete(sub, body, block)? {
+                continue;
+            }
             if let Expr::Slice(slice) = sub.slice.as_ref() {
                 // `del xs[a:b:c]` removes what `xs[a:b:c]` reads, in place.
                 let list = self.expression(&sub.value, body)?;
@@ -439,13 +447,13 @@ impl ModuleBuilder<'_> {
         if matches!(ann.target.as_ref(), Expr::Attribute(_)) {
             let ty = self.annotation_to_hir(&ann.annotation)?;
             let target = self.expression(&ann.target, body)?;
-            let Some(value) = ann.value.as_deref() else {
+            let Some(written) = ann.value.as_deref() else {
                 return Err(SmeltError::unsupported(
                     self.span(ann.range()),
                     "an annotated attribute declaration requires a value",
                 ));
             };
-            let value = self.expression_with_hint(value, body, Some(ty))?;
+            let value = self.expression_with_hint(written, body, Some(ty))?;
             body.push_stmt_to_block(block, HirStmt::Assign { target, value });
             return Ok(());
         }
