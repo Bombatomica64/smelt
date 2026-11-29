@@ -21,7 +21,8 @@ pub(crate) const SIDECAR_FILE_NAME: &str = "smelt-bounds-certificates.json";
 
 /// Writes the sidecar for `bounds` into `output_dir` (only when its bytes change).
 pub(crate) fn write_sidecar(output_dir: &Path, bounds: &BoundsReport) -> CliResult<()> {
-    let text = serde_json::to_string_pretty(&render(bounds))? + "\n";
+    let mut text = serde_json::to_string_pretty(&render(bounds))?;
+    text.push('\n');
     report::write_if_changed(&output_dir.join(SIDECAR_FILE_NAME), &text)
 }
 

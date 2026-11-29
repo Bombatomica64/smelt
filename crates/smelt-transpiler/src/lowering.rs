@@ -602,7 +602,7 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate, &smelt_mir::CompileOptions::default()).map(|lowered| lowered.mir)
+    lower_to_emittable_mir(krate, smelt_mir::CompileOptions::default()).map(|lowered| lowered.mir)
 }
 
 /// The optimized MIR as crate emission reads it.
@@ -624,14 +624,14 @@ pub(crate) struct EmittableMir {
 /// measurement see the same program.
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
-    options: &smelt_mir::CompileOptions,
+    options: smelt_mir::CompileOptions,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let compiled = smelt_mir::compile_observed(krate, options, timing::report)
+    let compiled = smelt_mir::compile_observed(krate, &options, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let bounds = compiled.bounds;
-    if let Some(bounds) = &bounds {
-        timing::report("mir.index_bounds.lp_solve", bounds.queries.solve_time);
-        timing::report("mir.index_bounds.certificate_check", bounds.queries.check_time);
+    if let Some(report) = &bounds {
+        timing::report("mir.index_bounds.lp_solve", report.queries.solve_time);
+        timing::report("mir.index_bounds.certificate_check", report.queries.check_time);
     }
     let mut mir = compiled.mir;
     let settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
