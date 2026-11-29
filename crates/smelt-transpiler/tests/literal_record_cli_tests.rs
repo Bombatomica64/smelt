@@ -155,6 +155,39 @@ fn declares(rust: &str, name: &str, ty: &str) -> bool {
         .any(|declaration| rust.contains(declaration.as_str()))
 }
 
+/// The generated Rust `rust` of fixture `name` declares each binding as
+/// `lowering` lists it.
+fn check_lowering(name: &str, rust: &str, lowering: &Lowering) -> TestResult {
+    for binding in lowering.maps {
+        ensure(
+            declares(rust, binding, MAP_TYPE),
+            format!("{name}: `{binding}` must keep the map lowering (`{MAP_TYPE}`)"),
+        )?;
+    }
+    for binding in lowering.structs {
+        ensure(
+            declares(rust, binding, "SmeltRecord") && !declares(rust, binding, "SmeltRecord<"),
+            format!("{name}: `{binding}` must lower to a record struct"),
+        )?;
+    }
+
+    for (binding, ty) in lowering.typed {
+        ensure(
+            declares(rust, binding, &format!("{ty} "))
+                || declares(rust, binding, &format!("{ty};")),
+            format!("{name}: `{binding}` must be declared at `{ty}`"),
+        )?;
+    }
+
+    if lowering.receivers_typed {
+        ensure(
+            !rust.contains("smelt_take_this"),
+            format!("{name}: a bound method must read its record, not the erased `this`"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Builds and runs the fixture `name`, checks its output against
 /// `expected.stdout` and Node, and its generated Rust against `lowering`.
 fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
@@ -162,6 +195,7 @@ fn verify_fixture(name: &str, lowering: &Lowering) -> TestResult {
 }
 
 /// What Node prints for a fixture.
+#[derive(Clone, Copy)]
 enum NodeOutput {
     /// What the generated program prints (`expected.stdout`).
     Agrees,
@@ -195,33 +229,7 @@ fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> 
     smelt_shared(&["--manifest-path", &manifest_arg, "build"], &shared)?;
 
     let rust = generated_rust(&project_path.join("dist/src"))?;
-    for binding in lowering.maps {
-        ensure(
-            declares(&rust, binding, MAP_TYPE),
-            format!("{name}: `{binding}` must keep the map lowering (`{MAP_TYPE}`)"),
-        )?;
-    }
-    for binding in lowering.structs {
-        ensure(
-            declares(&rust, binding, "SmeltRecord") && !declares(&rust, binding, "SmeltRecord<"),
-            format!("{name}: `{binding}` must lower to a record struct"),
-        )?;
-    }
-
-    for (binding, ty) in lowering.typed {
-        ensure(
-            declares(&rust, binding, &format!("{ty} "))
-                || declares(&rust, binding, &format!("{ty};")),
-            format!("{name}: `{binding}` must be declared at `{ty}`"),
-        )?;
-    }
-
-    if lowering.receivers_typed {
-        ensure(
-            !rust.contains("smelt_take_this"),
-            format!("{name}: a bound method must read its record, not the erased `this`"),
-        )?;
-    }
+    check_lowering(name, &rust, lowering)?;
 
     let actual = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
     ensure_eq(&actual, &expected, format!("unexpected stdout for {name}"))?;

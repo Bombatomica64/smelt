@@ -179,7 +179,12 @@ impl ModuleBuilder<'_> {
             ty: record_ty,
             span,
         });
-        body.blocks[block.0 as usize].tail = Some(tail);
+        if let Some(slot) = usize::try_from(block.0)
+            .ok()
+            .and_then(|index| body.blocks.get_mut(index))
+        {
+            slot.tail = Some(tail);
+        }
         Ok(body.push_expr(Expr {
             kind: ExprKind::Block(block),
             ty: record_ty,
