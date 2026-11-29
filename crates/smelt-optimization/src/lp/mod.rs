@@ -11,14 +11,14 @@
 //!
 //! * [`ReferenceSimplex`]: exact rational two-phase simplex with Bland's rule. A
 //!   reference/differential backend; it is *not* strongly polynomial.
-//! * [`PaperBackend`]: the reduction of Theorem 1 of the paper (homogenized slack
+//! * `paper::PaperBackend` (a separate layer above this one and `prices`):
+//!   the reduction of Theorem 1 of the paper (homogenized slack
 //!   space, side decisions, circuit recovery by coordinate restriction, mixed strict
 //!   systems for unboundedness and strictly complementary optima). Which side oracle
-//!   it runs on is explicit; see [`paper`] for what is faithful and what is not.
+//!   it runs on is explicit; see the `paper` module for what is faithful and what is not.
 //!
 //! Every outcome can be checked independently by [`crate::certificates::lp`].
 
-pub mod paper;
 pub mod simplex;
 
 use std::fmt;
@@ -26,7 +26,6 @@ use std::fmt;
 use crate::arith::Rat;
 use crate::linalg::Matrix;
 
-pub use paper::{PaperBackend, SideOracleKind};
 pub use simplex::ReferenceSimplex;
 
 /// `maximize c^T x subject to A x <= b`, `x` free.

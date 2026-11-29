@@ -12,7 +12,7 @@ use num_traits::ToPrimitive;
 
 use crate::arith::Rat;
 use crate::linalg::{hadamard_log2_bound, row_basis};
-use crate::lp::paper::subspace::SidePair;
+use crate::paper::subspace::SidePair;
 use crate::lp::{Feasibility, LpError, LpProblem, ReferenceSimplex};
 use crate::prices::{Hypothesis, LabelOracle, PriceSearchConfig, Sign, Slot, extremal_prices};
 

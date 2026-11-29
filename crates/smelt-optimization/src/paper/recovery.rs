@@ -11,8 +11,8 @@
 
 use crate::arith::Rat;
 use crate::lp::LpError;
-use crate::lp::paper::sides::{Side, SideOracle};
-use crate::lp::paper::subspace::SidePair;
+use crate::paper::sides::{Side, SideOracle};
+use crate::paper::subspace::SidePair;
 
 /// A nonnegative circuit positive at the target coordinate, and the side it lies on.
 #[derive(Clone, Debug, PartialEq, Eq)]

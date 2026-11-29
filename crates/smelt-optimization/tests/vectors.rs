@@ -10,7 +10,8 @@ use smelt_optimization::certificates::lp::check_lp;
 use smelt_optimization::certificates::tropical::check_tropical;
 use smelt_optimization::interop::{solve_game_instance, solve_lp_instance, solve_tropical_instance};
 use smelt_optimization::json::{GameInstance, LpInstance, LpResult, TropEntry, TropicalInstance};
-use smelt_optimization::lp::{LpBackend, PaperBackend, ReferenceSimplex};
+use smelt_optimization::lp::{LpBackend, ReferenceSimplex};
+use smelt_optimization::paper::PaperBackend;
 
 /// A vector's file name and its parsed fixture (or the parse error).
 type Loaded<T> = (String, Result<T, String>);
