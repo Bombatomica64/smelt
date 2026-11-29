@@ -99,11 +99,14 @@ pub(super) struct Oracle<'axioms> {
     pub(super) stats: QueryStats,
     /// Answers of [`Self::implies`] by (relevant rows, goal): the round-robin
     /// fixpoint asks the same merge implications again every round.
-    memo: std::collections::HashMap<(Vec<Row>, Row), bool>,
+    memo: std::collections::HashMap<Query, bool>,
     /// Test hook: corrupt every solver answer before checking it.
     #[cfg(test)]
     pub(super) corrupt: bool,
 }
+
+/// An implication query: the relevant rows and the goal row.
+type Query = (Vec<Row>, Row);
 
 /// How an accepted implication was proven.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,8 +119,8 @@ pub(super) enum Proof {
 
 impl<'axioms> Oracle<'axioms> {
     /// An oracle answering with `solver`.
-    pub(super) fn new(solver: LpSolver, axioms: &'axioms Axioms) -> Self {
-        let solver: Box<dyn LpBackend> = match solver {
+    pub(super) fn new(choice: LpSolver, axioms: &'axioms Axioms) -> Self {
+        let solver: Box<dyn LpBackend> = match choice {
             LpSolver::Reference => Box::new(ReferenceSimplex::new()),
             LpSolver::Paper => Box::new(PaperBackend::direct()),
         };
@@ -159,6 +162,10 @@ impl<'axioms> Oracle<'axioms> {
     }
 
     /// Builds and solves the query, then checks the answer.
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "A, b, c, d and y are the certificate's own names (A x <= b implies c^T x <= d by y)"
+    )]
     fn solve_implication(&mut self, facts: &Facts, goal: &Row) -> Option<Proof> {
         let mut rows: Vec<Row> = facts.component(goal).into_iter().cloned().collect();
         let mut columns: Vec<Var> = rows
@@ -177,8 +184,8 @@ impl<'axioms> Oracle<'axioms> {
         let dense = |row: &Row| -> Vec<Rat> {
             let mut out = vec![Rat::zero(); columns.len()];
             for (var, coeff) in &row.coeffs {
-                if let Some(at) = position(var) {
-                    out[at] = Rat::int(*coeff);
+                if let Some(slot) = position(var).and_then(|at| out.get_mut(at)) {
+                    *slot = Rat::int(*coeff);
                 }
             }
             out
@@ -187,21 +194,19 @@ impl<'axioms> Oracle<'axioms> {
         let b: Vec<Rat> = rows.iter().map(|row| Rat::int(row.bound)).collect();
         let c: Vec<Rat> = dense(goal);
         let d = Rat::int(goal.bound);
-        self.stats.lps += 1;
+        self.stats.lps = self.stats.lps.saturating_add(1);
         self.stats.max_rows = self.stats.max_rows.max(a.len());
         self.stats.max_columns = self.stats.max_columns.max(columns.len());
         let problem = LpProblem::from_rows(a.clone(), b.clone(), c.clone()).ok()?;
-        let started = Instant::now();
-        let outcome = self.solver.solve(&problem);
-        self.stats.solve_time += started.elapsed();
-        let outcome = match outcome {
-            Ok(outcome) => self.maybe_corrupt(outcome),
-            Err(_) => {
-                self.stats.solver_errors += 1;
-                return None;
-            }
+        let solve_started = Instant::now();
+        let answer = self.solver.solve(&problem);
+        self.stats.solve_time = self.stats.solve_time.saturating_add(solve_started.elapsed());
+        let Ok(solved) = answer else {
+            self.stats.solver_errors = self.stats.solver_errors.saturating_add(1);
+            return None;
         };
-        let started = Instant::now();
+        let outcome = self.maybe_corrupt(solved);
+        let check_started = Instant::now();
         let verdict = match &outcome {
             LpOutcome::Optimal { y, value, .. } if *value <= d => Some(
                 check_implication(&a, &b, &c, &d, y).map(|()| {
@@ -219,14 +224,14 @@ impl<'axioms> Oracle<'axioms> {
             }
             LpOutcome::Optimal { .. } | LpOutcome::Unbounded { .. } => None,
         };
-        self.stats.check_time += started.elapsed();
+        self.stats.check_time = self.stats.check_time.saturating_add(check_started.elapsed());
         match verdict {
             Some(Ok(proof)) => {
-                self.stats.certified += 1;
+                self.stats.certified = self.stats.certified.saturating_add(1);
                 Some(proof)
             }
             Some(Err(_)) => {
-                self.stats.rejected += 1;
+                self.stats.rejected = self.stats.rejected.saturating_add(1);
                 None
             }
             None => None,
@@ -236,12 +241,15 @@ impl<'axioms> Oracle<'axioms> {
     /// In tests with `corrupt` set, flips the sign of the first non-zero
     /// multiplier of every answer: a stand-in for a buggy solver.
     #[cfg(test)]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "negating an exact rational cannot overflow"
+    )]
     fn maybe_corrupt(&self, outcome: LpOutcome) -> LpOutcome {
         if !self.corrupt {
             return outcome;
         }
-        let flip = |y: Vec<Rat>| {
-            let mut y = y;
+        let flip = |mut y: Vec<Rat>| {
             if let Some(entry) = y.iter_mut().find(|entry| !entry.is_zero()) {
                 *entry = -entry.clone();
             }

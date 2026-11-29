@@ -6,6 +6,11 @@
 //! out (a call, a resize or an alias between the guard and the read, an
 //! unproven `number` bound).
 
+#![expect(
+    clippy::panic,
+    reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
+)]
+
 use super::{BoundsReport, CertifiedBounds, LpSolver};
 use crate::{format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};

@@ -200,13 +200,13 @@ impl CertifiedBounds {
         }
         let outcome = Flow::new(blocks, &vars, &mut oracle).run(body.entry);
         merge_stats(&mut report.queries, &oracle.stats);
-        report.sites += outcome.sites;
-        report.bodies_given_up += usize::from(outcome.gave_up);
+        report.sites = report.sites.saturating_add(outcome.sites);
+        report.bodies_given_up = report.bodies_given_up.saturating_add(usize::from(outcome.gave_up));
         flow::mark(blocks, &outcome.proven);
         report.proven.extend(outcome.proven.into_iter().map(|fact| ProvenRead {
             body: body.name.clone(),
-            block: fact.key.block,
-            statement: fact.key.statement,
+            block: fact.key.position.block,
+            statement: fact.key.position.statement,
             lower: fact.lower,
             upper: fact.upper,
         }));
@@ -227,12 +227,12 @@ struct Body<'body> {
 
 /// Adds one body's query counters to the run's.
 fn merge_stats(total: &mut QueryStats, body: &QueryStats) {
-    total.lps += body.lps;
+    total.lps = total.lps.saturating_add(body.lps);
     total.max_rows = total.max_rows.max(body.max_rows);
     total.max_columns = total.max_columns.max(body.max_columns);
-    total.certified += body.certified;
-    total.rejected += body.rejected;
-    total.solver_errors += body.solver_errors;
-    total.solve_time += body.solve_time;
-    total.check_time += body.check_time;
+    total.certified = total.certified.saturating_add(body.certified);
+    total.rejected = total.rejected.saturating_add(body.rejected);
+    total.solver_errors = total.solver_errors.saturating_add(body.solver_errors);
+    total.solve_time = total.solve_time.saturating_add(body.solve_time);
+    total.check_time = total.check_time.saturating_add(body.check_time);
 }

@@ -1,6 +1,6 @@
 //! The fixpoint over one body's control-flow graph, and the site queries.
 //!
-//! States are [`Facts`] conjunctions (`None` = no run reaches the point yet).
+//! States are [`Facts`] conjunctions (absent = no run reaches the point yet).
 //! At a merge the state is the *weak join*: the rows of any incoming state
 //! that every incoming state implies, each implication certified by the
 //! [`Oracle`]. At a loop head (the target of a retreating edge in reverse
@@ -14,7 +14,7 @@
 //! can leave its block between statements). A block no edge reaches keeps no
 //! state, and no site in it is marked.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::oracle::{Certificate, Oracle};
 use super::rows::{Facts, Row};
@@ -24,14 +24,35 @@ use crate::{BasicBlock, BlockId, Operand, Place, Rvalue, Statement, Terminator};
 /// Rounds before a body that has not converged is given up (no site marked).
 const MAX_ROUNDS: usize = 40;
 
-/// Where a proven read sits: block, statement (or the terminator), and its
-/// ordinal among the index reads that position visits.
+/// Entry state per reached block.
+type States = HashMap<usize, Facts>;
+
+/// State along each edge `(from, to)`; `None` when no run takes it.
+type EdgeStates = HashMap<(usize, usize), Option<Facts>>;
+
+/// The state along each outgoing edge of one block.
+type Successors = Vec<(usize, Option<Facts>)>;
+
+/// The position of a block in the body's block list.
+fn slot(id: BlockId) -> usize {
+    usize::try_from(id.0).unwrap_or(usize::MAX)
+}
+
+/// A statement (or, with `statement: None`, the terminator) of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct SiteKey {
+pub(super) struct Position {
     /// Block index.
     pub(super) block: usize,
     /// Statement index, or `None` for the terminator.
     pub(super) statement: Option<usize>,
+}
+
+/// Where a proven read sits: its position and its ordinal among the index
+/// reads that position visits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) struct SiteKey {
+    /// The statement or terminator.
+    pub(super) position: Position,
     /// Ordinal of the `Place::Index` operand within that position.
     pub(super) ordinal: usize,
 }
@@ -68,6 +89,17 @@ pub(super) struct Flow<'body, 'oracle, 'axioms> {
     oracle: &'oracle mut Oracle<'axioms>,
 }
 
+/// The shape of the control-flow graph the fixpoint needs.
+#[derive(Default)]
+struct Graph {
+    /// Predecessors of each reached block.
+    predecessors: HashMap<usize, Vec<usize>>,
+    /// Targets of retreating edges.
+    heads: HashSet<usize>,
+    /// Blocks an exception handler enters.
+    handlers: HashSet<usize>,
+}
+
 impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
     /// An analysis of `blocks`.
     pub(super) const fn new(
@@ -84,8 +116,8 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
 
     /// Runs the fixpoint from `entry` and queries every list index read.
     pub(super) fn run(mut self, entry: BlockId) -> BodyOutcome {
-        let order = reverse_post_order(self.blocks, entry.0 as usize);
-        let Some(states) = self.solve(&order, entry.0 as usize) else {
+        let order = reverse_post_order(self.blocks, slot(entry));
+        let Some(states) = self.solve(&order, slot(entry)) else {
             return BodyOutcome {
                 sites: self.count_sites(&order),
                 proven: Vec::new(),
@@ -93,66 +125,83 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
             };
         };
         let mut outcome = BodyOutcome::default();
-        for &block in &order {
-            if let Some(state) = &states[block] {
-                self.query_block(block, state.clone(), &mut outcome);
+        for block in &order {
+            if let Some(state) = states.get(block) {
+                self.query_block(*block, state.clone(), &mut outcome);
             }
         }
         outcome
     }
 
-    /// Entry state of every block, or `None` when the iteration did not converge.
-    fn solve(&mut self, order: &[usize], entry: usize) -> Option<Vec<Option<Facts>>> {
+    /// The predecessors, loop heads and handler entries of the reached blocks.
+    fn graph(&self, order: &[usize]) -> Graph {
         let position: HashMap<usize, usize> =
             order.iter().enumerate().map(|(at, block)| (*block, at)).collect();
-        let mut predecessors: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut heads: HashSet<usize> = HashSet::new();
-        let mut handlers: HashSet<usize> = HashSet::new();
-        for &block in order {
-            let Some(terminator) = &self.blocks[block].terminator else { continue };
-            if let Terminator::Call { unwind: Some(handler), .. }
-            | Terminator::Await { unwind: Some(handler), .. } = terminator
-            {
-                handlers.insert(handler.catch_block.0 as usize);
+        let mut graph = Graph::default();
+        for (at, block) in order.iter().enumerate() {
+            let Some(terminator) = self.blocks.get(*block).and_then(|data| data.terminator.as_ref())
+            else {
+                continue;
+            };
+            if let Terminator::Call {
+                unwind: Some(handler),
+                ..
             }
-            for successor in terminator.successors() {
-                let successor = successor.0 as usize;
-                let preds = predecessors.entry(successor).or_default();
-                if !preds.contains(&block) {
-                    preds.push(block);
+            | Terminator::Await {
+                unwind: Some(handler),
+                ..
+            } = terminator
+            {
+                graph.handlers.insert(slot(handler.catch_block));
+            }
+            for target in terminator.successors().into_iter().map(slot) {
+                let preds = graph.predecessors.entry(target).or_default();
+                if !preds.contains(block) {
+                    preds.push(*block);
                 }
-                if position.get(&successor).is_some_and(|at| *at <= position[&block]) {
-                    heads.insert(successor);
+                if position.get(&target).is_some_and(|target_at| *target_at <= at) {
+                    graph.heads.insert(target);
                 }
             }
         }
-        let mut states: Vec<Option<Facts>> = vec![None; self.blocks.len()];
-        let mut edges: HashMap<(usize, usize), Option<Facts>> = HashMap::new();
+        graph
+    }
+
+    /// Entry state of every reached block, or `None` when the iteration did
+    /// not converge.
+    fn solve(&mut self, order: &[usize], entry: usize) -> Option<States> {
+        let graph = self.graph(order);
+        let mut states = States::new();
+        let mut edges = EdgeStates::new();
         for _ in 0..MAX_ROUNDS {
             let mut changed = false;
-            for &block in order {
-                let next = if block == entry || handlers.contains(&block) {
+            for block in order {
+                let next = if *block == entry || graph.handlers.contains(block) {
                     Some(Facts::default())
                 } else {
-                    let incoming: Vec<&Facts> = predecessors
-                        .get(&block)
+                    let incoming: Vec<&Facts> = graph
+                        .predecessors
+                        .get(block)
                         .into_iter()
                         .flatten()
-                        .filter_map(|pred| edges.get(&(*pred, block)).and_then(Option::as_ref))
+                        .filter_map(|pred| edges.get(&(*pred, *block)).and_then(Option::as_ref))
                         .collect();
-                    if heads.contains(&block) {
-                        self.houdini(states[block].as_ref(), &incoming)
+                    if graph.heads.contains(block) {
+                        self.houdini(states.get(block), &incoming)
                     } else {
                         self.weak_join(&incoming)
                     }
                 };
-                if next != states[block] {
+                if next.as_ref() != states.get(block) {
                     changed = true;
-                    states[block] = next;
+                    match next {
+                        Some(state) => states.insert(*block, state),
+                        None => states.remove(block),
+                    };
                 }
-                if let Some(state) = &states[block] {
-                    for (successor, out) in self.edge_states(block, state) {
-                        edges.insert((block, successor), out);
+                if let Some(state) = states.get(block) {
+                    for (target, out) in self.edge_states(*block, state) {
+                        edges.insert((*block, target), out);
                     }
                 }
             }
@@ -169,11 +218,9 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
             [] => None,
             [single] => Some((*single).clone()),
             _ => {
-                let candidates: Vec<Row> = incoming
+                let candidates: BTreeSet<Row> = incoming
                     .iter()
                     .flat_map(|facts| facts.rows.iter().cloned())
-                    .collect::<std::collections::BTreeSet<Row>>()
-                    .into_iter()
                     .collect();
                 Some(self.keep_implied(candidates, incoming))
             }
@@ -181,22 +228,17 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
     }
 
     /// The loop-head state: on first reach the weak join's candidates, later
-    /// the previous rows every incoming state still implies.
-    fn houdini(&mut self, previous: Option<&Facts>, incoming: &[&Facts]) -> Option<Facts> {
-        match previous {
+    /// the earlier rows every incoming state still implies.
+    fn houdini(&mut self, earlier: Option<&Facts>, incoming: &[&Facts]) -> Option<Facts> {
+        match earlier {
             None => self.weak_join(incoming),
-            Some(previous) => {
-                if incoming.is_empty() {
-                    return None;
-                }
-                let candidates: Vec<Row> = previous.rows.iter().cloned().collect();
-                Some(self.keep_implied(candidates, incoming))
-            }
+            Some(_) if incoming.is_empty() => None,
+            Some(kept) => Some(self.keep_implied(kept.rows.clone(), incoming)),
         }
     }
 
     /// The candidates implied (certified) by every incoming state.
-    fn keep_implied(&mut self, candidates: Vec<Row>, incoming: &[&Facts]) -> Facts {
+    fn keep_implied(&mut self, candidates: BTreeSet<Row>, incoming: &[&Facts]) -> Facts {
         let mut kept = Facts::default();
         for row in candidates {
             if incoming.iter().all(|facts| self.oracle.implies(facts, &row)) {
@@ -208,8 +250,10 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
     }
 
     /// The state along each outgoing edge of `block` (`None`: no run takes it).
-    fn edge_states(&self, block: usize, entry: &Facts) -> Vec<(usize, Option<Facts>)> {
-        let data = &self.blocks[block];
+    fn edge_states(&self, block: usize, entry: &Facts) -> Successors {
+        let Some(data) = self.blocks.get(block) else {
+            return Vec::new();
+        };
         let Some(terminator) = &data.terminator else {
             return Vec::new();
         };
@@ -236,27 +280,29 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
                         .then_some(facts)
                 })
             };
-            return vec![
-                (then_block.0 as usize, refine(true)),
-                (else_block.0 as usize, refine(false)),
-            ];
+            return vec![(slot(*then_block), refine(true)), (slot(*else_block), refine(false))];
         }
-        let mut successors: Vec<usize> =
-            terminator.successors().into_iter().map(|id| id.0 as usize).collect();
-        successors.dedup();
-        successors.into_iter().map(|successor| (successor, exit.clone())).collect()
+        let mut targets: Vec<usize> = terminator.successors().into_iter().map(slot).collect();
+        targets.dedup();
+        targets.into_iter().map(|target| (target, exit.clone())).collect()
     }
 
     /// Queries every list index read of `block`, replaying it from `state`.
     fn query_block(&mut self, block: usize, mut state: Facts, outcome: &mut BodyOutcome) {
-        let data = &self.blocks[block];
+        let Some(data) = self.blocks.get(block) else {
+            return;
+        };
         for (index, statement) in data.statements.iter().enumerate() {
             // Reads inside a fused dictionary update run while its entry is
             // held, after its own key evaluation: left unmarked.
             if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
                 let mut reads = Vec::new();
                 value.reads(|operand| reads.push(operand.clone()));
-                self.query_reads(block, Some(index), &reads, &state, outcome);
+                let position = Position {
+                    block,
+                    statement: Some(index),
+                };
+                self.query_reads(position, &reads, &state, outcome);
             }
             if !self.vars.apply(statement, &mut state) {
                 return;
@@ -265,65 +311,72 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
         if let Some(terminator) = &data.terminator {
             let mut reads = Vec::new();
             terminator.reads(|operand| reads.push(operand.clone()));
-            self.query_reads(block, None, &reads, &state, outcome);
+            let position = Position {
+                block,
+                statement: None,
+            };
+            self.query_reads(position, &reads, &state, outcome);
         }
     }
 
     /// Queries the index reads among `reads` (one position's operands, in visit order).
     fn query_reads(
         &mut self,
-        block: usize,
-        statement: Option<usize>,
+        position: Position,
         reads: &[Operand],
         state: &Facts,
         outcome: &mut BodyOutcome,
     ) {
-        let mut ordinal = 0;
-        for operand in reads {
-            let Some(Place::Index { base, index, .. }) = operand.place() else {
-                continue;
-            };
-            let key = SiteKey {
-                block,
-                statement,
-                ordinal,
-            };
-            ordinal += 1;
+        let index_reads = reads.iter().filter_map(|operand| match operand.place() {
+            Some(Place::Index { base, index, .. }) => Some((*base, index)),
+            Some(Place::Local(_) | Place::Field { .. } | Place::Global { .. }) | None => None,
+        });
+        for (ordinal, (base, index)) in index_reads.enumerate() {
             let (Some(len), Some(at)) = (
-                self.vars.len(*base),
+                self.vars.len(base),
                 index.local().and_then(|local| self.vars.int(local)),
             ) else {
                 continue;
             };
-            outcome.sites += 1;
-            let (Some(lower), Some(upper)) = (Row::new([(at, -1)], 0), Row::new([(at, 1), (len, -1)], -1))
-            else {
+            outcome.sites = outcome.sites.saturating_add(1);
+            let (Some(lower_goal), Some(upper_goal)) = (
+                Row::new([(at, -1)], 0),
+                Row::new([(at, 1), (len, -1)], -1),
+            ) else {
                 continue;
             };
-            let Some(lower) = self.oracle.certified_fact(state, &lower) else { continue };
-            let Some(upper) = self.oracle.certified_fact(state, &upper) else { continue };
-            outcome.proven.push(SiteFact { key, lower, upper });
+            let Some(lower) = self.oracle.certified_fact(state, &lower_goal) else {
+                continue;
+            };
+            let Some(upper) = self.oracle.certified_fact(state, &upper_goal) else {
+                continue;
+            };
+            outcome.proven.push(SiteFact {
+                key: SiteKey { position, ordinal },
+                lower,
+                upper,
+            });
         }
     }
 
     /// The candidate sites of a body that gave up (for the report only).
     fn count_sites(&self, order: &[usize]) -> usize {
-        let mut sites = 0;
+        let mut sites: usize = 0;
         let mut count = |operand: &Operand| {
             if let Some(Place::Index { base, index, .. }) = operand.place()
                 && self.vars.len(*base).is_some()
                 && index.local().and_then(|local| self.vars.int(local)).is_some()
             {
-                sites += 1;
+                sites = sites.saturating_add(1);
             }
         };
-        for &block in order {
-            for statement in &self.blocks[block].statements {
+        for data in order.iter().filter_map(|block| self.blocks.get(*block)) {
+            for statement in &data.statements {
                 if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
                     value.reads(&mut count);
                 }
             }
-            if let Some(terminator) = &self.blocks[block].terminator {
+            if let Some(terminator) = &data.terminator {
                 terminator.reads(&mut count);
             }
         }
@@ -335,42 +388,43 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
 /// the same order [`Flow::query_block`] numbered them.
 pub(super) fn mark(blocks: &mut [BasicBlock], facts: &[SiteFact]) {
     let keys: HashSet<SiteKey> = facts.iter().map(|fact| fact.key).collect();
-    for (block_index, block) in blocks.iter_mut().enumerate() {
-        for (index, statement) in block.statements.iter_mut().enumerate() {
+    for (block, data) in blocks.iter_mut().enumerate() {
+        for (index, statement) in data.statements.iter_mut().enumerate() {
             if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
-                mark_reads(value, &keys, block_index, Some(index));
+                let position = Position {
+                    block,
+                    statement: Some(index),
+                };
+                mark_reads(value, &keys, position);
             }
         }
-        if let Some(terminator) = &mut block.terminator {
+        if let Some(terminator) = &mut data.terminator {
+            let position = Position {
+                block,
+                statement: None,
+            };
             let mut ordinal = 0;
-            terminator.reads_mut(|operand| mark_operand(operand, &keys, block_index, None, &mut ordinal));
+            terminator.reads_mut(|operand| mark_operand(operand, &keys, position, &mut ordinal));
         }
     }
 }
 
 /// Marks the index reads of one rvalue.
-fn mark_reads(value: &mut Rvalue, keys: &HashSet<SiteKey>, block: usize, statement: Option<usize>) {
+fn mark_reads(value: &mut Rvalue, keys: &HashSet<SiteKey>, position: Position) {
     let mut ordinal = 0;
-    value.reads_mut(|operand| mark_operand(operand, keys, block, statement, &mut ordinal));
+    value.reads_mut(|operand| mark_operand(operand, keys, position, &mut ordinal));
 }
 
 /// Marks one operand if its key is proven; advances the ordinal on every index read.
-fn mark_operand(
-    operand: &mut Operand,
-    keys: &HashSet<SiteKey>,
-    block: usize,
-    statement: Option<usize>,
-    ordinal: &mut usize,
-) {
+fn mark_operand(operand: &mut Operand, keys: &HashSet<SiteKey>, position: Position, ordinal: &mut usize) {
     if let Operand::Copy(Place::Index { bounds, .. }) | Operand::Move(Place::Index { bounds, .. }) =
         operand
     {
         let key = SiteKey {
-            block,
-            statement,
+            position,
             ordinal: *ordinal,
         };
-        *ordinal += 1;
+        *ordinal = ordinal.saturating_add(1);
         if keys.contains(&key) {
             *bounds = crate::IndexBounds::ProvenInBounds;
         }
@@ -380,23 +434,24 @@ fn mark_operand(
 /// Reverse post-order of the blocks reachable from `entry`.
 fn reverse_post_order(blocks: &[BasicBlock], entry: usize) -> Vec<usize> {
     let mut order = Vec::new();
-    let mut visited = vec![false; blocks.len()];
+    let mut visited: HashSet<usize> = HashSet::new();
     let mut stack = vec![(entry, false)];
     while let Some((block, expanded)) = stack.pop() {
         if expanded {
             order.push(block);
             continue;
         }
-        if visited.get(block).copied().unwrap_or(true) {
+        let Some(data) = blocks.get(block) else {
+            continue;
+        };
+        if !visited.insert(block) {
             continue;
         }
-        visited[block] = true;
         stack.push((block, true));
-        if let Some(terminator) = &blocks[block].terminator {
-            for successor in terminator.successors().into_iter().rev() {
-                let successor = successor.0 as usize;
-                if visited.get(successor) == Some(&false) {
-                    stack.push((successor, false));
+        if let Some(terminator) = &data.terminator {
+            for target in terminator.successors().into_iter().rev().map(slot) {
+                if target < blocks.len() && !visited.contains(&target) {
+                    stack.push((target, false));
                 }
             }
         }

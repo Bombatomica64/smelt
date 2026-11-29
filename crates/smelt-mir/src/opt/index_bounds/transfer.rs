@@ -76,6 +76,9 @@ pub(super) struct Vars {
 /// An affine form `sum coeffs + constant`.
 type Affine = (Vec<(Var, i64)>, i64);
 
+/// A guard's comparison: operator, left and right operand.
+type Comparison = (BinOp, Operand, Operand);
+
 impl Vars {
     /// The variables of a body, with their type axioms.
     pub(super) fn new(
@@ -120,7 +123,7 @@ impl Vars {
                         axioms.add(next, row);
                     }
                     ints.insert(local, next);
-                    next += 1;
+                    next = next.saturating_add(1);
                 }
                 Some(Type::List(_)) => {
                     if let (Some(low), Some(high)) =
@@ -130,7 +133,7 @@ impl Vars {
                         axioms.add(next, high);
                     }
                     lens.insert(local, next);
-                    next += 1;
+                    next = next.saturating_add(1);
                 }
                 _ => {}
             }
@@ -165,7 +168,11 @@ impl Vars {
         match operand {
             Operand::Const(_) => true,
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                self.primitive.get(local.0 as usize).copied().unwrap_or(false)
+                usize::try_from(local.0)
+                    .ok()
+                    .and_then(|at| self.primitive.get(at))
+                    .copied()
+                    .unwrap_or(false)
             }
             // An element of a list of primitives: a `Vec` read, then a primitive.
             Operand::Copy(Place::Index { base, .. }) | Operand::Move(Place::Index { base, .. }) => {
@@ -179,11 +186,18 @@ impl Vars {
     fn operand_affine(&self, operand: &Operand) -> Option<Affine> {
         match operand {
             Operand::Const(constant) => integral_constant(constant).map(|value| (Vec::new(), value)),
-            _ => operand.local().and_then(|local| self.int(local)).map(|var| (vec![(var, 1)], 0)),
+            Operand::Copy(_) | Operand::Move(_) => operand
+                .local()
+                .and_then(|local| self.int(local))
+                .map(|var| (vec![(var, 1)], 0)),
         }
     }
 
     /// The affine form of an integer definition, if it is one of the forms.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the listed definition forms have an affine value; any other or future Rvalue has none"
+    )]
     fn rvalue_affine(&self, value: &Rvalue) -> Option<Affine> {
         match value {
             Rvalue::Use(operand) => self.operand_affine(operand),
@@ -195,7 +209,9 @@ impl Vars {
                 let (mut coeffs, left) = self.operand_affine(lhs)?;
                 let (right_coeffs, right) = self.operand_affine(rhs)?;
                 let sign = if *op == BinOp::Add { 1 } else { -1 };
-                coeffs.extend(right_coeffs.into_iter().map(|(var, coeff)| (var, coeff * sign)));
+                for (var, coeff) in right_coeffs {
+                    coeffs.push((var, coeff.checked_mul(sign)?));
+                }
                 Some((coeffs, left.checked_add(right.checked_mul(sign)?)?))
             }
             Rvalue::Len {
@@ -206,6 +222,10 @@ impl Vars {
     }
 
     /// Whether evaluating `value` can neither run source code nor resize a list.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a whitelist: every Rvalue not listed, a future variant included, is opaque, the safe answer"
+    )]
     fn is_neutral(&self, value: &Rvalue) -> bool {
         match value {
             Rvalue::Use(operand) => self.is_neutral_read(operand),
@@ -256,20 +276,29 @@ impl Vars {
             };
         }
         if let Some(var) = self.len(dest) {
-            let known = match value {
-                Rvalue::List(items) => i64::try_from(items.len()).ok().map(|n| (Vec::new(), n)),
-                Rvalue::Use(operand) => operand
-                    .local()
-                    .and_then(|source| self.len(source))
-                    .map(|source| (vec![(source, 1)], 0)),
-                _ => None,
-            };
-            return match known {
+            return match self.rvalue_length(value) {
                 Some((coeffs, constant)) => self.assign(facts, var, &coeffs, constant),
                 None => facts.eliminate(var),
             };
         }
         true
+    }
+
+    /// The length of the list `value` makes, when it is known: a literal's
+    /// item count, or the length of the list a copy aliases.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a literal and a copy have a known length; any other or future Rvalue has none"
+    )]
+    fn rvalue_length(&self, value: &Rvalue) -> Option<Affine> {
+        match value {
+            Rvalue::List(items) => i64::try_from(items.len()).ok().map(|count| (Vec::new(), count)),
+            Rvalue::Use(operand) => operand
+                .local()
+                .and_then(|source| self.len(source))
+                .map(|source| (vec![(source, 1)], 0)),
+            _ => None,
+        }
     }
 
     /// `var := sum coeffs + constant`, exact even when the form reads `var`.
@@ -286,7 +315,12 @@ impl Vars {
         }
         // target - (coeffs + constant) = 0
         let mut difference: Vec<(Var, i64)> = vec![(target, 1)];
-        difference.extend(coeffs.iter().map(|(read, coeff)| (*read, -coeff)));
+        for (read, coeff) in coeffs {
+            let Some(negated) = coeff.checked_neg() else {
+                return facts.eliminate(target);
+            };
+            difference.push((*read, negated));
+        }
         let Some(negated) = constant.checked_neg() else {
             return facts.eliminate(target);
         };
@@ -321,10 +355,7 @@ impl Vars {
         if !neutral && !self.forget_lengths(facts, &mentioned_locals(statement)) {
             return false;
         }
-        match dest {
-            Some(dest) => self.define(facts, dest, value),
-            None => true,
-        }
+        dest.is_none_or(|defined| self.define(facts, defined, value))
     }
 
     /// Applies a terminator's own effect (before its edges are taken): an
@@ -370,20 +401,34 @@ impl Vars {
     /// The condition must be defined in `block` by a comparison (through any
     /// number of `!`) of two integer operands that nothing after the
     /// comparison in the block redefines; otherwise no row.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only `<`, `<=`, `>`, `>=` and equality add rows; `!=` and any other operator add none"
+    )]
     pub(super) fn guard_rows(&self, block: &BasicBlock, cond: &Operand, sense: bool) -> Vec<Row> {
         let Some((op, lhs, rhs)) = self.guard(block, cond) else {
             return Vec::new();
         };
-        let op = if sense { op } else { op.negated().unwrap_or(op) };
+        let tested = if sense { op } else { op.negated().unwrap_or(op) };
         let (Some((left, l0)), Some((right, r0))) = (self.operand_affine(&lhs), self.operand_affine(&rhs))
         else {
             return Vec::new();
         };
         // lhs - rhs as coefficients, constant moved to the bound.
-        let mut difference = left.clone();
-        difference.extend(right.iter().map(|(var, coeff)| (*var, -coeff)));
-        let negated_difference: Vec<(Var, i64)> =
-            difference.iter().map(|(var, coeff)| (*var, -coeff)).collect();
+        let mut difference = left;
+        for (var, coeff) in right {
+            let Some(negated) = coeff.checked_neg() else {
+                return Vec::new();
+            };
+            difference.push((var, negated));
+        }
+        let Some(negated_difference) = difference
+            .iter()
+            .map(|(var, coeff)| coeff.checked_neg().map(|negated| (*var, negated)))
+            .collect::<Option<Vec<(Var, i64)>>>()
+        else {
+            return Vec::new();
+        };
         let Some(offset) = r0.checked_sub(l0) else {
             return Vec::new();
         };
@@ -396,7 +441,7 @@ impl Vars {
                 .and_then(i64::checked_neg)
                 .and_then(|bound| Row::new(negated_difference.iter().copied(), bound))
         };
-        let rows = match op {
+        let rows = match tested {
             BinOp::Lt => vec![at_most(-1)],
             BinOp::Lte => vec![at_most(0)],
             BinOp::Gt => vec![at_least(1)],
@@ -410,13 +455,18 @@ impl Vars {
     }
 
     /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
-    fn guard(&self, block: &BasicBlock, cond: &Operand) -> Option<(BinOp, Operand, Operand)> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only `!` and a comparison define a guard; any other or future Rvalue defines none"
+    )]
+    fn guard(&self, block: &BasicBlock, cond: &Operand) -> Option<Comparison> {
         let statements = &block.statements;
         let mut target = cond.local()?;
         let mut negated = false;
         let mut cursor = statements.len();
         loop {
-            let (position, value) = statements[..cursor]
+            let (position, value) = statements
+                .get(..cursor)?
                 .iter()
                 .enumerate()
                 .rev()
@@ -426,7 +476,10 @@ impl Vars {
                         place: Place::Local(dest),
                         value,
                     } if *dest == target => Some((position, value)),
-                    _ => None,
+                    Statement::Assign { .. }
+                    | Statement::AssignPlace { .. }
+                    | Statement::DictEntryUpdate { .. }
+                    | Statement::StorageLive(_) => None,
                 })?;
             match value {
                 Rvalue::Unary {
@@ -442,14 +495,15 @@ impl Vars {
                     self.operand_affine(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    let redefined = statements[position + 1..]
+                    let redefined = statements
                         .iter()
+                        .skip(position.saturating_add(1))
                         .any(|statement| statement.defs().is_some_and(|dest| compared.contains(&dest)));
                     if redefined {
                         return None;
                     }
-                    let op = if negated { op.negated()? } else { *op };
-                    return Some((op, lhs.clone(), rhs.clone()));
+                    let tested = if negated { op.negated()? } else { *op };
+                    return Some((tested, lhs.clone(), rhs.clone()));
                 }
                 _ => return None,
             }
@@ -470,9 +524,13 @@ fn mentioned_locals(statement: &Statement) -> HashSet<LocalId> {
 }
 
 /// An integral constant within `2^53`, if `constant` is one.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only an integer or an integral float constant is an integer; any other constant is not"
+)]
 fn integral_constant(constant: &Constant) -> Option<i64> {
     match constant {
-        Constant::Int(value) if value.abs() <= EXACT_LIMIT => Some(*value),
+        Constant::Int(value) if value.unsigned_abs() <= EXACT_LIMIT.unsigned_abs() => Some(*value),
         Constant::Float(value)
             if value.is_finite()
                 && value.fract() == 0.0
@@ -481,6 +539,7 @@ fn integral_constant(constant: &Constant) -> Option<i64> {
         {
             #[expect(
                 clippy::cast_possible_truncation,
+                clippy::as_conversions,
                 reason = "value is integral and within 2^53, so it converts exactly"
             )]
             Some(*value as i64)

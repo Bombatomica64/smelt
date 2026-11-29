@@ -107,9 +107,9 @@ pub fn compile_observed(
     optimized.map_err(CompileError::Optimize)?;
 
     let bounds = options.certified_bounds.map(|solver| {
-        let start = Instant::now();
+        let analysis_start = Instant::now();
         let report = opt::CertifiedBounds::with_solver(solver).run(&mut mir);
-        observe("mir.index_bounds", start.elapsed());
+        observe("mir.index_bounds", analysis_start.elapsed());
         report
     });
 
