@@ -3003,7 +3003,7 @@ fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let m
 
 /// The synthesized host method a member read resolves to, if the object
 /// carries a host marker and has no OWN member of that name.
-fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if object.contains_key(name) { return None; }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } if let Some(found) = smelt_text_encoder_host_method(object, name) { return Some(found); } None }
+fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if object.contains_key(name) { return None; } if object.contains_key("__smelt_global_object") && matches!(name, "clearTimeout" | "clearInterval") { return Some(SmeltUnknown::Function(::std::rc::Rc::new(|args: Vec<SmeltUnknown>| { smelt_clear_timer_id(args.first().unwrap_or(&SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }))); }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } if let Some(found) = smelt_text_encoder_host_method(object, name) { return Some(found); } None }
 
 /// A live, single-pass erased iterator over `step`.
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
@@ -4010,12 +4010,20 @@ fn smelt_set_interval(callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -
 }
 
 fn smelt_clear_timeout<T: IntoSmeltUnknown>(handle: T) {
-    let SmeltUnknown::Number(id) = handle.into_smelt_unknown() else { return; };
-    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(id as u64)));
+    let handle = handle.into_smelt_unknown();
+    smelt_clear_timer_id(&handle);
+}
+
+fn smelt_clear_timer_id(handle: &SmeltUnknown) {
+    let SmeltUnknown::Number(id) = handle else { return; };
+    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(*id as u64)));
     drop(cleared);
 }
 
-fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) { smelt_clear_timeout(handle) }
+fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) {
+    let handle = handle.into_smelt_unknown();
+    smelt_clear_timer_id(&handle);
+}
 
 fn smelt_peek_timer() -> Option<(u64, u64, u64)> {
     loop {
@@ -5792,8 +5800,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCryptoKey, Box<dyn std::error::Error>> {
-    let bytes: SmeltUnion6;
-    let mut _smelt_tmp_3: SmeltUnion6;
+    let mut bytes: SmeltUnion6;
     let _smelt_tmp_4: SmeltTextEncoder;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: SmeltTypedArray;
@@ -5801,16 +5808,15 @@ pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCry
     let _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_11: SmeltCryptoKey;
     let _smelt_tmp_2: bool = matches!(secret.clone(), SmeltUnion7::M0(_));
-    let mut _smelt_tmp_3: SmeltUnion6 = SmeltUnion6::M0(SmeltTypedArray::new());
+    let mut bytes: SmeltUnion6 = SmeltUnion6::M0(SmeltTypedArray::new());
     if _smelt_tmp_2 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
     _smelt_tmp_5 = match secret.clone() { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_4.encode(&_smelt_tmp_5);
-    _smelt_tmp_3 = SmeltUnion6::M0(_smelt_tmp_6);
+    bytes = SmeltUnion6::M0(_smelt_tmp_6);
     } else {
-    _smelt_tmp_3 = match secret.clone() { SmeltUnion7::M1(value) => SmeltUnion6::M0(value), SmeltUnion7::M2(value) => SmeltUnion6::M1(value), SmeltUnion7::M3(value) => SmeltUnion6::M2(value), _ => unreachable!("union guard selected an excluded member") };
+    bytes = match secret.clone() { SmeltUnion7::M1(value) => SmeltUnion6::M0(value), SmeltUnion7::M2(value) => SmeltUnion6::M1(value), SmeltUnion7::M3(value) => SmeltUnion6::M2(value), _ => unreachable!("union guard selected an excluded member") };
     }
-    bytes = _smelt_tmp_3;
     _smelt_tmp_8 = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("sign"), JsString::from("verify")]; smelt_list_items }));
     let _smelt_tmp_10: SmeltFuture<SmeltCryptoKey> = { let smelt_format = (JsString::from("raw")).clone(); let smelt_key = match &(bytes) { SmeltUnion6::M0(value) => value.to_bytes(), SmeltUnion6::M1(value) => value.to_bytes(), SmeltUnion6::M2(value) => value.to_bytes() }; let smelt_name = (_smelt_tmp_8.get(&JsString::from("name")).expect("missing field").clone()).clone(); let smelt_hash = (_smelt_tmp_8.get(&JsString::from("hash")).expect("missing field").clone()).clone(); let smelt_extractable = false; let smelt_usages = _smelt_tmp_9.borrow().clone(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_import_key(&smelt_format, smelt_key, &smelt_name, &smelt_hash, smelt_extractable, smelt_usages) })) };
@@ -5900,12 +5906,12 @@ pub(crate) fn rethrow_through__module_main(kind: f64) -> JsString {
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_3 = false;
     _smelt_tmp_4 = kind == 0.0;
-    let smelt_pending_thrown: SmeltUnknown = if _smelt_tmp_4 { SmeltUnknown::String("first".into()) } else { SmeltUnknown::String("second".into()) };
+    let mut smelt_pending_thrown: SmeltUnknown = if _smelt_tmp_4 { SmeltUnknown::String("first".into()) } else { SmeltUnknown::String("second".into()) };
     _smelt_tmp_3 = true;
     ran = ran + 1;
-    'smelt_branch_6_10_5_563: {
+    'smelt_branch_6_10_5_567: {
     if _smelt_tmp_3 {
-    break 'smelt_branch_6_10_5_563;
+    break 'smelt_branch_6_10_5_567;
     }
     return JsString::new();
     };

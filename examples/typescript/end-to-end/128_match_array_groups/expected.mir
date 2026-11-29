@@ -199,13 +199,12 @@ fn digits (FuncId(2)) -> String
     switch move %6 ? bb1 : bb2
   bb1:
     %8 = copy %1
-    %7 = string_join move %8, "+"
+    %2 = string_join move %8, "+"
     goto bb3
   bb2:
-    %7 = "none"
+    %2 = "none"
     goto bb3
   bb3:
-    %2 = move %7
     %10 = external_new0("\d", "g")
     %11 = regex_find move %10, copy %0
     %12 = []

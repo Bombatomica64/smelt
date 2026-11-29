@@ -147,13 +147,12 @@ fn get (FuncId(6)) -> Float
     %3 = copy %1
     %8 = copy %1
     %1 = move %8 + 1.0
-    %6 = copy %2 ?? move %3
+    %4 = copy %2 ?? move %3
     goto bb3
   bb2:
-    %6 = copy %2
+    %4 = copy %2
     goto bb3
   bb3:
-    %4 = move %6
     %11 = copy %1 + move %4
     %12 = move %11 + copy %0.field7
     return move %12
@@ -194,13 +193,12 @@ fn get (FuncId(8)) -> Float
     %3 = copy %1
     %8 = copy %1
     %1 = move %8 + 1.0
-    %6 = copy %2 ?? move %3
+    %4 = copy %2 ?? move %3
     goto bb3
   bb2:
-    %6 = copy %2
+    %4 = copy %2
     goto bb3
   bb3:
-    %4 = move %6
     %11 = copy %1 * 10.0
     %12 = move %11 + move %4
     return move %12
@@ -234,13 +232,12 @@ fn m (FuncId(10)) -> Float
     %3 = copy %1
     %8 = copy %1
     %1 = move %8 + 1.0
-    %6 = copy %2 ?? move %3
+    %4 = copy %2 ?? move %3
     goto bb3
   bb2:
-    %6 = copy %2
+    %4 = copy %2
     goto bb3
   bb3:
-    %4 = move %6
     %11 = copy %1 * 10.0
     %12 = move %11 + move %4
     return move %12
@@ -275,13 +272,12 @@ fn new (FuncId(12)) -> Pair
     %3 = copy %1
     %8 = copy %1
     %1 = move %8 + 1.0
-    %6 = copy %2 ?? move %3
+    %4 = copy %2 ?? move %3
     goto bb3
   bb2:
-    %6 = copy %2
+    %4 = copy %2
     goto bb3
   bb3:
-    %4 = move %6
     %11 = copy %1 * 10.0
     %12 = move %11 + move %4
     %0.field7 = move %12

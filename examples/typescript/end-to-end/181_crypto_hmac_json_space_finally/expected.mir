@@ -125,13 +125,12 @@ async fn get_key__module_main (FuncId(1)) -> CryptoKey
     %4 = text_encoder_new
     %5 = unknown_cast copy %0 as t0
     %6 = text_encoder_encode move %4 move %5
-    %3 = move %6
+    %1 = move %6
     goto bb3
   bb2:
-    %3 = unknown_cast copy %0 as t6
+    %1 = unknown_cast copy %0 as t6
     goto bb3
   bb3:
-    %1 = move %3
     %8 = global_get #0
     %9 = ["sign", "verify"]
     %10 = crypto_import_key "raw", move %1, copy %8.field9, copy %8.field10, false, move %9

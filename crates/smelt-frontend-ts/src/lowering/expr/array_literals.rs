@@ -381,6 +381,9 @@ impl ModuleBuilder<'_> {
         let Some(first_ty) = item_tys.first().copied() else {
             return self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");
         };
+        if let Some(nullish) = self.null_and_undefined_item_type(items, body) {
+            return nullish;
+        }
         if item_tys.iter().all(|item_ty| *item_ty == first_ty) {
             return first_ty;
         }
@@ -412,6 +415,39 @@ impl ModuleBuilder<'_> {
                 .intern(Type::Optional(first_non_nullish, absence));
         }
         self.erase_with(ErasureReason::DynamicOperator, "mixed array literal")
+    }
+
+    /// The item type of an array literal whose every element is nullish and
+    /// which writes both `null` and `undefined` (`[null, undefined]`):
+    /// `null | undefined`'s optional, whose present unit is `null`, as the
+    /// annotation `(null | undefined)[]` lowers. `None` for any other literal.
+    ///
+    /// A bare `None` item type erased every element as the same value
+    /// (es-toolkit's `uniq([null, undefined, null, undefined])` answered one
+    /// item where JavaScript answers two).
+    pub(in crate::lowering) fn null_and_undefined_item_type(
+        &mut self,
+        items: &[smelt_hir::ExprId],
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        // Read, not interned: most literals are not all-nullish, and interning
+        // `None` here would renumber every crate's type table.
+        let all_nullish = items.iter().all(|item| {
+            matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, *item)),
+                Some(Type::None)
+            )
+        });
+        if !all_nullish || !Self::array_literal_mixes_nullish_spellings(items, body) {
+            return None;
+        }
+        let none_ty = self.ctx.krate.types.intern(Type::None);
+        Some(
+            self.ctx
+                .krate
+                .types
+                .intern(Type::Optional(none_ty, smelt_hir::Absence::Undefined)),
+        )
     }
 
     /// Whether an array literal writes a `null` literal element.

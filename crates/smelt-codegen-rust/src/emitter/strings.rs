@@ -1415,6 +1415,19 @@ impl FunctionEmitter<'_> {
                     ))
                 })
             }
+            // `null | undefined`'s optional: the present unit is `null`.
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::None)) =>
+            {
+                Ok({
+                    let receiver = self.operand_expr(operand)?;
+                    receiver.postfix(format!(
+                        ".map_or_else(|| {:?}.to_owned(), |_| {:?}.to_owned())",
+                        self.absent_text_of(self.operand_ty(operand)?),
+                        self.absent_spelling().null_text()
+                    ))
+                })
+            }
             // An optional whose payload is a structured value keeps the empty
             // placeholder for the PRESENT arm — JavaScript renders a list as
             // its joined elements and an object as `[object Object]`, neither of

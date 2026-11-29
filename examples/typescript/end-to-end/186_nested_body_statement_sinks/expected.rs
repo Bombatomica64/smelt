@@ -148,22 +148,20 @@ impl K {
     }
     fn get(&self, mut a: f64, x: Option<f64>) -> f64 {
     let __smelt_update_tmp: f64;
-    let x_1: f64;
-    let mut _smelt_tmp_6: f64;
+    let mut x_1: f64;
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
     let _smelt_tmp_5: bool = x.clone().is_none();
-    let mut _smelt_tmp_6: f64 = 0.0;
+    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    _smelt_tmp_6 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
     } else {
-    _smelt_tmp_6 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.clone().expect("optional value was absent after narrowing");
     }
-    x_1 = _smelt_tmp_6;
     _smelt_tmp_11 = a + x_1;
     _smelt_tmp_12 = _smelt_tmp_11 + self.v;
     return _smelt_tmp_12;
@@ -189,22 +187,20 @@ impl Scaled {
     }
     fn get(&self, mut a: f64, x: Option<f64>) -> f64 {
     let __smelt_update_tmp: f64;
-    let x_1: f64;
-    let mut _smelt_tmp_6: f64;
+    let mut x_1: f64;
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
     let _smelt_tmp_5: bool = x.clone().is_none();
-    let mut _smelt_tmp_6: f64 = 0.0;
+    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    _smelt_tmp_6 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
     } else {
-    _smelt_tmp_6 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.clone().expect("optional value was absent after narrowing");
     }
-    x_1 = _smelt_tmp_6;
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;
     return _smelt_tmp_12;
@@ -218,22 +214,20 @@ impl C {
     }
     fn m(&self, mut a: f64, x: Option<f64>) -> f64 {
     let __smelt_update_tmp: f64;
-    let x_1: f64;
-    let mut _smelt_tmp_6: f64;
+    let mut x_1: f64;
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
     let _smelt_tmp_5: bool = x.clone().is_none();
-    let mut _smelt_tmp_6: f64 = 0.0;
+    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    _smelt_tmp_6 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
     } else {
-    _smelt_tmp_6 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.clone().expect("optional value was absent after narrowing");
     }
-    x_1 = _smelt_tmp_6;
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;
     return _smelt_tmp_12;
@@ -243,23 +237,21 @@ impl C {
 impl Pair {
     fn new(mut a: f64, x: Option<f64>) -> Self {
     let __smelt_update_tmp: f64;
-    let x_1: f64;
-    let mut _smelt_tmp_6: f64;
+    let mut x_1: f64;
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
     let mut this: Self = Pair { v: 0.0 };
     let _smelt_tmp_5: bool = x.clone().is_none();
-    let mut _smelt_tmp_6: f64 = 0.0;
+    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    _smelt_tmp_6 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
     } else {
-    _smelt_tmp_6 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.clone().expect("optional value was absent after narrowing");
     }
-    x_1 = _smelt_tmp_6;
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;
     this.v = _smelt_tmp_12;

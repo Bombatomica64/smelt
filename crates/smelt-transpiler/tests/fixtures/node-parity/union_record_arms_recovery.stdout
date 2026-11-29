@@ -1,0 +1,8 @@
+number ["label",{"id":1}]
+string ["label",{"id":"a"}]
+string s
+number
+string
+empty
+number,number
+string,string

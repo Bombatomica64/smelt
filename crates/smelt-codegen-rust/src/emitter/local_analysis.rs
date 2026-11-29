@@ -220,6 +220,14 @@ impl FunctionEmitter<'_> {
         locals
     }
 
+    /// Whether `local` is written by more than `writes` statements or mutated
+    /// in place: the binding a conditional's two arms fold into
+    /// (`let x = if c { a } else { b };`, two writes) needs `mut` exactly then.
+    pub(super) fn local_written_beyond(&self, local: LocalId, writes: u32) -> bool {
+        let index = self.local_write_index();
+        index.writes.get(&local).copied().unwrap_or(0) > writes || index.mutated.contains(&local)
+    }
+
     /// Returns whether the first Rust binding for `local` must be mutable.
     pub(super) fn local_binding_needs_mut(&self, local: LocalId) -> bool {
         // A parameter emitted as `&mut T` needs a mutable binding when it is

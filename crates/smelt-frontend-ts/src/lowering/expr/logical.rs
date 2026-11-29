@@ -441,15 +441,34 @@ impl ModuleBuilder<'_> {
             if self.is_nullishable_type(optional_receiver_ty) {
                 let fallback =
                     self.expression_with_hint(&logical.right, body, Some(optional_receiver_ty))?;
-                return Ok(Some(body.push_expr(Expr {
-                    kind: ExprKind::OptionalCoalesce {
+                let span = self.span(logical.span.start, logical.span.end);
+                // not a new erasure: the operand already contains unknown
+                let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+                // `||` is a TRUTHINESS test. A presence test (`??`) agrees with
+                // it only when every present value is truthy, which an erased
+                // value does not promise: `'' || x`, `0 || x` and `false || x`
+                // select `x`. Hono's pretty-json reads `?pretty` (the query
+                // value `''`) through `force || query(q) || query(q) === ''`
+                // and kept the `''`, so the middleware never pretty-printed.
+                let always_truthy =
+                    self.non_nullish_type(optional_receiver_ty)
+                        .is_some_and(|present| {
+                            !self.type_contains_unknown(present)
+                                && self.type_is_constantly_truthy(present)
+                        });
+                let kind = if always_truthy {
+                    ExprKind::OptionalCoalesce {
                         optional: optional_receiver,
                         fallback,
-                    },
-                    // not a new erasure: the operand already contains unknown
-                    ty: self.unknown_type(NotNewErasure::ErasedUpstream),
-                    span: self.span(logical.span.start, logical.span.end),
-                })));
+                    }
+                } else {
+                    ExprKind::Conditional {
+                        cond: self.lowered_condition_expression(optional_receiver, span, body)?,
+                        then_expr: optional_receiver,
+                        else_expr: fallback,
+                    }
+                };
+                return Ok(Some(body.push_expr(Expr { kind, ty, span })));
             }
         }
         if !self.is_nullishable_type(optional_ty) {
@@ -531,6 +550,7 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
+        let present_ty = ty;
         let ty = if fallback_ty == ty {
             ty
         } else if matches!(
@@ -575,10 +595,33 @@ impl ModuleBuilder<'_> {
         } else {
             return Ok(None);
         };
+        let span = self.span(logical.span.start, logical.span.end);
+        // As above: a presence test is `||` only when every present value is
+        // truthy. A union with a primitive arm (`boolean | string`, Hono's
+        // pretty-json `force || query(q)`) or an erased value can be present
+        // and falsy, so the selection tests truthiness, reading the one
+        // evaluation of `optional`.
+        if self.type_contains_unknown(present_ty) || !self.type_is_constantly_truthy(present_ty) {
+            let cond = self.lowered_condition_expression(optional, span, body)?;
+            let present = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: optional },
+                ty: present_ty,
+                span,
+            });
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond,
+                    then_expr: present,
+                    else_expr: fallback,
+                },
+                ty,
+                span,
+            })));
+        }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::OptionalCoalesce { optional, fallback },
             ty,
-            span: self.span(logical.span.start, logical.span.end),
+            span,
         })))
     }
 

@@ -43,6 +43,26 @@
 //! erased_iterable_take(item)` keeps its one local. The other guards hold as
 //! above.
 //!
+//! A conditional's JOIN temporary is the same pair spread over a branch: each
+//! arm ends by writing `t`, jumps to the join, and the join block starts by
+//! moving `t` into the declared local:
+//!
+//! ```text
+//! bb1: ..; %5 = rv1; goto bb3
+//! bb2: ..; %5 = rv2; goto bb3
+//! bb3: %2 = move %5; ..   // %2 is `ctor`
+//! ```
+//!
+//! A hand-written port assigns `ctor` in each arm. Each arm's last statement
+//! then writes `u` and the move disappears, under the same guards (single-use
+//! temporary, a `u` with one initializer, same non-function type, not a
+//! capture, no arm value reading `u`, and no closure of the body capturing
+//! `u`, whose capture would turn from a snapshot into a shared cell) plus one of its own: every definition of
+//! `t` is the LAST statement of its block, whose terminator is a plain `goto`
+//! to the join, and the move is the join's FIRST statement. Nothing runs
+//! between a definition and the move on any path, so writing `u` there instead
+//! changes no read.
+//!
 //! The pass covers function and closure bodies alike.
 //!
 //! Behaviour requirement: unchanged (the same value reaches the same local).
@@ -54,7 +74,9 @@ use smelt_hir::Type;
 use std::collections::{HashMap, HashSet};
 
 use super::Pass;
-use crate::{BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement};
+use crate::{
+    BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 /// The let-temporary elision pass; see the module docs.
 #[derive(Debug, Default)]
@@ -132,7 +154,123 @@ fn elide_body(
             index = after;
         }
     }
-    changed
+    // Joins go last: a join rewrite gives its user local one initializer per
+    // arm, which the pair guard reads as a reassigned binding. Each arm's own
+    // `t2 = rv; t = move t2` pair has to collapse first, so joins wait until a
+    // round elides no pair, and then take fresh facts.
+    if changed {
+        return true;
+    }
+    let fresh = BodyFacts::of(Body { locals, blocks }, captures, types);
+    elide_joins(locals, blocks, &fresh)
+}
+
+/// Elides every branch-join temporary of a body (see the module docs); true
+/// if modified. Joins are independent (each touches its own temporary, the
+/// last statement of each arm and the first statement of the join), so they
+/// are found against one snapshot and applied together.
+fn elide_joins(locals: &[LocalDecl], blocks: &mut [BasicBlock], facts: &BodyFacts<'_>) -> bool {
+    let joins = {
+        let body = Body { locals, blocks };
+        (0..blocks.len())
+            .filter_map(|join| elidable_join(body, facts, join))
+            .collect::<Vec<_>>()
+    };
+    for ElidableJoin { join, user, arms } in &joins {
+        for arm in arms {
+            if let Some(Statement::Assign { dest, .. }) = blocks
+                .get_mut(*arm)
+                .and_then(|block| block.statements.last_mut())
+            {
+                *dest = *user;
+            }
+        }
+        if let Some(block) = blocks.get_mut(*join)
+            && !block.statements.is_empty()
+        {
+            block.statements.remove(0);
+        }
+    }
+    !joins.is_empty()
+}
+
+/// One elidable branch join: the block whose first statement moves the
+/// temporary, the local it initializes, and the arm blocks whose last
+/// statement defines the temporary.
+struct ElidableJoin {
+    /// Index of the join block.
+    join: usize,
+    /// The local `u` the join initializes.
+    user: LocalId,
+    /// Indexes of the blocks ending in a definition of the temporary.
+    arms: Vec<usize>,
+}
+
+/// The join rewrite of block `join`, when it starts with `u = move|copy t` for
+/// a branch-join temporary `t` that every guard of the module docs allows.
+fn elidable_join(body: Body<'_>, facts: &BodyFacts<'_>, join: usize) -> Option<ElidableJoin> {
+    let join_block = body.blocks.get(join)?;
+    let Statement::Assign {
+        dest,
+        value: Rvalue::Use(moved @ (Operand::Copy(_) | Operand::Move(_))),
+    } = join_block.statements.first()?
+    else {
+        return None;
+    };
+    let (user, temp) = (*dest, moved.local()?);
+    let temp_decl = body.local_decl(temp)?;
+    let user_decl = body.local_decl(user)?;
+    let is_function = |ty| matches!(facts.types.get(ty), Some(Type::Function(_)));
+    if temp == user
+        || facts.captures.contains(&user)
+        || facts.closure_captured.contains(&user)
+        || !matches!(temp_decl.kind, crate::LocalKind::Temp)
+        || facts.reads.get(&temp) != Some(&1)
+        || facts.initializers.get(&user) != Some(&1)
+        || temp_decl.ty != user_decl.ty
+        || is_function(temp_decl.ty)
+    {
+        return None;
+    }
+    let mut arms = Vec::new();
+    let mut definitions = 0_usize;
+    for (index, block) in body.blocks.iter().enumerate() {
+        let defines = |statement: &Statement| statement.defs() == Some(temp);
+        let count = block
+            .statements
+            .iter()
+            .filter(|statement| defines(statement))
+            .count();
+        if count == 0 {
+            continue;
+        }
+        definitions = definitions.saturating_add(count);
+        let Some(Statement::Assign {
+            dest: arm_dest,
+            value,
+        }) = block.statements.last()
+        else {
+            return None;
+        };
+        let reads_user = {
+            let mut reads = false;
+            value.reads(|operand| reads |= operand.reads_local(user));
+            reads
+        };
+        let jumps_to_join =
+            matches!(block.terminator, Some(Terminator::Goto(target)) if target == join_block.id);
+        if count != 1 || *arm_dest != temp || reads_user || !jumps_to_join {
+            return None;
+        }
+        arms.push(index);
+    }
+    // A definition by a terminator (a call's destination) is not a statement
+    // this rewrite can redirect.
+    (!arms.is_empty() && facts.assigned.get(&temp) == Some(&definitions)).then_some(ElidableJoin {
+        join,
+        user,
+        arms,
+    })
 }
 
 /// One elidable pair: where it starts, the local it writes, and how.
@@ -238,6 +376,16 @@ struct BodyFacts<'a> {
     /// Per local, how many definitions are not source reassignments: every
     /// definition minus whole-local `AssignPlace`s.
     initializers: HashMap<LocalId, usize>,
+    /// Per local, every definition, by statement or terminator.
+    assigned: HashMap<LocalId, usize>,
+    /// Per local, how many times it is read.
+    reads: HashMap<LocalId, usize>,
+    /// Locals a closure of this body captures. A join never writes one: a
+    /// binding initialized once per path is captured by value, one written
+    /// in two places becomes a shared cell, and a closure made in each loop
+    /// iteration would then see the last iteration's value
+    /// (`for (const v of t) fns.push(() => v)`).
+    closure_captured: HashSet<LocalId>,
 }
 
 impl<'a> BodyFacts<'a> {
@@ -247,7 +395,8 @@ impl<'a> BodyFacts<'a> {
         captures: &'a HashSet<LocalId>,
         types: &'a smelt_hir::TypeInterner,
     ) -> Self {
-        let mut initializers = body.assignment_counts();
+        let assigned = body.assignment_counts();
+        let mut initializers = assigned.clone();
         for statement in body.blocks.iter().flat_map(|block| &block.statements) {
             if let Statement::AssignPlace {
                 place: Place::Local(target),
@@ -263,6 +412,29 @@ impl<'a> BodyFacts<'a> {
             types,
             single_use: body.single_use_temps(),
             initializers,
+            assigned,
+            reads: body.read_counts(),
+            closure_captured: body
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+                .filter_map(|statement| {
+                    if let Statement::Assign {
+                        value:
+                            Rvalue::Closure {
+                                captures: captured, ..
+                            },
+                        ..
+                    } = statement
+                    {
+                        Some(captured)
+                    } else {
+                        None
+                    }
+                })
+                .flatten()
+                .filter_map(Operand::local)
+                .collect(),
         }
     }
 }
@@ -633,5 +805,138 @@ mod tests {
             };
             mir.functions[0].blocks[0].terminator = Some(Terminator::Return(copy(TEMP)));
         });
+    }
+
+    /// The branch-join fixture: `%1` is a conditional's join temporary.
+    ///
+    /// ```text
+    /// bb0: switch copy %0 -> bb1, bb2
+    /// bb1: %1 = copy %0; goto bb3
+    /// bb2: %1 = copy %0 + copy %0; goto bb3
+    /// bb3: %2 = move %1; return copy %2
+    /// ```
+    fn join_fixture(edit: impl FnOnce(&mut Mir)) -> (bool, Mir) {
+        let (types, float) = floats();
+        let mut mir = mir(types, [float; 3], Vec::new());
+        let function = &mut mir.functions[0];
+        let arms = [function.push_block(span()), function.push_block(span())];
+        let join = function.push_block(span());
+        function.blocks[0].terminator = Some(Terminator::Switch {
+            cond: copy(PARAM),
+            then_block: arms[0],
+            else_block: arms[1],
+        });
+        let values = [
+            Rvalue::Use(copy(PARAM)),
+            Rvalue::Binary {
+                op: BinOp::Add,
+                lhs: copy(PARAM),
+                rhs: copy(PARAM),
+            },
+        ];
+        for (arm, value) in arms.into_iter().zip(values) {
+            let block = &mut function.blocks[arm.0 as usize];
+            block
+                .statements
+                .push(Statement::Assign { dest: TEMP, value });
+            block.terminator = Some(Terminator::Goto(join));
+        }
+        let join_block = &mut function.blocks[join.0 as usize];
+        join_block.statements.push(move_into_user());
+        join_block.terminator = Some(Terminator::Return(copy(USER)));
+        edit(&mut mir);
+        let changed = LetTempElision.run(&mut mir);
+        (changed, mir)
+    }
+
+    /// Every guard holds: each arm writes the user local and the join's move
+    /// disappears. Each arm's value reaches the same local, at the same type.
+    #[test]
+    fn join_temporary_writes_user_local_in_each_arm() {
+        let (changed, mir) = join_fixture(|_| {});
+        assert!(changed);
+        let blocks = &mir.functions[0].blocks;
+        for arm in [1, 2] {
+            let [Statement::Assign { dest, .. }] = blocks[arm].statements.as_slice() else {
+                panic!("{:?}", blocks[arm].statements);
+            };
+            assert_eq!(*dest, USER);
+        }
+        assert!(
+            blocks[3].statements.is_empty(),
+            "{:?}",
+            blocks[3].statements
+        );
+        let mut again = mir;
+        assert!(!LetTempElision.run(&mut again));
+    }
+
+    /// A statement after an arm's definition runs between it and the move.
+    #[test]
+    fn join_declines_when_an_arm_continues_after_the_definition() {
+        let (changed, _) = join_fixture(|mir| {
+            mir.functions[0].blocks[1]
+                .statements
+                .push(Statement::Assign {
+                    dest: USER,
+                    value: Rvalue::Use(copy(PARAM)),
+                });
+        });
+        assert!(!changed);
+    }
+
+    /// An arm value that reads the user local must keep reading its prior state.
+    #[test]
+    fn join_declines_when_an_arm_reads_the_user_local() {
+        let (changed, _) = join_fixture(|mir| {
+            mir.functions[0].blocks[2].statements[0] = Statement::Assign {
+                dest: TEMP,
+                value: Rvalue::Use(copy(USER)),
+            };
+        });
+        assert!(!changed);
+    }
+
+    /// The move must open the join block.
+    #[test]
+    fn join_declines_when_the_move_is_not_first() {
+        let (changed, _) = join_fixture(|mir| {
+            mir.functions[0].blocks[3].statements.insert(
+                0,
+                Statement::Assign {
+                    dest: PARAM,
+                    value: Rvalue::Use(copy(PARAM)),
+                },
+            );
+        });
+        assert!(!changed);
+    }
+
+    /// An arm reaching the join through anything but a plain `goto` (here it
+    /// returns) is not an arm of this join.
+    #[test]
+    fn join_declines_when_an_arm_does_not_jump_to_the_join() {
+        let (changed, _) = join_fixture(|mir| {
+            mir.functions[0].blocks[2].terminator = Some(Terminator::Return(copy(TEMP)));
+        });
+        assert!(!changed);
+    }
+
+    /// A closure capturing the user local snapshots it per initialization; two
+    /// initializers would make the capture a shared cell.
+    #[test]
+    fn join_declines_when_a_closure_captures_the_user_local() {
+        let (changed, _) = join_fixture(|mir| {
+            mir.functions[0].blocks[3]
+                .statements
+                .push(Statement::Assign {
+                    dest: PARAM,
+                    value: Rvalue::Closure {
+                        id: crate::ClosureId(0),
+                        captures: vec![copy(USER)],
+                    },
+                });
+        });
+        assert!(!changed);
     }
 }

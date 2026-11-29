@@ -44,23 +44,21 @@ fn constant_time_equal_string (FuncId(0)) -> Bool
     %23 = move %5 == 0.0
     return move %23
   bb5:
-    %15 = string_char_code_at copy %0, copy %6
+    %7 = string_char_code_at copy %0, copy %6
     goto bb7
   bb6:
-    %15 = 0.0
+    %7 = 0.0
     goto bb7
   bb7:
-    %7 = move %15
     %17 = copy %6 < copy %3
     switch move %17 ? bb8 : bb9
   bb8:
-    %18 = string_char_code_at copy %1, copy %6
+    %8 = string_char_code_at copy %1, copy %6
     goto bb10
   bb9:
-    %18 = 0.0
+    %8 = 0.0
     goto bb10
   bb10:
-    %8 = move %18
     %20 = move %7 ^ move %8
     %5 = move %5 | move %20
     goto bb3

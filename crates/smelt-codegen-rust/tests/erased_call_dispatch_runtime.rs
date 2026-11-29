@@ -218,6 +218,34 @@ test('jest.fn counts its calls', () => {
 
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_spy_on_a_global_timer_function_sees_bare_calls() {
+    // `clearTimeout(id)` reads the global binding, so a spy installed on the
+    // global object records the program's bare calls and still clears the
+    // timer (es-toolkit's `delay`/`timeout` abort specs). The bare call went
+    // straight to the host function and the spy saw nothing.
+    let source = r"
+import { test, expect, vi } from 'vitest';
+
+function schedule(): () => void {
+  const id = setTimeout(() => { throw new Error('the timer was not cleared'); }, 10);
+  return () => clearTimeout(id);
+}
+
+test('a global clearTimeout spy sees the bare call and clears the timer', async () => {
+  const spy = vi.spyOn(globalThis, 'clearTimeout');
+  const cancel = schedule();
+  expect(spy).not.toHaveBeenCalled();
+  cancel();
+  expect(spy).toHaveBeenCalledTimes(1);
+  spy.mockRestore();
+  await new Promise(resolve => setTimeout(resolve, 20));
+});
+";
+    run_fixture(source, "smelt_global_timer_spy");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
 fn array_methods_on_an_erased_array_run_the_list_operation() {
     // An `any` receiver has no static shape, so `value.reduceRight(..)` is a
     // property read through `smelt_get_unknown_field` followed by the erased

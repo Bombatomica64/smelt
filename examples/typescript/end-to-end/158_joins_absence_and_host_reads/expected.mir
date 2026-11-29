@@ -22,7 +22,7 @@ fn pick (FuncId(0)) -> String
     %6 = copy %1[0.0] != "/"
     switch move %6 ? bb3 : bb4
   bb2:
-    %5 = none
+    %3 = none
     goto bb9
   bb3:
     %7 = none
@@ -40,10 +40,9 @@ fn pick (FuncId(0)) -> String
     %7 = move %9
     goto bb8
   bb8:
-    %5 = move %7
+    %3 = move %7
     goto bb9
   bb9:
-    %3 = move %5
     %12 = copy %3 != none
     switch move %12 ? bb10 : bb11
   bb10:

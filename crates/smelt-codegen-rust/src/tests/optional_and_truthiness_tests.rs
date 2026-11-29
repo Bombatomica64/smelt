@@ -214,10 +214,17 @@ return _smelt_tmp_3;
     );
 }
 
-/// An all-nullish array literal instantiates a generic at the collapsed
-/// nullish type `()` (null and undefined are both `Type::None`), and the
-/// runtime can un-erase into it. The list stays typed: it must not fall back
-/// to `SmeltList<SmeltUnknown>`.
+/// An all-nullish array literal instantiates a generic at a typed nullish
+/// element, never at `SmeltUnknown`.
+///
+/// Corrected expectation: this test used to require the collapsed unit type
+/// (`SmeltList<()>`), which cannot hold both values of `[null, undefined,
+/// null]`: Node answers `uniq(..).length === 2`, and the unit list answered 1
+/// (es-toolkit's `uniq` spec). The literal now takes `null | undefined`'s
+/// optional, `Option<()>` (present unit is `null`), as the annotation
+/// `(null | undefined)[]` already did, so the requirement it guards -- a typed
+/// list the runtime can un-erase into -- still holds, at the type that keeps
+/// the two values apart (`fixtures/node-parity/null_undefined_inferred_joins`).
 #[test]
 fn an_all_nullish_list_instantiates_a_generic_at_unit() {
     let source = source_for(
@@ -227,7 +234,10 @@ console.log(uniq([null, undefined, null]).length)
 ",
     );
     assert!(source.contains("impl SmeltFromUnknown for ()"), "{source}");
-    assert!(source.contains(": SmeltList<()> = uniq("), "{source}");
+    assert!(
+        source.contains(": SmeltList<Option<()>> = uniq("),
+        "{source}"
+    );
     assert!(
         !source.contains("SmeltList<SmeltUnknown> = uniq("),
         "{source}"

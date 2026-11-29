@@ -68,24 +68,22 @@ closure ClosureId(0) -> Float
   bb1:
     %6 = call fn0(504.0) -> bb3
   bb2:
-    %5 = copy %1
+    %2 = copy %1
     goto bb4
   bb3:
-    %5 = copy %1 ?? copy %6
+    %2 = copy %1 ?? copy %6
     goto bb4
   bb4:
-    %2 = copy %5
     %7 = unknown_is Function copy %2
     switch copy %7 ? bb5 : bb6
   bb5:
     %9 = unknown_cast copy %2 as t3
-    %8 = closure_call copy %9("ctx")
+    %3 = closure_call copy %9("ctx")
     goto bb7
   bb6:
-    %8 = unknown_cast copy %2 as t2
+    %3 = unknown_cast copy %2 as t2
     goto bb7
   bb7:
-    %3 = copy %8
     %12 = copy %0 + copy %3.field1
     return copy %12
 

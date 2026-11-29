@@ -170,6 +170,10 @@ function initialCaps<T extends `a${string}`>(values: T[]): string[] {
 }
 
 /// The truthy arm yields the erased value unchanged; only the `Date` fallback crosses its boundary adapter.
+///
+/// The conditional's join writes `selected` directly (MIR join-temp elision),
+/// where it used to fill a temporary and copy it; the value and type are the
+/// same.
 #[test]
 fn keeps_unknown_conditionals_erased_before_string_compatible_fallbacks() {
     let source = source_for(
@@ -183,14 +187,12 @@ const selected: unknown = value ? value : fallback;
     assert_eq!(
         rust_fn(&source, "main"),
         r"fn main() {
-let selected: SmeltUnknown;
-let mut _smelt_tmp_6: SmeltUnknown;
+let mut selected: SmeltUnknown;
 let value: SmeltUnknown = SmeltUnknown::Number(1.0 as f64);
 let _smelt_tmp_3: i64 = SMELT_DATE_NOW.with(::std::cell::Cell::get).unwrap_or_else(|| chrono::Utc::now().timestamp_millis().saturating_add(SMELT_VIRTUAL_MS.with(::std::cell::Cell::get) as i64));
 let fallback: SmeltDate = SmeltDate::new((_smelt_tmp_3) as f64);
 let _smelt_tmp_5: bool = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
-let _smelt_tmp_6: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.clone().into_smelt_unknown() };
-selected = _smelt_tmp_6;
+let selected: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.clone().into_smelt_unknown() };
 return;
 }"
     );
