@@ -15,13 +15,25 @@ pub const MAX_DISCOUNT_EXPONENT: u32 = 256;
 
 /// Largest `k` tried for `λ = 1 - 2^{-k}` on this arena.
 ///
-/// Deterministic arenas: Zwick–Paterson (1996, Thm 2.5) show that for integer weights
-/// in `[-W, W]` and `n` vertices, positional strategies optimal at any
-/// `λ >= 1 - 1/(4 n^3 W)` are mean-payoff optimal. Rational weights scale by the common
-/// denominator without changing the optimal strategies; `W` is over-estimated by
-/// `2^(Σ bits)` over all edge weights (numerators and denominators), so the bound only
-/// ever errs towards trying more discounts. The loop still stops at the first pair
-/// the LP evaluation certifies; the cap just bounds it.
+/// Deterministic arenas. Source: U. Zwick, M. Paterson, "The complexity of mean payoff
+/// games on graphs", Theoretical Computer Science 158 (1996) 343–359, Theorem 5.2: for
+/// `n` vertices, integer weights in `[-W, W]` and `0 < λ < 1`, the discounted value
+/// (normalised as `(1 - λ) Σ λ^i w_i`) and the mean-payoff value satisfy
+/// `|v(λ) - v| <= 2 n (1 - λ) W`; the remark after it picks `λ = 1 - 1/(4 n^3 W)`.
+/// The paper states a *value* bound (recover `v` by rounding), not that discounted-optimal
+/// strategies are mean-payoff optimal. That follows from it: if `σ` is optimal for Max
+/// at `λ`, apply Theorem 5.2 to the arena restricted to `σ`'s edges (same `n`, `W`):
+/// `|v_σ - v| <= |v_σ - v_σ(λ)| + |v(λ) - v| <= 4 n (1 - λ) W`, because
+/// `v_σ(λ) = v(λ)`. Both `v_σ` and `v` are cycle means with denominators at most `n`, so
+/// they differ by `0` or by at least `1/n^2`; `4 n (1 - λ) W < 1/n^2` forces `v_σ = v`
+/// (symmetrically for Min). The cap takes `2^{-k} <= 1/(64 n^3 W)`, a factor 16 below
+/// `1/(4 n^3 W)`, which keeps that inequality strict for every `n >= 1`.
+///
+/// Rational weights scale by the common denominator without changing the optimal
+/// strategies; `W` is over-estimated by `2^(Σ bits)` over all edge weights (numerators
+/// and denominators), so the bound only ever errs towards trying more discounts. The
+/// loop still stops at the first pair the LP evaluation certifies; the cap just bounds
+/// it, and every returned answer is LP-certified whatever the cap.
 ///
 /// Arenas with random vertices keep [`MAX_DISCOUNT_EXPONENT`]: no threshold is
 /// claimed there and exhausting it returns [`GameError::Unsupported`].
@@ -30,7 +42,7 @@ fn discount_exponent_cap(arena: &Arena) -> u32 {
         return MAX_DISCOUNT_EXPONENT;
     }
     let weight_bits: u64 = (0..arena.len()).flat_map(|v| arena.edges(v)).map(|e| e.weight.bits()).sum();
-    // 4 n^3 W < 2^(2 + 3 bits(n) + weight_bits), plus a margin.
+    // 4 n^3 W < 2^(2 + 3 bits(n) + weight_bits); the + 4 is the factor 16 above.
     let n_bits = u64::from(arena.len().bit_width());
     u32::try_from(2 + 3 * n_bits + weight_bits + 4).unwrap_or(u32::MAX)
 }
@@ -438,4 +450,49 @@ fn minus(a: &[bool], b: &[bool]) -> Vec<bool> {
 /// Union of masks.
 fn union(a: &[bool], b: &[bool]) -> Vec<bool> {
     a.iter().zip(b).map(|(x, y)| *x || *y).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    //! The Zwick–Paterson discount cap.
+
+    use super::*;
+    use crate::games::RawEdge;
+
+    /// A deterministic cycle `0 -> 1 -> ... -> n-1 -> 0` of Max vertices with a
+    /// self-loop at each vertex, weights `±w` alternating.
+    fn ring(n: usize, w: i64) -> Arena {
+        let mut raw: Vec<RawEdge> = Vec::new();
+        for v in 0..n {
+            let sign = if v % 2 == 0 { 1 } else { -1 };
+            raw.push((v, (v + 1) % n, Rat::int(sign * w), None));
+            raw.push((v, v, Rat::int(-sign * w), None));
+        }
+        Arena::new(vec![Owner::Max; n], vec![None; n], raw).expect("valid ring")
+    }
+
+    /// `2^{-cap} <= 1/(64 n^3 W)`: the cap reaches past Zwick–Paterson's
+    /// `1 - 1/(4 n^3 W)` with the factor-16 margin the strategy argument needs.
+    #[test]
+    fn deterministic_cap_reaches_the_zwick_paterson_discount() {
+        for (n, w) in [(1_usize, 1_i64), (2, 1), (3, 7), (8, 1000), (17, 1_i64 << 40_u32)] {
+            let arena = ring(n, w);
+            let cap = discount_exponent_cap(&arena);
+            let n_rat = Rat::int(i64::try_from(n).expect("small n"));
+            let bound = Rat::int(64) * &n_rat * &n_rat * &n_rat * &Rat::int(w);
+            assert!(
+                Rat::pow2(-i64::from(cap)) * &bound <= Rat::one(),
+                "n={n} W={w}: cap {cap} stops short of 1 - 1/(64 n^3 W)"
+            );
+        }
+    }
+
+    /// Random vertices claim no threshold.
+    #[test]
+    fn stochastic_cap_is_the_constant() {
+        let half = Rat::one() / Rat::int(2);
+        let raw: Vec<RawEdge> = vec![(0, 0, Rat::zero(), Some(half.clone())), (0, 0, Rat::one(), Some(half))];
+        let arena = Arena::new(vec![Owner::Random], vec![None], raw).expect("valid");
+        assert_eq!(discount_exponent_cap(&arena), MAX_DISCOUNT_EXPONENT);
+    }
 }
