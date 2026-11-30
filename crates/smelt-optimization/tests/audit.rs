@@ -2748,10 +2748,11 @@ fn readme_vector_counts_and_claimed_files_exist() {
         (55, 22, 10),
         "vendored vector counts disagree with README"
     );
+    // Relative to this crate (`./`), not to the workspace root.
     for claim in [
-        "tests/vectors.rs",
-        "tests/differential.rs",
-        "examples/bench.rs",
+        "./tests/vectors.rs",
+        "./tests/differential.rs",
+        "./examples/bench.rs",
     ] {
         assert!(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
