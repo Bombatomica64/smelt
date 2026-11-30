@@ -1,0 +1,35 @@
+{
+ "kind": "lp",
+ "name": "1d-tiny-farkas-entry",
+ "tags": [
+  "infeasible",
+  "tiny-witness-entry"
+ ],
+ "notes": "the unique minimal Farkas multiplier has entry ratio 2^-40",
+ "n": 1,
+ "m": 2,
+ "A": [
+  [
+   "1"
+  ],
+  [
+   "-1/1099511627776"
+  ]
+ ],
+ "b": [
+  "-1",
+  "1/2199023255552"
+ ],
+ "c": [
+  "0"
+ ],
+ "expect": {
+  "status": "infeasible",
+  "rank_A": 1,
+  "y": [
+   "2",
+   "2199023255552"
+  ],
+  "support": 2
+ }
+}

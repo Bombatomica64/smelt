@@ -1,0 +1,62 @@
+{
+ "kind": "game",
+ "name": "discounted-paper-two-state",
+ "objective": "discounted",
+ "vertices": [
+  {
+   "id": 0,
+   "owner": "max"
+  },
+  {
+   "id": 1,
+   "owner": "min"
+  }
+ ],
+ "edges": [
+  {
+   "from": 0,
+   "to": 0,
+   "weight": "3/4"
+  },
+  {
+   "from": 0,
+   "to": 1,
+   "weight": "0"
+  },
+  {
+   "from": 1,
+   "to": 1,
+   "weight": "1"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "weight": "-1/4"
+  }
+ ],
+ "lambda": "1/2",
+ "tags": [
+  "discounted",
+  "paper-example"
+ ],
+ "notes": "Section 8.3 example: fixed point v = (3/2, 1/2), Max stays, Min moves",
+ "expect": {
+  "values": {
+   "0": "3/2",
+   "1": "1/2"
+  },
+  "strategy_max": {
+   "0": 0
+  },
+  "strategy_min": {
+   "1": 0
+  },
+  "certificate": {
+   "kind": "bellman"
+  },
+  "optimal_positional_strategies": {
+   "max": 1,
+   "min": 1
+  }
+ }
+}

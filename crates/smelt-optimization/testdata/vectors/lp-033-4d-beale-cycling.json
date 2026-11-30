@@ -1,0 +1,100 @@
+{
+ "kind": "lp",
+ "name": "4d-beale-cycling",
+ "tags": [
+  "optimal",
+  "degenerate",
+  "beale"
+ ],
+ "notes": "Beale's example on which Dantzig's rule cycles; objective negated to maximize",
+ "n": 4,
+ "m": 7,
+ "A": [
+  [
+   "1/4",
+   "-8",
+   "-1",
+   "9"
+  ],
+  [
+   "1/2",
+   "-12",
+   "-1/2",
+   "3"
+  ],
+  [
+   "0",
+   "0",
+   "1",
+   "0"
+  ],
+  [
+   "-1",
+   "0",
+   "0",
+   "0"
+  ],
+  [
+   "0",
+   "-1",
+   "0",
+   "0"
+  ],
+  [
+   "0",
+   "0",
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "0",
+   "0",
+   "-1"
+  ]
+ ],
+ "b": [
+  "0",
+  "0",
+  "1",
+  "0",
+  "0",
+  "0",
+  "0"
+ ],
+ "c": [
+  "3/4",
+  "-20",
+  "1/2",
+  "-6"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 4,
+  "value": "5/4",
+  "x": [
+   "1",
+   "0",
+   "1",
+   "0"
+  ],
+  "y": [
+   "0",
+   "3/2",
+   "5/4",
+   "0",
+   "2",
+   "0",
+   "21/2"
+  ],
+  "strictly_complementary": true,
+  "unique_x": true,
+  "unique_y": true,
+  "tight_at_every_optimum": [
+   1,
+   2,
+   4,
+   6
+  ]
+ }
+}

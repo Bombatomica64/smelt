@@ -1,0 +1,39 @@
+{
+ "kind": "lp",
+ "name": "1d-single-bound",
+ "tags": [
+  "optimal",
+  "unique"
+ ],
+ "notes": "",
+ "n": 1,
+ "m": 1,
+ "A": [
+  [
+   "1"
+  ]
+ ],
+ "b": [
+  "3"
+ ],
+ "c": [
+  "1"
+ ],
+ "expect": {
+  "status": "optimal",
+  "rank_A": 1,
+  "value": "3",
+  "x": [
+   "3"
+  ],
+  "y": [
+   "1"
+  ],
+  "strictly_complementary": true,
+  "unique_x": true,
+  "unique_y": true,
+  "tight_at_every_optimum": [
+   0
+  ]
+ }
+}

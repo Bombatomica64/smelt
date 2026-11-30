@@ -1,0 +1,53 @@
+{
+ "kind": "tropical",
+ "name": "2x2-infeasible-coordinate",
+ "tags": [
+  "infeasible"
+ ],
+ "notes": "x0 <= x1 - 1 and x1 <= x0 - 1 force both coordinates to -inf",
+ "m": 2,
+ "n": 2,
+ "A": [
+  [
+   "0",
+   "-inf"
+  ],
+  [
+   "-inf",
+   "0"
+  ]
+ ],
+ "B": [
+  [
+   "-inf",
+   "-1"
+  ],
+  [
+   "-1",
+   "-inf"
+  ]
+ ],
+ "expect": {
+  "status": "infeasible",
+  "x": [
+   "-inf",
+   "-inf"
+  ],
+  "certificates": {
+   "0": {
+    "0": 0,
+    "1": 1
+   },
+   "1": {
+    "0": 0,
+    "1": 1
+   }
+  },
+  "agg_game_values": [
+   "-1/2",
+   "-1/2",
+   "-1/2",
+   "-1/2"
+  ]
+ }
+}

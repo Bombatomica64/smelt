@@ -1,0 +1,45 @@
+{
+ "kind": "lp",
+ "name": "2d-bits-001-infeasible-gap",
+ "tags": [
+  "infeasible",
+  "bit-growth",
+  "tiny-gap"
+ ],
+ "notes": "infeasible by a gap of 2^-1",
+ "n": 2,
+ "m": 3,
+ "A": [
+  [
+   "-1",
+   "0"
+  ],
+  [
+   "0",
+   "-1"
+  ],
+  [
+   "1",
+   "1"
+  ]
+ ],
+ "b": [
+  "-1/2",
+  "-1",
+  "1"
+ ],
+ "c": [
+  "1",
+  "1"
+ ],
+ "expect": {
+  "status": "infeasible",
+  "rank_A": 2,
+  "y": [
+   "2",
+   "2",
+   "2"
+  ],
+  "support": 3
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "kind": "lp",
+ "name": "1d-zero-row-unbounded",
+ "tags": [
+  "unbounded",
+  "rank-0"
+ ],
+ "notes": "",
+ "n": 1,
+ "m": 1,
+ "A": [
+  [
+   "0"
+  ]
+ ],
+ "b": [
+  "1"
+ ],
+ "c": [
+  "1"
+ ],
+ "expect": {
+  "status": "unbounded",
+  "rank_A": 0,
+  "x": [
+   "0"
+  ],
+  "d": [
+   "1"
+  ]
+ }
+}
