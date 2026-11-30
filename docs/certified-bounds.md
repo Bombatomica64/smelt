@@ -18,7 +18,7 @@ the MIR and the generated Rust are byte-identical to a build without this code.
 | Codegen | `crates/smelt-codegen-rust/src/emitter/in_bounds.rs` |
 | Stage timing | `mir.index_bounds` (+ `.lp_solve`, `.certificate_check`) under `SMELT_TIMINGS=1` |
 | Certificates sidecar | `<output>/smelt-bounds-certificates.json` (`crates/smelt-transpiler/src/bounds_report.rs`) |
-| Example (flag on and off, diffed against Node) | `examples/typescript/end-to-end/204_certified_in_bounds/` |
+| Example (flag on and off, diffed against Node) | `examples/typescript/end-to-end/207_certified_in_bounds/` |
 
 ## What it does
 
@@ -93,7 +93,7 @@ marks the read `IndexBounds::ProvenInBounds`, and codegen emits
   is rejected (`rejected > 0`, nothing marked).
 - Checker unit tests (`certificates/lp.rs`): a negative multiplier that satisfies
   `A^T y = c` and `b^T y <= d` for a false implication must be rejected.
-- End-to-end example 204: flag-off goldens, flag-on goldens
+- End-to-end example 207: flag-off goldens, flag-on goldens
   (`expected.certified.{mir,rs}`), the same stdout with the flag on, Node parity;
   its negative controls read past the end at run time, so a wrong mark panics.
 - Validation: a `ProvenInBounds` read on anything but a list base with a
@@ -117,7 +117,7 @@ Correctness and coverage (TypeScript end-to-end corpus, 181 programs):
   byte-identical.
 - Flag on: 77 list reads have a `FixedInt` index (the candidates); 73 are
   proven in bounds, in 44 programs. Of the 4 left, 3 are the negative controls
-  of example 204, and one is `this.methods[i]` in example 126: the list is
+  of example 207, and one is `this.methods[i]` in example 126: the list is
   re-read through a field after the guard, and a field read is opaque (it
   could be a getter), so the guard's length says nothing about it. For scale, the corpus
   MIR has 166 list element places in all; 75 have a constant index and ~16 an

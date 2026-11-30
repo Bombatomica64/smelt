@@ -11,19 +11,46 @@
     reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
 )]
 
-use super::{BoundsReport, CertifiedBounds, LpSolver};
-use crate::{format_compact, lower_hir, opt, validate};
+use super::{BoundsReport, CertifiedBounds, LpSolver, certify};
+use crate::{Mir, format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
+use smelt_optimization::arith::Rat;
+use smelt_optimization::lp::{LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
 
-/// Lowers `source`, optimizes it, runs the pass with `pass`, and returns the
-/// text of function `name` with the report.
-fn analysed_with(source: &str, name: &str, pass: CertifiedBounds) -> (String, BoundsReport) {
+/// A buggy solver: the reference simplex with the sign of the first non-zero
+/// multiplier of every answer flipped.
+struct Corrupting(ReferenceSimplex);
+
+impl LpBackend for Corrupting {
+    fn name(&self) -> &'static str {
+        "corrupting"
+    }
+
+    #[expect(clippy::arithmetic_side_effects, reason = "negating an exact rational cannot overflow")]
+    fn solve(&self, problem: &LpProblem) -> Result<LpOutcome, LpError> {
+        let flip = |mut y: Vec<Rat>| {
+            if let Some(entry) = y.iter_mut().find(|entry| !entry.is_zero()) {
+                *entry = -entry.clone();
+            }
+            y
+        };
+        Ok(match self.0.solve(problem)? {
+            LpOutcome::Optimal { x, y, value } => LpOutcome::Optimal { x, y: flip(y), value },
+            LpOutcome::Infeasible { y } => LpOutcome::Infeasible { y: flip(y) },
+            unbounded @ LpOutcome::Unbounded { .. } => unbounded,
+        })
+    }
+}
+
+/// Lowers `source`, optimizes it, runs `pass` on it, and returns the text of
+/// function `name` with the report.
+fn analysed_with(source: &str, name: &str, pass: impl FnOnce(&mut Mir) -> BoundsReport) -> (String, BoundsReport) {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx).unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
     let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
     opt::optimize(&mut mir);
-    let report = pass.run(&mut mir);
+    let report = pass(&mut mir);
     let errors = validate(&mir);
     assert!(errors.is_empty(), "invalid MIR: {errors:?}");
     let text = format_compact(&mir);
@@ -38,7 +65,7 @@ fn analysed_with(source: &str, name: &str, pass: CertifiedBounds) -> (String, Bo
 
 /// [`analysed_with`] on the default (reference simplex) solver.
 fn analysed(source: &str, name: &str) -> (String, BoundsReport) {
-    analysed_with(source, name, CertifiedBounds::default())
+    analysed_with(source, name, |mir| CertifiedBounds::default().run(mir))
 }
 
 /// Asserts the function has exactly `expected` proven reads and no rejected certificate.
@@ -88,7 +115,7 @@ fn offset_guard_proves_both_neighbours() {
 fn the_paper_solver_proves_the_same_reads() {
     let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
     let (reference, _) = analysed(source, "total");
-    let (paper, report) = analysed_with(source, "total", CertifiedBounds::with_solver(LpSolver::Paper));
+    let (paper, report) = analysed_with(source, "total", |mir| CertifiedBounds::with_solver(LpSolver::Paper).run(mir));
     assert_eq!(reference, paper);
     assert_eq!(report.queries.rejected, 0, "{report:?}");
 }
@@ -159,7 +186,7 @@ fn unproven_number_bound_stays_total() {
 #[test]
 fn corrupted_certificates_are_rejected() {
     let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
-    let (body, report) = analysed_with(source, "total", CertifiedBounds::corrupting());
+    let (body, report) = analysed_with(source, "total", |mir| certify(mir, &Corrupting(ReferenceSimplex::new())));
     assert_eq!(body.matches("!inb").count(), 0, "{body}");
     assert!(report.queries.rejected > 0, "{report:?}");
 }

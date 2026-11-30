@@ -61,15 +61,13 @@ use self::transfer::Vars;
 use crate::list_escape::{BodyKey, ListLocalClass, analyze_list_escapes};
 use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir};
 use smelt_hir::{Language, TypeInterner};
+use smelt_optimization::lp::LpBackend;
 
 /// The certified in-bounds pass; see the module documentation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CertifiedBounds {
     /// The untrusted solver answering the implication queries.
     solver: LpSolver,
-    /// Test hook: corrupt every solver answer (a planted solver bug).
-    #[cfg(test)]
-    corrupt: bool,
 }
 
 /// One proven read, with the certificates of its two bounds.
@@ -104,111 +102,110 @@ impl CertifiedBounds {
     /// The pass answering queries with `solver`.
     #[must_use]
     pub const fn with_solver(solver: LpSolver) -> Self {
-        Self {
-            solver,
-            #[cfg(test)]
-            corrupt: false,
-        }
-    }
-
-    /// The default pass over a solver whose every answer is corrupted.
-    #[cfg(test)]
-    const fn corrupting() -> Self {
-        Self {
-            solver: LpSolver::Reference,
-            corrupt: true,
-        }
+        Self { solver }
     }
 
     /// Marks every provably in-bounds list read of every TypeScript body.
     pub fn run(self, mir: &mut Mir) -> BoundsReport {
-        let escapes = analyze_list_escapes(mir);
-        let confined_of = |key: BodyKey| -> HashSet<LocalId> {
-            escapes
-                .iter()
-                .find(|body| body.key == key)
-                .map(|body| {
-                    body.locals
-                        .iter()
-                        .filter(|fact| {
-                            matches!(
-                                fact.class,
-                                ListLocalClass::LocalImmutable | ListLocalClass::LocalMutated
-                            )
-                        })
-                        .map(|fact| fact.local)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let names: Vec<String> = mir
-            .functions
-            .iter()
-            .map(|function| mir.symbols.get(function.name).unwrap_or("<unknown>").to_owned())
-            .collect();
-        let mut report = BoundsReport::default();
-        let Mir {
-            functions,
-            closures,
-            types,
-            ..
-        } = mir;
-        for (function, name) in functions.iter_mut().zip(names) {
-            if function.is_generator || function.language != Language::TypeScript {
-                continue;
-            }
-            let body = Body {
-                name,
-                locals: &function.locals,
-                entry: function.entry,
-                confined: confined_of(BodyKey::Function(function.id)),
-            };
-            self.run_body(&body, &mut function.blocks, types, &mut report);
-        }
-        for closure in closures.iter_mut() {
-            if closure.is_generator || closure.language != Language::TypeScript {
-                continue;
-            }
-            let body = Body {
-                name: format!("<closure #{}>", closure.id.0),
-                locals: &closure.locals,
-                entry: closure.entry,
-                confined: confined_of(BodyKey::Closure(closure.id)),
-            };
-            self.run_body(&body, &mut closure.blocks, types, &mut report);
-        }
-        report
+        certify(mir, &*self.solver.backend())
     }
+}
 
-    /// Analyses and marks one body.
-    fn run_body(
-        self,
-        body: &Body<'_>,
-        blocks: &mut [BasicBlock],
-        types: &TypeInterner,
-        report: &mut BoundsReport,
-    ) {
-        let mut axioms = Axioms::default();
-        let vars = Vars::new(body.locals, types, body.confined.clone(), &mut axioms);
-        if vars.is_empty() {
-            return;
+/// [`CertifiedBounds::run`] over any untrusted `solver`: no answer it gives is
+/// used before the certificate checker accepts it.
+fn certify(mir: &mut Mir, solver: &dyn LpBackend) -> BoundsReport {
+    let escapes = analyze_list_escapes(mir);
+    let confined_of = |key: BodyKey| -> HashSet<LocalId> {
+        escapes
+            .iter()
+            .find(|body| body.key == key)
+            .map(|body| {
+                body.locals
+                    .iter()
+                    .filter(|fact| {
+                        matches!(
+                            fact.class,
+                            ListLocalClass::LocalImmutable | ListLocalClass::LocalMutated
+                        )
+                    })
+                    .map(|fact| fact.local)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let names: Vec<String> = mir
+        .functions
+        .iter()
+        .map(|function| {
+            mir.symbols
+                .get(function.name)
+                .unwrap_or("<unknown>")
+                .to_owned()
+        })
+        .collect();
+    let mut report = BoundsReport::default();
+    let Mir {
+        functions,
+        closures,
+        types,
+        ..
+    } = mir;
+    for (function, name) in functions.iter_mut().zip(names) {
+        if function.is_generator || function.language != Language::TypeScript {
+            continue;
         }
-        let mut oracle = Oracle::new(self.solver, &axioms);
-        #[cfg(test)]
-        oracle.set_corrupt(self.corrupt);
-        let outcome = Flow::new(blocks, &vars, &mut oracle).run(body.entry);
-        merge_stats(&mut report.queries, oracle.stats());
-        report.sites = report.sites.saturating_add(outcome.sites);
-        report.bodies_given_up = report.bodies_given_up.saturating_add(usize::from(outcome.gave_up));
-        flow::mark(blocks, &outcome.proven);
-        report.proven.extend(outcome.proven.into_iter().map(|fact| ProvenRead {
+        let body = Body {
+            name,
+            locals: &function.locals,
+            entry: function.entry,
+            confined: confined_of(BodyKey::Function(function.id)),
+        };
+        certify_body(&body, &mut function.blocks, types, solver, &mut report);
+    }
+    for closure in closures.iter_mut() {
+        if closure.is_generator || closure.language != Language::TypeScript {
+            continue;
+        }
+        let body = Body {
+            name: format!("<closure #{}>", closure.id.0),
+            locals: &closure.locals,
+            entry: closure.entry,
+            confined: confined_of(BodyKey::Closure(closure.id)),
+        };
+        certify_body(&body, &mut closure.blocks, types, solver, &mut report);
+    }
+    report
+}
+
+/// Analyses and marks one body.
+fn certify_body(
+    body: &Body<'_>,
+    blocks: &mut [BasicBlock],
+    types: &TypeInterner,
+    solver: &dyn LpBackend,
+    report: &mut BoundsReport,
+) {
+    let mut axioms = Axioms::default();
+    let vars = Vars::new(body.locals, types, body.confined.clone(), &mut axioms);
+    if vars.is_empty() {
+        return;
+    }
+    let mut oracle = Oracle::new(solver, &axioms, &mut report.queries);
+    let outcome = Flow::new(blocks, &vars, &mut oracle).run(body.entry);
+    report.sites = report.sites.saturating_add(outcome.sites);
+    report.bodies_given_up = report
+        .bodies_given_up
+        .saturating_add(usize::from(outcome.gave_up));
+    flow::mark(blocks, &outcome.proven);
+    report
+        .proven
+        .extend(outcome.proven.into_iter().map(|fact| ProvenRead {
             body: body.name.clone(),
             block: fact.key.position.block,
             statement: fact.key.position.statement,
             lower: fact.lower,
             upper: fact.upper,
         }));
-    }
 }
 
 /// The parts of a function or closure the pass reads.
@@ -221,16 +218,4 @@ struct Body<'body> {
     entry: BlockId,
     /// Lists only reachable through their own name (`list_escape`).
     confined: HashSet<LocalId>,
-}
-
-/// Adds one body's query counters to the run's.
-fn merge_stats(total: &mut QueryStats, body: &QueryStats) {
-    total.lps = total.lps.saturating_add(body.lps);
-    total.max_rows = total.max_rows.max(body.max_rows);
-    total.max_columns = total.max_columns.max(body.max_columns);
-    total.certified = total.certified.saturating_add(body.certified);
-    total.rejected = total.rejected.saturating_add(body.rejected);
-    total.solver_errors = total.solver_errors.saturating_add(body.solver_errors);
-    total.solve_time = total.solve_time.saturating_add(body.solve_time);
-    total.check_time = total.check_time.saturating_add(body.check_time);
 }

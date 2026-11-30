@@ -36,6 +36,17 @@ pub enum LpSolver {
     Paper,
 }
 
+impl LpSolver {
+    /// The solver itself. The oracle takes any [`LpBackend`]: it trusts none of
+    /// them, so tests can hand it a deliberately wrong one.
+    pub(super) fn backend(self) -> Box<dyn LpBackend> {
+        match self {
+            Self::Reference => Box::new(ReferenceSimplex::new()),
+            Self::Paper => Box::new(PaperBackend::direct()),
+        }
+    }
+}
+
 /// Counts and timings of the queries one run made.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QueryStats {
@@ -89,20 +100,20 @@ impl Axioms {
     }
 }
 
-/// The certified implication oracle.
-pub(super) struct Oracle<'axioms> {
+/// The certified implication oracle of one body.
+///
+/// Its outputs are its answers and the counters it adds to the run's
+/// [`QueryStats`] ledger as it goes; nothing reads its state afterwards.
+pub(super) struct Oracle<'run> {
     /// The untrusted solver.
-    solver: Box<dyn LpBackend>,
+    solver: &'run dyn LpBackend,
     /// Facts true by type.
-    axioms: &'axioms Axioms,
-    /// Accumulated counters.
-    stats: QueryStats,
+    axioms: &'run Axioms,
+    /// The run's counters, shared by every body's oracle.
+    stats: &'run mut QueryStats,
     /// Answers of [`Self::implies`] by (relevant rows, goal): the round-robin
     /// fixpoint asks the same merge implications again every round.
     memo: std::collections::HashMap<Query, bool>,
-    /// Test hook: corrupt every solver answer before checking it.
-    #[cfg(test)]
-    corrupt: bool,
 }
 
 /// An implication query: the relevant rows and the goal row.
@@ -117,32 +128,20 @@ pub(super) enum Proof {
     Unreachable,
 }
 
-impl<'axioms> Oracle<'axioms> {
-    /// An oracle answering with `solver`.
-    pub(super) fn new(choice: LpSolver, axioms: &'axioms Axioms) -> Self {
-        let solver: Box<dyn LpBackend> = match choice {
-            LpSolver::Reference => Box::new(ReferenceSimplex::new()),
-            LpSolver::Paper => Box::new(PaperBackend::direct()),
-        };
+impl<'run> Oracle<'run> {
+    /// An oracle asking `solver`, adding `axioms` to every query and counting
+    /// into `stats`.
+    pub(super) fn new(
+        solver: &'run dyn LpBackend,
+        axioms: &'run Axioms,
+        stats: &'run mut QueryStats,
+    ) -> Self {
         Self {
             solver,
             axioms,
-            stats: QueryStats::default(),
+            stats,
             memo: std::collections::HashMap::new(),
-            #[cfg(test)]
-            corrupt: false,
         }
-    }
-
-    /// The counters of every query so far.
-    pub(super) const fn stats(&self) -> &QueryStats {
-        &self.stats
-    }
-
-    /// Test hook: corrupt (`true`) every later solver answer before checking it.
-    #[cfg(test)]
-    pub(super) const fn set_corrupt(&mut self, corrupt: bool) {
-        self.corrupt = corrupt;
     }
 
     /// Whether `facts` implies `goal`, by a checked proof (a vacuous one
@@ -154,7 +153,10 @@ impl<'axioms> Oracle<'axioms> {
         if facts.has_at_least(goal) {
             return true;
         }
-        let key = (facts.component(goal).into_iter().cloned().collect(), goal.clone());
+        let key = (
+            facts.component(goal).into_iter().cloned().collect(),
+            goal.clone(),
+        );
         if let Some(known) = self.memo.get(&key) {
             return *known;
         }
@@ -211,31 +213,38 @@ impl<'axioms> Oracle<'axioms> {
         let problem = LpProblem::from_rows(a.clone(), b.clone(), c.clone()).ok()?;
         let solve_started = Instant::now();
         let answer = self.solver.solve(&problem);
-        self.stats.solve_time = self.stats.solve_time.saturating_add(solve_started.elapsed());
-        let Ok(solved) = answer else {
+        self.stats.solve_time = self
+            .stats
+            .solve_time
+            .saturating_add(solve_started.elapsed());
+        let Ok(outcome) = answer else {
             self.stats.solver_errors = self.stats.solver_errors.saturating_add(1);
             return None;
         };
-        let outcome = self.maybe_corrupt(solved);
         let check_started = Instant::now();
         let verdict = match &outcome {
-            LpOutcome::Optimal { y, value, .. } if *value <= d => Some(
-                check_implication(&a, &b, &c, &d, y).map(|()| {
+            LpOutcome::Optimal { y, value, .. } if *value <= d => {
+                Some(check_implication(&a, &b, &c, &d, y).map(|()| {
                     Proof::Multipliers(Certificate {
-                        a: a.iter().map(|row| row.iter().map(ToString::to_string).collect()).collect(),
+                        a: a.iter()
+                            .map(|row| row.iter().map(ToString::to_string).collect())
+                            .collect(),
                         b: b.iter().map(ToString::to_string).collect(),
                         c: c.iter().map(ToString::to_string).collect(),
                         d: d.to_string(),
                         y: y.iter().map(ToString::to_string).collect(),
                     })
-                }),
-            ),
+                }))
+            }
             LpOutcome::Infeasible { y } => {
                 Some(check_infeasible(&a, &b, &c, y).map(|()| Proof::Unreachable))
             }
             LpOutcome::Optimal { .. } | LpOutcome::Unbounded { .. } => None,
         };
-        self.stats.check_time = self.stats.check_time.saturating_add(check_started.elapsed());
+        self.stats.check_time = self
+            .stats
+            .check_time
+            .saturating_add(check_started.elapsed());
         match verdict {
             Some(Ok(proof)) => {
                 self.stats.certified = self.stats.certified.saturating_add(1);
@@ -247,36 +256,5 @@ impl<'axioms> Oracle<'axioms> {
             }
             None => None,
         }
-    }
-
-    /// In tests with `corrupt` set, flips the sign of the first non-zero
-    /// multiplier of every answer: a stand-in for a buggy solver.
-    #[cfg(test)]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "negating an exact rational cannot overflow"
-    )]
-    fn maybe_corrupt(&self, outcome: LpOutcome) -> LpOutcome {
-        if !self.corrupt {
-            return outcome;
-        }
-        let flip = |mut y: Vec<Rat>| {
-            if let Some(entry) = y.iter_mut().find(|entry| !entry.is_zero()) {
-                *entry = -entry.clone();
-            }
-            y
-        };
-        match outcome {
-            LpOutcome::Optimal { x, y, value } => LpOutcome::Optimal { x, y: flip(y), value },
-            LpOutcome::Infeasible { y } => LpOutcome::Infeasible { y: flip(y) },
-            unbounded @ LpOutcome::Unbounded { .. } => unbounded,
-        }
-    }
-
-    /// Outside tests the solver's answer passes through unchanged.
-    #[cfg(not(test))]
-    #[expect(clippy::unused_self, reason = "mirrors the test hook's signature")]
-    const fn maybe_corrupt(&self, outcome: LpOutcome) -> LpOutcome {
-        outcome
     }
 }
