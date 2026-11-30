@@ -53,7 +53,10 @@ use crate::lp::{LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
 
 /// The side `h` of a slot, or a label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[expect(clippy::exhaustive_enums, reason = "a slot side is a sign: exactly two values")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a slot side is a sign: exactly two values"
+)]
 pub enum Sign {
     /// `h = +1` (the primal side `C`).
     Plus,
@@ -74,7 +77,10 @@ impl Sign {
 
 /// A signed coordinate `(i, h)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[expect(clippy::exhaustive_structs, reason = "a slot is exactly a coordinate and a sign")]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a slot is exactly a coordinate and a sign"
+)]
 pub struct Slot {
     /// Coordinate `i`.
     pub coord: usize,
@@ -84,7 +90,10 @@ pub struct Slot {
 
 /// Integer demands on a nonempty set of slots.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_structs, reason = "a hypothesis is exactly its list of demands")]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a hypothesis is exactly its list of demands"
+)]
 pub struct Hypothesis {
     /// `(slot, a_s)` pairs, at most one per slot.
     pub demands: Vec<(Slot, Rat)>,
@@ -94,7 +103,9 @@ impl Hypothesis {
     /// Whether prices `x` meet every demand: `h x_i >= a_s`.
     #[must_use]
     pub fn met_by(&self, x: &[Rat]) -> bool {
-        self.demands.iter().all(|(slot, demand)| slot.sign.value() * &x[slot.coord] >= *demand)
+        self.demands
+            .iter()
+            .all(|(slot, demand)| slot.sign.value() * &x[slot.coord] >= *demand)
     }
 }
 
@@ -121,7 +132,11 @@ pub struct PriceSearchConfig {
 
 impl Default for PriceSearchConfig {
     fn default() -> Self {
-        Self { eta: Rat::ratio(1, 2).unwrap_or_else(Rat::one), max_pool: 20_000, max_cuts: 10_000 }
+        Self {
+            eta: Rat::ratio(1, 2).unwrap_or_else(Rat::one),
+            max_pool: 20_000,
+            max_cuts: 10_000,
+        }
     }
 }
 
@@ -129,7 +144,10 @@ impl PriceSearchConfig {
     /// A configuration with the given pool limit and the default `η = 1/2`.
     #[must_use]
     pub fn with_max_pool(max_pool: usize) -> Self {
-        Self { max_pool, ..Self::default() }
+        Self {
+            max_pool,
+            ..Self::default()
+        }
     }
 }
 
@@ -159,18 +177,30 @@ pub fn extremal_prices(
 ) -> Result<PriceSearchRun, LpError> {
     validate_pool(n, pool, config)?;
     let rounds = round_count(pool.len(), &config.eta);
-    let mut market = Market { n, pool, wealth: vec![Rat::one(); pool.len()], master_lps: 0, remembered: Vec::new() };
+    let mut market = Market {
+        n,
+        pool,
+        wealth: vec![Rat::one(); pool.len()],
+        master_lps: 0,
+        remembered: Vec::new(),
+    };
     let mut queried: Vec<Vec<Rat>> = Vec::with_capacity(rounds);
     for _ in 0..rounds {
         let y = market.minimize(config.max_cuts)?;
         let labels = oracle.labels(&y)?;
         if labels.len() != n {
-            return Err(LpError::Internal("label oracle returned the wrong length".to_owned()));
+            return Err(LpError::Internal(
+                "label oracle returned the wrong length".to_owned(),
+            ));
         }
         market.update(&y, &labels, &config.eta);
         queried.push(y);
     }
-    Ok(PriceSearchRun { prices: median(&queried, n), rounds, master_lps: market.master_lps })
+    Ok(PriceSearchRun {
+        prices: median(&queried, n),
+        rounds,
+        master_lps: market.master_lps,
+    })
 }
 
 /// Rejects empty, oversized or out-of-range pools.
@@ -185,8 +215,14 @@ fn validate_pool(n: usize, pool: &[Hypothesis], config: &PriceSearchConfig) -> R
             config.max_pool
         )));
     }
-    if pool.iter().flat_map(|h| &h.demands).any(|(slot, _)| slot.coord >= n) {
-        return Err(LpError::Malformed("hypothesis slot outside the coordinates".to_owned()));
+    if pool
+        .iter()
+        .flat_map(|h| &h.demands)
+        .any(|(slot, _)| slot.coord >= n)
+    {
+        return Err(LpError::Malformed(
+            "hypothesis slot outside the coordinates".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -273,7 +309,11 @@ fn utility(hypothesis: &Hypothesis, y: &[Rat]) -> Utility {
             Ordering::Less => {}
         }
     }
-    Utility { value: best, maximizers, outside }
+    Utility {
+        value: best,
+        maximizers,
+        outside,
+    }
 }
 
 impl Market<'_> {
@@ -284,14 +324,21 @@ impl Market<'_> {
         for (hypothesis, wealth) in self.pool.iter().zip(&self.wealth) {
             let u = utility(hypothesis, y);
             total = total + wealth * &u.value;
-            selection.push(if u.outside { None } else { u.maximizers.first().copied() });
+            selection.push(if u.outside {
+                None
+            } else {
+                u.maximizers.first().copied()
+            });
         }
         (total, selection)
     }
 
     /// The affine function `Σ_e w_e u_e(selected option)` as a cut.
     fn cut_of(&self, selection: &[Option<usize>]) -> Cut {
-        let mut cut = Cut { coef: vec![Rat::zero(); self.n], constant: Rat::zero() };
+        let mut cut = Cut {
+            coef: vec![Rat::zero(); self.n],
+            constant: Rat::zero(),
+        };
         for ((hypothesis, wealth), chosen) in self.pool.iter().zip(&self.wealth).zip(selection) {
             if let Some(k) = chosen {
                 let (slot, demand) = &hypothesis.demands[*k];
@@ -306,12 +353,22 @@ impl Market<'_> {
     /// Cuts valid everywhere that make the master problem bounded: `z >= 0` and, for
     /// each slot, the selection taking that slot in every expert that has it.
     fn initial_cuts(&self) -> Vec<Cut> {
-        let mut cuts = vec![Cut { coef: vec![Rat::zero(); self.n], constant: Rat::zero() }];
-        let mut slots: Vec<Slot> = self.pool.iter().flat_map(|h| h.demands.iter().map(|(s, _)| *s)).collect();
+        let mut cuts = vec![Cut {
+            coef: vec![Rat::zero(); self.n],
+            constant: Rat::zero(),
+        }];
+        let mut slots: Vec<Slot> = self
+            .pool
+            .iter()
+            .flat_map(|h| h.demands.iter().map(|(s, _)| *s))
+            .collect();
         slots.sort();
         slots.dedup();
         for slot in slots {
-            let mut cut = Cut { coef: vec![Rat::zero(); self.n], constant: Rat::zero() };
+            let mut cut = Cut {
+                coef: vec![Rat::zero(); self.n],
+                constant: Rat::zero(),
+            };
             for (hypothesis, wealth) in self.pool.iter().zip(&self.wealth) {
                 if let Some((_, demand)) = hypothesis.demands.iter().find(|(s, _)| *s == slot) {
                     cut.constant = &cut.constant + &(wealth * demand);
@@ -344,7 +401,9 @@ impl Market<'_> {
             cuts.push(self.cut_of(&selection));
             selections.push(selection);
         }
-        Err(LpError::Internal("cutting planes did not converge within the limit".to_owned()))
+        Err(LpError::Internal(
+            "cutting planes did not converge within the limit".to_owned(),
+        ))
     }
 
     /// Minimizes `z` subject to the cuts, over `(y, z)`.
@@ -367,9 +426,9 @@ impl Market<'_> {
                 let z = x.pop().unwrap_or_else(Rat::zero);
                 Ok((x, z))
             }
-            LpOutcome::Infeasible { .. } | LpOutcome::Unbounded { .. } => {
-                Err(LpError::Internal("market master problem must be feasible and bounded".to_owned()))
-            }
+            LpOutcome::Infeasible { .. } | LpOutcome::Unbounded { .. } => Err(LpError::Internal(
+                "market master problem must be feasible and bounded".to_owned(),
+            )),
         }
     }
 
@@ -379,9 +438,16 @@ impl Market<'_> {
             let u = utility(hypothesis, y);
             let slot_payoffs = u.maximizers.iter().map(|&k| {
                 let slot = hypothesis.demands[k].0;
-                if labels[slot.coord] == slot.sign { 1_i8 } else { -1_i8 }
+                if labels[slot.coord] == slot.sign {
+                    1_i8
+                } else {
+                    -1_i8
+                }
             });
-            let least = slot_payoffs.chain(u.outside.then_some(0_i8)).min().unwrap_or(0);
+            let least = slot_payoffs
+                .chain(u.outside.then_some(0_i8))
+                .min()
+                .unwrap_or(0);
             let gain = Rat::int(i64::from(least));
             *wealth = &*wealth * &(Rat::one() + eta * &gain);
         }
@@ -427,18 +493,37 @@ mod tests {
             for p1 in -3..=3 {
                 let mut demands = Vec::new();
                 for (coord, p) in [(0, p0), (1, p1)] {
-                    demands.push((Slot { coord, sign: Sign::Plus }, Rat::int(p - 1)));
-                    demands.push((Slot { coord, sign: Sign::Minus }, Rat::int(-p - 1)));
+                    demands.push((
+                        Slot {
+                            coord,
+                            sign: Sign::Plus,
+                        },
+                        Rat::int(p - 1),
+                    ));
+                    demands.push((
+                        Slot {
+                            coord,
+                            sign: Sign::Minus,
+                        },
+                        Rat::int(-p - 1),
+                    ));
                 }
                 pool.push(Hypothesis { demands });
             }
         }
-        let mut oracle = PointOracle { target: vec![Rat::int(2), Rat::int(-1)] };
-        let run = extremal_prices(2, &pool, &mut oracle, &PriceSearchConfig::default()).expect("runs");
+        let mut oracle = PointOracle {
+            target: vec![Rat::int(2), Rat::int(-1)],
+        };
+        let run =
+            extremal_prices(2, &pool, &mut oracle, &PriceSearchConfig::default()).expect("runs");
         let truth = pool
             .iter()
             .find(|h| h.demands[0].1 == Rat::int(1) && h.demands[2].1 == Rat::int(-2))
             .expect("the true point is in the pool");
-        assert!(truth.met_by(&run.prices), "consistent hypothesis met: {:?}", run.prices);
+        assert!(
+            truth.met_by(&run.prices),
+            "consistent hypothesis met: {:?}",
+            run.prices
+        );
     }
 }

@@ -36,7 +36,9 @@ fn actions(arena: &Arena, fixed: &Strategy, free: Owner) -> Result<Vec<Action>, 
             Owner::Random => out.push(Action {
                 from: v,
                 outcomes: edges.iter().map(|e| (e.to, e.prob.clone())).collect(),
-                reward: edges.iter().fold(Rat::zero(), |acc, e| acc + &e.prob * &e.weight),
+                reward: edges
+                    .iter()
+                    .fold(Rat::zero(), |acc, e| acc + &e.prob * &e.weight),
             }),
             owner if owner == free => {
                 out.extend(edges.iter().map(|e| Action {
@@ -51,8 +53,14 @@ fn actions(arena: &Arena, fixed: &Strategy, free: Owner) -> Result<Vec<Action>, 
                     .copied()
                     .flatten()
                     .filter(|&k| k < edges.len())
-                    .ok_or_else(|| GameError::Malformed(format!("fixed strategy has no move at vertex {v}")))?;
-                out.push(Action { from: v, outcomes: vec![(edges[k].to, Rat::one())], reward: edges[k].weight.clone() });
+                    .ok_or_else(|| {
+                        GameError::Malformed(format!("fixed strategy has no move at vertex {v}"))
+                    })?;
+                out.push(Action {
+                    from: v,
+                    outcomes: vec![(edges[k].to, Rat::one())],
+                    reward: edges[k].weight.clone(),
+                });
             }
         }
     }
@@ -64,18 +72,25 @@ fn orientation(free: Owner) -> Result<Rat, GameError> {
     match free {
         Owner::Max => Ok(Rat::one()),
         Owner::Min => Ok(Rat::int(-1)),
-        Owner::Random => Err(GameError::Internal("nature is not a free player".to_owned())),
+        Owner::Random => Err(GameError::Internal(
+            "nature is not a free player".to_owned(),
+        )),
     }
 }
 
 /// Solves an LP that the theory makes feasible and bounded; returns its `x`.
-fn optimum(backend: &dyn LpBackend, rows: Vec<Vec<Rat>>, b: Vec<Rat>, c: Vec<Rat>) -> Result<Vec<Rat>, GameError> {
+fn optimum(
+    backend: &dyn LpBackend,
+    rows: Vec<Vec<Rat>>,
+    b: Vec<Rat>,
+    c: Vec<Rat>,
+) -> Result<Vec<Rat>, GameError> {
     let problem = LpProblem::from_rows(rows, b, c)?;
     match backend.solve(&problem)? {
         LpOutcome::Optimal { x, .. } => Ok(x),
-        LpOutcome::Infeasible { .. } | LpOutcome::Unbounded { .. } => {
-            Err(GameError::Internal("one-player LP must have a finite optimum".to_owned()))
-        }
+        LpOutcome::Infeasible { .. } | LpOutcome::Unbounded { .. } => Err(GameError::Internal(
+            "one-player LP must have a finite optimum".to_owned(),
+        )),
     }
 }
 

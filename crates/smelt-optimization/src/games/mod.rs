@@ -42,7 +42,10 @@ use crate::lp::LpError;
 
 /// Who chooses at a vertex.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[expect(clippy::exhaustive_enums, reason = "turn-based stochastic games have exactly these owners")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "turn-based stochastic games have exactly these owners"
+)]
 pub enum Owner {
     /// The maximizer.
     Max,
@@ -54,7 +57,10 @@ pub enum Owner {
 
 /// An outgoing edge.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_structs, reason = "an edge is exactly target, weight and probability")]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "an edge is exactly target, weight and probability"
+)]
 pub struct Edge {
     /// Target vertex.
     pub to: usize,
@@ -122,15 +128,23 @@ impl Arena {
     /// [`GameError::Malformed`] for out-of-range endpoints, a vertex without
     /// outgoing edges, a probability on a non-random edge, or random probabilities
     /// that are not positive or do not sum to one.
-    pub fn new(owners: Vec<Owner>, priorities: Vec<Option<u64>>, raw: Vec<RawEdge>) -> Result<Self, GameError> {
+    pub fn new(
+        owners: Vec<Owner>,
+        priorities: Vec<Option<u64>>,
+        raw: Vec<RawEdge>,
+    ) -> Result<Self, GameError> {
         let n = owners.len();
         if priorities.len() != n {
-            return Err(GameError::Malformed("one priority entry per vertex".to_owned()));
+            return Err(GameError::Malformed(
+                "one priority entry per vertex".to_owned(),
+            ));
         }
         let mut edges: Vec<Vec<Edge>> = vec![Vec::new(); n];
         for (from, to, weight, prob) in raw {
             if from >= n || to >= n {
-                return Err(GameError::Malformed(format!("edge {from} -> {to} leaves the arena")));
+                return Err(GameError::Malformed(format!(
+                    "edge {from} -> {to} leaves the arena"
+                )));
             }
             let edge = build_edge(owners[from], to, weight, prob)?;
             insert_edge(&mut edges[from], owners[from], edge);
@@ -138,7 +152,11 @@ impl Arena {
         for (v, out) in edges.iter().enumerate() {
             validate_vertex(v, owners[v], out)?;
         }
-        Ok(Self { owners, priorities, edges })
+        Ok(Self {
+            owners,
+            priorities,
+            edges,
+        })
     }
 
     /// Number of vertices.
@@ -184,9 +202,20 @@ impl Arena {
             .edges
             .iter()
             .enumerate()
-            .map(|(v, out)| out.iter().map(|e| Edge { weight: weight(v, e), ..e.clone() }).collect())
+            .map(|(v, out)| {
+                out.iter()
+                    .map(|e| Edge {
+                        weight: weight(v, e),
+                        ..e.clone()
+                    })
+                    .collect()
+            })
             .collect();
-        Self { owners: self.owners.clone(), priorities: self.priorities.clone(), edges }
+        Self {
+            owners: self.owners.clone(),
+            priorities: self.priorities.clone(),
+            edges,
+        }
     }
 
     /// The same arena with the out-edges of each vertex in `absorbing` replaced by a
@@ -196,7 +225,11 @@ impl Arena {
         let mut out = self.clone();
         for (v, edges) in out.edges.iter_mut().enumerate() {
             if absorbing[v] {
-                *edges = vec![Edge { to: v, weight: loop_weight.clone(), prob: Rat::one() }];
+                *edges = vec![Edge {
+                    to: v,
+                    weight: loop_weight.clone(),
+                    prob: Rat::one(),
+                }];
             }
         }
         out
@@ -206,12 +239,22 @@ impl Arena {
 /// Builds one edge, checking the probability field against the owner.
 fn build_edge(owner: Owner, to: usize, weight: Rat, prob: Option<Rat>) -> Result<Edge, GameError> {
     match (owner, prob) {
-        (Owner::Random, Some(p)) if p.is_positive() => Ok(Edge { to, weight, prob: p }),
-        (Owner::Random, _) => Err(GameError::Malformed("random edges need a positive probability".to_owned())),
-        (Owner::Max | Owner::Min, None) => Ok(Edge { to, weight, prob: Rat::one() }),
-        (Owner::Max | Owner::Min, Some(_)) => {
-            Err(GameError::Malformed("only random vertices carry probabilities".to_owned()))
-        }
+        (Owner::Random, Some(p)) if p.is_positive() => Ok(Edge {
+            to,
+            weight,
+            prob: p,
+        }),
+        (Owner::Random, _) => Err(GameError::Malformed(
+            "random edges need a positive probability".to_owned(),
+        )),
+        (Owner::Max | Owner::Min, None) => Ok(Edge {
+            to,
+            weight,
+            prob: Rat::one(),
+        }),
+        (Owner::Max | Owner::Min, Some(_)) => Err(GameError::Malformed(
+            "only random vertices carry probabilities".to_owned(),
+        )),
     }
 }
 
@@ -235,12 +278,16 @@ fn insert_edge(out: &mut Vec<Edge>, owner: Owner, edge: Edge) {
 /// Checks that a vertex has moves and, if random, a probability distribution.
 fn validate_vertex(v: usize, owner: Owner, out: &[Edge]) -> Result<(), GameError> {
     if out.is_empty() {
-        return Err(GameError::Malformed(format!("vertex {v} has no outgoing edge")));
+        return Err(GameError::Malformed(format!(
+            "vertex {v} has no outgoing edge"
+        )));
     }
     if owner == Owner::Random {
         let total = out.iter().fold(Rat::zero(), |acc, e| acc + &e.prob);
         if total != Rat::one() {
-            return Err(GameError::Malformed(format!("probabilities at vertex {v} sum to {total}")));
+            return Err(GameError::Malformed(format!(
+                "probabilities at vertex {v} sum to {total}"
+            )));
         }
     }
     Ok(())

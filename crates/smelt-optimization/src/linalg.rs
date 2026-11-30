@@ -30,13 +30,18 @@ impl Matrix {
     /// Builds a matrix from rows; `None` when a row has the wrong length.
     #[must_use]
     pub fn from_rows(rows: Vec<Vec<Rat>>, ncols: usize) -> Option<Self> {
-        rows.iter().all(|row| row.len() == ncols).then_some(Self { ncols, rows })
+        rows.iter()
+            .all(|row| row.len() == ncols)
+            .then_some(Self { ncols, rows })
     }
 
     /// The `nrows x ncols` zero matrix.
     #[must_use]
     pub fn zeros(nrows: usize, ncols: usize) -> Self {
-        Self { ncols, rows: vec![vec![Rat::zero(); ncols]; nrows] }
+        Self {
+            ncols,
+            rows: vec![vec![Rat::zero(); ncols]; nrows],
+        }
     }
 
     /// The `n x n` identity.
@@ -95,7 +100,10 @@ impl Matrix {
     #[must_use]
     pub fn transpose(&self) -> Self {
         let rows = (0..self.ncols).map(|j| self.column(j)).collect();
-        Self { ncols: self.rows.len(), rows }
+        Self {
+            ncols: self.rows.len(),
+            rows,
+        }
     }
 
     /// `M x`.
@@ -139,8 +147,12 @@ pub fn add_scaled(acc: &mut [Rat], coef: &Rat, row: &[Rat]) {
 /// A row scaled to integers by the least common multiple of its denominators.
 #[must_use]
 pub fn integer_row(row: &[Rat]) -> Vec<BigInt> {
-    let lcm = row.iter().fold(BigInt::one(), |acc, entry| acc.lcm(entry.denom()));
-    row.iter().map(|entry| entry.numer() * (&lcm / entry.denom())).collect()
+    let lcm = row
+        .iter()
+        .fold(BigInt::one(), |acc, entry| acc.lcm(entry.denom()));
+    row.iter()
+        .map(|entry| entry.numer() * (&lcm / entry.denom()))
+        .collect()
 }
 
 /// Result of fraction-free forward elimination.
@@ -174,7 +186,11 @@ fn bareiss(mut rows: Vec<Vec<BigInt>>, ncols: usize) -> Echelon {
         rank += 1;
     }
     rows.truncate(rank);
-    Echelon { rows, pivots, swaps_odd }
+    Echelon {
+        rows,
+        pivots,
+        swaps_odd,
+    }
 }
 
 /// One Bareiss step: clears column `col` below row `top`, dividing exactly by `prev`.
@@ -215,7 +231,9 @@ pub fn determinant(matrix: &Matrix) -> Option<Rat> {
         return Some(Rat::one());
     }
     let scale = matrix.rows().iter().fold(Rat::one(), |acc, row| {
-        let lcm = row.iter().fold(BigInt::one(), |l, entry| l.lcm(entry.denom()));
+        let lcm = row
+            .iter()
+            .fold(BigInt::one(), |l, entry| l.lcm(entry.denom()));
         acc * Rat::from_bigint(lcm)
     });
     let echelon = echelon_of(matrix.rows(), size);
@@ -277,8 +295,11 @@ pub fn solve(matrix: &Matrix, rhs: &[Rat]) -> Option<Vec<Rat>> {
     if echelon.pivots.last() == Some(&ncols) {
         return None;
     }
-    let reduced_rhs: Vec<Rat> =
-        echelon.rows.iter().map(|row| Rat::from_bigint(row[ncols].clone())).collect();
+    let reduced_rhs: Vec<Rat> = echelon
+        .rows
+        .iter()
+        .map(|row| Rat::from_bigint(row[ncols].clone()))
+        .collect();
     let mut x = vec![Rat::zero(); ncols];
     back_substitute(&echelon, &reduced_rhs, &mut x);
     Some(x)
@@ -304,7 +325,10 @@ pub fn column_basis(matrix: &Matrix) -> Vec<Vec<Rat>> {
 /// A basis of the orthogonal complement of the span of `basis` in `Q^ncols`.
 #[must_use]
 pub fn orthogonal_complement(basis: &[Vec<Rat>], ncols: usize) -> Vec<Vec<Rat>> {
-    let matrix = Matrix { ncols, rows: basis.to_vec() };
+    let matrix = Matrix {
+        ncols,
+        rows: basis.to_vec(),
+    };
     nullspace(&matrix)
 }
 
@@ -316,12 +340,20 @@ pub fn project(basis: &[Vec<Rat>], v: &[Rat]) -> Vec<Rat> {
     if basis.is_empty() {
         return vec![Rat::zero(); v.len()];
     }
-    let gram: Vec<Vec<Rat>> =
-        basis.iter().map(|bi| basis.iter().map(|bj| dot(bi, bj)).collect()).collect();
+    let gram: Vec<Vec<Rat>> = basis
+        .iter()
+        .map(|bi| basis.iter().map(|bj| dot(bi, bj)).collect())
+        .collect();
     let rhs: Vec<Rat> = basis.iter().map(|bi| dot(bi, v)).collect();
-    let gram_matrix = Matrix { ncols: basis.len(), rows: gram };
+    let gram_matrix = Matrix {
+        ncols: basis.len(),
+        rows: gram,
+    };
     let coefficients = solve(&gram_matrix, &rhs).unwrap_or_else(|| vec![Rat::zero(); basis.len()]);
-    let basis_matrix = Matrix { ncols: v.len(), rows: basis.to_vec() };
+    let basis_matrix = Matrix {
+        ncols: v.len(),
+        rows: basis.to_vec(),
+    };
     basis_matrix.vec_mul(&coefficients)
 }
 
@@ -334,7 +366,11 @@ pub fn hadamard_log2_bound(rows: &[Vec<Rat>]) -> u64 {
     rows.iter()
         .map(|row| {
             let squared: BigInt = integer_row(row).iter().map(|v| v * v).sum();
-            if squared.is_zero() { 0 } else { squared.bits().div_ceil(2) }
+            if squared.is_zero() {
+                0
+            } else {
+                squared.bits().div_ceil(2)
+            }
         })
         .sum()
 }
@@ -351,8 +387,13 @@ mod tests {
 
     fn m(rows: &[&[i64]]) -> Matrix {
         let ncols = rows.first().map_or(0, |r| r.len());
-        Matrix::from_rows(rows.iter().map(|r| r.iter().map(|&v| Rat::int(v)).collect()).collect(), ncols)
-            .expect("rectangular")
+        Matrix::from_rows(
+            rows.iter()
+                .map(|r| r.iter().map(|&v| Rat::int(v)).collect())
+                .collect(),
+            ncols,
+        )
+        .expect("rectangular")
     }
 
     #[test]
@@ -361,7 +402,11 @@ mod tests {
         // 2*(3*-2 - 4*5) - (-1)*(1*-2 - 0) + 0 = 2*(-26) + (-2) = -54
         assert_eq!(determinant(&a), Some(Rat::int(-54)), "3x3 determinant");
         let swapped = m(&[&[0, 1], &[1, 0]]);
-        assert_eq!(determinant(&swapped), Some(Rat::int(-1)), "swap changes sign");
+        assert_eq!(
+            determinant(&swapped),
+            Some(Rat::int(-1)),
+            "swap changes sign"
+        );
         let singular = m(&[&[1, 2], &[2, 4]]);
         assert_eq!(determinant(&singular), Some(Rat::zero()), "singular");
     }
@@ -382,7 +427,10 @@ mod tests {
         let x = solve(&a, &[Rat::int(3), Rat::int(1)]).expect("consistent");
         assert_eq!(x, vec![Rat::int(2), Rat::int(1)], "unique solution");
         let b = m(&[&[1, 1], &[2, 2]]);
-        assert!(solve(&b, &[Rat::int(1), Rat::int(3)]).is_none(), "inconsistent");
+        assert!(
+            solve(&b, &[Rat::int(1), Rat::int(3)]).is_none(),
+            "inconsistent"
+        );
     }
 
     #[test]

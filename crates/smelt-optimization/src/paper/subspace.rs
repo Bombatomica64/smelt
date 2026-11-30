@@ -67,7 +67,11 @@ impl SidePair {
     /// The pair with the two sides exchanged, `(C^⊥, C)`.
     #[must_use]
     pub fn swapped(&self) -> Self {
-        Self { dim: self.dim, primal: self.dual.clone(), dual: self.primal.clone() }
+        Self {
+            dim: self.dim,
+            primal: self.dual.clone(),
+            dual: self.primal.clone(),
+        }
     }
 
     /// `(C ∩ {v_j = 0, j ∈ zeros}, C^⊥ + span{e_j : j ∈ zeros})`.
@@ -79,17 +83,29 @@ impl SidePair {
     #[must_use]
     pub fn restricted(&self, zeros: &[usize]) -> Self {
         let k = self.primal.len();
-        let constraints: Vec<Vec<Rat>> =
-            zeros.iter().map(|&j| self.primal.iter().map(|row| row[j].clone()).collect()).collect();
-        let coefficient_space = Matrix::from_rows(constraints, k).map_or_else(Vec::new, |m| nullspace(&m));
+        let constraints: Vec<Vec<Rat>> = zeros
+            .iter()
+            .map(|&j| self.primal.iter().map(|row| row[j].clone()).collect())
+            .collect();
+        let coefficient_space =
+            Matrix::from_rows(constraints, k).map_or_else(Vec::new, |m| nullspace(&m));
         let spanning = Matrix::from_rows(self.primal.clone(), self.dim).unwrap_or_default();
-        let primal = nonzero(coefficient_space.iter().map(|xi| spanning.vec_mul(xi)).collect());
+        let primal = nonzero(
+            coefficient_space
+                .iter()
+                .map(|xi| spanning.vec_mul(xi))
+                .collect(),
+        );
         let mut dual = self.dual.clone();
         for &j in zeros {
             let mut unit = vec![Rat::zero(); self.dim];
             unit[j] = Rat::one();
             dual.push(unit);
         }
-        Self { dim: self.dim, primal, dual }
+        Self {
+            dim: self.dim,
+            primal,
+            dual,
+        }
     }
 }

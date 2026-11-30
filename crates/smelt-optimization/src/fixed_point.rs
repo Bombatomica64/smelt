@@ -40,7 +40,10 @@ pub trait CubeMap {
 
 /// An affine map `x -> M x + c`.
 #[derive(Clone, Debug)]
-#[expect(clippy::exhaustive_structs, reason = "an affine map is exactly its matrix and offset")]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "an affine map is exactly its matrix and offset"
+)]
 pub struct AffineMap {
     /// Linear part (rows).
     pub matrix: Vec<Vec<Rat>>,
@@ -54,7 +57,11 @@ impl CubeMap for AffineMap {
     }
 
     fn eval(&self, x: &[Rat]) -> Vec<Rat> {
-        self.matrix.iter().zip(&self.offset).map(|(row, c)| c + &crate::arith::dot(row, x)).collect()
+        self.matrix
+            .iter()
+            .zip(&self.offset)
+            .map(|(row, c)| c + &crate::arith::dot(row, x))
+            .collect()
     }
 }
 
@@ -96,11 +103,23 @@ struct ContractionLabels<'a> {
 impl LabelOracle for ContractionLabels<'_> {
     fn labels(&mut self, prices: &[Rat]) -> Result<Vec<Sign>, LpError> {
         let x: Vec<Rat> = prices.iter().map(|p| p * &self.delta).collect();
-        let query: Vec<Rat> = x.iter().map(|xi| round_to_grid(&clip(xi), &self.delta)).collect();
+        let query: Vec<Rat> = x
+            .iter()
+            .map(|xi| round_to_grid(&clip(xi), &self.delta))
+            .collect();
         self.evaluations += 1;
         let step = Rat::pow2(-self.bits);
-        let answer: Vec<Rat> = self.map.eval(&query).iter().map(|fi| round_to_grid(fi, &step)).collect();
-        Ok(answer.iter().zip(&x).map(|(fi, xi)| if fi >= xi { Sign::Plus } else { Sign::Minus }).collect())
+        let answer: Vec<Rat> = self
+            .map
+            .eval(&query)
+            .iter()
+            .map(|fi| round_to_grid(fi, &step))
+            .collect();
+        Ok(answer
+            .iter()
+            .zip(&x)
+            .map(|(fi, xi)| if fi >= xi { Sign::Plus } else { Sign::Minus })
+            .collect())
     }
 }
 
@@ -121,12 +140,21 @@ fn demand_pairs(units: i64, shift: i64) -> Vec<(Rat, Rat)> {
 /// # Errors
 /// [`LpError::Unsupported`] when the expert pool `(2^{b+k+6} + 1)^n` exceeds the
 /// configured limit; errors of the price search.
-pub fn approximate_fixed_point(map: &dyn CubeMap, b: u32, k: u32, config: &PriceSearchConfig) -> Result<FixedPointRun, LpError> {
+pub fn approximate_fixed_point(
+    map: &dyn CubeMap,
+    b: u32,
+    k: u32,
+    config: &PriceSearchConfig,
+) -> Result<FixedPointRun, LpError> {
     let n = map.dim();
     let exponent = i64::from(b) + i64::from(k) + 4;
-    let units = 1_i64.checked_shl(u32::try_from(exponent).unwrap_or(u32::MAX)).unwrap_or(i64::MAX);
+    let units = 1_i64
+        .checked_shl(u32::try_from(exponent).unwrap_or(u32::MAX))
+        .unwrap_or(i64::MAX);
     let per_coord = units.saturating_mul(4).saturating_add(1);
-    let pool_size = u32::try_from(n).ok().and_then(|e| u128::try_from(per_coord).ok()?.checked_pow(e));
+    let pool_size = u32::try_from(n)
+        .ok()
+        .and_then(|e| u128::try_from(per_coord).ok()?.checked_pow(e));
     if pool_size.is_none_or(|s| s > u128::try_from(config.max_pool).unwrap_or(u128::MAX)) {
         return Err(LpError::Unsupported(format!(
             "Theorem 8 flat market needs ({per_coord})^{n} experts, above the limit {}",
@@ -137,23 +165,49 @@ pub fn approximate_fixed_point(map: &dyn CubeMap, b: u32, k: u32, config: &Price
     let pairs = demand_pairs(units, shift);
     let pool = product_pool(n, &pairs);
     let delta = Rat::pow2(-exponent);
-    let mut oracle = ContractionLabels { map, delta: delta.clone(), bits: exponent, evaluations: 0 };
+    let mut oracle = ContractionLabels {
+        map,
+        delta: delta.clone(),
+        bits: exponent,
+        evaluations: 0,
+    };
     let run = extremal_prices(n, &pool, &mut oracle, config)?;
-    let point = run.prices.iter().map(|p| round_to_grid(&clip(&(p * &delta)), &delta)).collect();
-    Ok(FixedPointRun { point, evaluations: oracle.evaluations })
+    let point = run
+        .prices
+        .iter()
+        .map(|p| round_to_grid(&clip(&(p * &delta)), &delta))
+        .collect();
+    Ok(FixedPointRun {
+        point,
+        evaluations: oracle.evaluations,
+    })
 }
 
 /// Hypotheses: one demand pair per coordinate, all combinations.
 fn product_pool(n: usize, pairs: &[(Rat, Rat)]) -> Vec<Hypothesis> {
-    let mut pool = vec![Hypothesis { demands: Vec::new() }];
+    let mut pool = vec![Hypothesis {
+        demands: Vec::new(),
+    }];
     for coord in 0..n {
         pool = pool
             .into_iter()
             .flat_map(|h| {
                 pairs.iter().map(move |(plus, minus)| {
                     let mut demands = h.demands.clone();
-                    demands.push((Slot { coord, sign: Sign::Plus }, plus.clone()));
-                    demands.push((Slot { coord, sign: Sign::Minus }, minus.clone()));
+                    demands.push((
+                        Slot {
+                            coord,
+                            sign: Sign::Plus,
+                        },
+                        plus.clone(),
+                    ));
+                    demands.push((
+                        Slot {
+                            coord,
+                            sign: Sign::Minus,
+                        },
+                        minus.clone(),
+                    ));
                     Hypothesis { demands }
                 })
             })
@@ -173,17 +227,28 @@ pub fn value_iteration(map: &dyn CubeMap, b: u32, k: u32) -> FixedPointRun {
     let mut factor = Rat::int(2);
     let mut evaluations = 0;
     while factor > target {
-        x = map.eval(&x).iter().map(|fi| round_to_grid(fi, &step)).collect();
+        x = map
+            .eval(&x)
+            .iter()
+            .map(|fi| round_to_grid(fi, &step))
+            .collect();
         evaluations += 1;
         factor = &factor * &contraction;
     }
-    FixedPointRun { point: x, evaluations }
+    FixedPointRun {
+        point: x,
+        evaluations,
+    }
 }
 
 /// `max_i |x_i - y_i|`.
 #[must_use]
 pub fn sup_distance(x: &[Rat], y: &[Rat]) -> Rat {
-    x.iter().zip(y).map(|(a, b)| (a - b).abs()).max().unwrap_or_else(Rat::zero)
+    x.iter()
+        .zip(y)
+        .map(|(a, b)| (a - b).abs())
+        .max()
+        .unwrap_or_else(Rat::zero)
 }
 
 /// `2^{-k}` as a rational (convenience for tests and benchmarks).

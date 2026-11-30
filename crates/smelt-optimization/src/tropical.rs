@@ -54,7 +54,9 @@ impl TropicalSystem {
         let n = a.first().or_else(|| b.first()).map_or(0, Vec::len);
         let ragged = a.iter().chain(&b).any(|row| row.len() != n);
         if a.len() != b.len() || ragged {
-            return Err(GameError::Malformed("A and B must both be m x n".to_owned()));
+            return Err(GameError::Malformed(
+                "A and B must both be m x n".to_owned(),
+            ));
         }
         Ok(Self { a, b, n })
     }
@@ -86,7 +88,10 @@ impl TropicalSystem {
     /// Whether `x` satisfies every row.
     #[must_use]
     pub fn satisfied_by(&self, x: &[Trop]) -> bool {
-        self.a.iter().zip(&self.b).all(|(ar, br)| trop_max(ar, x) <= trop_max(br, x))
+        self.a
+            .iter()
+            .zip(&self.b)
+            .all(|(ar, br)| trop_max(ar, x) <= trop_max(br, x))
     }
 
     /// The Akian–Gaubert–Guterman game: coordinates `0..n` (Min), rows `n..n+m` (Max).
@@ -134,31 +139,52 @@ fn trop_max(row: &[Trop], x: &[Trop]) -> Trop {
 /// # Errors
 /// Errors of the game solver; [`GameError::Internal`] if the constructed point
 /// fails the system (which the corollary's proof rules out).
-pub fn solve(system: &TropicalSystem, backend: &dyn LpBackend) -> Result<TropicalSolution, GameError> {
+pub fn solve(
+    system: &TropicalSystem,
+    backend: &dyn LpBackend,
+) -> Result<TropicalSolution, GameError> {
     let arena = system.game()?;
     let solution = solve_mean_payoff(&arena, backend)?;
     let GameCertificate::MeanPayoff { upper_bias, .. } = solution.certificate else {
-        return Err(GameError::Internal("mean-payoff solver returned another certificate".to_owned()));
+        return Err(GameError::Internal(
+            "mean-payoff solver returned another certificate".to_owned(),
+        ));
     };
     let x = least_walks(system, &arena, &solution.values, &solution.strategy_max);
     if !system.satisfied_by(&x) {
-        return Err(GameError::Internal("game-derived point violates the system".to_owned()));
+        return Err(GameError::Internal(
+            "game-derived point violates the system".to_owned(),
+        ));
     }
-    Ok(TropicalSolution { x, game_values: solution.values, strategy_min: solution.strategy_min, upper_bias })
+    Ok(TropicalSolution {
+        x,
+        game_values: solution.values,
+        strategy_min: solution.strategy_min,
+        upper_bias,
+    })
 }
 
 /// `x_i` = least weight of a walk from `i` with Max's strategy fixed, for coordinates
 /// of nonnegative value (Bellman–Ford; no negative cycle is reachable), else `-inf`.
-fn least_walks(system: &TropicalSystem, arena: &Arena, values: &[Rat], sigma: &Strategy) -> Vec<Trop> {
+fn least_walks(
+    system: &TropicalSystem,
+    arena: &Arena,
+    values: &[Rat],
+    sigma: &Strategy,
+) -> Vec<Trop> {
     let n = system.n;
     let finite: Vec<bool> = (0..n).map(|i| !values[i].is_negative()).collect();
     let mut x: Vec<Rat> = vec![Rat::zero(); n];
     for _ in 0..=n {
         for i in (0..n).filter(|&i| finite[i]) {
             for (r, row) in system.a.iter().enumerate() {
-                let (Some(a), Some(k)) = (&row[i], sigma[n + r]) else { continue };
+                let (Some(a), Some(k)) = (&row[i], sigma[n + r]) else {
+                    continue;
+                };
                 let j = arena.edges(n + r)[k].to;
-                let Some(b) = (j < n).then(|| system.b[r][j].clone()).flatten() else { continue };
+                let Some(b) = (j < n).then(|| system.b[r][j].clone()).flatten() else {
+                    continue;
+                };
                 let candidate = &(&b - a) + &x[j];
                 if candidate < x[i] {
                     x[i] = candidate;
@@ -166,7 +192,10 @@ fn least_walks(system: &TropicalSystem, arena: &Arena, values: &[Rat], sigma: &S
             }
         }
     }
-    x.into_iter().zip(finite).map(|(v, f)| f.then_some(v)).collect()
+    x.into_iter()
+        .zip(finite)
+        .map(|(v, f)| f.then_some(v))
+        .collect()
 }
 
 /// Reference: the largest finite support by enumeration, with a solution on it.
@@ -181,7 +210,9 @@ fn least_walks(system: &TropicalSystem, arena: &Arena, values: &[Rat], sigma: &S
 pub fn brute_force(system: &TropicalSystem) -> Result<Vec<Trop>, GameError> {
     let n = system.n;
     if n > 12 {
-        return Err(GameError::Unsupported("brute-force tropical reference is limited to 12 coordinates".to_owned()));
+        return Err(GameError::Unsupported(
+            "brute-force tropical reference is limited to 12 coordinates".to_owned(),
+        ));
     }
     let mut best: Vec<Trop> = vec![None; n];
     for mask in 1..(1_u32 << n) {
@@ -194,7 +225,10 @@ pub fn brute_force(system: &TropicalSystem) -> Result<Vec<Trop>, GameError> {
 }
 
 /// A solution finite exactly on `support`, if one exists.
-fn solve_on_support(system: &TropicalSystem, support: &[bool]) -> Result<Option<Vec<Trop>>, GameError> {
+fn solve_on_support(
+    system: &TropicalSystem,
+    support: &[bool],
+) -> Result<Option<Vec<Trop>>, GameError> {
     let n = system.n;
     let mut choices: Vec<Vec<usize>> = Vec::new();
     for (ar, br) in system.a.iter().zip(&system.b) {
@@ -208,15 +242,30 @@ fn solve_on_support(system: &TropicalSystem, support: &[bool]) -> Result<Option<
         }
         choices.push(options);
     }
-    let combos = choices.iter().filter(|c| !c.is_empty()).try_fold(1_usize, |acc, c| acc.checked_mul(c.len()));
+    let combos = choices
+        .iter()
+        .filter(|c| !c.is_empty())
+        .try_fold(1_usize, |acc, c| acc.checked_mul(c.len()));
     if combos.is_none_or(|c| c > 4096) {
-        return Err(GameError::Unsupported("too many attaining-term choices".to_owned()));
+        return Err(GameError::Unsupported(
+            "too many attaining-term choices".to_owned(),
+        ));
     }
-    Ok(enumerate_choices(system, support, &choices, &mut Vec::new()))
+    Ok(enumerate_choices(
+        system,
+        support,
+        &choices,
+        &mut Vec::new(),
+    ))
 }
 
 /// Depth-first enumeration of attaining terms; the first feasible case wins.
-fn enumerate_choices(system: &TropicalSystem, support: &[bool], choices: &[Vec<usize>], picked: &mut Vec<Option<usize>>) -> Option<Vec<Trop>> {
+fn enumerate_choices(
+    system: &TropicalSystem,
+    support: &[bool],
+    choices: &[Vec<usize>],
+    picked: &mut Vec<Option<usize>>,
+) -> Option<Vec<Trop>> {
     let r = picked.len();
     let Some(options) = choices.get(r) else {
         return difference_solution(system, support, picked);
@@ -239,7 +288,11 @@ fn enumerate_choices(system: &TropicalSystem, support: &[bool], choices: &[Vec<u
 }
 
 /// Bellman–Ford on `x_i - x_j <= c` constraints from the picked attaining terms.
-fn difference_solution(system: &TropicalSystem, support: &[bool], picked: &[Option<usize>]) -> Option<Vec<Trop>> {
+fn difference_solution(
+    system: &TropicalSystem,
+    support: &[bool],
+    picked: &[Option<usize>],
+) -> Option<Vec<Trop>> {
     let n = system.n;
     let mut constraints: Vec<(usize, usize, Rat)> = Vec::new();
     for (r, choice) in picked.iter().enumerate() {
@@ -262,7 +315,12 @@ fn difference_solution(system: &TropicalSystem, support: &[bool], picked: &[Opti
             }
         }
         if !changed {
-            return Some(x.into_iter().zip(support).map(|(v, s)| s.then_some(v)).collect());
+            return Some(
+                x.into_iter()
+                    .zip(support)
+                    .map(|(v, s)| s.then_some(v))
+                    .collect(),
+            );
         }
         if round == n {
             return None;

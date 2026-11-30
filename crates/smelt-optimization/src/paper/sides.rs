@@ -12,13 +12,16 @@ use num_traits::ToPrimitive;
 
 use crate::arith::Rat;
 use crate::linalg::{hadamard_log2_bound, row_basis};
-use crate::paper::subspace::SidePair;
 use crate::lp::{Feasibility, LpError, LpProblem, ReferenceSimplex};
+use crate::paper::subspace::SidePair;
 use crate::prices::{Hypothesis, LabelOracle, PriceSearchConfig, Sign, Slot, extremal_prices};
 
 /// Which side holds the witness at a coordinate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_enums, reason = "Farkas: exactly one of the two sides")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "Farkas: exactly one of the two sides"
+)]
 pub enum Side {
     /// A nonnegative vector of `C` is positive there.
     Primal,
@@ -38,7 +41,12 @@ pub trait SideOracle {
 
 /// Whether some `v = ξ^T B` (`B` = `basis`) has `0 <= v_j <= upper_j` for all `j`
 /// and `v_coord >= lower`. `upper = None` drops the upper bounds.
-fn cone_test(basis: &[Vec<Rat>], coord: usize, lower: &Rat, upper: Option<&[Rat]>) -> Result<bool, LpError> {
+fn cone_test(
+    basis: &[Vec<Rat>],
+    coord: usize,
+    lower: &Rat,
+    upper: Option<&[Rat]>,
+) -> Result<bool, LpError> {
     let k = basis.len();
     if k == 0 {
         return Ok(!lower.is_positive());
@@ -58,7 +66,10 @@ fn cone_test(basis: &[Vec<Rat>], coord: usize, lower: &Rat, upper: Option<&[Rat]
     rows.push(column(coord).iter().map(|v| -v).collect());
     rhs.push(-lower);
     let problem = LpProblem::from_rows(rows, rhs, vec![Rat::zero(); k])?;
-    Ok(matches!(ReferenceSimplex::feasibility(&problem)?, Feasibility::Feasible(_)))
+    Ok(matches!(
+        ReferenceSimplex::feasibility(&problem)?,
+        Feasibility::Feasible(_)
+    ))
 }
 
 /// Reference side oracle: one exact LP `v ∈ C, v >= 0, v_i >= 1`.
@@ -71,7 +82,11 @@ pub struct DirectLpSides;
 
 impl SideOracle for DirectLpSides {
     fn side(&self, pair: &SidePair, coord: usize) -> Result<Side, LpError> {
-        Ok(if cone_test(pair.primal(), coord, &Rat::one(), None)? { Side::Primal } else { Side::Dual })
+        Ok(if cone_test(pair.primal(), coord, &Rat::one(), None)? {
+            Side::Primal
+        } else {
+            Side::Dual
+        })
     }
 }
 
@@ -132,7 +147,9 @@ pub fn demand_bound(pair: &SidePair) -> u64 {
 /// Number of one-sided hypotheses containing a fixed coordinate, saturating.
 fn pool_size(dim: usize, bound: u64) -> u128 {
     let exponent = u32::try_from(dim.saturating_sub(1)).unwrap_or(u32::MAX);
-    u128::from(bound + 1).saturating_pow(exponent).saturating_mul(2 * u128::from(bound))
+    u128::from(bound + 1)
+        .saturating_pow(exponent)
+        .saturating_mul(2 * u128::from(bound))
 }
 
 /// Every one-sided hypothesis on `dim` coordinates whose support contains `coord`,
@@ -143,10 +160,18 @@ fn one_sided_pool(dim: usize, coord: usize, bound: i64) -> Vec<Hypothesis> {
     for sign in [Sign::Plus, Sign::Minus] {
         for mask in 0..(1_u64 << others.len()) {
             let mut support = vec![coord];
-            support.extend(others.iter().enumerate().filter(|(bit, _)| (mask >> bit) & 1 == 1).map(|(_, &j)| j));
+            support.extend(
+                others
+                    .iter()
+                    .enumerate()
+                    .filter(|(bit, _)| (mask >> bit) & 1 == 1)
+                    .map(|(_, &j)| j),
+            );
             for demands in demand_vectors(support.len(), bound) {
                 let slots = support.iter().map(|&j| Slot { coord: j, sign });
-                pool.push(Hypothesis { demands: slots.zip(demands).collect() });
+                pool.push(Hypothesis {
+                    demands: slots.zip(demands).collect(),
+                });
             }
         }
     }
@@ -181,7 +206,11 @@ impl LabelOracle for ScaledLabelTest<'_> {
     fn labels(&mut self, prices: &[Rat]) -> Result<Vec<Sign>, LpError> {
         let exponents = prices
             .iter()
-            .map(|p| p.floor_int().to_i64().ok_or_else(|| LpError::Internal("price out of range".to_owned())))
+            .map(|p| {
+                p.floor_int()
+                    .to_i64()
+                    .ok_or_else(|| LpError::Internal("price out of range".to_owned()))
+            })
             .collect::<Result<Vec<i64>, LpError>>()?;
         let upper: Vec<Rat> = exponents.iter().map(|&q| Rat::pow2(q)).collect();
         (0..prices.len())
@@ -212,7 +241,8 @@ impl SideOracle for ExtremalPriceSides {
                 pair.dim()
             )));
         }
-        let signed_bound = i64::try_from(bound).map_err(|err| LpError::Internal(format!("demand bound: {err}")))?;
+        let signed_bound = i64::try_from(bound)
+            .map_err(|err| LpError::Internal(format!("demand bound: {err}")))?;
         let pool = one_sided_pool(pair.dim(), coord, signed_bound);
         let mut oracle = ScaledLabelTest { pair };
         let run = extremal_prices(pair.dim(), &pool, &mut oracle, &self.config)?;
@@ -222,7 +252,9 @@ impl SideOracle for ExtremalPriceSides {
         } else if decided.is_negative() {
             Ok(Side::Dual)
         } else {
-            Err(LpError::Internal("price search left the side undecided".to_owned()))
+            Err(LpError::Internal(
+                "price search left the side undecided".to_owned(),
+            ))
         }
     }
 }

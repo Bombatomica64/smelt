@@ -36,7 +36,11 @@ enum Node {
 }
 
 /// Weighted edges reachable from coordinate `start` with Min fixed to `tau`.
-fn certificate_graph(inst: &TropicalInstance, tau: &BTreeMap<usize, usize>, start: usize) -> Result<BTreeMap<(Node, Node), Rat>, String> {
+fn certificate_graph(
+    inst: &TropicalInstance,
+    tau: &BTreeMap<usize, usize>,
+    start: usize,
+) -> Result<BTreeMap<(Node, Node), Rat>, String> {
     let mut seen = vec![Node::Coord(start)];
     let mut stack = vec![Node::Coord(start)];
     let mut weights = BTreeMap::new();
@@ -50,7 +54,9 @@ fn certificate_graph(inst: &TropicalInstance, tau: &BTreeMap<usize, usize>, star
                     _ => return Err(format!("cert {start}: no finite row at {k}")),
                 }
             }
-            Node::Row(r) => (0..inst.n).filter_map(|j| inst.b[r][j].finite().map(|b| (Node::Coord(j), b))).collect(),
+            Node::Row(r) => (0..inst.n)
+                .filter_map(|j| inst.b[r][j].finite().map(|b| (Node::Coord(j), b)))
+                .collect(),
         };
         for (target, weight) in next {
             weights.insert((node, target), weight);
@@ -73,7 +79,9 @@ fn has_nonnegative_cycle(weights: &BTreeMap<(Node, Node), Rat>) -> bool {
     for &k in &nodes {
         for &p in &nodes {
             for &q in &nodes {
-                let (Some(pk), Some(kq)) = (best.get(&(p, k)), best.get(&(k, q))) else { continue };
+                let (Some(pk), Some(kq)) = (best.get(&(p, k)), best.get(&(k, q))) else {
+                    continue;
+                };
                 let through = pk + kq;
                 if best.get(&(p, q)).is_none_or(|current| through > *current) {
                     best.insert((p, q), through);
@@ -81,7 +89,9 @@ fn has_nonnegative_cycle(weights: &BTreeMap<(Node, Node), Rat>) -> bool {
             }
         }
     }
-    nodes.iter().any(|&p| best.get(&(p, p)).is_some_and(|w| !w.is_negative()))
+    nodes
+        .iter()
+        .any(|&p| best.get(&(p, p)).is_some_and(|w| !w.is_negative()))
 }
 
 /// Checks a tropical outcome; returns every violated condition.
@@ -108,17 +118,31 @@ pub fn check_tropical(inst: &TropicalInstance, out: &TropicalResult) -> Result<(
         let tau: BTreeMap<usize, usize> = out
             .certificates
             .get(&i.to_string())
-            .map(|m| m.iter().filter_map(|(key, v)| key.parse().ok().map(|k| (k, *v))).collect())
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(key, v)| key.parse().ok().map(|k| (k, *v)))
+                    .collect()
+            })
             .unwrap_or_default();
         match certificate_graph(inst, &tau, i) {
-            Ok(weights) if has_nonnegative_cycle(&weights) => errors.push(format!("cert {i}: nonnegative cycle")),
+            Ok(weights) if has_nonnegative_cycle(&weights) => {
+                errors.push(format!("cert {i}: nonnegative cycle"))
+            }
             Ok(_) => {}
             Err(e) => errors.push(e),
         }
     }
-    let status = if out.x.contains(&TropEntry::NegInf) { "infeasible" } else { "feasible" };
+    let status = if out.x.contains(&TropEntry::NegInf) {
+        "infeasible"
+    } else {
+        "feasible"
+    };
     if out.status != status {
         errors.push("status inconsistent with x".to_owned());
     }
-    if errors.is_empty() { Ok(()) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
 }

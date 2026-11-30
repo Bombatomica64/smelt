@@ -78,13 +78,17 @@ impl PaperBackend {
     /// The pipeline driven by extremal prices (Theorem 2).
     #[must_use]
     pub const fn extremal_prices(config: PriceSearchConfig) -> Self {
-        Self { kind: SideOracleKind::ExtremalPrices(config) }
+        Self {
+            kind: SideOracleKind::ExtremalPrices(config),
+        }
     }
 
     /// The pipeline driven by reference side LPs.
     #[must_use]
     pub const fn direct() -> Self {
-        Self { kind: SideOracleKind::DirectLp }
+        Self {
+            kind: SideOracleKind::DirectLp,
+        }
     }
 
     /// The configured side oracle.
@@ -128,9 +132,13 @@ impl PaperBackend {
             Side::Primal => {
                 let z = solve(&generator, &witness.vector)
                     .ok_or_else(|| LpError::Internal("primal witness outside C".to_owned()))?;
-                Ok(Feasibility::Feasible(z[..n].iter().map(|v| v / &scale).collect()))
+                Ok(Feasibility::Feasible(
+                    z[..n].iter().map(|v| v / &scale).collect(),
+                ))
             }
-            Side::Dual => Ok(Feasibility::Infeasible(witness.vector[..m].iter().map(|v| v / &scale).collect())),
+            Side::Dual => Ok(Feasibility::Infeasible(
+                witness.vector[..m].iter().map(|v| v / &scale).collect(),
+            )),
         }
     }
 
@@ -150,8 +158,9 @@ impl PaperBackend {
         alpha_row.push(Rat::int(-1));
         rows.push(alpha_row);
         rhs.push(Rat::int(-1));
-        let matrix = Matrix::from_rows(rows, n + 1)
-            .ok_or_else(|| LpError::Internal("mixed system rows have the wrong width".to_owned()))?;
+        let matrix = Matrix::from_rows(rows, n + 1).ok_or_else(|| {
+            LpError::Internal("mixed system rows have the wrong width".to_owned())
+        })?;
         match self.feasibility(&matrix, &rhs)? {
             Feasibility::Feasible(q) => Ok(Some(q[..n].iter().map(|v| v / &q[n]).collect())),
             Feasibility::Infeasible(_) => Ok(None),
@@ -160,18 +169,27 @@ impl PaperBackend {
 
     /// Step 3: a ray `A r <= 0, c^T r > 0`, if any.
     fn improving_ray(&self, problem: &LpProblem) -> Result<Option<Vec<Rat>>, LpError> {
-        let weak = problem.a().rows().iter().map(|row| (row.clone(), Rat::zero())).collect();
+        let weak = problem
+            .a()
+            .rows()
+            .iter()
+            .map(|row| (row.clone(), Rat::zero()))
+            .collect();
         let strict = vec![(problem.c().iter().map(|v| -v).collect(), Rat::zero())];
-        self.solve_mixed(&MixedSystem { n: problem.num_variables(), weak, strict })
+        self.solve_mixed(&MixedSystem {
+            n: problem.num_variables(),
+            weak,
+            strict,
+        })
     }
 
     /// Step 4: a strictly complementary optimal pair `(x, y)`.
     fn optimal_pair(&self, problem: &LpProblem) -> Result<(Vec<Rat>, Vec<Rat>), LpError> {
         let system = optimality_system(problem);
         let (m, n) = (problem.num_constraints(), problem.num_variables());
-        let z = self
-            .solve_mixed(&system)?
-            .ok_or_else(|| LpError::Internal("optimality system infeasible for a bounded feasible LP".to_owned()))?;
+        let z = self.solve_mixed(&system)?.ok_or_else(|| {
+            LpError::Internal("optimality system infeasible for a bounded feasible LP".to_owned())
+        })?;
         Ok((z[..n].to_vec(), z[n..n + m].to_vec()))
     }
 }
@@ -189,8 +207,14 @@ fn optimality_system(problem: &LpProblem) -> MixedSystem {
     };
     let mut weak = Vec::new();
     for i in 0..m {
-        weak.push((row_xy(a.row(i).to_vec(), vec![Rat::zero(); m]), problem.b()[i].clone()));
-        weak.push((row_xy(vec![Rat::zero(); n], unit(i, Rat::int(-1))), Rat::zero()));
+        weak.push((
+            row_xy(a.row(i).to_vec(), vec![Rat::zero(); m]),
+            problem.b()[i].clone(),
+        ));
+        weak.push((
+            row_xy(vec![Rat::zero(); n], unit(i, Rat::int(-1))),
+            Rat::zero(),
+        ));
     }
     for j in 0..n {
         let column = a.column(j);
@@ -198,12 +222,24 @@ fn optimality_system(problem: &LpProblem) -> MixedSystem {
         weak.push((row_xy(vec![Rat::zero(); n], column), problem.c()[j].clone()));
         weak.push((row_xy(vec![Rat::zero(); n], negated), -&problem.c()[j]));
     }
-    let gap = row_xy(problem.c().iter().map(|v| -v).collect(), problem.b().to_vec());
+    let gap = row_xy(
+        problem.c().iter().map(|v| -v).collect(),
+        problem.b().to_vec(),
+    );
     weak.push((gap, Rat::zero()));
     let strict = (0..m)
-        .map(|i| (row_xy(a.row(i).to_vec(), unit(i, Rat::int(-1))), problem.b()[i].clone()))
+        .map(|i| {
+            (
+                row_xy(a.row(i).to_vec(), unit(i, Rat::int(-1))),
+                problem.b()[i].clone(),
+            )
+        })
         .collect();
-    MixedSystem { n: n + m, weak, strict }
+    MixedSystem {
+        n: n + m,
+        weak,
+        strict,
+    }
 }
 
 impl LpBackend for PaperBackend {
@@ -228,7 +264,11 @@ impl LpBackend for PaperBackend {
             // The optimality system is far beyond the extremal-price pool limit;
             // for c = 0 the feasible point with y = 0 is already optimal.
             let y = vec![Rat::zero(); problem.num_constraints()];
-            return Ok(LpOutcome::Optimal { x, y, value: Rat::zero() });
+            return Ok(LpOutcome::Optimal {
+                x,
+                y,
+                value: Rat::zero(),
+            });
         }
         if let Some(d) = self.improving_ray(problem)? {
             return Ok(LpOutcome::Unbounded { x, d });
@@ -245,7 +285,9 @@ mod tests {
     use crate::certificates::lp::{check_infeasible, check_strictly_complementary};
 
     fn rat_rows(rows: &[&[i64]]) -> Vec<Vec<Rat>> {
-        rows.iter().map(|r| r.iter().map(|&v| Rat::int(v)).collect()).collect()
+        rows.iter()
+            .map(|r| r.iter().map(|&v| Rat::int(v)).collect())
+            .collect()
     }
 
     #[test]
@@ -253,13 +295,19 @@ mod tests {
         // x <= 1, -x <= -2: infeasible; the circuit is y = (1, 1) with b^T y = -1.
         let a = Matrix::from_rows(rat_rows(&[&[1], &[-1]]), 1).expect("shape");
         let b = vec![Rat::one(), Rat::int(-2)];
-        for backend in [PaperBackend::direct(), PaperBackend::extremal_prices(PriceSearchConfig::default())] {
+        for backend in [
+            PaperBackend::direct(),
+            PaperBackend::extremal_prices(PriceSearchConfig::default()),
+        ] {
             let y = match backend.feasibility(&a, &b) {
                 Ok(Feasibility::Infeasible(y)) => y,
                 other => vec![Rat::int(-1); usize::from(other.is_ok())],
             };
             assert_eq!(y, vec![Rat::one(), Rat::one()], "{}", backend.name());
-            assert!(check_infeasible(a.rows(), &b, &[Rat::zero()], &y).is_ok(), "certificate");
+            assert!(
+                check_infeasible(a.rows(), &b, &[Rat::zero()], &y).is_ok(),
+                "certificate"
+            );
         }
     }
 
@@ -267,10 +315,19 @@ mod tests {
     fn paper_figure_side_is_decided_by_extremal_prices() {
         // Figure 2: C = span{(1/16, 1)}; coordinate 0 is on the primal side although
         // its entry is 16 times smaller than the other.
-        let pair = SidePair::from_spanning_rows(&[vec![Rat::ratio(1, 16).expect("nz"), Rat::one()]], 2);
+        let pair =
+            SidePair::from_spanning_rows(&[vec![Rat::ratio(1, 16).expect("nz"), Rat::one()]], 2);
         let oracle = ExtremalPriceSides::default();
-        assert_eq!(oracle.side(&pair, 0), Ok(Side::Primal), "small entry still primal");
-        assert_eq!(oracle.side(&pair.swapped(), 0), Ok(Side::Dual), "swapped pair");
+        assert_eq!(
+            oracle.side(&pair, 0),
+            Ok(Side::Primal),
+            "small entry still primal"
+        );
+        assert_eq!(
+            oracle.side(&pair.swapped(), 0),
+            Ok(Side::Dual),
+            "swapped pair"
+        );
     }
 
     #[test]
@@ -287,6 +344,9 @@ mod tests {
         }
         .expect("bounded and feasible");
         assert_eq!(value, Rat::int(2), "optimal value");
-        assert!(check_strictly_complementary(problem.a().rows(), problem.b(), &x, &y).is_ok(), "{y:?}");
+        assert!(
+            check_strictly_complementary(problem.a().rows(), problem.b(), &x, &y).is_ok(),
+            "{y:?}"
+        );
     }
 }

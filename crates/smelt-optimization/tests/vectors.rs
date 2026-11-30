@@ -8,7 +8,9 @@ use serde::de::DeserializeOwned;
 use smelt_optimization::certificates::games::check_game;
 use smelt_optimization::certificates::lp::check_lp;
 use smelt_optimization::certificates::tropical::check_tropical;
-use smelt_optimization::interop::{solve_game_instance, solve_lp_instance, solve_tropical_instance};
+use smelt_optimization::interop::{
+    solve_game_instance, solve_lp_instance, solve_tropical_instance,
+};
 use smelt_optimization::json::{GameInstance, LpInstance, LpResult, TropEntry, TropicalInstance};
 use smelt_optimization::lp::{LpBackend, ReferenceSimplex};
 use smelt_optimization::paper::PaperBackend;
@@ -20,9 +22,18 @@ type Loaded<T> = (String, Result<T, String>);
 fn load<T: DeserializeOwned>(prefix: &str) -> Vec<Loaded<T>> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/vectors");
     let mut names: Vec<String> = fs::read_dir(&dir)
-        .map(|entries| entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .collect()
+        })
         .unwrap_or_default();
-    names.retain(|n| n.starts_with(prefix) && Path::new(n).extension().is_some_and(|e| e.eq_ignore_ascii_case("json")));
+    names.retain(|n| {
+        n.starts_with(prefix)
+            && Path::new(n)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    });
     names.sort();
     names
         .into_iter()
@@ -52,16 +63,28 @@ fn lp_failures(name: &str, inst: &LpInstance, backend: &dyn LpBackend) -> Vec<St
     };
     let mut failures = Vec::new();
     if let Err(errors) = check_lp(inst, &result) {
-        failures.push(format!("{name} [{}]: certificate rejected: {errors:?}", backend.name()));
+        failures.push(format!(
+            "{name} [{}]: certificate rejected: {errors:?}",
+            backend.name()
+        ));
     }
     if let Some(expect) = &inst.expect {
         if status(expect) != status(&result) {
-            failures.push(format!("{name} [{}]: status {} != {}", backend.name(), status(&result), status(expect)));
+            failures.push(format!(
+                "{name} [{}]: status {} != {}",
+                backend.name(),
+                status(&result),
+                status(expect)
+            ));
         }
-        if let (LpResult::Optimal { value: want, .. }, LpResult::Optimal { value: got, .. }) = (expect, &result)
+        if let (LpResult::Optimal { value: want, .. }, LpResult::Optimal { value: got, .. }) =
+            (expect, &result)
             && want != got
         {
-            failures.push(format!("{name} [{}]: value {got} != {want}", backend.name()));
+            failures.push(format!(
+                "{name} [{}]: value {got} != {want}",
+                backend.name()
+            ));
         }
     }
     failures
@@ -116,7 +139,10 @@ fn game_vectors() {
                 if let Some(expect) = &inst.expect
                     && expect.values != result.values
                 {
-                    failures.push(format!("{name}: values {:?} != {:?}", result.values, expect.values));
+                    failures.push(format!(
+                        "{name}: values {:?} != {:?}",
+                        result.values, expect.values
+                    ));
                 }
             }
             Err(err) => failures.push(format!("{name}: {err}")),
@@ -175,9 +201,16 @@ fn tropical_vectors() {
                     failures.push(format!("{name}: certificate rejected: {errors:?}"));
                 }
                 if let Some(expect) = &inst.expect {
-                    let support = |x: &[TropEntry]| x.iter().map(|v| *v == TropEntry::NegInf).collect::<Vec<_>>();
+                    let support = |x: &[TropEntry]| {
+                        x.iter()
+                            .map(|v| *v == TropEntry::NegInf)
+                            .collect::<Vec<_>>()
+                    };
                     if support(&expect.x) != support(&result.x) || expect.status != result.status {
-                        failures.push(format!("{name}: got {:?} {:?}, want {:?}", result.status, result.x, expect.x));
+                        failures.push(format!(
+                            "{name}: got {:?} {:?}, want {:?}",
+                            result.status, result.x, expect.x
+                        ));
                     }
                 }
             }

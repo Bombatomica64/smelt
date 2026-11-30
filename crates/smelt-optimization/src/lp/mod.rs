@@ -100,7 +100,10 @@ impl LpProblem {
 
 /// A certified LP outcome (the trichotomy is closed: no other case exists).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_enums, reason = "LP duality makes these three outcomes exhaustive")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "LP duality makes these three outcomes exhaustive"
+)]
 pub enum LpOutcome {
     /// An optimal primal-dual pair.
     Optimal {
@@ -170,7 +173,10 @@ pub trait LpBackend {
 
 /// Feasibility of `A x <= b` with a certificate either way.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(clippy::exhaustive_enums, reason = "Farkas' lemma makes the two outcomes exhaustive")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "Farkas' lemma makes the two outcomes exhaustive"
+)]
 pub enum Feasibility {
     /// A point with `A x <= b`.
     Feasible(Vec<Rat>),

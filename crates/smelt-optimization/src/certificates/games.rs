@@ -56,7 +56,10 @@ fn validate(inst: &GameInstance) -> Result<(), String> {
             return Err(format!("duplicate vertex id {}", vertex.id));
         }
         if !matches!(vertex.owner.as_str(), "max" | "min" | "random") {
-            return Err(format!("unknown owner {:?} at vertex {}", vertex.owner, vertex.id));
+            return Err(format!(
+                "unknown owner {:?} at vertex {}",
+                vertex.owner, vertex.id
+            ));
         }
     }
     let mut outgoing: Vec<Vec<&crate::json::EdgeJson>> = vec![Vec::new(); n];
@@ -76,16 +79,25 @@ fn validate(inst: &GameInstance) -> Result<(), String> {
             for e in edges {
                 let p = e.prob.clone().unwrap_or_else(Rat::one);
                 if !p.is_positive() {
-                    return Err(format!("random vertex {} has a non-positive probability", vertex.id));
+                    return Err(format!(
+                        "random vertex {} has a non-positive probability",
+                        vertex.id
+                    ));
                 }
                 total = total + p;
             }
             if total != Rat::one() {
-                return Err(format!("probabilities at random vertex {} sum to {total}, not 1", vertex.id));
+                return Err(format!(
+                    "probabilities at random vertex {} sum to {total}, not 1",
+                    vertex.id
+                ));
             }
         }
     }
-    if matches!(inst.objective.as_str(), "reachability" | "stochastic_reach" | "safety") {
+    if matches!(
+        inst.objective.as_str(),
+        "reachability" | "stochastic_reach" | "safety"
+    ) {
         let target = inst.target.as_ref().ok_or("objective needs a target set")?;
         if target.iter().any(|&t| t >= n) {
             return Err("target vertex out of range".to_owned());
@@ -119,29 +131,47 @@ fn plain(inst: &GameInstance) -> Result<Plain, String> {
                 "max".clone_into(&mut owner[u]);
             } else {
                 let w = if safety { Rat::one() } else { Rat::zero() };
-                edges[u] = edges[u].iter().map(|(to, _, p)| (*to, w.clone(), p.clone())).collect();
+                edges[u] = edges[u]
+                    .iter()
+                    .map(|(to, _, p)| (*to, w.clone(), p.clone()))
+                    .collect();
             }
         }
     }
-    Ok(Plain { owner, priority, edges })
+    Ok(Plain {
+        owner,
+        priority,
+        edges,
+    })
 }
 
 /// Moves at `u` as `(outcomes, expected reward)`; `fixed` keeps only the chosen
 /// edge at the vertices of the named owner.
-fn moves(arena: &Plain, u: usize, fixed: Option<(&str, &[Option<usize>])>) -> Vec<(Vec<(usize, Rat)>, Rat)> {
+fn moves(
+    arena: &Plain,
+    u: usize,
+    fixed: Option<(&str, &[Option<usize>])>,
+) -> Vec<(Vec<(usize, Rat)>, Rat)> {
     let edges = &arena.edges[u];
     if arena.owner[u] == "random" {
         let mut reward = Rat::zero();
         for (_, w, p) in edges {
             reward = reward + p * w;
         }
-        return vec![(edges.iter().map(|(to, _, p)| (*to, p.clone())).collect(), reward)];
+        return vec![(
+            edges.iter().map(|(to, _, p)| (*to, p.clone())).collect(),
+            reward,
+        )];
     }
     let keep = |to: usize| match fixed {
         Some((who, strategy)) if arena.owner[u] == who => strategy[u] == Some(to),
         _ => true,
     };
-    edges.iter().filter(|(to, _, _)| keep(*to)).map(|(to, w, _)| (vec![(*to, Rat::one())], w.clone())).collect()
+    edges
+        .iter()
+        .filter(|(to, _, _)| keep(*to))
+        .map(|(to, w, _)| (vec![(*to, Rat::one())], w.clone()))
+        .collect()
 }
 
 /// `Σ p h_j`.
@@ -154,16 +184,20 @@ fn expectation(outcomes: &[(usize, Rat)], h: &[Rat]) -> Rat {
 }
 
 /// Reads the strategies, filling single-edge vertices, and validates them.
-fn strategies(arena: &Plain, out: &GameResult) -> Result<(Vec<Option<usize>>, Vec<Option<usize>>), String> {
+fn strategies(
+    arena: &Plain,
+    out: &GameResult,
+) -> Result<(Vec<Option<usize>>, Vec<Option<usize>>), String> {
     let n = arena.owner.len();
     let mut sigma = vec![None; n];
     let mut tau = vec![None; n];
     for u in 0..n {
-        let (map, target): (&BTreeMap<String, usize>, &mut Vec<Option<usize>>) = match arena.owner[u].as_str() {
-            "max" => (&out.strategy_max, &mut sigma),
-            "min" => (&out.strategy_min, &mut tau),
-            _ => continue,
-        };
+        let (map, target): (&BTreeMap<String, usize>, &mut Vec<Option<usize>>) =
+            match arena.owner[u].as_str() {
+                "max" => (&out.strategy_max, &mut sigma),
+                "min" => (&out.strategy_min, &mut tau),
+                _ => continue,
+            };
         let chosen = map.get(&u.to_string()).copied();
         let edges = &arena.edges[u];
         if edges.len() == 1 {
@@ -194,7 +228,12 @@ pub fn check_game(inst: &GameInstance, out: &GameResult) -> Result<(), Vec<Strin
     }
     let n = arena.owner.len();
     let values: Vec<Rat> = (0..n)
-        .map(|u| out.values.get(&u.to_string()).cloned().ok_or_else(|| vec![format!("no value at {u}")]))
+        .map(|u| {
+            out.values
+                .get(&u.to_string())
+                .cloned()
+                .ok_or_else(|| vec![format!("no value at {u}")])
+        })
         .collect::<Result<_, _>>()?;
     let (sigma, tau) = strategies(&arena, out).map_err(|e| vec![e])?;
     let errors = match kind {
@@ -202,19 +241,32 @@ pub fn check_game(inst: &GameInstance, out: &GameResult) -> Result<(), Vec<Strin
         "gain_bias" => gain_bias(&arena, &values, (&sigma, &tau), out),
         _ => parity_regions(&arena, &values, (&sigma, &tau)),
     };
-    if errors.is_empty() { Ok(()) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
 }
 
 /// The `bellman` certificate.
-fn bellman(inst: &GameInstance, arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[Option<usize>])) -> Vec<String> {
-    let Some(lambda) = &inst.lambda else { return vec!["bellman certificate needs lambda".to_owned()] };
+fn bellman(
+    inst: &GameInstance,
+    arena: &Plain,
+    values: &[Rat],
+    (sigma, tau): (&[Option<usize>], &[Option<usize>]),
+) -> Vec<String> {
+    let Some(lambda) = &inst.lambda else {
+        return vec!["bellman certificate needs lambda".to_owned()];
+    };
     if !lambda.is_positive() || *lambda >= Rat::one() {
         return vec![format!("lambda {lambda} is not in (0, 1)")];
     }
     let mut errors = Vec::new();
     for u in 0..arena.owner.len() {
-        let scores: Vec<(usize, Rat)> =
-            arena.edges[u].iter().map(|(to, w, _)| (*to, w + &(lambda * &values[*to]))).collect();
+        let scores: Vec<(usize, Rat)> = arena.edges[u]
+            .iter()
+            .map(|(to, w, _)| (*to, w + &(lambda * &values[*to])))
+            .collect();
         let ok = match arena.owner[u].as_str() {
             "random" => {
                 let mut expected = Rat::zero();
@@ -226,8 +278,13 @@ fn bellman(inst: &GameInstance, arena: &Plain, values: &[Rat], (sigma, tau): (&[
             owner => {
                 let take_max = owner == "max";
                 let chosen = if take_max { sigma[u] } else { tau[u] };
-                let ext = scores.iter().map(|(_, q)| q.clone()).reduce(|a, b| if (b > a) == take_max { b } else { a });
-                let attained = scores.iter().any(|(to, q)| Some(*to) == chosen && *q == values[u]);
+                let ext = scores
+                    .iter()
+                    .map(|(_, q)| q.clone())
+                    .reduce(|a, b| if (b > a) == take_max { b } else { a });
+                let attained = scores
+                    .iter()
+                    .any(|(to, q)| Some(*to) == chosen && *q == values[u]);
                 ext.as_ref() == Some(&values[u]) && attained
             }
         };
@@ -239,7 +296,12 @@ fn bellman(inst: &GameInstance, arena: &Plain, values: &[Rat], (sigma, tau): (&[
 }
 
 /// The `gain_bias` certificate.
-fn gain_bias(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[Option<usize>]), out: &GameResult) -> Vec<String> {
+fn gain_bias(
+    arena: &Plain,
+    values: &[Rat],
+    (sigma, tau): (&[Option<usize>], &[Option<usize>]),
+    out: &GameResult,
+) -> Vec<String> {
     let n = arena.owner.len();
     let (Some(lower), Some(upper)) = (&out.certificate.h_lower, &out.certificate.h_upper) else {
         return vec!["gain_bias needs h_lower and h_upper".to_owned()];
@@ -248,12 +310,21 @@ fn gain_bias(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[O
         return vec!["bias vectors have the wrong length".to_owned()];
     }
     let mut errors = Vec::new();
-    for (name, h, fixed, is_lower) in [("lower", lower, ("max", sigma), true), ("upper", upper, ("min", tau), false)] {
+    for (name, h, fixed, is_lower) in [
+        ("lower", lower, ("max", sigma), true),
+        ("upper", upper, ("min", tau), false),
+    ] {
         for u in 0..n {
             for (outcomes, reward) in moves(arena, u, Some(fixed)) {
                 let gain_gap = expectation(&outcomes, values) - &values[u];
                 let bias_gap = reward + expectation(&outcomes, h) - &values[u] - &h[u];
-                let sign_ok = |gap: &Rat| if is_lower { !gap.is_negative() } else { !gap.is_positive() };
+                let sign_ok = |gap: &Rat| {
+                    if is_lower {
+                        !gap.is_negative()
+                    } else {
+                        !gap.is_positive()
+                    }
+                };
                 if !sign_ok(&gain_gap) {
                     errors.push(format!("{name}: gain inequality at {u}"));
                 }
@@ -267,7 +338,11 @@ fn gain_bias(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[O
 }
 
 /// The `parity_regions` certificate.
-fn parity_regions(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>], &[Option<usize>])) -> Vec<String> {
+fn parity_regions(
+    arena: &Plain,
+    values: &[Rat],
+    (sigma, tau): (&[Option<usize>], &[Option<usize>]),
+) -> Vec<String> {
     if arena.owner.iter().any(|o| o == "random") {
         return vec!["parity_regions needs a deterministic arena".to_owned()];
     }
@@ -275,9 +350,17 @@ fn parity_regions(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>]
         return vec!["parity values must be 0/1".to_owned()];
     }
     let mut errors = Vec::new();
-    for (win, fixed, bad) in [(Rat::one(), ("max", sigma), 1), (Rat::zero(), ("min", tau), 0)] {
+    for (win, fixed, bad) in [
+        (Rat::one(), ("max", sigma), 1),
+        (Rat::zero(), ("min", tau), 0),
+    ] {
         let succ: Vec<Vec<usize>> = (0..arena.owner.len())
-            .map(|u| moves(arena, u, Some(fixed)).iter().map(|(o, _)| o[0].0).collect())
+            .map(|u| {
+                moves(arena, u, Some(fixed))
+                    .iter()
+                    .map(|(o, _)| o[0].0)
+                    .collect()
+            })
             .collect();
         for start in (0..arena.owner.len()).filter(|&s| values[s] == win) {
             errors.extend(region_errors(arena, values, &succ, (start, &win, bad)));
@@ -287,7 +370,12 @@ fn parity_regions(arena: &Plain, values: &[Rat], (sigma, tau): (&[Option<usize>]
 }
 
 /// Closure and bad-cycle checks for the region reachable from `start`.
-fn region_errors(arena: &Plain, values: &[Rat], succ: &[Vec<usize>], (start, win, bad): (usize, &Rat, u64)) -> Vec<String> {
+fn region_errors(
+    arena: &Plain,
+    values: &[Rat],
+    succ: &[Vec<usize>],
+    (start, win, bad): (usize, &Rat, u64),
+) -> Vec<String> {
     let reach = reachable(succ, start, |_| true);
     let mut errors = Vec::new();
     if reach.iter().any(|&y| values[y] != *win) {
@@ -299,7 +387,9 @@ fn region_errors(arena: &Plain, values: &[Rat], succ: &[Vec<usize>], (start, win
         }
         let allowed = |y: usize| reach.contains(&y) && arena.priority[y] <= arena.priority[u];
         let from_successors: Vec<usize> = succ[u].iter().copied().filter(|&y| allowed(y)).collect();
-        let cycle = from_successors.iter().any(|&y| y == u || reachable(succ, y, allowed).contains(&u));
+        let cycle = from_successors
+            .iter()
+            .any(|&y| y == u || reachable(succ, y, allowed).contains(&u));
         if cycle {
             errors.push(format!("losing cycle through {u} in region {win}"));
         }

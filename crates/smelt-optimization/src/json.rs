@@ -36,7 +36,10 @@ pub struct LpInstance {
 /// An LP outcome with its certificate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
-#[expect(clippy::exhaustive_enums, reason = "the three LP outcomes of the shared format")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the three LP outcomes of the shared format"
+)]
 pub enum LpResult {
     /// `{"status":"optimal","x","y","value"}`.
     Optimal {
@@ -156,7 +159,12 @@ impl GameResult {
         strategy_min: BTreeMap<String, usize>,
         certificate: GameCertificateJson,
     ) -> Self {
-        Self { values, strategy_max, strategy_min, certificate }
+        Self {
+            values,
+            strategy_max,
+            strategy_min,
+            certificate,
+        }
     }
 }
 
@@ -164,13 +172,20 @@ impl GameCertificateJson {
     /// Builds a certificate record.
     #[must_use]
     pub const fn new(kind: String, h_lower: Option<Vec<Rat>>, h_upper: Option<Vec<Rat>>) -> Self {
-        Self { kind, h_lower, h_upper }
+        Self {
+            kind,
+            h_lower,
+            h_upper,
+        }
     }
 }
 
 /// A rational or `-inf`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[expect(clippy::exhaustive_enums, reason = "a tropical scalar is finite or minus infinity")]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a tropical scalar is finite or minus infinity"
+)]
 pub enum TropEntry {
     /// `-inf`.
     NegInf,
@@ -216,7 +231,9 @@ impl<'de> Deserialize<'de> for TropEntry {
         if text == "-inf" {
             return Ok(Self::NegInf);
         }
-        text.parse().map(Self::Finite).map_err(serde::de::Error::custom)
+        text.parse()
+            .map(Self::Finite)
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -260,7 +277,15 @@ impl TropicalResult {
     /// Builds a result, deriving the status from `x`.
     #[must_use]
     pub fn new(x: Vec<TropEntry>, certificates: BTreeMap<String, BTreeMap<String, usize>>) -> Self {
-        let status = if x.contains(&TropEntry::NegInf) { "infeasible" } else { "feasible" };
-        Self { status: status.to_owned(), x, certificates }
+        let status = if x.contains(&TropEntry::NegInf) {
+            "infeasible"
+        } else {
+            "feasible"
+        };
+        Self {
+            status: status.to_owned(),
+            x,
+            certificates,
+        }
     }
 }

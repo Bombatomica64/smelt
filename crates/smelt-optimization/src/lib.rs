@@ -44,7 +44,10 @@
 )]
 #![cfg_attr(
     test,
-    expect(clippy::expect_used, reason = "tests state the invariant they rely on in each expect")
+    expect(
+        clippy::expect_used,
+        reason = "tests state the invariant they rely on in each expect"
+    )
 )]
 
 pub mod arith;

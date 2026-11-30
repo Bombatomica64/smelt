@@ -57,7 +57,14 @@ pub fn measure<T>(f: impl FnOnce() -> T) -> (T, OpStats) {
     let max_bits = MAX_BITS.with(Cell::get);
     OPS.with(|c| c.set(outer_ops.saturating_add(ops)));
     MAX_BITS.with(|c| c.set(outer_bits.max(max_bits)));
-    (value, OpStats { ops, max_bits, elapsed })
+    (
+        value,
+        OpStats {
+            ops,
+            max_bits,
+            elapsed,
+        },
+    )
 }
 
 /// Records one counted operation whose result has `bits` bits.
@@ -381,7 +388,11 @@ impl<'de> serde::Deserialize<'de> for Rat {
 #[must_use]
 pub fn dot(lhs: &[Rat], rhs: &[Rat]) -> Rat {
     lhs.iter().zip(rhs).fold(Rat::zero(), |acc, (a, b)| {
-        if a.is_zero() || b.is_zero() { acc } else { acc + a * b }
+        if a.is_zero() || b.is_zero() {
+            acc
+        } else {
+            acc + a * b
+        }
     })
 }
 
@@ -404,7 +415,10 @@ mod tests {
         let reduced: Rat = "6/4".parse().expect("6/4 parses");
         assert_eq!(reduced.to_string(), "3/2", "parsing reduces");
         assert!("1/0".parse::<Rat>().is_err(), "zero denominator rejected");
-        assert!("1/-2".parse::<Rat>().is_err(), "negative denominator rejected");
+        assert!(
+            "1/-2".parse::<Rat>().is_err(),
+            "negative denominator rejected"
+        );
         assert!("1.5".parse::<Rat>().is_err(), "decimals rejected");
         assert!(" 1".parse::<Rat>().is_err(), "spaces rejected");
     }

@@ -29,7 +29,11 @@ pub struct Witness {
 /// # Errors
 /// Errors of the side oracle, or [`LpError::Internal`] if the final restriction is
 /// not a nonnegative line (which the paper's argument rules out).
-pub fn recover_circuit(oracle: &dyn SideOracle, pair: &SidePair, coord: usize) -> Result<Witness, LpError> {
+pub fn recover_circuit(
+    oracle: &dyn SideOracle,
+    pair: &SidePair,
+    coord: usize,
+) -> Result<Witness, LpError> {
     let side = oracle.side(pair, coord)?;
     let oriented = match side {
         Side::Primal => pair.clone(),
@@ -45,7 +49,10 @@ pub fn recover_circuit(oracle: &dyn SideOracle, pair: &SidePair, coord: usize) -
     }
     let basis = oriented.restricted(&zeros).primal_basis();
     let [generator] = basis.as_slice() else {
-        return Err(LpError::Internal(format!("circuit recovery ended with a {}-dimensional subspace", basis.len())));
+        return Err(LpError::Internal(format!(
+            "circuit recovery ended with a {}-dimensional subspace",
+            basis.len()
+        )));
     };
     let vector: Vec<Rat> = if generator[coord].is_negative() {
         generator.iter().map(|v| -v).collect()
@@ -53,7 +60,9 @@ pub fn recover_circuit(oracle: &dyn SideOracle, pair: &SidePair, coord: usize) -
         generator.clone()
     };
     if !vector[coord].is_positive() || vector.iter().any(Rat::is_negative) {
-        return Err(LpError::Internal("recovered generator is not a nonnegative witness".to_owned()));
+        return Err(LpError::Internal(
+            "recovered generator is not a nonnegative witness".to_owned(),
+        ));
     }
     Ok(Witness { side, vector })
 }

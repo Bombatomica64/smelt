@@ -2,7 +2,10 @@
 //! paper pipeline vs reference simplex, game solvers vs enumeration and Zielonka,
 //! the tropical game route vs brute force, Theorem 8 vs the exact fixed point.
 
-#![expect(clippy::expect_used, reason = "each expect names the invariant the generated instance guarantees")]
+#![expect(
+    clippy::expect_used,
+    reason = "each expect names the invariant the generated instance guarantees"
+)]
 #![expect(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -11,14 +14,21 @@
 )]
 
 use smelt_optimization::arith::Rat;
-use smelt_optimization::certificates::lp::{check_infeasible, check_optimal, check_strictly_complementary, check_unbounded};
-use smelt_optimization::fixed_point::{AffineMap, accuracy, approximate_fixed_point, sup_distance, value_iteration};
+use smelt_optimization::certificates::lp::{
+    check_infeasible, check_optimal, check_strictly_complementary, check_unbounded,
+};
+use smelt_optimization::fixed_point::{
+    AffineMap, accuracy, approximate_fixed_point, sup_distance, value_iteration,
+};
 use smelt_optimization::games::solve::{
-    Payoff, brute_force, reach_attractor, solve_discounted, solve_mean_payoff, solve_parity, solve_reachability, zielonka,
+    Payoff, brute_force, reach_attractor, solve_discounted, solve_mean_payoff, solve_parity,
+    solve_reachability, zielonka,
 };
 use smelt_optimization::games::{Arena, GameError, Owner, RawEdge};
 use smelt_optimization::linalg::{Matrix, rank, solve};
-use smelt_optimization::lp::{Feasibility, LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
+use smelt_optimization::lp::{
+    Feasibility, LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex,
+};
 use smelt_optimization::paper::PaperBackend;
 use smelt_optimization::prices::PriceSearchConfig;
 use smelt_optimization::tropical::{self, TropicalSystem};
@@ -49,7 +59,9 @@ impl Rng {
 
 /// A random LP with integer entries in `[-mag, mag]`.
 fn random_lp(rng: &mut Rng, m: usize, n: usize, mag: i64) -> LpProblem {
-    let rows: Vec<Vec<Rat>> = (0..m).map(|_| (0..n).map(|_| Rat::int(rng.int(-mag, mag))).collect()).collect();
+    let rows: Vec<Vec<Rat>> = (0..m)
+        .map(|_| (0..n).map(|_| Rat::int(rng.int(-mag, mag))).collect())
+        .collect();
     let b = (0..m).map(|_| Rat::int(rng.int(-mag, mag))).collect();
     let c = (0..n).map(|_| Rat::int(rng.int(-mag, mag))).collect();
     LpProblem::from_rows(rows, b, c).expect("consistent shapes")
@@ -82,8 +94,12 @@ fn paper_pipeline_agrees_with_reference_simplex_on_random_lps() {
     let mut statuses = [0_usize; 3];
     for case in 0_usize..60 {
         let problem = random_lp(&mut rng, 1 + case % 4, 1 + case % 3, 3);
-        let reference = ReferenceSimplex::new().solve(&problem).expect("simplex never refuses");
-        let paper = PaperBackend::direct().solve(&problem).expect("paper pipeline with reference sides");
+        let reference = ReferenceSimplex::new()
+            .solve(&problem)
+            .expect("simplex never refuses");
+        let paper = PaperBackend::direct()
+            .solve(&problem)
+            .expect("paper pipeline with reference sides");
         statuses[usize::from(summary(&paper).0)] += 1;
         for (label, outcome) in [("simplex", &reference), ("paper", &paper)] {
             if let Some(err) = certificate_error(&problem, outcome) {
@@ -91,12 +107,19 @@ fn paper_pipeline_agrees_with_reference_simplex_on_random_lps() {
             }
         }
         if summary(&reference) != summary(&paper) {
-            failures.push(format!("case {case}: {:?} vs {:?}", summary(&reference), summary(&paper)));
+            failures.push(format!(
+                "case {case}: {:?} vs {:?}",
+                summary(&reference),
+                summary(&paper)
+            ));
         }
         failures.extend(paper_promises(case, &problem, &paper));
     }
     assert!(failures.is_empty(), "{failures:#?}");
-    assert!(statuses.iter().all(|&s| s > 0), "every outcome kind exercised: {statuses:?}");
+    assert!(
+        statuses.iter().all(|&s| s > 0),
+        "every outcome kind exercised: {statuses:?}"
+    );
 }
 
 /// Theorem 1's extra promises: strict complementarity and small Farkas support.
@@ -128,7 +151,10 @@ fn reference_simplex_farkas_vectors_have_minimal_support() {
         if let Ok(LpOutcome::Infeasible { y }) = ReferenceSimplex::new().solve(&problem) {
             infeasible += 1;
             let support = y.iter().filter(|v| !v.is_zero()).count();
-            assert!(support <= rank(problem.a()) + 1, "case {case}: support {support}");
+            assert!(
+                support <= rank(problem.a()) + 1,
+                "case {case}: support {support}"
+            );
         }
     }
     assert!(infeasible > 5, "enough infeasible cases: {infeasible}");
@@ -147,15 +173,28 @@ fn extremal_price_side_decisions_match_reference_feasibility() {
                 decided += 1;
                 let same = matches!(
                     (&found, &reference),
-                    (Feasibility::Feasible(_), Feasibility::Feasible(_)) | (Feasibility::Infeasible(_), Feasibility::Infeasible(_))
+                    (Feasibility::Feasible(_), Feasibility::Feasible(_))
+                        | (Feasibility::Infeasible(_), Feasibility::Infeasible(_))
                 );
                 assert!(same, "case {case}: {found:?} vs {reference:?}");
                 let outcome = match found {
-                    Feasibility::Feasible(x) => LpOutcome::Optimal { x, y: vec![Rat::zero(); problem.num_constraints()], value: Rat::zero() },
+                    Feasibility::Feasible(x) => LpOutcome::Optimal {
+                        x,
+                        y: vec![Rat::zero(); problem.num_constraints()],
+                        value: Rat::zero(),
+                    },
                     Feasibility::Infeasible(y) => LpOutcome::Infeasible { y },
                 };
-                let zero_objective = LpProblem::new(problem.a().clone(), problem.b().to_vec(), vec![Rat::zero(); problem.num_variables()]).expect("shape");
-                assert!(certificate_error(&zero_objective, &outcome).is_none(), "case {case}: certificate");
+                let zero_objective = LpProblem::new(
+                    problem.a().clone(),
+                    problem.b().to_vec(),
+                    vec![Rat::zero(); problem.num_variables()],
+                )
+                .expect("shape");
+                assert!(
+                    certificate_error(&zero_objective, &outcome).is_none(),
+                    "case {case}: certificate"
+                );
             }
             Err(err) => {
                 assert!(matches!(err, LpError::Unsupported(_)), "case {case}: {err}");
@@ -163,7 +202,10 @@ fn extremal_price_side_decisions_match_reference_feasibility() {
             }
         }
     }
-    assert!(decided >= 3, "extremal prices decided {decided} cases (refused {refused})");
+    assert!(
+        decided >= 3,
+        "extremal prices decided {decided} cases (refused {refused})"
+    );
 }
 
 /// A random arena: owners cycle Max, Min, Random; out-degree 1–2; weights in [-3, 3].
@@ -180,14 +222,20 @@ fn random_arena(rng: &mut Rng, n: usize, random_vertices: bool) -> Arena {
     for (v, owner) in owners.iter().enumerate() {
         let first = rng.index(n);
         let second = (first + 1 + rng.index(n - 1)) % n;
-        let targets = if rng.index(3) == 0 { vec![first] } else { vec![first, second] };
+        let targets = if rng.index(3) == 0 {
+            vec![first]
+        } else {
+            vec![first, second]
+        };
         let half = Rat::ratio(1, targets.len().try_into().unwrap_or(1)).expect("nonzero");
         for to in targets {
             let prob = (*owner == Owner::Random).then(|| half.clone());
             raw.push((v, to, Rat::int(rng.int(-3, 3)), prob));
         }
     }
-    let priorities = (0..n).map(|_| Some(u64::try_from(rng.int(0, 4)).unwrap_or(0))).collect();
+    let priorities = (0..n)
+        .map(|_| Some(u64::try_from(rng.int(0, 4)).unwrap_or(0)))
+        .collect();
     Arena::new(owners, priorities, raw).expect("valid random arena")
 }
 
@@ -198,7 +246,8 @@ fn discounted_strategy_iteration_matches_enumeration() {
     for case in 0_usize..25 {
         let arena = random_arena(&mut rng, 3 + case % 4, case % 2 == 0);
         let solution = solve_discounted(&arena, &lambda).expect("solves");
-        let (values, _, _) = brute_force(&arena, &Payoff::Discounted(lambda.clone()), 10_000).expect("small");
+        let (values, _, _) =
+            brute_force(&arena, &Payoff::Discounted(lambda.clone()), 10_000).expect("small");
         assert_eq!(solution.values, values, "case {case}");
     }
 }
@@ -237,7 +286,8 @@ fn reachability_reduction_matches_attractor() {
     for case in 0_usize..30 {
         let arena = random_arena(&mut rng, 3 + case % 5, false);
         let targets = vec![rng.index(arena.len())];
-        let solution = solve_reachability(&arena, &targets, false, &ReferenceSimplex::new()).expect("solves");
+        let solution =
+            solve_reachability(&arena, &targets, false, &ReferenceSimplex::new()).expect("solves");
         let attractor = reach_attractor(&arena, &targets);
         let from_reduction: Vec<bool> = solution.values.iter().map(|v| *v == Rat::one()).collect();
         assert_eq!(from_reduction, attractor, "case {case}");
@@ -249,7 +299,10 @@ fn parity_rejects_stochastic_arenas() {
     let mut rng = Rng(0x5eed_0008);
     let arena = random_arena(&mut rng, 3, true);
     let result = solve_parity(&arena, &ReferenceSimplex::new());
-    assert!(matches!(result, Err(GameError::Unsupported(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(GameError::Unsupported(_))),
+        "{result:?}"
+    );
 }
 
 /// A random tropical system with entries in `[-3, 3]` or `-inf`.
@@ -267,10 +320,20 @@ fn tropical_game_route_matches_brute_force() {
         let system = random_tropical(&mut rng, 1 + case % 3, 1 + case % 4);
         let via_game = tropical::solve(&system, &ReferenceSimplex::new()).expect("solves");
         let reference = tropical::brute_force(&system).expect("small");
-        assert!(system.satisfied_by(&via_game.x), "case {case}: game solution");
-        assert!(system.satisfied_by(&reference), "case {case}: reference solution");
+        assert!(
+            system.satisfied_by(&via_game.x),
+            "case {case}: game solution"
+        );
+        assert!(
+            system.satisfied_by(&reference),
+            "case {case}: reference solution"
+        );
         let support = |x: &[Option<Rat>]| x.iter().map(Option::is_some).collect::<Vec<_>>();
-        assert_eq!(support(&via_game.x), support(&reference), "case {case}: maximal support");
+        assert_eq!(
+            support(&via_game.x),
+            support(&reference),
+            "case {case}: maximal support"
+        );
     }
 }
 
@@ -278,7 +341,17 @@ fn tropical_game_route_matches_brute_force() {
 fn exact_fixed_point(map: &AffineMap) -> Vec<Rat> {
     let n = map.offset.len();
     let rows = (0..n)
-        .map(|i| (0..n).map(|j| if i == j { Rat::one() - &map.matrix[i][j] } else { -&map.matrix[i][j] }).collect())
+        .map(|i| {
+            (0..n)
+                .map(|j| {
+                    if i == j {
+                        Rat::one() - &map.matrix[i][j]
+                    } else {
+                        -&map.matrix[i][j]
+                    }
+                })
+                .collect()
+        })
         .collect();
     solve(&Matrix::from_rows(rows, n).expect("square"), &map.offset).expect("I - M invertible")
 }
@@ -286,7 +359,10 @@ fn exact_fixed_point(map: &AffineMap) -> Vec<Rat> {
 #[test]
 fn theorem_8_locates_fixed_points_of_small_contractions() {
     let half = Rat::ratio(1, 2).expect("nonzero");
-    let one_dim = AffineMap { matrix: vec![vec![-&half]], offset: vec![Rat::ratio(1, 3).expect("nonzero")] };
+    let one_dim = AffineMap {
+        matrix: vec![vec![-&half]],
+        offset: vec![Rat::ratio(1, 3).expect("nonzero")],
+    };
     check_theorem_8("1-d", &one_dim, 1, 3);
 }
 
@@ -297,7 +373,10 @@ fn theorem_8_in_two_dimensions() {
     // at 129^2 experts.
     let two_dim = AffineMap {
         matrix: vec![vec![Rat::zero(); 2]; 2],
-        offset: vec![Rat::ratio(1, 5).expect("nz"), Rat::ratio(-2, 5).expect("nz")],
+        offset: vec![
+            Rat::ratio(1, 5).expect("nz"),
+            Rat::ratio(-2, 5).expect("nz"),
+        ],
     };
     check_theorem_8("2-d", &two_dim, 0, 1);
 }
@@ -305,15 +384,26 @@ fn theorem_8_in_two_dimensions() {
 /// Theorem 8 and value iteration both land within `2^{-k}` of the exact fixed point.
 fn check_theorem_8(label: &str, map: &AffineMap, b: u32, k: u32) {
     let truth = exact_fixed_point(map);
-    let run = approximate_fixed_point(map, b, k, &PriceSearchConfig::with_max_pool(20_000)).expect("small pool");
-    assert!(sup_distance(&run.point, &truth) <= accuracy(k), "{label}: {:?} vs {truth:?}", run.point);
+    let run = approximate_fixed_point(map, b, k, &PriceSearchConfig::with_max_pool(20_000))
+        .expect("small pool");
+    assert!(
+        sup_distance(&run.point, &truth) <= accuracy(k),
+        "{label}: {:?} vs {truth:?}",
+        run.point
+    );
     let reference = value_iteration(map, b, k);
-    assert!(sup_distance(&reference.point, &truth) <= accuracy(k), "{label}: value iteration");
+    assert!(
+        sup_distance(&reference.point, &truth) <= accuracy(k),
+        "{label}: value iteration"
+    );
 }
 
 #[test]
 fn theorem_8_refuses_oversized_pools() {
-    let map = AffineMap { matrix: vec![vec![Rat::zero(); 3]; 3], offset: vec![Rat::zero(); 3] };
+    let map = AffineMap {
+        matrix: vec![vec![Rat::zero(); 3]; 3],
+        offset: vec![Rat::zero(); 3],
+    };
     let result = approximate_fixed_point(&map, 2, 4, &PriceSearchConfig::default());
     assert!(matches!(result, Err(LpError::Unsupported(_))), "{result:?}");
 }

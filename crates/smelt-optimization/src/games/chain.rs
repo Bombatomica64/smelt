@@ -40,7 +40,11 @@ impl Chain {
                 |k| vec![(edges[k].to, Rat::one())],
             );
             let expected = chosen.map_or_else(
-                || edges.iter().fold(Rat::zero(), |acc, e| acc + &e.prob * &e.weight),
+                || {
+                    edges
+                        .iter()
+                        .fold(Rat::zero(), |acc, e| acc + &e.prob * &e.weight)
+                },
                 |k| edges[k].weight.clone(),
             );
             rows.push(row);
@@ -73,8 +77,10 @@ impl Chain {
                 matrix[i][*j] = &matrix[i][*j] - &(lambda * p);
             }
         }
-        let system = Matrix::from_rows(matrix, n).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
-        solve(&system, &self.reward).ok_or_else(|| GameError::Internal("singular discounted system".to_owned()))
+        let system =
+            Matrix::from_rows(matrix, n).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
+        solve(&system, &self.reward)
+            .ok_or_else(|| GameError::Internal("singular discounted system".to_owned()))
     }
 
     /// Mean-payoff gain of every state.
@@ -97,7 +103,10 @@ impl Chain {
         for (s, value) in transient.into_iter().zip(solved) {
             gain[s] = Some(value);
         }
-        Ok(gain.into_iter().map(|g| g.unwrap_or_else(Rat::zero)).collect())
+        Ok(gain
+            .into_iter()
+            .map(|g| g.unwrap_or_else(Rat::zero))
+            .collect())
     }
 
     /// Stationary average reward of a closed class.
@@ -117,14 +126,20 @@ impl Chain {
         }
         let mut rhs = vec![Rat::zero(); size];
         rhs.push(Rat::one());
-        let system = Matrix::from_rows(rows, size).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
-        let pi = solve(&system, &rhs).ok_or_else(|| GameError::Internal("no stationary distribution".to_owned()))?;
+        let system =
+            Matrix::from_rows(rows, size).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
+        let pi = solve(&system, &rhs)
+            .ok_or_else(|| GameError::Internal("no stationary distribution".to_owned()))?;
         let rewards: Vec<Rat> = class.iter().map(|&c| self.reward[c].clone()).collect();
         Ok(dot(&pi, &rewards))
     }
 
     /// Solves `(I - P_TT) g_T = P_TR g_R` for the transient states.
-    fn transient_gains(&self, transient: &[usize], gain: &[Option<Rat>]) -> Result<Vec<Rat>, GameError> {
+    fn transient_gains(
+        &self,
+        transient: &[usize],
+        gain: &[Option<Rat>],
+    ) -> Result<Vec<Rat>, GameError> {
         let size = transient.len();
         let position = |s: usize| transient.iter().position(|&t| t == s);
         let mut rows = Matrix::identity(size).into_rows();
@@ -134,12 +149,16 @@ impl Chain {
                 match (position(*target), &gain[*target]) {
                     (Some(tj), _) => rows[ti][tj] = &rows[ti][tj] - p,
                     (None, Some(g)) => rhs[ti] = &rhs[ti] + &(p * g),
-                    (None, None) => return Err(GameError::Internal("unclassified state".to_owned())),
+                    (None, None) => {
+                        return Err(GameError::Internal("unclassified state".to_owned()));
+                    }
                 }
             }
         }
-        let system = Matrix::from_rows(rows, size).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
-        solve(&system, &rhs).ok_or_else(|| GameError::Internal("singular transient system".to_owned()))
+        let system =
+            Matrix::from_rows(rows, size).ok_or_else(|| GameError::Internal("shape".to_owned()))?;
+        solve(&system, &rhs)
+            .ok_or_else(|| GameError::Internal("singular transient system".to_owned()))
     }
 }
 
@@ -147,7 +166,9 @@ impl Chain {
 fn choice(arena: &Arena, strategy: &Strategy, v: usize) -> Result<usize, GameError> {
     match strategy.get(v).copied().flatten() {
         Some(k) if k < arena.edges(v).len() => Ok(k),
-        _ => Err(GameError::Malformed(format!("strategy has no valid move at vertex {v}"))),
+        _ => Err(GameError::Malformed(format!(
+            "strategy has no valid move at vertex {v}"
+        ))),
     }
 }
 
@@ -165,7 +186,9 @@ fn recurrent_classes(rows: &[Vec<(usize, Rat)>]) -> Vec<Vec<usize>> {
         for &t in &class {
             seen[t] = true;
         }
-        let closed = class.iter().all(|&t| (0..n).all(|u| !reach[t][u] || class.contains(&u)));
+        let closed = class
+            .iter()
+            .all(|&t| (0..n).all(|u| !reach[t][u] || class.contains(&u)));
         if closed {
             classes.push(class);
         }

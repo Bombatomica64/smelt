@@ -41,7 +41,10 @@ fn discount_exponent_cap(arena: &Arena) -> u32 {
     if !arena.is_deterministic() {
         return MAX_DISCOUNT_EXPONENT;
     }
-    let weight_bits: u64 = (0..arena.len()).flat_map(|v| arena.edges(v)).map(|e| e.weight.bits()).sum();
+    let weight_bits: u64 = (0..arena.len())
+        .flat_map(|v| arena.edges(v))
+        .map(|e| e.weight.bits())
+        .sum();
     // 4 n^3 W < 2^(2 + 3 bits(n) + weight_bits); the + 4 is the factor 16 above.
     let n_bits = u64::from(arena.len().bit_width());
     u32::try_from(2 + 3 * n_bits + weight_bits + 4).unwrap_or(u32::MAX)
@@ -52,7 +55,11 @@ fn discount_exponent_cap(arena: &Arena) -> u32 {
 /// # Errors
 /// [`GameError::Unsupported`] for parity on stochastic arenas or missing priorities,
 /// [`GameError::Malformed`] for out-of-range targets or `λ ∉ (0, 1)`, LP errors.
-pub fn solve(arena: &Arena, objective: &Objective, backend: &dyn LpBackend) -> Result<GameSolution, GameError> {
+pub fn solve(
+    arena: &Arena,
+    objective: &Objective,
+    backend: &dyn LpBackend,
+) -> Result<GameSolution, GameError> {
     match objective {
         Objective::MeanPayoff => solve_mean_payoff(arena, backend),
         Objective::Discounted(lambda) => solve_discounted(arena, lambda),
@@ -66,7 +73,9 @@ pub fn solve(arena: &Arena, objective: &Objective, backend: &dyn LpBackend) -> R
 
 /// Edge 0 at every vertex of `owner`.
 fn initial_strategy(arena: &Arena, owner: Owner) -> Strategy {
-    (0..arena.len()).map(|v| (arena.owner(v) == owner).then_some(0)).collect()
+    (0..arena.len())
+        .map(|v| (arena.owner(v) == owner).then_some(0))
+        .collect()
 }
 
 /// `w_e + λ v_{to}` for edge `k` of vertex `u`.
@@ -76,14 +85,24 @@ fn score(arena: &Arena, u: usize, k: usize, values: &[Rat], lambda: &Rat) -> Rat
 }
 
 /// Switches every vertex of `player` to a strictly better edge; whether any switched.
-fn improve(arena: &Arena, player: Owner, strategy: &mut Strategy, values: &[Rat], lambda: &Rat) -> bool {
+fn improve(
+    arena: &Arena,
+    player: Owner,
+    strategy: &mut Strategy,
+    values: &[Rat],
+    lambda: &Rat,
+) -> bool {
     let mut changed = false;
     for u in (0..arena.len()).filter(|&u| arena.owner(u) == player) {
         let current = strategy[u].unwrap_or(0);
         let mut best = (current, score(arena, u, current, values, lambda));
         for k in 0..arena.edges(u).len() {
             let candidate = score(arena, u, k, values, lambda);
-            let better = if player == Owner::Max { candidate > best.1 } else { candidate < best.1 };
+            let better = if player == Owner::Max {
+                candidate > best.1
+            } else {
+                candidate < best.1
+            };
             if better {
                 best = (k, candidate);
             }
@@ -97,7 +116,12 @@ fn improve(arena: &Arena, player: Owner, strategy: &mut Strategy, values: &[Rat]
 }
 
 /// Min's optimal response to Max's `sigma` by policy iteration, warm-started.
-fn best_response(arena: &Arena, sigma: &Strategy, lambda: &Rat, mut tau: Strategy) -> Result<(Strategy, Vec<Rat>), GameError> {
+fn best_response(
+    arena: &Arena,
+    sigma: &Strategy,
+    lambda: &Rat,
+    mut tau: Strategy,
+) -> Result<(Strategy, Vec<Rat>), GameError> {
     loop {
         let values = Chain::of(arena, sigma, &tau)?.discounted(lambda)?;
         if !improve(arena, Owner::Min, &mut tau, &values, lambda) {
@@ -126,7 +150,9 @@ fn check_discount(lambda: &Rat) -> Result<(), GameError> {
     if lambda.is_positive() && *lambda < Rat::one() {
         Ok(())
     } else {
-        Err(GameError::Malformed(format!("discount factor {lambda} is not in (0, 1)")))
+        Err(GameError::Malformed(format!(
+            "discount factor {lambda} is not in (0, 1)"
+        )))
     }
 }
 
@@ -136,9 +162,17 @@ fn check_discount(lambda: &Rat) -> Result<(), GameError> {
 /// [`GameError::Malformed`] when `λ ∉ (0, 1)`.
 pub fn solve_discounted(arena: &Arena, lambda: &Rat) -> Result<GameSolution, GameError> {
     check_discount(lambda)?;
-    let start = (initial_strategy(arena, Owner::Max), initial_strategy(arena, Owner::Min));
+    let start = (
+        initial_strategy(arena, Owner::Max),
+        initial_strategy(arena, Owner::Min),
+    );
     let (strategy_max, strategy_min, values) = strategy_iteration(arena, lambda, start)?;
-    Ok(GameSolution { values, strategy_max, strategy_min, certificate: GameCertificate::Discounted })
+    Ok(GameSolution {
+        values,
+        strategy_max,
+        strategy_min,
+        certificate: GameCertificate::Discounted,
+    })
 }
 
 /// Mean-payoff values through discounting towards one, certified by LP evaluation.
@@ -152,8 +186,14 @@ pub fn solve_discounted(arena: &Arena, lambda: &Rat) -> Result<GameSolution, Gam
 /// # Errors
 /// [`GameError::Unsupported`] if `k` passes [`discount_exponent_cap`] (only reachable
 /// with random vertices, or if the bound above were wrong); LP errors.
-pub fn solve_mean_payoff(arena: &Arena, backend: &dyn LpBackend) -> Result<GameSolution, GameError> {
-    let mut pair = (initial_strategy(arena, Owner::Max), initial_strategy(arena, Owner::Min));
+pub fn solve_mean_payoff(
+    arena: &Arena,
+    backend: &dyn LpBackend,
+) -> Result<GameSolution, GameError> {
+    let mut pair = (
+        initial_strategy(arena, Owner::Max),
+        initial_strategy(arena, Owner::Min),
+    );
     let cap = discount_exponent_cap(arena);
     for k in 1..=cap {
         let lambda = Rat::one() - Rat::pow2(-i64::from(k));
@@ -165,7 +205,10 @@ pub fn solve_mean_payoff(arena: &Arena, backend: &dyn LpBackend) -> Result<GameS
                 values: lower,
                 strategy_max: sigma,
                 strategy_min: tau,
-                certificate: GameCertificate::MeanPayoff { lower_bias, upper_bias },
+                certificate: GameCertificate::MeanPayoff {
+                    lower_bias,
+                    upper_bias,
+                },
             });
         }
         pair = (sigma, tau);
@@ -190,7 +233,12 @@ pub fn compress_priorities(priorities: &[u64]) -> Vec<u64> {
     }
     priorities
         .iter()
-        .map(|p| mapping.iter().find(|(orig, _)| orig == p).map_or(0, |(_, rank)| *rank))
+        .map(|p| {
+            mapping
+                .iter()
+                .find(|(orig, _)| orig == p)
+                .map_or(0, |(_, rank)| *rank)
+        })
         .collect()
 }
 
@@ -198,11 +246,16 @@ pub fn compress_priorities(priorities: &[u64]) -> Vec<u64> {
 fn parity_priorities(arena: &Arena) -> Result<Vec<u64>, GameError> {
     if !arena.is_deterministic() {
         return Err(GameError::Unsupported(
-            "parity on stochastic arenas needs priority mean payoff, which is not implemented".to_owned(),
+            "parity on stochastic arenas needs priority mean payoff, which is not implemented"
+                .to_owned(),
         ));
     }
     (0..arena.len())
-        .map(|v| arena.priority(v).ok_or_else(|| GameError::Malformed(format!("vertex {v} has no priority"))))
+        .map(|v| {
+            arena
+                .priority(v)
+                .ok_or_else(|| GameError::Malformed(format!("vertex {v} has no priority")))
+        })
         .collect()
 }
 
@@ -237,14 +290,19 @@ pub fn solve_parity(arena: &Arena, backend: &dyn LpBackend) -> Result<GameSoluti
         .map(|g| match g.sign() {
             std::cmp::Ordering::Greater => Ok(Rat::one()),
             std::cmp::Ordering::Less => Ok(Rat::zero()),
-            std::cmp::Ordering::Equal => Err(GameError::Internal("parity reduction gave value 0".to_owned())),
+            std::cmp::Ordering::Equal => Err(GameError::Internal(
+                "parity reduction gave value 0".to_owned(),
+            )),
         })
         .collect::<Result<Vec<Rat>, GameError>>()?;
     Ok(GameSolution {
         values,
         strategy_max: solution.strategy_max,
         strategy_min: solution.strategy_min,
-        certificate: GameCertificate::Reduced { values: solution.values, inner: Box::new(solution.certificate) },
+        certificate: GameCertificate::Reduced {
+            values: solution.values,
+            inner: Box::new(solution.certificate),
+        },
     })
 }
 
@@ -257,14 +315,26 @@ pub fn solve_parity(arena: &Arena, backend: &dyn LpBackend) -> Result<GameSoluti
 ///
 /// # Errors
 /// [`GameError::Malformed`] for a target outside the arena.
-pub fn reachability_to_mean_payoff(arena: &Arena, targets: &[usize], safety: bool) -> Result<Arena, GameError> {
+pub fn reachability_to_mean_payoff(
+    arena: &Arena,
+    targets: &[usize],
+    safety: bool,
+) -> Result<Arena, GameError> {
     let mut inside = vec![false; arena.len()];
     for &t in targets {
-        *inside.get_mut(t).ok_or_else(|| GameError::Malformed(format!("target {t} outside the arena")))? = true;
+        *inside
+            .get_mut(t)
+            .ok_or_else(|| GameError::Malformed(format!("target {t} outside the arena")))? = true;
     }
     let absorbing: Vec<bool> = inside.iter().map(|&t| t != safety).collect();
-    let (loop_weight, edge_weight) = if safety { (Rat::zero(), Rat::one()) } else { (Rat::one(), Rat::zero()) };
-    Ok(arena.reweighted(|_, _| edge_weight.clone()).with_absorbing(&absorbing, &loop_weight))
+    let (loop_weight, edge_weight) = if safety {
+        (Rat::zero(), Rat::one())
+    } else {
+        (Rat::one(), Rat::zero())
+    };
+    Ok(arena
+        .reweighted(|_, _| edge_weight.clone())
+        .with_absorbing(&absorbing, &loop_weight))
 }
 
 /// Reachability, safety and stochastic reachability through mean payoff.
@@ -283,7 +353,10 @@ pub fn solve_reachability(
         values: solution.values.clone(),
         strategy_max: solution.strategy_max,
         strategy_min: solution.strategy_min,
-        certificate: GameCertificate::Reduced { values: solution.values, inner: Box::new(solution.certificate) },
+        certificate: GameCertificate::Reduced {
+            values: solution.values,
+            inner: Box::new(solution.certificate),
+        },
     })
 }
 
@@ -335,7 +408,11 @@ fn extremum<'a>(vectors: impl Iterator<Item = &'a Vec<Rat>>, take_max: bool) -> 
 ///
 /// # Errors
 /// [`GameError::Unsupported`] if there are more than `limit` pairs.
-pub fn brute_force(arena: &Arena, payoff: &Payoff, limit: usize) -> Result<(Vec<Rat>, Strategy, Strategy), GameError> {
+pub fn brute_force(
+    arena: &Arena,
+    payoff: &Payoff,
+    limit: usize,
+) -> Result<(Vec<Rat>, Strategy, Strategy), GameError> {
     let sigmas = all_strategies(arena, Owner::Max);
     let taus = all_strategies(arena, Owner::Min);
     if sigmas.len().saturating_mul(taus.len()) > limit {
@@ -347,22 +424,37 @@ pub fn brute_force(arena: &Arena, payoff: &Payoff, limit: usize) -> Result<(Vec<
     }
     let table = sigmas
         .iter()
-        .map(|s| taus.iter().map(|t| evaluate(arena, s, t, payoff)).collect::<Result<Vec<_>, _>>())
+        .map(|s| {
+            taus.iter()
+                .map(|t| evaluate(arena, s, t, payoff))
+                .collect::<Result<Vec<_>, _>>()
+        })
         .collect::<Result<Vec<Vec<Vec<Rat>>>, GameError>>()?;
-    let guarantees: Vec<Vec<Rat>> = table.iter().map(|row| extremum(row.iter(), false)).collect();
+    let guarantees: Vec<Vec<Rat>> = table
+        .iter()
+        .map(|row| extremum(row.iter(), false))
+        .collect();
     let values = extremum(guarantees.iter(), true);
     let best_sigma = guarantees.iter().position(|g| *g == values);
-    let caps: Vec<Vec<Rat>> =
-        (0..taus.len()).map(|j| extremum(table.iter().map(|row| &row[j]), true)).collect();
+    let caps: Vec<Vec<Rat>> = (0..taus.len())
+        .map(|j| extremum(table.iter().map(|row| &row[j]), true))
+        .collect();
     let best_tau = caps.iter().position(|c| *c == values);
     match (best_sigma, best_tau) {
         (Some(i), Some(j)) => Ok((values, sigmas[i].clone(), taus[j].clone())),
-        _ => Err(GameError::Internal("no uniformly optimal positional pair".to_owned())),
+        _ => Err(GameError::Internal(
+            "no uniformly optimal positional pair".to_owned(),
+        )),
     }
 }
 
 /// Payoff vector of a strategy pair.
-fn evaluate(arena: &Arena, sigma: &Strategy, tau: &Strategy, payoff: &Payoff) -> Result<Vec<Rat>, GameError> {
+fn evaluate(
+    arena: &Arena,
+    sigma: &Strategy,
+    tau: &Strategy,
+    payoff: &Payoff,
+) -> Result<Vec<Rat>, GameError> {
     let chain = Chain::of(arena, sigma, tau)?;
     match payoff {
         Payoff::Discounted(lambda) => chain.discounted(lambda),
@@ -376,7 +468,9 @@ fn attractor(arena: &Arena, domain: &[bool], target: &[bool], player: Owner) -> 
     let mut changed = true;
     while changed {
         changed = false;
-        let candidates: Vec<usize> = (0..arena.len()).filter(|&u| domain[u] && !attr[u]).collect();
+        let candidates: Vec<usize> = (0..arena.len())
+            .filter(|&u| domain[u] && !attr[u])
+            .collect();
         for u in candidates {
             let mut inside = arena.edges(u).iter().filter(|e| domain[e.to]);
             let pulled = if arena.owner(u) == player {
@@ -421,25 +515,41 @@ fn zielonka_rec(arena: &Arena, priorities: &[u64], domain: &[bool]) -> (Vec<bool
     let Some(top) = (0..n).filter(|&v| domain[v]).map(|v| priorities[v]).max() else {
         return (vec![false; n], vec![false; n]);
     };
-    let (player, opponent) = if top % 2 == 0 { (Owner::Max, Owner::Min) } else { (Owner::Min, Owner::Max) };
+    let (player, opponent) = if top % 2 == 0 {
+        (Owner::Max, Owner::Min)
+    } else {
+        (Owner::Min, Owner::Max)
+    };
     let heads: Vec<bool> = (0..n).map(|v| domain[v] && priorities[v] == top).collect();
     let pulled = attractor(arena, domain, &heads, player);
     let rest = minus(domain, &pulled);
     let (sub_max, sub_min) = zielonka_rec(arena, priorities, &rest);
-    let opponent_sub = if player == Owner::Max { sub_min } else { sub_max };
+    let opponent_sub = if player == Owner::Max {
+        sub_min
+    } else {
+        sub_max
+    };
     if !opponent_sub.contains(&true) {
         let empty = vec![false; n];
         return order(player, domain.to_vec(), empty);
     }
     let lost = attractor(arena, domain, &opponent_sub, opponent);
     let (again_max, again_min) = zielonka_rec(arena, priorities, &minus(domain, &lost));
-    let (player_win, opponent_win) = if player == Owner::Max { (again_max, again_min) } else { (again_min, again_max) };
+    let (player_win, opponent_win) = if player == Owner::Max {
+        (again_max, again_min)
+    } else {
+        (again_min, again_max)
+    };
     order(player, player_win, union(&opponent_win, &lost))
 }
 
 /// `(Max's region, Min's region)` from the regions of `player` and its opponent.
 fn order(player: Owner, mine: Vec<bool>, theirs: Vec<bool>) -> (Vec<bool>, Vec<bool>) {
-    if player == Owner::Max { (mine, theirs) } else { (theirs, mine) }
+    if player == Owner::Max {
+        (mine, theirs)
+    } else {
+        (theirs, mine)
+    }
 }
 
 /// Set difference of masks.
@@ -475,7 +585,13 @@ mod tests {
     /// `1 - 1/(4 n^3 W)` with the factor-16 margin the strategy argument needs.
     #[test]
     fn deterministic_cap_reaches_the_zwick_paterson_discount() {
-        for (n, w) in [(1_usize, 1_i64), (2, 1), (3, 7), (8, 1000), (17, 1_i64 << 40_u32)] {
+        for (n, w) in [
+            (1_usize, 1_i64),
+            (2, 1),
+            (3, 7),
+            (8, 1000),
+            (17, 1_i64 << 40_u32),
+        ] {
             let arena = ring(n, w);
             let cap = discount_exponent_cap(&arena);
             let n_rat = Rat::int(i64::try_from(n).expect("small n"));
@@ -491,7 +607,10 @@ mod tests {
     #[test]
     fn stochastic_cap_is_the_constant() {
         let half = Rat::one() / Rat::int(2);
-        let raw: Vec<RawEdge> = vec![(0, 0, Rat::zero(), Some(half.clone())), (0, 0, Rat::one(), Some(half))];
+        let raw: Vec<RawEdge> = vec![
+            (0, 0, Rat::zero(), Some(half.clone())),
+            (0, 0, Rat::one(), Some(half)),
+        ];
         let arena = Arena::new(vec![Owner::Random], vec![None], raw).expect("valid");
         assert_eq!(discount_exponent_cap(&arena), MAX_DISCOUNT_EXPONENT);
     }

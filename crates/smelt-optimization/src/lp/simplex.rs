@@ -118,8 +118,17 @@ impl<'p> Tableau<'p> {
     fn new(problem: &'p LpProblem) -> Self {
         let m = problem.num_constraints();
         let n = problem.num_variables();
-        let signs: Vec<Rat> =
-            problem.b().iter().map(|v| if v.is_negative() { Rat::int(-1) } else { Rat::one() }).collect();
+        let signs: Vec<Rat> = problem
+            .b()
+            .iter()
+            .map(|v| {
+                if v.is_negative() {
+                    Rat::int(-1)
+                } else {
+                    Rat::one()
+                }
+            })
+            .collect();
         let mut columns: Vec<Column> = (0..n).map(Column::Plus).collect();
         columns.extend((0..n).map(Column::Minus));
         columns.extend((0..m).map(Column::Slack));
@@ -134,15 +143,26 @@ impl<'p> Tableau<'p> {
         }
         let binv = (0..m).map(|i| unit(m, i)).collect();
         let beta = problem.b().iter().map(Rat::abs).collect();
-        Self { problem, signs, columns, basis, binv, beta }
+        Self {
+            problem,
+            signs,
+            columns,
+            basis,
+            binv,
+            beta,
+        }
     }
 
     /// Standard-form column `j` as a dense vector of length `m`.
     fn column(&self, j: usize) -> Vec<Rat> {
         let m = self.signs.len();
         match self.columns[j] {
-            Column::Plus(k) => (0..m).map(|i| &self.signs[i] * self.problem.a().get(i, k)).collect(),
-            Column::Minus(k) => (0..m).map(|i| -(&self.signs[i] * self.problem.a().get(i, k))).collect(),
+            Column::Plus(k) => (0..m)
+                .map(|i| &self.signs[i] * self.problem.a().get(i, k))
+                .collect(),
+            Column::Minus(k) => (0..m)
+                .map(|i| -(&self.signs[i] * self.problem.a().get(i, k)))
+                .collect(),
             Column::Slack(i) => {
                 let mut out = vec![Rat::zero(); m];
                 out[i] = self.signs[i].clone();
@@ -163,7 +183,11 @@ impl<'p> Tableau<'p> {
 
     /// Phase-1 objective coefficient of column `j`.
     fn cost_one(&self, j: usize) -> Rat {
-        if matches!(self.columns[j], Column::Artificial(_)) { Rat::int(-1) } else { Rat::zero() }
+        if matches!(self.columns[j], Column::Artificial(_)) {
+            Rat::int(-1)
+        } else {
+            Rat::zero()
+        }
     }
 
     /// Simplex multipliers `pi = c_B^T B^{-1}`.
@@ -177,7 +201,11 @@ impl<'p> Tableau<'p> {
     }
 
     /// Bland pricing: the lowest-index admissible column with positive reduced cost.
-    fn price(&self, cost: &impl Fn(&Self, usize) -> Rat, admissible: &impl Fn(Column) -> bool) -> Pricing {
+    fn price(
+        &self,
+        cost: &impl Fn(&Self, usize) -> Rat,
+        admissible: &impl Fn(Column) -> bool,
+    ) -> Pricing {
         let pi = self.duals(cost);
         for j in 0..self.columns.len() {
             if self.basis.contains(&j) || !admissible(self.columns[j]) {
@@ -242,15 +270,25 @@ impl<'p> Tableau<'p> {
                     match self.ratio_test(&alpha) {
                         Ratio::Leave(row) => self.pivot(row, j, &alpha),
                         Ratio::Unbounded => {
-                            return Err(LpError::Internal("phase 1 is bounded above by 0".to_owned()));
+                            return Err(LpError::Internal(
+                                "phase 1 is bounded above by 0".to_owned(),
+                            ));
                         }
                     }
                 }
             }
         };
-        let artificial_mass = self.basis.iter().zip(&self.beta).fold(Rat::zero(), |acc, (&col, value)| {
-            if matches!(self.columns[col], Column::Artificial(_)) { acc + value } else { acc }
-        });
+        let artificial_mass =
+            self.basis
+                .iter()
+                .zip(&self.beta)
+                .fold(Rat::zero(), |acc, (&col, value)| {
+                    if matches!(self.columns[col], Column::Artificial(_)) {
+                        acc + value
+                    } else {
+                        acc
+                    }
+                });
         if artificial_mass.is_positive() {
             let y = pi.iter().zip(&self.signs).map(|(p, d)| p * d).collect();
             return Ok(PhaseOne::Infeasible(minimal_support(self.problem, y)));
@@ -308,8 +346,12 @@ impl<'p> Tableau<'p> {
 
     /// The current basic solution in the original variables.
     fn primal_x(&self) -> Vec<Rat> {
-        let values: Vec<(usize, Rat)> =
-            self.basis.iter().copied().zip(self.beta.iter().cloned()).collect();
+        let values: Vec<(usize, Rat)> = self
+            .basis
+            .iter()
+            .copied()
+            .zip(self.beta.iter().cloned())
+            .collect();
         self.original_vector(&values)
     }
 
@@ -348,13 +390,27 @@ fn minimal_support(problem: &LpProblem, mut y: Vec<Rat>) -> Vec<Rat> {
             .map(|j| {
                 support
                     .iter()
-                    .map(|&i| if j < n { problem.a().get(i, j).clone() } else { problem.b()[i].clone() })
+                    .map(|&i| {
+                        if j < n {
+                            problem.a().get(i, j).clone()
+                        } else {
+                            problem.b()[i].clone()
+                        }
+                    })
                     .collect()
             })
             .collect();
-        let Some(columns) = crate::linalg::Matrix::from_rows(rows, support.len()) else { return y };
-        let Some(null) = crate::linalg::nullspace(&columns).into_iter().next() else { return y };
-        let z: Vec<Rat> = if null.iter().any(Rat::is_positive) { null } else { null.iter().map(|v| -v).collect() };
+        let Some(columns) = crate::linalg::Matrix::from_rows(rows, support.len()) else {
+            return y;
+        };
+        let Some(null) = crate::linalg::nullspace(&columns).into_iter().next() else {
+            return y;
+        };
+        let z: Vec<Rat> = if null.iter().any(Rat::is_positive) {
+            null
+        } else {
+            null.iter().map(|v| -v).collect()
+        };
         let step = support
             .iter()
             .zip(&z)

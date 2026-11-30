@@ -11,7 +11,10 @@
 //!
 //! Usage: `cargo run --release -p smelt-optimization --example bench [-- --max-m 12 --max-bits 128]`.
 
-#![expect(clippy::print_stdout, reason = "the benchmark writes its CSV to stdout")]
+#![expect(
+    clippy::print_stdout,
+    reason = "the benchmark writes its CSV to stdout"
+)]
 #![expect(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
@@ -21,7 +24,9 @@
 
 use smelt_optimization::arith::{OpStats, Rat, measure};
 use smelt_optimization::fixed_point::{AffineMap, approximate_fixed_point, value_iteration};
-use smelt_optimization::lp::{Feasibility, LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
+use smelt_optimization::lp::{
+    Feasibility, LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex,
+};
 use smelt_optimization::paper::PaperBackend;
 use smelt_optimization::prices::PriceSearchConfig;
 
@@ -43,8 +48,13 @@ impl Rng {
             acc * Rat::pow2(60) + Rat::from_bigint((self.next() >> 4_u32).into())
         });
         let bound = Rat::pow2(i64::from(bits));
-        let reduced = magnitude.clone() - Rat::from_bigint((magnitude / bound.clone()).floor_int()) * bound;
-        if self.next().is_multiple_of(2) { reduced } else { -reduced }
+        let reduced =
+            magnitude.clone() - Rat::from_bigint((magnitude / bound.clone()).floor_int()) * bound;
+        if self.next().is_multiple_of(2) {
+            reduced
+        } else {
+            -reduced
+        }
     }
 }
 
@@ -69,7 +79,13 @@ fn boxed_lp(rng: &mut Rng, m: usize, n: usize, bits: u32) -> Option<LpProblem> {
 }
 
 /// One CSV row.
-fn emit(family: &str, backend: &str, (m, n, bits): (usize, usize, u32), status: &str, cost: OpStats) {
+fn emit(
+    family: &str,
+    backend: &str,
+    (m, n, bits): (usize, usize, u32),
+    status: &str,
+    cost: OpStats,
+) {
     println!(
         "{family},{backend},{m},{n},{bits},{status},{},{},{:.3}",
         cost.ops,
@@ -94,14 +110,24 @@ fn lp_case(family: &str, problem: &LpProblem, bits: u32) {
     let backends: [&dyn LpBackend; 2] = [&ReferenceSimplex::new(), &PaperBackend::direct()];
     for backend in backends {
         let (result, cost) = measure(|| backend.solve(problem));
-        emit(family, backend.name(), (problem.num_constraints(), problem.num_variables(), bits), label(&result), cost);
+        emit(
+            family,
+            backend.name(),
+            (problem.num_constraints(), problem.num_variables(), bits),
+            label(&result),
+            cost,
+        );
     }
 }
 
 /// Parses `--name value` from the arguments.
 fn arg(name: &str, default: u32) -> u32 {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(default)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn main() {
@@ -130,9 +156,13 @@ fn main() {
 fn price_search_family(rng: &mut Rng) {
     let backend = PaperBackend::extremal_prices(PriceSearchConfig::with_max_pool(50_000));
     for (m, n, bits) in [(1, 1, 1), (1, 2, 2), (2, 1, 1), (2, 2, 1), (2, 2, 2)] {
-        let rows: Vec<Vec<Rat>> = (0..m).map(|_| (0..n).map(|_| rng.signed(bits)).collect()).collect();
+        let rows: Vec<Vec<Rat>> = (0..m)
+            .map(|_| (0..n).map(|_| rng.signed(bits)).collect())
+            .collect();
         let b: Vec<Rat> = (0..m).map(|_| rng.signed(bits)).collect();
-        let Ok(problem) = LpProblem::from_rows(rows, b, vec![Rat::zero(); n]) else { continue };
+        let Ok(problem) = LpProblem::from_rows(rows, b, vec![Rat::zero(); n]) else {
+            continue;
+        };
         let (result, cost) = measure(|| backend.feasibility(problem.a(), problem.b()));
         let status = match result {
             Ok(Feasibility::Feasible(_)) => "feasible",
@@ -151,10 +181,27 @@ fn fixed_point_family() {
         offset: vec![Rat::ratio(1, 3).unwrap_or_else(Rat::zero)],
     };
     for k in [2_u32, 4, 6] {
-        let (result, cost) = measure(|| approximate_fixed_point(&map, 1, k, &PriceSearchConfig::with_max_pool(50_000)));
-        let status = result.map_or_else(|_| "unsupported".to_owned(), |run| format!("evaluations={}", run.evaluations));
-        emit("fixed-point", "theorem-8-flat-market", (1, 1, k), &status, cost);
+        let (result, cost) = measure(|| {
+            approximate_fixed_point(&map, 1, k, &PriceSearchConfig::with_max_pool(50_000))
+        });
+        let status = result.map_or_else(
+            |_| "unsupported".to_owned(),
+            |run| format!("evaluations={}", run.evaluations),
+        );
+        emit(
+            "fixed-point",
+            "theorem-8-flat-market",
+            (1, 1, k),
+            &status,
+            cost,
+        );
         let (run, reference) = measure(|| value_iteration(&map, 1, k));
-        emit("fixed-point", "value-iteration", (1, 1, k), &format!("evaluations={}", run.evaluations), reference);
+        emit(
+            "fixed-point",
+            "value-iteration",
+            (1, 1, k),
+            &format!("evaluations={}", run.evaluations),
+            reference,
+        );
     }
 }

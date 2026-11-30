@@ -20,10 +20,12 @@ fn times(a: &[Vec<Rat>], x: &[Rat]) -> Vec<Rat> {
 
 /// `A^T y` for `A` given by rows with `n` columns.
 fn transpose_times(a: &[Vec<Rat>], y: &[Rat], n: usize) -> Vec<Rat> {
-    (0..n).map(|j| {
-        let column: Vec<Rat> = a.iter().map(|row| row[j].clone()).collect();
-        inner(&column, y)
-    }).collect()
+    (0..n)
+        .map(|j| {
+            let column: Vec<Rat> = a.iter().map(|row| row[j].clone()).collect();
+            inner(&column, y)
+        })
+        .collect()
 }
 
 /// Checks the shape of a problem and a candidate vector pair.
@@ -52,7 +54,9 @@ fn nonnegative(y: &[Rat], m: usize) -> Result<(), String> {
     if y.len() != m {
         return Err("y has the wrong length".to_owned());
     }
-    y.iter().position(Rat::is_negative).map_or(Ok(()), |i| Err(format!("y[{i}] = {} < 0", y[i])))
+    y.iter()
+        .position(Rat::is_negative)
+        .map_or(Ok(()), |i| Err(format!("y[{i}] = {} < 0", y[i])))
 }
 
 /// Optimal: `A x <= b; y >= 0; A^T y = c; b^T y = c^T x = value`.
@@ -100,7 +104,13 @@ pub fn check_infeasible(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], y: &[Rat]) -> Resu
 ///
 /// # Errors
 /// A description of the first violated condition.
-pub fn check_unbounded(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], x: &[Rat], d: &[Rat]) -> Result<(), String> {
+pub fn check_unbounded(
+    a: &[Vec<Rat>],
+    b: &[Rat],
+    c: &[Rat],
+    x: &[Rat],
+    d: &[Rat],
+) -> Result<(), String> {
     shapes(a, b, c)?;
     primal_feasible(a, b, x)?;
     if d.len() != c.len() {
@@ -121,7 +131,12 @@ pub fn check_unbounded(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], x: &[Rat], d: &[Rat
 ///
 /// # Errors
 /// The first row where both the slack and the multiplier vanish.
-pub fn check_strictly_complementary(a: &[Vec<Rat>], b: &[Rat], x: &[Rat], y: &[Rat]) -> Result<(), String> {
+pub fn check_strictly_complementary(
+    a: &[Vec<Rat>],
+    b: &[Rat],
+    x: &[Rat],
+    y: &[Rat],
+) -> Result<(), String> {
     let lhs_all = times(a, x);
     if a.iter().any(|row| row.len() != x.len()) || lhs_all.len() != b.len() || b.len() != y.len() {
         return Err("strict complementarity: dimension mismatch between A, x, b and y".to_owned());
@@ -141,7 +156,9 @@ fn rank(rows: &[Vec<Rat>]) -> usize {
     let ncols = m.first().map_or(0, Vec::len);
     let mut r = 0;
     for col in 0..ncols {
-        let Some(p) = (r..m.len()).find(|&i| !m[i][col].is_zero()) else { continue };
+        let Some(p) = (r..m.len()).find(|&i| !m[i][col].is_zero()) else {
+            continue;
+        };
         m.swap(r, p);
         for i in r + 1..m.len() {
             let f = &m[i][col] / &m[r][col];
@@ -161,20 +178,36 @@ fn rank(rows: &[Vec<Rat>]) -> usize {
 ///
 /// # Errors
 /// Every violated condition.
-pub fn check_lp(inst: &crate::json::LpInstance, out: &crate::json::LpResult) -> Result<(), Vec<String>> {
+pub fn check_lp(
+    inst: &crate::json::LpInstance,
+    out: &crate::json::LpResult,
+) -> Result<(), Vec<String>> {
     use crate::json::LpResult;
     if inst.a.len() != inst.m || inst.c.len() != inst.n {
         return Err(vec!["shape mismatch".to_owned()]);
     }
     let (a, b, c) = (&inst.a, &inst.b, &inst.c);
     let result = match out {
-        LpResult::Optimal { x, y, value, strictly_complementary } => check_optimal(a, b, c, (x, y, value)).and_then(|()| {
-            if *strictly_complementary { check_strictly_complementary(a, b, x, y) } else { Ok(()) }
+        LpResult::Optimal {
+            x,
+            y,
+            value,
+            strictly_complementary,
+        } => check_optimal(a, b, c, (x, y, value)).and_then(|()| {
+            if *strictly_complementary {
+                check_strictly_complementary(a, b, x, y)
+            } else {
+                Ok(())
+            }
         }),
         LpResult::Infeasible { y } => check_infeasible(a, b, c, y).and_then(|()| {
             let support = y.iter().filter(|v| !v.is_zero()).count();
             let bound = rank(a) + 1;
-            if support > bound { Err(format!("|supp y| = {support} > rank A + 1 = {bound}")) } else { Ok(()) }
+            if support > bound {
+                Err(format!("|supp y| = {support} > rank A + 1 = {bound}"))
+            } else {
+                Ok(())
+            }
         }),
         LpResult::Unbounded { x, d } => check_unbounded(a, b, c, x, d),
     };
