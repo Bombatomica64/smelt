@@ -2309,7 +2309,7 @@ fn mutate_game(rng: &mut Rng, base: &Value) -> Value {
                     "discounted",
                     "meanpayoff"
                 ][rng.index(6)]
-            )
+            );
         }
         9 => v["target"] = json!([rng.index(50), 0]),
         10 if nv > 0 => set(
@@ -2451,7 +2451,7 @@ fn robust_malformed_input_never_panics_lp_game_tropical() {
                             Err(e) => {
                                 internal = format!("{e}")
                                     .starts_with("internal")
-                                    .then(|| format!("{e}"))
+                                    .then(|| format!("{e}"));
                             }
                         }
                         drop(check_game(&inst, &foreign_game));
@@ -2485,7 +2485,7 @@ fn robust_malformed_input_never_panics_lp_game_tropical() {
                         Err(e) => {
                             internal = format!("{e}")
                                 .starts_with("internal")
-                                .then(|| format!("{e}"))
+                                .then(|| format!("{e}"));
                         }
                     }
                     drop(check_tropical(&inst, &foreign_trop));

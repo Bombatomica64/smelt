@@ -126,7 +126,7 @@ pub fn check_tropical(inst: &TropicalInstance, out: &TropicalResult) -> Result<(
             .unwrap_or_default();
         match certificate_graph(inst, &tau, i) {
             Ok(weights) if has_nonnegative_cycle(&weights) => {
-                errors.push(format!("cert {i}: nonnegative cycle"))
+                errors.push(format!("cert {i}: nonnegative cycle"));
             }
             Ok(_) => {}
             Err(e) => errors.push(e),
