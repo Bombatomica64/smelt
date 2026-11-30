@@ -991,7 +991,7 @@ pub(crate) fn up_to(xs: SmeltList<f64>, n: f64) -> f64 {
     loop {
     _smelt_tmp_5 = i < n;
     if !(_smelt_tmp_5) { break; }
-    v = xs.borrow().get({ let smelt_normalized = i as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
+    v = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
     _smelt_tmp_6 = v.clone().is_none();
     if _smelt_tmp_6 {
     _smelt_tmp_7 = 1000.0;

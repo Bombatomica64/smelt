@@ -1,4 +1,4 @@
-module examples/typescript/end-to-end/204_certified_in_bounds/input.ts (ModuleId(0))
+module examples/typescript/end-to-end/207_certified_in_bounds/input.ts (ModuleId(0))
   body BodyId(9)
   items
     fn sum owner Module
