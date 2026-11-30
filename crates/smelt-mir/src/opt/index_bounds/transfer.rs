@@ -371,7 +371,7 @@ impl Vars {
                 terminator.reads(|operand| {
                     operand.read_locals(&mut |local| {
                         mentioned.insert(local);
-                    })
+                    });
                 });
                 if let Terminator::Call {
                     callee: crate::Callee::Op(op, _),
