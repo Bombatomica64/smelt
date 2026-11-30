@@ -11,8 +11,9 @@ use smelt_hir::format_compact;
 
 use crate::type_gate::TypeErrorPolicy;
 use crate::{
+    bounds_report,
     config::{Allocator, Config, OutputKind, ReleaseProfile},
-    bounds_report, erasure, lowering,
+    erasure, lowering,
     source_files::resolve_manifest_path,
     stubs, timing, typedness_report,
 };
@@ -63,7 +64,8 @@ pub(crate) fn build_rust_crate(
     type_errors: TypeErrorPolicy,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let settings = erasure::ErasureSettings::new(config.erasure_layers(), &[])?;
-    let options = crate::cli_parser::CertifiedBoundsFlag::default().options(config.certified_bounds());
+    let options =
+        crate::cli_parser::CertifiedBoundsFlag::default().options(config.certified_bounds());
     build_rust_crate_with_erasure(config, manifest_path, &settings, type_errors, options)
 }
 

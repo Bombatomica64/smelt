@@ -631,7 +631,10 @@ pub(crate) fn lower_to_emittable_mir(
     let bounds = compiled.bounds;
     if let Some(report) = &bounds {
         timing::report("mir.index_bounds.lp_solve", report.queries.solve_time);
-        timing::report("mir.index_bounds.certificate_check", report.queries.check_time);
+        timing::report(
+            "mir.index_bounds.certificate_check",
+            report.queries.check_time,
+        );
     }
     let mut mir = compiled.mir;
     let settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);

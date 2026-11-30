@@ -1228,7 +1228,11 @@ fn verify_certified_bounds_example(
     let input_arg = utf8_path(input.strip_prefix(workspace_root()?)?)?;
     let dumped = smelt(&["dump-mir", "--certified-bounds", &input_arg])?;
     let golden = fs::read_to_string(example.join(CERTIFIED_MIR))?;
-    ensure_eq(&dumped, &golden, format!("certified MIR mismatch for {name}"))?;
+    ensure_eq(
+        &dumped,
+        &golden,
+        format!("certified MIR mismatch for {name}"),
+    )?;
 
     let project = TempProject::new()?;
     let project_path = project.path();

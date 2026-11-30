@@ -111,7 +111,13 @@ pub fn check_infeasible(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], y: &[Rat]) -> Resu
 ///
 /// # Errors
 /// A description of the first violated condition.
-pub fn check_implication(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], d: &Rat, y: &[Rat]) -> Result<(), String> {
+pub fn check_implication(
+    a: &[Vec<Rat>],
+    b: &[Rat],
+    c: &[Rat],
+    d: &Rat,
+    y: &[Rat],
+) -> Result<(), String> {
     shapes(a, b, c)?;
     nonnegative(y, b.len())?;
     if transpose_times(a, y, c.len()) != c {
@@ -248,14 +254,26 @@ mod tests {
 
     /// `x <= 5` and `-x <= 0` as rows.
     fn box_rows() -> (Vec<Vec<Rat>>, Vec<Rat>) {
-        (vec![vec![Rat::int(1)], vec![Rat::int(-1)]], vec![Rat::int(5), Rat::int(0)])
+        (
+            vec![vec![Rat::int(1)], vec![Rat::int(-1)]],
+            vec![Rat::int(5), Rat::int(0)],
+        )
     }
 
     #[test]
     fn a_valid_multiplier_proves_the_implication() {
         let (a, b) = box_rows();
         // 0 <= x <= 5 implies x <= 7: y = (1, 0), b^T y = 5 <= 7.
-        assert_eq!(check_implication(&a, &b, &[Rat::int(1)], &Rat::int(7), &[Rat::int(1), Rat::int(0)]), Ok(()));
+        assert_eq!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(7),
+                &[Rat::int(1), Rat::int(0)]
+            ),
+            Ok(())
+        );
     }
 
     #[test]
@@ -265,16 +283,37 @@ mod tests {
         let a = vec![vec![Rat::int(1)]];
         let b = vec![Rat::int(5)];
         let verdict = check_implication(&a, &b, &[Rat::int(-1)], &Rat::int(-3), &[Rat::int(-1)]);
-        assert!(verdict.is_err(), "negative multiplier accepted: {verdict:?}");
+        assert!(
+            verdict.is_err(),
+            "negative multiplier accepted: {verdict:?}"
+        );
     }
 
     #[test]
     fn a_wrong_combination_or_a_weak_bound_is_rejected() {
         let (a, b) = box_rows();
         // A^T y = 2 != c = 1.
-        assert!(check_implication(&a, &b, &[Rat::int(1)], &Rat::int(10), &[Rat::int(2), Rat::int(0)]).is_err());
+        assert!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(10),
+                &[Rat::int(2), Rat::int(0)]
+            )
+            .is_err()
+        );
         // b^T y = 5 > d = 4: x <= 4 does not follow from x <= 5.
-        assert!(check_implication(&a, &b, &[Rat::int(1)], &Rat::int(4), &[Rat::int(1), Rat::int(0)]).is_err());
+        assert!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(4),
+                &[Rat::int(1), Rat::int(0)]
+            )
+            .is_err()
+        );
         // Wrong multiplier count.
         assert!(check_implication(&a, &b, &[Rat::int(1)], &Rat::int(5), &[Rat::int(1)]).is_err());
     }

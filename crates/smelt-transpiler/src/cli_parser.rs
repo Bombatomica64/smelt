@@ -618,6 +618,9 @@ impl CertifiedBoundsFlag {
             Some(BoundsSolver::Reference) => Some(smelt_mir::opt::LpSolver::Reference),
             None => from_manifest.then_some(smelt_mir::opt::LpSolver::Reference),
         };
-        solver.map_or_else(smelt_mir::CompileOptions::default, smelt_mir::CompileOptions::with_certified_bounds)
+        solver.map_or_else(
+            smelt_mir::CompileOptions::default,
+            smelt_mir::CompileOptions::with_certified_bounds,
+        )
     }
 }

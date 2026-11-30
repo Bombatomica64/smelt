@@ -83,7 +83,9 @@ impl Row {
         let common = self
             .coeffs
             .values()
-            .fold(self.bound.unsigned_abs(), |acc, coeff| gcd(acc, coeff.unsigned_abs()));
+            .fold(self.bound.unsigned_abs(), |acc, coeff| {
+                gcd(acc, coeff.unsigned_abs())
+            });
         let Ok(divisor) = i64::try_from(common) else {
             return self;
         };
@@ -156,7 +158,11 @@ impl Facts {
         };
         let Some(negated_terms) = difference
             .iter()
-            .map(|(var, coeff)| coeff.checked_neg().map(|negated_coeff| (*var, negated_coeff)))
+            .map(|(var, coeff)| {
+                coeff
+                    .checked_neg()
+                    .map(|negated_coeff| (*var, negated_coeff))
+            })
             .collect::<Option<Vec<(Var, i64)>>>()
         else {
             return true;
@@ -174,8 +180,9 @@ impl Facts {
     /// states some value of `var` extends to a state of `self` (over the
     /// rationals). Returns `false` when a combination is unsatisfiable.
     pub(super) fn eliminate(&mut self, var: Var) -> bool {
-        let (mentioning, kept): Partition<Row> =
-            std::mem::take(&mut self.rows).into_iter().partition(|row| row.mentions(var));
+        let (mentioning, kept): Partition<Row> = std::mem::take(&mut self.rows)
+            .into_iter()
+            .partition(|row| row.mentions(var));
         self.rows = kept.into_iter().collect();
         let (positive, negative): Partition<&Row> =
             mentioning.iter().partition(|row| row.coeff(var) > 0);
@@ -248,7 +255,10 @@ mod tests {
 
     use super::{Facts, Row};
 
-    #[expect(clippy::expect_used, reason = "the test rows are small; overflow is a test bug")]
+    #[expect(
+        clippy::expect_used,
+        reason = "the test rows are small; overflow is a test bug"
+    )]
     fn row(coeffs: &[(u32, i64)], bound: i64) -> Row {
         Row::new(coeffs.iter().copied(), bound).expect("small coefficients")
     }
@@ -260,7 +270,10 @@ mod tests {
         assert!(facts.add(row(&[(0, 1), (1, -1)], -1)));
         assert!(facts.add(row(&[(1, 1), (2, -1)], 0)));
         assert!(facts.eliminate(1));
-        assert!(facts.has_at_least(&row(&[(0, 1), (2, -1)], -1)), "{facts:?}");
+        assert!(
+            facts.has_at_least(&row(&[(0, 1), (2, -1)], -1)),
+            "{facts:?}"
+        );
         assert!(facts.rows.iter().all(|r| !r.mentions(1)));
     }
 

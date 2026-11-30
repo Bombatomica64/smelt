@@ -31,21 +31,25 @@ impl FunctionEmitter<'_> {
         if bounds != IndexBounds::ProvenInBounds {
             return Ok(None);
         }
-        if !matches!(self.mir.types.get(self.local_decl(base)?.ty), Some(Type::List(_))) {
+        if !matches!(
+            self.mir.types.get(self.local_decl(base)?.ty),
+            Some(Type::List(_))
+        ) {
             return Ok(None);
         }
         // A signed index goes through the read conversion: a negative value
         // (only possible if the fact were wrong) becomes `usize::MAX`, which
         // `[]` refuses with a panic.
-        let Some(index_text) =
-            self.fixed_int_index_expr(index, "usize::try_from(smelt_normalized).unwrap_or(usize::MAX)")?
+        let Some(index_text) = self.fixed_int_index_expr(
+            index,
+            "usize::try_from(smelt_normalized).unwrap_or(usize::MAX)",
+        )?
         else {
             return Ok(None);
         };
         let base_text = self.local_value(base)?;
-        Ok(Some(list_read_expr(&base_text).postfix(format!(
-            "[{}].clone()",
-            index_text.delimited()
-        ))))
+        Ok(Some(
+            list_read_expr(&base_text).postfix(format!("[{}].clone()", index_text.delimited())),
+        ))
     }
 }

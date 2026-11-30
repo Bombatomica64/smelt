@@ -135,11 +135,17 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
 
     /// The predecessors, loop heads and handler entries of the reached blocks.
     fn graph(&self, order: &[usize]) -> Graph {
-        let position: HashMap<usize, usize> =
-            order.iter().enumerate().map(|(at, block)| (*block, at)).collect();
+        let position: HashMap<usize, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(at, block)| (*block, at))
+            .collect();
         let mut graph = Graph::default();
         for (at, block) in order.iter().enumerate() {
-            let Some(terminator) = self.blocks.get(*block).and_then(|data| data.terminator.as_ref())
+            let Some(terminator) = self
+                .blocks
+                .get(*block)
+                .and_then(|data| data.terminator.as_ref())
             else {
                 continue;
             };
@@ -159,7 +165,10 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
                 if !preds.contains(block) {
                     preds.push(*block);
                 }
-                if position.get(&target).is_some_and(|target_at| *target_at <= at) {
+                if position
+                    .get(&target)
+                    .is_some_and(|target_at| *target_at <= at)
+                {
                     graph.heads.insert(target);
                 }
             }
@@ -241,7 +250,10 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
     fn keep_implied(&mut self, candidates: BTreeSet<Row>, incoming: &[&Facts]) -> Facts {
         let mut kept = Facts::default();
         for row in candidates {
-            if incoming.iter().all(|facts| self.oracle.implies(facts, &row)) {
+            if incoming
+                .iter()
+                .all(|facts| self.oracle.implies(facts, &row))
+            {
                 // A row implied by satisfiable states is itself satisfiable.
                 let _ = kept.add(row);
             }
@@ -259,10 +271,13 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
         };
         let mut exit = Some(entry.clone());
         for statement in &data.statements {
-            exit = exit.and_then(|mut facts| self.vars.apply(statement, &mut facts).then_some(facts));
+            exit =
+                exit.and_then(|mut facts| self.vars.apply(statement, &mut facts).then_some(facts));
         }
         exit = exit.and_then(|mut facts| {
-            self.vars.apply_terminator(terminator, &mut facts).then_some(facts)
+            self.vars
+                .apply_terminator(terminator, &mut facts)
+                .then_some(facts)
         });
         if let Terminator::Switch {
             cond,
@@ -280,11 +295,17 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
                         .then_some(facts)
                 })
             };
-            return vec![(slot(*then_block), refine(true)), (slot(*else_block), refine(false))];
+            return vec![
+                (slot(*then_block), refine(true)),
+                (slot(*else_block), refine(false)),
+            ];
         }
         let mut targets: Vec<usize> = terminator.successors().into_iter().map(slot).collect();
         targets.dedup();
-        targets.into_iter().map(|target| (target, exit.clone())).collect()
+        targets
+            .into_iter()
+            .map(|target| (target, exit.clone()))
+            .collect()
     }
 
     /// Queries every list index read of `block`, replaying it from `state`.
@@ -295,7 +316,9 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
         for (index, statement) in data.statements.iter().enumerate() {
             // Reads inside a fused dictionary update run while its entry is
             // held, after its own key evaluation: left unmarked.
-            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                statement
+            {
                 let mut reads = Vec::new();
                 value.reads(|operand| reads.push(operand.clone()));
                 let position = Position {
@@ -339,10 +362,9 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
                 continue;
             };
             outcome.sites = outcome.sites.saturating_add(1);
-            let (Some(lower_goal), Some(upper_goal)) = (
-                Row::new([(at, -1)], 0),
-                Row::new([(at, 1), (len, -1)], -1),
-            ) else {
+            let (Some(lower_goal), Some(upper_goal)) =
+                (Row::new([(at, -1)], 0), Row::new([(at, 1), (len, -1)], -1))
+            else {
                 continue;
             };
             let Some(lower) = self.oracle.certified_fact(state, &lower_goal) else {
@@ -365,14 +387,19 @@ impl<'body, 'oracle, 'axioms> Flow<'body, 'oracle, 'axioms> {
         let mut count = |operand: &Operand| {
             if let Some(Place::Index { base, index, .. }) = operand.place()
                 && self.vars.len(*base).is_some()
-                && index.local().and_then(|local| self.vars.int(local)).is_some()
+                && index
+                    .local()
+                    .and_then(|local| self.vars.int(local))
+                    .is_some()
             {
                 sites = sites.saturating_add(1);
             }
         };
         for data in order.iter().filter_map(|block| self.blocks.get(*block)) {
             for statement in &data.statements {
-                if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
+                if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                    statement
+                {
                     value.reads(&mut count);
                 }
             }
@@ -390,7 +417,9 @@ pub(super) fn mark(blocks: &mut [BasicBlock], facts: &[SiteFact]) {
     let keys: HashSet<SiteKey> = facts.iter().map(|fact| fact.key).collect();
     for (block, data) in blocks.iter_mut().enumerate() {
         for (index, statement) in data.statements.iter_mut().enumerate() {
-            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                statement
+            {
                 let position = Position {
                     block,
                     statement: Some(index),
@@ -416,7 +445,12 @@ fn mark_reads(value: &mut Rvalue, keys: &HashSet<SiteKey>, position: Position) {
 }
 
 /// Marks one operand if its key is proven; advances the ordinal on every index read.
-fn mark_operand(operand: &mut Operand, keys: &HashSet<SiteKey>, position: Position, ordinal: &mut usize) {
+fn mark_operand(
+    operand: &mut Operand,
+    keys: &HashSet<SiteKey>,
+    position: Position,
+    ordinal: &mut usize,
+) {
     if let Operand::Copy(Place::Index { bounds, .. }) | Operand::Move(Place::Index { bounds, .. }) =
         operand
     {

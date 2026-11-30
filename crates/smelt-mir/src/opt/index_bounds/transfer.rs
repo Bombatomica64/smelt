@@ -185,7 +185,9 @@ impl Vars {
     /// The affine form of an integer operand: a variable or an integral constant.
     fn operand_affine(&self, operand: &Operand) -> Option<Affine> {
         match operand {
-            Operand::Const(constant) => integral_constant(constant).map(|value| (Vec::new(), value)),
+            Operand::Const(constant) => {
+                integral_constant(constant).map(|value| (Vec::new(), value))
+            }
             Operand::Copy(_) | Operand::Move(_) => operand
                 .local()
                 .and_then(|local| self.int(local))
@@ -292,7 +294,9 @@ impl Vars {
     )]
     fn rvalue_length(&self, value: &Rvalue) -> Option<Affine> {
         match value {
-            Rvalue::List(items) => i64::try_from(items.len()).ok().map(|count| (Vec::new(), count)),
+            Rvalue::List(items) => i64::try_from(items.len())
+                .ok()
+                .map(|count| (Vec::new(), count)),
             Rvalue::Use(operand) => operand
                 .local()
                 .and_then(|source| self.len(source))
@@ -364,9 +368,11 @@ impl Vars {
         match terminator {
             Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } => {
                 let mut mentioned = HashSet::new();
-                terminator.reads(|operand| operand.read_locals(&mut |local| {
-                    mentioned.insert(local);
-                }));
+                terminator.reads(|operand| {
+                    operand.read_locals(&mut |local| {
+                        mentioned.insert(local);
+                    })
+                });
                 if let Terminator::Call {
                     callee: crate::Callee::Op(op, _),
                     ..
@@ -409,8 +415,13 @@ impl Vars {
         let Some((op, lhs, rhs)) = self.guard(block, cond) else {
             return Vec::new();
         };
-        let tested = if sense { op } else { op.negated().unwrap_or(op) };
-        let (Some((left, l0)), Some((right, r0))) = (self.operand_affine(&lhs), self.operand_affine(&rhs))
+        let tested = if sense {
+            op
+        } else {
+            op.negated().unwrap_or(op)
+        };
+        let (Some((left, l0)), Some((right, r0))) =
+            (self.operand_affine(&lhs), self.operand_affine(&rhs))
         else {
             return Vec::new();
         };
@@ -433,7 +444,11 @@ impl Vars {
             return Vec::new();
         };
         // lhs - rhs <= k  <=>  sum(difference) <= k + r0 - l0.
-        let at_most = |k: i64| offset.checked_add(k).and_then(|bound| Row::new(difference.iter().copied(), bound));
+        let at_most = |k: i64| {
+            offset
+                .checked_add(k)
+                .and_then(|bound| Row::new(difference.iter().copied(), bound))
+        };
         let at_least = |k: i64| {
             // lhs - rhs >= k  <=>  -(sum difference) <= -(k + r0 - l0)
             offset
@@ -495,10 +510,15 @@ impl Vars {
                     self.operand_affine(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    let redefined = statements
-                        .iter()
-                        .skip(position.saturating_add(1))
-                        .any(|statement| statement.defs().is_some_and(|dest| compared.contains(&dest)));
+                    let redefined =
+                        statements
+                            .iter()
+                            .skip(position.saturating_add(1))
+                            .any(|statement| {
+                                statement
+                                    .defs()
+                                    .is_some_and(|dest| compared.contains(&dest))
+                            });
                     if redefined {
                         return None;
                     }
