@@ -378,12 +378,13 @@ the library gates run on it.
 | `smelt-optimization` | 93.34% | 93.19% | 91.87% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
 | `smelt-runtime` | 33.43% | 40.60% | 40.40% |
-| `smelt-specialize` | 71.52% | 79.85% | 62.68% |
+| `smelt-specialize` | 71.52% | 79.82% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.05% |
 | `smelt-transpiler` | 83.06% | 82.27% | 71.44% |
 | `smelt-ts-model` | 91.67% | 93.27% | 50.00% |
 | `smelt-ts-types` | 86.36% | 90.87% | 84.72% |
 <!-- COVERAGE:END -->
+
 
 
 
