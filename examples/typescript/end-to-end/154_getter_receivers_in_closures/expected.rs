@@ -4822,18 +4822,16 @@ fn main() {
     let _smelt_tmp_16: Request;
     let _smelt_tmp_18: JsString;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: Context| {
-    let accept: JsString;
+    let mut accept: JsString;
     let _smelt_tmp_4: bool;
-    let mut _smelt_tmp_5: JsString;
     let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req().clone();
     let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
     _smelt_tmp_4 = _smelt_tmp_3.clone().clone().is_some_and(|value| !value.is_empty());
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = _smelt_tmp_3.clone().expect("optional value was absent after narrowing");
+    accept = _smelt_tmp_3.clone().expect("optional value was absent after narrowing");
     } else {
-    _smelt_tmp_5 = JsString::new();
+    accept = JsString::new();
     }
-    accept = _smelt_tmp_5.clone();
     let _smelt_tmp_7: JsString = closure_arg_0.text(accept.clone());
     _smelt_tmp_7.clone()
     });

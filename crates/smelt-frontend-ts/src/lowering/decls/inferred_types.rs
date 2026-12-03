@@ -9,6 +9,55 @@ use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, ExprKind, Stmt, Type};
 
 impl ModuleBuilder<'_> {
+    /// The type a closure body's `return` statements join to, if any.
+    ///
+    /// Used when the caller had no return type to give a block-bodied callback
+    /// (see `infer_block_return`): the body's own returns are the answer the
+    /// source wrote, joined by [`Self::joined_inferred_type`].
+    ///
+    /// This is asked only of a body that cannot fall off its end, so one with no
+    /// `return` at all only throws: it answers `never`. `None` is a bare
+    /// `return;`, which says nothing about a value, so the caller keeps its
+    /// fallback.
+    pub(in crate::lowering) fn inferred_block_return_ty(
+        &mut self,
+        closure_body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        let mut returned = Vec::new();
+        let mut returns_null = false;
+        for stmt in &closure_body.stmts {
+            let Stmt::Return(value) = stmt else {
+                continue;
+            };
+            let value = (*value)?;
+            returns_null |= Self::nullish_literal_of(closure_body, value) == Some(true);
+            returned.push(Self::expr_ty(closure_body, value));
+        }
+        if returned.is_empty() {
+            return Some(self.ctx.krate.types.intern(Type::Never));
+        }
+        // A body whose every return is nullish and one of them the `null`
+        // literal answers `null | undefined`'s optional, whose present unit is
+        // `null`, as the expression body `() => null` does: a bare `None`
+        // return would erase as `undefined` on every path. es-toolkit's
+        // `mergeWith` customizer returns `null` to store `null` and `undefined`
+        // to merge, and both came back `undefined`.
+        if returns_null
+            && returned
+                .iter()
+                .all(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::None)))
+        {
+            let none = self.ctx.krate.types.intern(Type::None);
+            return Some(
+                self.ctx
+                    .krate
+                    .types
+                    .intern(Type::Optional(none, smelt_hir::Absence::Undefined)),
+            );
+        }
+        Some(self.joined_inferred_type(returned))
+    }
+
     /// Resolve the concrete generator signature active while lowering a body.
     pub(in crate::lowering) fn initialize_generator_yield_accumulator(
         &mut self,

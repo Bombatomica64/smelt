@@ -2931,6 +2931,32 @@ fn object_literal_bound_methods() -> TestResult {
     verify_node_parity("object_literal_bound_methods")
 }
 
+/// `a || b` over an erased operand that may be nullish tests truthiness, not
+/// presence: a present `''`, `0`, `false` or `NaN` selects `b`. It was lowered
+/// as `??`, so Hono's pretty-json kept the `''` of `?pretty` and never
+/// pretty-printed.
+#[test]
+fn erased_logical_or_truthiness() -> TestResult {
+    verify_node_parity("erased_logical_or_truthiness")
+}
+
+/// An erased value recovered into a union of record arms (or of tuples that
+/// differ only in a record element) lands in the arm its values belong to.
+/// The first record arm took every object and retyped its values (Hono's
+/// `RegExpRouter` `[string, ParamIndexMap] | [string, Params]` result).
+#[test]
+fn union_record_arms_recovery() -> TestResult {
+    verify_node_parity("union_record_arms_recovery")
+}
+
+/// A statement-body callback returning `null` and `undefined`, and an array
+/// literal holding both, keep the two apart (es-toolkit's `mergeWith`
+/// customizer and `uniq([null, undefined])`).
+#[test]
+fn null_undefined_inferred_joins() -> TestResult {
+    verify_node_parity("null_undefined_inferred_joins")
+}
+
 /// A subscript on an erased (`any`) array or string reads an element only for
 /// a canonical array index: a fractional, `NaN`, infinite, negative or
 /// out-of-range key is a property the value does not have, so `undefined` (an

@@ -504,7 +504,7 @@ impl ModuleBuilder<'_> {
     /// equivalent and cheaper emission, but it is a change to a corpus this
     /// family does not need to touch, so the union knowledge stays local to the
     /// constant-fold rung that needs it.
-    fn type_is_constantly_truthy(&self, ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn type_is_constantly_truthy(&self, ty: smelt_hir::TypeId) -> bool {
         let resolved = self.type_param_constraint_or_self(ty);
         if let Some(Type::Union(items)) = self.ctx.krate.types.get(resolved) {
             let items = items.clone();

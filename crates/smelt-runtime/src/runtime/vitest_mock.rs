@@ -295,3 +295,21 @@ fn smelt_vitest_spy_on(target: &SmeltUnknown, name: &(impl SmeltHostText + ?Size
     mock
 }
 // @smelt:item-end
+
+// A host global function called by its bare name (`clearTimeout(id)`) reads
+// the global binding, so a test double installed on the global object
+// (`vi.spyOn(globalThis, 'clearTimeout')`) must see the call: es-toolkit's
+// `delay`/`timeout` specs assert the abort path cleared its timer that way.
+// The double forwards to the host function it replaced (see
+// `smelt_host_method`), so the timer is still cleared.
+// @smelt:item smelt_call_global_double when vitest_mock & global_object
+/// Calls the test double installed on the global object under `name` with
+/// `argument`; answers whether there was one.
+fn smelt_call_global_double(name: &str, argument: &SmeltUnknown) -> bool {
+    let SmeltUnknown::Object(global) = smelt_global_object() else { return false; };
+    let Some(SmeltUnknown::Object(double)) = global.get(name) else { return false; };
+    let Some(SmeltUnknown::Function(call)) = double.get("__smelt_call") else { return false; };
+    let _ = call(Vec::from([argument.clone()]));
+    true
+}
+// @smelt:item-end

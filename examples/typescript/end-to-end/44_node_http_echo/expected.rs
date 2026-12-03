@@ -2937,7 +2937,7 @@ fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let m
 
 /// The synthesized host method a member read resolves to, if the object
 /// carries a host marker and has no OWN member of that name.
-fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if object.contains_key(name) { return None; }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } None }
+fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if object.contains_key(name) { return None; } if object.contains_key("__smelt_global_object") && matches!(name, "clearTimeout" | "clearInterval") { return Some(SmeltUnknown::Function(::std::rc::Rc::new(|args: Vec<SmeltUnknown>| { smelt_clear_timer_id(args.first().unwrap_or(&SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }))); }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } None }
 
 /// A live, single-pass erased iterator over `step`.
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
@@ -3944,12 +3944,20 @@ fn smelt_set_interval(callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -
 }
 
 fn smelt_clear_timeout<T: IntoSmeltUnknown>(handle: T) {
-    let SmeltUnknown::Number(id) = handle.into_smelt_unknown() else { return; };
-    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(id as u64)));
+    let handle = handle.into_smelt_unknown();
+    smelt_clear_timer_id(&handle);
+}
+
+fn smelt_clear_timer_id(handle: &SmeltUnknown) {
+    let SmeltUnknown::Number(id) = handle else { return; };
+    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(*id as u64)));
     drop(cleared);
 }
 
-fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) { smelt_clear_timeout(handle) }
+fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) {
+    let handle = handle.into_smelt_unknown();
+    smelt_clear_timer_id(&handle);
+}
 
 fn smelt_peek_timer() -> Option<(u64, u64, u64)> {
     loop {
@@ -6224,13 +6232,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 let smelt_local = tokio::task::LocalSet::new();
 smelt_local.block_on(&smelt_runtime, async move {
-    let port: f64;
+    let mut port: f64;
     let base: JsString;
     let posted: SmeltResponse;
     let plain: SmeltResponse;
     let mut _smelt_tmp_11: bool;
     let _smelt_tmp_12: bool;
-    let mut _smelt_tmp_14: f64;
     let _smelt_tmp_15: AddressInfo;
     let _smelt_tmp_17: JsString;
     let _smelt_tmp_18: JsString;
@@ -6314,14 +6321,13 @@ smelt_local.block_on(&smelt_runtime, async move {
     let address: Option<AddressInfo> = server.clone().address().map(|(smelt_address, smelt_family, smelt_port)| AddressInfo { address: JsString::from(smelt_address), family: JsString::from(smelt_family), port: smelt_port });
     _smelt_tmp_12 = address.clone().is_none();
     _smelt_tmp_11 = !(_smelt_tmp_12);
-    let mut _smelt_tmp_14: f64 = 0.0;
+    let mut port: f64 = 0.0;
     if _smelt_tmp_11 {
     _smelt_tmp_15 = address.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_14 = _smelt_tmp_15.port;
+    port = _smelt_tmp_15.port;
     } else {
-    _smelt_tmp_14 = 0.0;
+    port = 0.0;
     }
-    port = _smelt_tmp_14;
     base = JsString::from("http://127.0.0.1:") + &JsString::from(smelt_number_to_string(port));
     _smelt_tmp_17 = JsString::new() + &base.clone();
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from("/echo?q=1");

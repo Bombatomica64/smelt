@@ -598,30 +598,6 @@ impl ModuleBuilder<'_> {
             .filter(|initializer| !self.initializer_is_type_zero_default(initializer))
     }
 
-    /// The type a closure body's `return` statements join to, if any.
-    ///
-    /// Used when the caller had no return type to give a block-bodied callback
-    /// (see `infer_block_return`): the body's own returns are the answer the
-    /// source wrote, joined by [`Self::joined_inferred_type`].
-    ///
-    /// This is asked only of a body that cannot fall off its end, so one with no
-    /// `return` at all only throws: it answers `never`. `None` is a bare
-    /// `return;`, which says nothing about a value, so the caller keeps its
-    /// fallback.
-    fn inferred_block_return_ty(&mut self, closure_body: &Body) -> Option<smelt_hir::TypeId> {
-        let mut returned = Vec::new();
-        for stmt in &closure_body.stmts {
-            let Stmt::Return(value) = stmt else {
-                continue;
-            };
-            returned.push(Self::expr_ty(closure_body, (*value)?));
-        }
-        if returned.is_empty() {
-            return Some(self.ctx.krate.types.intern(Type::Never));
-        }
-        Some(self.joined_inferred_type(returned))
-    }
-
     /// Lower a callback closure body from its constituent parts.
     ///
     /// Shared implementation behind [`Self::arrow_closure_body_expr`] and

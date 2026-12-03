@@ -63,13 +63,12 @@ async fn main (FuncId(0)) -> None throws
     switch move %11 ? bb4 : bb5
   bb4:
     %15 = move %1
-    %14 = copy %15.field14
+    %2 = copy %15.field14
     goto bb6
   bb5:
-    %14 = 0.0
+    %2 = 0.0
     goto bb6
   bb6:
-    %2 = move %14
     %3 = "http://127.0.0.1:" + move %2
     %17 = "" + copy %3
     %18 = move %17 + "/echo?q=1"

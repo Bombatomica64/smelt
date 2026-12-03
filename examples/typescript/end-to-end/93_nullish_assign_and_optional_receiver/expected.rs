@@ -1312,14 +1312,13 @@ impl Bag {
     fn write(&self, name: JsString, value: JsString) -> () {
     let mut __smelt_logical_3: SmeltHeaders;
     let __smelt_logical_value_4: SmeltHeaders;
-    let headers: Option<SmeltHeaders>;
-    let mut _smelt_tmp_7: Option<SmeltHeaders>;
+    let mut headers: Option<SmeltHeaders>;
     let _smelt_tmp_9: bool;
     let _smelt_tmp_11: SmeltHeaders;
     let _smelt_tmp_12: ();
     let _smelt_tmp_6: bool = !(self.0.borrow().current.clone().is_none());
     if _smelt_tmp_6 {
-    _smelt_tmp_7 = self.0.borrow().current.clone();
+    headers = self.0.borrow().current.clone();
     } else {
     __smelt_logical_3 = SmeltHeaders::new();
     _smelt_tmp_9 = self.0.borrow().prepared.clone().is_none();
@@ -1330,23 +1329,20 @@ impl Bag {
     } else {
     __smelt_logical_3 = self.0.borrow().prepared.clone().clone().expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_7 = Some(__smelt_logical_3);
+    headers = Some(__smelt_logical_3);
     }
-    headers = _smelt_tmp_7;
     _smelt_tmp_11 = headers.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_12 = _smelt_tmp_11.set(&name.clone(), &value.clone());
     return;
     }
     fn peek(&self, name: JsString) -> JsString {
-    let headers: Option<SmeltHeaders>;
-    let mut _smelt_tmp_4: Option<SmeltHeaders>;
+    let mut headers: Option<SmeltHeaders>;
     let _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: JsString;
     let _smelt_tmp_7: SmeltHeaders;
     let _smelt_tmp_8: Option<JsString>;
     let _smelt_tmp_3: bool = !(self.0.borrow().current.clone().is_none());
-    let _smelt_tmp_4: Option<SmeltHeaders> = if _smelt_tmp_3 { self.0.borrow().current.clone() } else { self.0.borrow().prepared.clone() };
-    headers = _smelt_tmp_4;
+    let headers: Option<SmeltHeaders> = if _smelt_tmp_3 { self.0.borrow().current.clone() } else { self.0.borrow().prepared.clone() };
     _smelt_tmp_5 = !(headers.clone().is_none());
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {

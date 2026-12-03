@@ -4722,9 +4722,8 @@ pub(crate) fn describe(text: JsString) -> () {
 }
 
 pub(crate) fn digits(text: JsString) -> JsString {
-    let joined: JsString;
+    let mut joined: JsString;
     let tagged: JsString;
-    let mut _smelt_tmp_7: JsString;
     let _smelt_tmp_8: SmeltList<JsString>;
     let _smelt_tmp_10: SmeltRegExp;
     let _smelt_tmp_11: Option<SmeltList<JsString>>;
@@ -4746,14 +4745,13 @@ pub(crate) fn digits(text: JsString) -> JsString {
     let _smelt_tmp_4: SmeltRegExp = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
     let all: Option<SmeltList<JsString>> = _smelt_tmp_4.match_all_strings(&text.clone()).map(SmeltList::from);
     let _smelt_tmp_6: bool = !(all.clone().is_none());
-    let mut _smelt_tmp_7: JsString = JsString::new();
+    let mut joined: JsString = JsString::new();
     if _smelt_tmp_6 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(all.clone().expect("optional value was absent after narrowing"));
-    _smelt_tmp_7 = JsString::join(_smelt_tmp_8.borrow().iter(), &JsString::from("+"));
+    joined = JsString::join(_smelt_tmp_8.borrow().iter(), &JsString::from("+"));
     } else {
-    _smelt_tmp_7 = JsString::from("none");
+    joined = JsString::from("none");
     }
-    joined = _smelt_tmp_7;
     _smelt_tmp_10 = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
     _smelt_tmp_11 = _smelt_tmp_10.match_all_strings(&text.clone()).map(SmeltList::from);
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));

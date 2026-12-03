@@ -1318,6 +1318,9 @@ impl FunctionEmitter<'_> {
         if let Some(Type::List(item)) = self.mir.types.get(member) {
             return self.list_element_guard(*item, &siblings, binder);
         }
+        if let Some(Type::Dict(_, value)) = self.mir.types.get(member) {
+            return self.record_value_guard(*value, &siblings, binder);
+        }
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return None;
         };
@@ -1388,13 +1391,73 @@ impl FunctionEmitter<'_> {
         if items.len() < 2 {
             return None;
         }
-        let pattern = self.union_member_unknown_pattern(item);
         // Each element is tested under the reserved closure binder, so no
         // program local can shadow it.
-        let element_guard = self.union_member_structural_guard(item, &items, 0, "smelt_element")?;
+        let element_guard = self.collection_element_guard(item, &items)?;
         Some(self.guard_format(format_args!(
-            "(matches!(&{binder}, SmeltUnknown::Array(smelt_items) if smelt_items.clone().into_vec().into_iter().all(|smelt_element| matches!(smelt_element, {pattern}) && {element_guard})))"
+            "(matches!(&{binder}, SmeltUnknown::Array(smelt_items) if smelt_items.clone().into_vec().into_iter().all(|smelt_element| {element_guard})))"
         )))
+    }
+
+    /// The guard of a string-keyed record arm that shares the object tag with
+    /// sibling record arms (`Record<string, string> | Record<string, number>`):
+    /// every property value passes the guard this arm's VALUE type has against
+    /// the sibling records' value types, exactly as [`Self::list_element_guard`]
+    /// does for list items. An empty object passes every arm, and every arm
+    /// reads it alike.
+    ///
+    /// `None` when a sibling is not a record or the value type has no decisive
+    /// guard: the arm then recovers on its tag, as before. Without it the first
+    /// record arm claimed every object and its value conversion retyped the
+    /// leaves: Hono's `RegExpRouter` result `['label', { id: 1 }]`, read through
+    /// `[string, ParamIndexMap] | [string, Params]`, came back as
+    /// `{ id: '1' }`, and a later narrowing to the number record panicked.
+    fn record_value_guard(
+        &self,
+        value: TypeId,
+        siblings: &[TypeId],
+        binder: &str,
+    ) -> Option<String> {
+        let mut values = vec![value];
+        for sibling in siblings {
+            let Some(Type::Dict(_, other)) = self.mir.types.get(*sibling) else {
+                return None;
+            };
+            match self.mir.types.get(*other) {
+                Some(Type::Union(members)) => values.extend(members.iter().copied()),
+                _ => values.push(*other),
+            }
+        }
+        let element_guard = self.collection_element_guard(value, &values)?;
+        Some(self.guard_format(format_args!(
+            "(matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element_guard})))"
+        )))
+    }
+
+    /// The test one element of a collection arm (a list item, a record value)
+    /// must pass to belong to `item` rather than to the other element types
+    /// in `items` (`items[0]` is `item`), spelled against the reserved
+    /// `smelt_element` binder.
+    ///
+    /// The runtime tag decides alone when no other element type shares it
+    /// (`string` against `number`); a shared tag needs `item`'s structural
+    /// guard on top. `None` when neither decides, or when `item` has no runtime
+    /// kind of its own (a type parameter, an erased value), whose values can
+    /// carry any tag.
+    fn collection_element_guard(&self, item: TypeId, items: &[TypeId]) -> Option<String> {
+        self.mir.types.get(item).and_then(Type::runtime_kind)?;
+        let pattern = self.union_member_unknown_pattern(item);
+        let shared = items
+            .iter()
+            .skip(1)
+            .any(|other| self.union_member_unknown_pattern(*other) == pattern);
+        if !shared {
+            return Some(format!("matches!(smelt_element, {pattern})"));
+        }
+        let structural = self.union_member_structural_guard(item, items, 0, "smelt_element")?;
+        Some(format!(
+            "matches!(smelt_element, {pattern}) && {structural}"
+        ))
     }
 
     /// The guard of a tuple arm that shares its arity with a tag-sharing
@@ -1418,13 +1481,47 @@ impl FunctionEmitter<'_> {
             (pattern != "SmeltUnknown::Null | SmeltUnknown::Undefined").then_some(pattern)
         };
         let kinds = items.iter().map(|item| fixed(*item)).collect::<Vec<_>>();
-        let decisive = siblings.iter().all(|sibling| match self.mir.types.get(*sibling) {
-            Some(Type::Tuple(other)) if other.len() == items.len() => {
-                other.iter().zip(&kinds).any(|(other_item, kind)| {
-                    matches!((kind, fixed(*other_item)), (Some(mine), Some(theirs)) if *mine != theirs)
-                })
+        let same_arity = siblings
+            .iter()
+            .filter_map(|sibling| match self.mir.types.get(*sibling) {
+                Some(Type::Tuple(other)) if other.len() == items.len() => Some(other.as_slice()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        // Where both elements have the same runtime kind, the element's own
+        // structural guard can still separate them (`[string, Record<string,
+        // number>] | [string, Record<string, string>]`, Hono's RegExpRouter
+        // result): the element test then checks the shape, not just the kind.
+        let shape_guard = |index: usize, others: &[TypeId]| {
+            let item = *items.get(index)?;
+            let mut elements = vec![item];
+            for other in others {
+                match self.mir.types.get(*other) {
+                    Some(Type::Union(members)) => elements.extend(members.iter().copied()),
+                    _ => elements.push(*other),
+                }
             }
-            _ => true,
+            let pattern = self.union_member_unknown_pattern(item);
+            let shares_kind = elements
+                .iter()
+                .skip(1)
+                .any(|other| self.union_member_unknown_pattern(*other) == pattern);
+            shares_kind
+                .then(|| self.collection_element_guard(item, &elements))
+                .flatten()
+        };
+        let decisive = same_arity.iter().all(|other| {
+            other
+                .iter()
+                .zip(&kinds)
+                .enumerate()
+                .any(
+                    |(index, (other_item, kind))| match (kind, fixed(*other_item)) {
+                        (Some(mine), Some(theirs)) if *mine != theirs => true,
+                        (Some(_), Some(_)) => shape_guard(index, &[*other_item]).is_some(),
+                        _ => false,
+                    },
+                )
         });
         if !decisive {
             return None;
@@ -1434,6 +1531,15 @@ impl FunctionEmitter<'_> {
             .iter()
             .enumerate()
             .filter_map(|(index, kind)| {
+                let others = same_arity
+                    .iter()
+                    .filter_map(|other| other.get(index).copied())
+                    .collect::<Vec<_>>();
+                if let Some(shape) = shape_guard(index, &others) {
+                    return Some(format!(
+                        " && smelt_arms.get({index}).is_some_and(|smelt_element| {shape})"
+                    ));
+                }
                 kind.map(|element_kind| {
                     format!(" && matches!(smelt_arms.get({index}), Some({element_kind}))")
                 })

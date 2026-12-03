@@ -62,8 +62,16 @@ impl ModuleBuilder<'_> {
                 let Some(&first_item) = items.first() else {
                     return hint;
                 };
-                let first = Self::expr_ty(body, first_item);
-                let agree = items.iter().all(|item| Self::expr_ty(body, *item) == first);
+                let (first, agree) = self.null_and_undefined_item_type(items, body).map_or_else(
+                    || {
+                        let first = Self::expr_ty(body, first_item);
+                        (
+                            first,
+                            items.iter().all(|item| Self::expr_ty(body, *item) == first),
+                        )
+                    },
+                    |nullish| (nullish, true),
+                );
                 if agree && first != hint_item && self.fills_open_slot(first) {
                     self.ctx.krate.types.intern(Type::List(first))
                 } else {

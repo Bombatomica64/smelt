@@ -4573,29 +4573,25 @@ fn main() {
     let _smelt_tmp_9: f64;
     let _smelt_tmp_12: f64;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: Option<SmeltUnion4>| {
-    let exception_1: SmeltUnion4;
-    let ex: Ex;
-    let mut _smelt_tmp_5: SmeltUnion4;
+    let mut exception_1: SmeltUnion4;
+    let mut ex: Ex;
     let _smelt_tmp_7: bool;
-    let mut _smelt_tmp_8: Ex;
     let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString) -> Ex>;
     let _smelt_tmp_12: f64;
     let _smelt_tmp_4: bool = closure_arg_1.clone().is_none();
     if _smelt_tmp_4 {
     let _smelt_tmp_6: Ex = Ex::new(504.0);
-    _smelt_tmp_5 = closure_arg_1.clone().map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6.clone()), |smelt_value| smelt_value);
+    exception_1 = closure_arg_1.clone().map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6.clone()), |smelt_value| smelt_value);
     } else {
-    _smelt_tmp_5 = closure_arg_1.clone().expect("optional value was absent after narrowing");
+    exception_1 = closure_arg_1.clone().expect("optional value was absent after narrowing");
     }
-    exception_1 = _smelt_tmp_5.clone();
     _smelt_tmp_7 = matches!(exception_1.clone(), SmeltUnion4::M1(_));
     if _smelt_tmp_7 {
     _smelt_tmp_9 = (match exception_1.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
-    _smelt_tmp_8 = (_smelt_tmp_9)(JsString::from("ctx"));
+    ex = (_smelt_tmp_9)(JsString::from("ctx"));
     } else {
-    _smelt_tmp_8 = match exception_1.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    ex = match exception_1.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     }
-    ex = _smelt_tmp_8.clone();
     _smelt_tmp_12 = closure_arg_0 + ex.code;
     _smelt_tmp_12
     });

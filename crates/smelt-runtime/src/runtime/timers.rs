@@ -79,15 +79,30 @@ fn smelt_set_interval(callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -
     SmeltUnknown::Number(id as f64)
 }
 
+//~ A bare `clearTimeout(id)` call reads the global binding, so a test double
+//~ installed on the global object (`vi.spyOn(globalThis, 'clearTimeout')`)
+//~ sees the program's calls and forwards them to the host function
+//~ (`smelt_host_method`'s global-object members), which clears the timer
+//~ through `smelt_clear_timer_id`. Only a crate that mocks consults the
+//~ global object.
 fn smelt_clear_timeout<T: IntoSmeltUnknown>(handle: T) {
-    let SmeltUnknown::Number(id) = handle.into_smelt_unknown() else { return; };
-    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(id as u64)));
+    let handle = handle.into_smelt_unknown();/*@if vitest_mock & global_object*/ if smelt_call_global_double("clearTimeout", &handle) { return; }/*@end*/
+    smelt_clear_timer_id(&handle);
+}
+
+//~ Cancels the timer `handle` names, if it is still pending.
+fn smelt_clear_timer_id(handle: &SmeltUnknown) {
+    let SmeltUnknown::Number(id) = handle else { return; };
+    let cleared = SMELT_TIMERS.with(|timers| timers.borrow_mut().remove(&(*id as u64)));
     drop(cleared);
 }
 
 //~ `clearInterval` cancels by id exactly like `clearTimeout`; both share
 //~ the single timer queue.
-fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) { smelt_clear_timeout(handle) }
+fn smelt_clear_interval<T: IntoSmeltUnknown>(handle: T) {
+    let handle = handle.into_smelt_unknown();/*@if vitest_mock & global_object*/ if smelt_call_global_double("clearInterval", &handle) { return; }/*@end*/
+    smelt_clear_timer_id(&handle);
+}
 
 //~ The earliest live schedule entry, dropping stale ones (cleared timers and
 //~ an interval's superseded periods) from the top of the heap.
