@@ -71,6 +71,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             current_class: None,
             static_initializer_class: None,
             static_method_this: None,
+            class_static_blocks: HashMap::new(),
             evaluation_statics: HashMap::new(),
             evaluation_frames: HashMap::new(),
             lowering_evaluation_statics: None,

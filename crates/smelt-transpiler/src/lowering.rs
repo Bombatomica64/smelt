@@ -754,6 +754,20 @@ fn scan_written_host_globals(sources: &[&ManifestSource]) -> std::collections::H
         .collect()
 }
 
+/// Whether any TypeScript source sets an object integrity level; see
+/// `HirCtx::sets_integrity_levels`.
+fn scan_sets_integrity_levels(sources: &[&ManifestSource]) -> bool {
+    sources
+        .iter()
+        .filter(|source| source.lang.is_typescript())
+        .any(|source| {
+            smelt_frontend_ts::scan_sets_integrity_levels(
+                &source.source,
+                &source.path.display().to_string(),
+            )
+        })
+}
+
 /// Crate-unique module identity for each source path.
 ///
 /// Pairs each source with the collision-free module name

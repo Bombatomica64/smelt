@@ -27,6 +27,10 @@
 //! - its instances are compared by identity (`===`/`!==` against a
 //!   non-literal), which only a handle can answer (see
 //!   [`collect_identity_comparison_triggers`]), or
+//! - its instances key a `Map`/`WeakMap` or are members of a `Set`/`WeakSet`,
+//!   which find them by identity (see [`identity_keyed_classes`]), or
+//! - its integrity level is set, tested or guarded (`Object.freeze(o)`),
+//!   which the runtime keys by identity (see [`collect_integrity_triggers`]), or
 //! - its instances are installed as a callee's `this` in a program that writes
 //!   properties through erased values (see [`collect_bound_receiver_triggers`]), or
 //! - a collection method mutates one of its instance fields in place (see
@@ -92,6 +96,8 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     }
     collect_bound_receiver_triggers(mir, &mut references);
     collect_identity_comparison_triggers(mir, &mut references);
+    references.extend(identity_keyed_classes(mir));
+    collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // A record viewed as another record type, and the type it is viewed as:
     // one object behind two static types (`crate::structural_views`).
@@ -642,6 +648,66 @@ fn collect_identity_comparison_triggers(mir: &Mir, references: &mut HashSet<Symb
             }
             for operand in [lhs, rhs] {
                 if let Some(name) = class_of(locals, operand) {
+                    references.insert(name);
+                }
+            }
+        }
+    };
+    for function in &mir.functions {
+        record(&function.locals, &function.blocks);
+    }
+    for closure in &mir.closures {
+        record(&closure.locals, &closure.blocks);
+    }
+}
+
+/// A record class whose instances have their integrity level set or tested
+/// (`Object.freeze(p)`, `Object.isFrozen(p)`) or a property change guarded.
+///
+/// The level belongs to the object and is kept by its identity (the
+/// runtime's `SMELT_INTEGRITY` table), so `const q = p; Object.freeze(q)`
+/// freezes `p` as well; a by-value struct has no identity to keep it by.
+fn collect_integrity_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
+    let class_of = |locals: &[smelt_mir::LocalDecl], operand: &Operand| -> Option<Symbol> {
+        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
+        else {
+            return None;
+        };
+        let mut ty = locals.get(usize::try_from(local.0).ok()?)?.ty;
+        if let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+            ty = *inner;
+        }
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
+            _ => None,
+        }
+    };
+    let mut record = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
+        for block in blocks {
+            let statement_values = block.statements.iter().filter_map(|statement| {
+                if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                    statement
+                {
+                    Some(value)
+                } else {
+                    None
+                }
+            });
+            let terminator_value = match block.terminator.as_ref() {
+                Some(smelt_mir::Terminator::Call {
+                    callee: smelt_mir::Callee::Op(value, _),
+                    ..
+                }) => Some(&**value),
+                _ => None,
+            };
+            for value in statement_values.chain(terminator_value) {
+                let (Rvalue::ObjectIntegritySet { object, .. }
+                | Rvalue::ObjectIntegrityTest { object, .. }
+                | Rvalue::ObjectIntegrityGuard { object, .. }) = value
+                else {
+                    continue;
+                };
+                if let Some(name) = class_of(locals, object) {
                     references.insert(name);
                 }
             }
@@ -1213,6 +1279,41 @@ pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface
     mir.accessor_fields
         .iter()
         .any(|(owner, _)| *owner == interface.name)
+}
+
+/// The record classes whose instances are the keys of a `Map` (or
+/// `WeakMap`) or the members of a `Set` (or `WeakSet`) the program spells.
+///
+/// Those collections compare an object key by identity (`SameValueZero`), so
+/// `map.get(n)` finds the entry set with that same object and no other, even
+/// one with equal fields. A by-value struct has no identity to compare (its
+/// map did not even compile: `Node: SmeltJsKeyEq` was unsatisfied), so each
+/// such class is a reference class, and its handle implements
+/// `SmeltJsKeyEq` by `Rc` identity (`reference_storage`).
+pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
+    let class_of = |ty: smelt_hir::TypeId| -> Option<Symbol> {
+        let payload = match mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => *inner,
+            _ => ty,
+        };
+        match mir.types.get(payload) {
+            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
+            _ => None,
+        }
+    };
+    mir.types
+        .all()
+        .iter()
+        .filter_map(|ty| {
+            if let Type::JsMap(key, _) = ty {
+                class_of(*key)
+            } else if let Type::Set(member) = ty {
+                class_of(*member)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Whether `name` is a record type this crate declares: a class, or an object

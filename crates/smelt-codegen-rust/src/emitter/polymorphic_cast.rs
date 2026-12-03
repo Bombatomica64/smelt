@@ -439,6 +439,25 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            // A method's OWN type parameters are its own symbols
+            // (`Expr.accept<R>` and `Num.accept<R>` declare two `R`s); an
+            // override is checked against the overridden signature position
+            // by position, so inside this forward the override's `R` is the
+            // owner's. Without this the forward saw `Visitor<R>` and
+            // `Visitor<R'>` as different types and round-tripped the argument
+            // through the erased boundary, which a record of closures does not
+            // survive (`visitNum` came back "not a function").
+            if let Some(target) = self.function_by_id(implementation) {
+                for (target_param, own_param) in
+                    target.type_params.iter().zip(&self.function.type_params)
+                {
+                    if let Some(own_ty) = self.existing_type_id(Type::TypeParam {
+                        name: own_param.name,
+                    }) {
+                        substitution.insert(target_param.name, own_ty);
+                    }
+                }
+            }
             let Some(forward) = self.override_forward_expr(
                 implementation,
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}"),

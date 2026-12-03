@@ -42,6 +42,31 @@ impl ModuleBuilder<'_> {
         Ok(methods)
     }
 
+    /// The signatures of the non-generic static methods among `elements`,
+    /// published while the class lowers so its own bodies can call them
+    /// through the class name (`ClassRegistry::static_method_in_flight`).
+    pub(in crate::lowering) fn class_static_method_signatures(
+        &mut self,
+        elements: &[ClassElement<'_>],
+    ) -> Result<Vec<MethodSig>, SmeltError> {
+        let mut methods = Vec::new();
+        for element in elements {
+            let ClassElement::MethodDefinition(method) = element else {
+                continue;
+            };
+            if method.kind != MethodDefinitionKind::Method
+                || !method.r#static
+                || method.value.body.is_none()
+                || method.value.type_parameters.is_some()
+                || method.value.this_param.is_some()
+            {
+                continue;
+            }
+            methods.push(self.abstract_class_method_sig(method)?);
+        }
+        Ok(methods)
+    }
+
     /// The instance methods among `elements` that declare their own type
     /// parameters and have a body (`map<U>(f: (x: T) => U): U[] { .. }`), or
     /// are abstract (lowered with a throwing body, see `class_function_impl`).
@@ -473,7 +498,7 @@ impl ModuleBuilder<'_> {
         let Item::Class(class) = self.item_ref(class_item) else {
             return;
         };
-        let touched = class
+        let mut touched = class
             .static_fields
             .iter()
             .filter_map(|field| field.storage.map(|item| (item, field.span)))
@@ -485,6 +510,13 @@ impl ModuleBuilder<'_> {
                 )
             })
             .collect::<Vec<_>>();
+        // The class's `static { .. }` blocks run in source order with the
+        // field initializers (ECMA-262 `ClassDefinitionEvaluation` walks the
+        // static elements in order): `static a = 1; static { .. } static b`.
+        if let Some(blocks) = self.class_static_blocks.get(&class_item) {
+            touched.extend(blocks.iter().map(|(span, item)| (*item, *span)));
+            touched.sort_by_key(|(_, span)| span.start);
+        }
         // Typed UNIT: a unit-typed `GlobalGet` is a bare touch of the cell.
         let unit = self.ctx.krate.types.intern(Type::None);
         for (item, span) in touched {
@@ -495,6 +527,69 @@ impl ModuleBuilder<'_> {
             });
             body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(read));
         }
+    }
+
+    /// Lower class `class_item`'s `static { .. }` blocks.
+    ///
+    /// JavaScript runs each block once, when the class definition is
+    /// evaluated, in source order with the static field initializers, with
+    /// `this` bound to the class (ECMA-262 `ClassStaticBlockDefinition`). Each
+    /// block becomes a unit-typed module slot whose initializer is the block
+    /// body, lowered like a static field initializer (a nested method-like
+    /// body where `this` is the class, `ModuleBuilder::static_initializer_class`,
+    /// and private names of the class resolve); the class definition touches
+    /// the slot (`Self::touch_class_static_initializers`), so the block runs
+    /// exactly once, there. A `var`/`let` inside the block is local to it, as
+    /// the block is its own function scope.
+    pub(in crate::lowering) fn lower_static_blocks(
+        &mut self,
+        class_text: &str,
+        class_item: smelt_hir::ItemId,
+        blocks: &[&oxc::ast::ast::StaticBlock<'_>],
+    ) -> Result<(), SmeltError> {
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        let unit = self.ctx.krate.types.intern(Type::None);
+        let mut slots = Vec::with_capacity(blocks.len());
+        for (index, block) in blocks.iter().enumerate() {
+            let span = self.span(block.span.start, block.span.end);
+            let symbol =
+                self.intern_synthesized_name(&format!("{class_text}_static_block_{index}"));
+            let storage =
+                self.ctx
+                    .krate
+                    .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                        name: symbol,
+                        ty: unit,
+                        init: smelt_hir::MutableGlobalInit::Pending,
+                        visibility: Visibility::Public,
+                        span,
+                    }));
+            let saved_static = self.static_initializer_class.replace(class_text.to_owned());
+            let saved_class = self.current_class.replace(class_text.to_owned());
+            let ctx = self.nested_fn_ctx(BodyKind::Method, false, Some(unit));
+            let lowered = self.with_nested_body(ctx, ScopeGroups::MEMBER_BODY, |this, _| {
+                let mut init_body = Body::new(None, span);
+                for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
+                    this.statement(statement, &mut init_body)?;
+                }
+                Ok::<_, SmeltError>(init_body)
+            });
+            self.current_class = saved_class;
+            self.static_initializer_class = saved_static;
+            let init_body = lowered?;
+            self.install_global_initializer(
+                storage,
+                &format!("{class_text}_static_block_{index}"),
+                init_body,
+                unit,
+                span,
+            );
+            slots.push((span, storage));
+        }
+        self.class_static_blocks.insert(class_item, slots);
+        Ok(())
     }
 
     /// Convert a static-field initializer expression to a concrete literal and

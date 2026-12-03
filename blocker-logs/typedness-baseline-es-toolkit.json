@@ -4,17 +4,17 @@
     "values": {
       "concrete": 14418,
       "generic": 398,
-      "erased": 6855
+      "erased": 6842
     },
     "reads": {
       "concrete": 368,
       "generic": 52,
-      "erased": 975
+      "erased": 971
     },
     "calls": {
       "concrete": 2231,
       "generic": 64,
-      "erased": 1164
+      "erased": 1158
     }
   },
   "programs": {
@@ -6074,17 +6074,17 @@
       "values": {
         "concrete": 41,
         "generic": 0,
-        "erased": 43
+        "erased": 30
       },
       "reads": {
         "concrete": 1,
         "generic": 0,
-        "erased": 14
+        "erased": 10
       },
       "calls": {
         "concrete": 11,
         "generic": 0,
-        "erased": 7
+        "erased": 1
       }
     },
     "src/compat/object/extend.ts": {

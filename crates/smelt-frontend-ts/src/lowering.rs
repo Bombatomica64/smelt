@@ -745,6 +745,59 @@ pub fn scan_written_host_globals(source: &str, path: &str) -> HashSet<String> {
     names
 }
 
+/// Scan one TypeScript source for a use of an operation that sets an object
+/// integrity level: `Object.freeze`, `Object.seal`, `Object.preventExtensions`
+/// or `Reflect.preventExtensions`, called or read as a value.
+///
+/// The per-file half of the crate-level pre-pass behind
+/// `HirCtx::sets_integrity_levels`: a module that freezes an object can hand
+/// it to another module that writes it, which must then guard the write.
+/// Parse failures answer `false`, so scanning never blocks a build.
+#[must_use]
+pub fn scan_sets_integrity_levels(source: &str, path: &str) -> bool {
+    if is_generated_declaration_file(path, source) || is_typescript_declaration_path(path) {
+        return false;
+    }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(
+        &allocator,
+        source,
+        SourceType::default().with_typescript(true),
+    )
+    .with_options(ParseOptions::default())
+    .parse();
+    if !parsed.diagnostics.is_empty() {
+        return false;
+    }
+    let mut collector = IntegrityLevelCollector { found: false };
+    oxc::ast_visit::Visit::visit_program(&mut collector, &parsed.program);
+    collector.found
+}
+
+/// Finds a member read of an integrity-level setter (`Object.freeze`).
+struct IntegrityLevelCollector {
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for IntegrityLevelCollector {
+    fn visit_static_member_expression(
+        &mut self,
+        member: &oxc::ast::ast::StaticMemberExpression<'a>,
+    ) {
+        if let Expression::Identifier(object) = &member.object
+            && matches!(
+                (object.name.as_str(), member.property.name.as_str()),
+                ("Object", "freeze" | "seal" | "preventExtensions")
+                    | ("Reflect", "preventExtensions")
+            )
+        {
+            self.found = true;
+        }
+        oxc::ast_visit::walk::walk_static_member_expression(self, member);
+    }
+}
+
 /// Return whether an assignment-target member names a reassigned modeled host
 /// global (`globalThis.<Name>` / `global.<Name>` / `self.<Name>`, static or a
 /// string-literal computed key), yielding the modeled host constructor name.
@@ -1025,6 +1078,12 @@ struct ModuleBuilder<'ctx> {
     /// `ExprKind::StaticDispatch` on that receiver (codegen's
     /// `static_receiver`), so `Sub.bump()` running `Base.bump` reaches `Sub`.
     static_method_this: Option<(String, smelt_hir::Symbol)>,
+    /// The `static { .. }` blocks of each class lowered in this module, in
+    /// declaration order: each is a unit-typed module slot whose one-time
+    /// initializer is the block, touched where the class definition runs, in
+    /// source order with the static field initializers
+    /// (`ModuleBuilder::touch_class_static_initializers`).
+    class_static_blocks: HashMap<smelt_hir::ItemId, Vec<(Span, smelt_hir::ItemId)>>,
     /// The per-evaluation statics of each class declared in this module that
     /// needs them, by owner class (`decls::evaluation_statics`).
     evaluation_statics: HashMap<smelt_hir::Symbol, decls::evaluation_statics::EvaluationStatics>,

@@ -2950,3 +2950,66 @@ fn erased_subscript_keys() -> TestResult {
 fn iterator_literal_state() -> TestResult {
     verify_node_parity("iterator_literal_state")
 }
+
+/// Every `Date` setter (`setTime` and each local/UTC field setter) writes the
+/// date object in place through any place the receiver comes from (a local,
+/// a field, an element, a parameter, an alias) and answers the new time
+/// value. `d.setTime(t)` did not compile and `obj.at.setTime(t)` was dropped.
+#[test]
+fn date_setters_in_place() -> TestResult {
+    verify_node_parity("date_setters_in_place")
+}
+
+/// `reduce<U>(cb, initial)` folds the explicit `U`: `reduce<T | undefined>(..,
+/// undefined)` answered `undefined` for every list.
+#[test]
+fn reduce_explicit_accumulator() -> TestResult {
+    verify_node_parity("reduce_explicit_accumulator")
+}
+
+/// An abstract generic `accept<R>` dispatches to each subclass's override
+/// with the visitor itself; the forward lost the visitor's methods through
+/// the erased boundary and panicked.
+#[test]
+fn generic_visitor_dispatch() -> TestResult {
+    verify_node_parity("generic_visitor_dispatch")
+}
+
+/// A class's own `static #private` fields and methods, read, written,
+/// updated and called through the class name and through `this` in a
+/// static method. `C.#count` was refused.
+#[test]
+fn static_private_members() -> TestResult {
+    verify_node_parity("static_private_members")
+}
+
+/// `static { .. }` blocks run once at class definition, in source order with
+/// the static field initializers, with `this` bound to the class. They were
+/// refused.
+#[test]
+fn static_blocks() -> TestResult {
+    verify_node_parity("static_blocks")
+}
+
+/// `WeakMap`/`WeakSet` methods by object identity, and neither is a `Map` or
+/// `Set`. Every method threw "value is not a function".
+#[test]
+fn weak_collections() -> TestResult {
+    verify_node_parity("weak_collections")
+}
+
+/// `Object.freeze`/`seal`/`preventExtensions` set the object's own integrity
+/// level (seen through every alias and erased view), the `is*` tests answer
+/// `TestIntegrityLevel`, and a refused change throws a catchable `TypeError`.
+/// The tests panicked and nothing was refused.
+#[test]
+fn object_integrity() -> TestResult {
+    verify_node_parity("object_integrity")
+}
+
+/// `typeof record[key]` answers `"undefined"` for a missing key, in a value
+/// and in a guard; it answered the value type's spelling for every key.
+#[test]
+fn record_absent_typeof() -> TestResult {
+    verify_node_parity("record_absent_typeof")
+}

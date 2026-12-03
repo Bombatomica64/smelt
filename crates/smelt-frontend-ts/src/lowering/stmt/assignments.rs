@@ -24,6 +24,10 @@ impl ModuleBuilder<'_> {
         if let AssignmentTarget::StaticMemberExpression(member) = target {
             return self.static_field_write_storage(member);
         }
+        if let AssignmentTarget::PrivateFieldExpression(member) = target {
+            return self
+                .static_member_write_target(&member.object, &format!("#{}", member.field.name));
+        }
         let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target else {
             return None;
         };
@@ -232,6 +236,14 @@ impl ModuleBuilder<'_> {
         let target = match &update.argument {
             SimpleAssignmentTarget::StaticMemberExpression(member) => {
                 let Some(target) = self.static_field_write_storage(member) else {
+                    return Ok(None);
+                };
+                target
+            }
+            SimpleAssignmentTarget::PrivateFieldExpression(member) => {
+                let Some(target) = self
+                    .static_member_write_target(&member.object, &format!("#{}", member.field.name))
+                else {
                     return Ok(None);
                 };
                 target
@@ -1501,6 +1513,9 @@ impl ModuleBuilder<'_> {
         target: &AssignmentTarget<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(member) = target.as_member_expression() {
+            self.guard_member_write(member, body)?;
+        }
         match target {
             AssignmentTarget::AssignmentTargetIdentifier(ident) => self.identifier_expression(
                 ident.name.as_str(),
@@ -1536,6 +1551,48 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Guard the write of the member `member` names, in a crate that sets
+    /// integrity levels (`ModuleBuilder::guard_property_change`): a write of
+    /// a frozen object's property throws a `TypeError`. A static member of a
+    /// class (`C.count = 1`) is the class's storage, not an object property.
+    fn guard_member_write(
+        &mut self,
+        member: &oxc::ast::ast::MemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        if !self.ctx.sets_integrity_levels {
+            return Ok(());
+        }
+        if let Expression::Identifier(object) = member.object()
+            && matches!(
+                self.resolve_value(object.name.as_str()),
+                crate::lowering::resolve::ValueBinding::Class
+            )
+        {
+            return Ok(());
+        }
+        let private_key;
+        let (key, index) = match member {
+            oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
+                ("property", Some(&computed.expression))
+            }
+            oxc::ast::ast::MemberExpression::PrivateFieldExpression(private) => {
+                private_key = format!("#{}", private.field.name);
+                (private_key.as_str(), None)
+            }
+            oxc::ast::ast::MemberExpression::StaticMemberExpression(field) => {
+                (field.property.name.as_str(), None)
+            }
+        };
+        self.guard_property_change(
+            member.object(),
+            smelt_hir::IntegrityOp::Write,
+            key,
+            index,
+            body,
+        )
+    }
+
     /// Convert an array destructuring assignment element to its target expression.
     pub(in crate::lowering) fn assignment_maybe_default_target_expr(
         &mut self,
@@ -1556,6 +1613,9 @@ impl ModuleBuilder<'_> {
         target: &SimpleAssignmentTarget<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(member) = target.as_member_expression() {
+            self.guard_member_write(member, body)?;
+        }
         match target {
             SimpleAssignmentTarget::AssignmentTargetIdentifier(ident) => self
                 .identifier_expression(ident.name.as_str(), ident.span.start, ident.span.end, body),
@@ -1586,6 +1646,13 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // `C.#n` (or `this.#n` in a static initializer or method) names a
+        // private STATIC of the class, read like its public statics.
+        if let Some(read) =
+            self.static_member_read(object, &format!("#{field_name}"), span, body)?
+        {
+            return Ok(read);
+        }
         let receiver = self.expression(object, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         // A private name is not the property of the same spelling; see

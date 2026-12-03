@@ -566,6 +566,29 @@ pub(crate) fn emit_reference_record_storage(
         },
     );
 
+    // A class keying a `Map` or held in a `Set` is found by identity there
+    // (`classify::identity_keyed_classes`): the key equality is the identity
+    // `PartialEq` above, and the hash is the cell's address, which every
+    // handle equal under it shares (a widened handle compares through its
+    // view's cell, so it keeps the linear scan).
+    if needs_unknown
+        && crate::classify::identity_keyed_classes(mir).contains(declared_name)
+        && dataclass_contents_equality(mir, context, *declared_name, fields).is_none()
+    {
+        let hash = if context.is_widened_class(*declared_name) {
+            "None"
+        } else {
+            "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
+        };
+        writer.block(
+            format!("impl{impl_generics} SmeltJsKeyEq for {name}{type_args}"),
+            |impl_writer| {
+                impl_writer.line("fn same_js_key(&self, other: &Self) -> bool { self == other }");
+                impl_writer.line(format!("fn js_key_hash(&self) -> Option<u64> {{ {hash} }}"));
+            },
+        );
+    }
+
     // `Default` wraps a defaulted inner record in a fresh cell.
     writer.block(
         format!("impl{impl_generics} Default for {name}{type_args}"),

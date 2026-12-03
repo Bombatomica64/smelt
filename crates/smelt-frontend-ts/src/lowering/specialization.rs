@@ -509,19 +509,29 @@ impl ModuleBuilder<'_> {
         &self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
     ) -> Option<StaticWriteTarget> {
+        self.static_member_write_target(&member.object, member.property.name.as_str())
+    }
+
+    /// Where a write of the static member keyed `name` of `object` lands
+    /// ([`Self::static_field_write_storage`]); `name` is the member's source
+    /// key, `#n` for a private name, so `C.#n = v` writes the class's own
+    /// private static exactly as `C.n = v` writes a public one.
+    pub(in crate::lowering) fn static_member_write_target(
+        &self,
+        object: &Expression<'_>,
+        name: &str,
+    ) -> Option<StaticWriteTarget> {
         // `this.x = v` in a static method writes the RECEIVER's `x`, which is
         // its own from then on whichever class declared it.
-        if let Some((class_text, class)) = self.static_method_receiver(&member.object) {
-            let (field, _own) =
-                self.class_static_field_named(&class_text, member.property.name.as_str())?;
+        if let Some((class_text, class)) = self.static_method_receiver(object) {
+            let (field, _own) = self.class_static_field_named(&class_text, name)?;
             return field.mutable.then_some(StaticWriteTarget::Receiver {
                 class,
                 field: field.name,
                 ty: field.ty,
             });
         }
-        let class_name = self.static_class_receiver(&member.object)?;
-        let name = member.property.name.as_str();
+        let class_name = self.static_class_receiver(object)?;
         let Some((field, own)) = self.class_static_field_named(&class_name, name) else {
             let (setter, ty) = self.static_accessor(&class_name, name, "__smelt_set_")?;
             let getter = self
@@ -695,12 +705,30 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        self.static_member_read(
+            &member.object,
+            member.property.name.as_str(),
+            member.span,
+            body,
+        )
+    }
+
+    /// Lowers a read of the static member keyed `name` of `object` when
+    /// `object` names a class ([`Self::materialized_static_member`]); `name`
+    /// is the source key, `#n` for a private name, so `C.#n` inside `C`
+    /// reads the class's private static as `C.n` reads a public one.
+    pub(in crate::lowering) fn static_member_read(
+        &mut self,
+        object: &Expression<'_>,
+        name: &str,
+        member_span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         // `this.x` in a static method reads the RECEIVER's `x`.
-        if let Some((class_text, class)) = self.static_method_receiver(&member.object)
-            && let Some((field, _own)) =
-                self.class_static_field_named(&class_text, member.property.name.as_str())
+        if let Some((class_text, class)) = self.static_method_receiver(object)
+            && let Some((field, _own)) = self.class_static_field_named(&class_text, name)
         {
-            let span = self.span(member.span.start, member.span.end);
+            let span = self.span(member_span.start, member_span.end);
             return Ok(Some(Self::static_dispatch_expr(
                 class,
                 smelt_hir::StaticMember::Get(field.name),
@@ -710,19 +738,15 @@ impl ModuleBuilder<'_> {
                 body,
             )));
         }
-        let Some(class_name) = self.static_class_receiver(&member.object) else {
+        let Some(class_name) = self.static_class_receiver(object) else {
             return Ok(None);
         };
-        let Some((field, _own)) =
-            self.class_static_field_named(&class_name, member.property.name.as_str())
-        else {
+        let Some((field, _own)) = self.class_static_field_named(&class_name, name) else {
             // A static getter: the read calls it.
-            let Some((getter, ty)) =
-                self.static_accessor(&class_name, member.property.name.as_str(), "__smelt_get_")
-            else {
+            let Some((getter, ty)) = self.static_accessor(&class_name, name, "__smelt_get_") else {
                 return Ok(None);
             };
-            let span = self.span(member.span.start, member.span.end);
+            let span = self.span(member_span.start, member_span.end);
             let callee = body.push_expr(Expr {
                 kind: ExprKind::Item(getter),
                 ty: self.item_expr_type(getter, span)?,
@@ -737,7 +761,7 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         };
-        let span = self.span(member.span.start, member.span.end);
+        let span = self.span(member_span.start, member_span.end);
         if let Some(read) = self.static_field_read(&field, span, body)? {
             return Ok(Some(read));
         }
@@ -745,10 +769,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::native_specialization_adapter_required(
                 span,
                 "typescript.static-value",
-                &format!(
-                    "static member '{}.{}' is not a concrete primitive",
-                    class_name, member.property.name
-                ),
+                &format!("static member '{class_name}.{name}' is not a concrete primitive"),
             ));
         };
         Ok(Some(body.push_expr(Expr {

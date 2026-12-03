@@ -64,7 +64,7 @@ behind a pin or a baseline.
 | Library | Result | Gate | Source |
 | --- | --- | --- | --- |
 | remeda | exactly 1789 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `remeda-regression` |
-| es-toolkit | 1059 tests; at least 1048 passed; 11 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
+| es-toolkit | 1059 tests; at least 1049 passed; 10 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
 | hono | 454 tests; at least 444 passed; 10 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
 | radash | exactly 381 passed, 6 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `radash-regression` |
 | ts-pattern | exactly 437 passed, 1 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `ts-pattern-build` |
@@ -105,9 +105,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 183 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9019 | 193 | 56 | 0.6% |
 |  | reads | 995 | 50 | 20 | 1.9% |
 |  | calls | 2524 | 16 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14418 | 398 | 6855 | 31.6% |
-|  | reads | 368 | 52 | 975 | 69.9% |
-|  | calls | 2231 | 64 | 1164 | 33.7% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14418 | 398 | 6842 | 31.6% |
+|  | reads | 368 | 52 | 971 | 69.8% |
+|  | calls | 2231 | 64 | 1158 | 33.5% |
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 13328 | 279 | 8937 | 39.6% |
 |  | reads | 346 | 30 | 794 | 67.9% |
 |  | calls | 1751 | 51 | 2649 | 59.5% |
@@ -130,7 +130,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 180 | 138996 | 7474 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2563 | 34187 | 12349 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2567 | 34095 | 12336 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2191 | 45398 | 15150 | advisory |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2505 | 37828 | 8912 | advisory |
 <!-- results:unknown:end -->

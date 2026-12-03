@@ -478,17 +478,17 @@ impl ModuleBuilder<'_> {
                     "Date.setTime() argument must be numeric",
                 ));
             };
-            if let Expression::Identifier(identifier) = &member.object
-                && let Some(local) = self.scope.lookup(identifier.name.as_str())
-            {
-                let target = body.push_expr(Expr {
-                    kind: ExprKind::Local(local),
-                    ty: receiver_ty,
-                    span: self.span(identifier.span.start, identifier.span.end),
-                });
-                self.push_stmt_to_sink(body, Stmt::Assign { target, value });
-            }
-            return Ok(Some(value));
+            let float = self.ctx.krate.types.intern(Type::Float);
+            let stored = body.push_expr(Expr {
+                kind: ExprKind::DateSetTime {
+                    date: receiver,
+                    time_ms: value,
+                },
+                ty: float,
+                span: self.span(call.span.start, call.span.end),
+            });
+            self.rebind_timestamp_receiver(member, receiver_ty, stored, body);
+            return Ok(Some(stored));
         }
         if method == "getTimezoneOffset" {
             if !call.arguments.is_empty() {
@@ -629,28 +629,56 @@ impl ModuleBuilder<'_> {
             }
             values.push(value);
         }
-        let ty = Self::expr_ty(body, receiver);
-        let value = body.push_expr(Expr {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let float = self.ctx.krate.types.intern(Type::Float);
+        let stored = body.push_expr(Expr {
             kind: ExprKind::DateSetPart {
                 part,
                 zone,
                 timestamp_ms: receiver,
                 values,
             },
-            ty,
+            ty: float,
             span: self.span(call.span.start, call.span.end),
         });
+        self.rebind_timestamp_receiver(member, receiver_ty, stored, body);
+        Ok(Some(stored))
+    }
+
+    /// Re-bind a timestamp-number receiver local to a setter's answer.
+    ///
+    /// A `Date` setter (`setTime`, `setUTCHours`, ..) writes the date object
+    /// in place and answers the new time value; the emitter stores it into
+    /// the date whatever place the receiver came from (a local, a field, an
+    /// element, an alias). Only a receiver Smelt holds as its bare time value
+    /// (a number) has no object to write, so a local one takes the answered
+    /// time value instead.
+    fn rebind_timestamp_receiver(
+        &self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        receiver_ty: smelt_hir::TypeId,
+        stored: smelt_hir::ExprId,
+        body: &mut Body,
+    ) {
+        if self.ctx.krate.types.get(receiver_ty) != Some(&Type::Float) {
+            return;
+        }
         if let Expression::Identifier(identifier) = &member.object
             && let Some(local) = self.scope.lookup(identifier.name.as_str())
         {
             let target = body.push_expr(Expr {
                 kind: ExprKind::Local(local),
-                ty,
+                ty: receiver_ty,
                 span: self.span(identifier.span.start, identifier.span.end),
             });
-            self.push_stmt_to_sink(body, Stmt::Assign { target, value });
+            self.push_stmt_to_sink(
+                body,
+                Stmt::Assign {
+                    target,
+                    value: stored,
+                },
+            );
         }
-        Ok(Some(value))
     }
 
     /// Validate and retain the receiver so local operations can read its time zone.

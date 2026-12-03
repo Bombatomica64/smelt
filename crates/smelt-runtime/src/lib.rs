@@ -163,6 +163,7 @@ mod runtime {
     include!("runtime/this_channel.rs");
     include!("runtime/thrown.rs");
     include!("runtime/timers.rs");
+    include!("runtime/integrity.rs");
     include!("runtime/to_string_tag.rs");
     include!("runtime/typed_array.rs");
     include!("runtime/unknown.rs");

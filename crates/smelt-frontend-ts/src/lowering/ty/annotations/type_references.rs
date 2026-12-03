@@ -328,7 +328,7 @@ impl ModuleBuilder<'_> {
                 };
                 Ok(picked.unwrap_or(lowered))
             }
-            ("Set" | "ReadonlySet", [item]) => {
+            ("Set" | "ReadonlySet" | "WeakSet", [item]) => {
                 let lowered_item = self.ts_type_to_hir(item)?;
                 Ok(self.ctx.krate.types.intern(Type::Set(lowered_item)))
             }
@@ -350,7 +350,10 @@ impl ModuleBuilder<'_> {
                     .types
                     .intern(Type::Dict(lowered_key, lowered_value)))
             }
-            ("Map" | "ReadonlyMap", [key, value]) => {
+            // A `WeakMap<K, V>`/`WeakSet<T>` is the same keyed store as a
+            // `Map`/`Set` whose value is marked weak when constructed
+            // (`ModuleBuilder::weak_collection_of`): its type is the store's.
+            ("Map" | "ReadonlyMap" | "WeakMap", [key, value]) => {
                 // A `Map<K, V>` annotation lowers to the distinct `JsMap` variant
                 // (not `Dict`) so the source Map spelling survives interning and
                 // erasure can stamp the `__smelt_map` marker. `JsMap` shares all

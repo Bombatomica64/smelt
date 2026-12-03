@@ -131,23 +131,64 @@ impl FunctionEmitter<'_> {
         // are static answers about storage, which is why the two keep an arm; the
         // dynamic case falls through to the shared marker probe below, where
         // `__smelt_map` / `__smelt_set` answer it like any other identity marker.
-        if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Map) {
-            if matches!(self.mir.types.get(value_ty), Some(Type::JsMap(_, _))) {
-                return Ok(RustExpr::path("true"));
-            }
-            if !self.instanceof_operand_is_dynamic(value_ty) {
-                return Ok(RustExpr::path("false"));
-            }
+        // A typed `Map`/`Set` store is a `WeakMap`/`WeakSet` when it was built
+        // by `new WeakMap()`/`new WeakSet()` (the runtime's `weak` flag): it
+        // is an instance of exactly one of the two classes.
+        if let Some(check) = self.keyed_collection_instance_of_expr(value, value_ty, class_name)? {
+            return Ok(check);
         }
-        if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Set) {
-            if matches!(self.mir.types.get(value_ty), Some(Type::Set(_))) {
-                return Ok(RustExpr::path("true"));
-            }
-            if !self.instanceof_operand_is_dynamic(value_ty) {
-                return Ok(RustExpr::path("false"));
-            }
+        if matches!(
+            smelt_stdlib::instance_of_rule(class_name),
+            Some(smelt_stdlib::InstanceOfRule::Map | smelt_stdlib::InstanceOfRule::Set)
+        ) && !self.instanceof_operand_is_dynamic(value_ty)
+        {
+            return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
+    }
+
+    /// `value instanceof C` for a typed keyed collection and `C` one of `Map`,
+    /// `WeakMap`, `Set`, `WeakSet`; `None` for any other operand or class.
+    ///
+    /// `Map` and `WeakMap` share one store type (`SmeltJsMap`), as do `Set` and
+    /// `WeakSet` (`SmeltJsSet`), and the store's `weak` flag tells them apart.
+    /// A set of primitives (`SmeltPrimSet`) is never a `WeakSet`, whose members
+    /// are objects. The other pair's class never matches.
+    fn keyed_collection_instance_of_expr(
+        &self,
+        value: &Operand,
+        value_ty: TypeId,
+        class_name: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (strong, weak, flagged) = match self.mir.types.get(value_ty) {
+            Some(Type::JsMap(..)) => ("Map", "WeakMap", true),
+            Some(Type::Set(item)) => (
+                "Set",
+                "WeakSet",
+                self.set_container_name(*item) == "SmeltJsSet",
+            ),
+            _ => return Ok(None),
+        };
+        if !matches!(class_name, "Map" | "WeakMap" | "Set" | "WeakSet") {
+            return Ok(None);
+        }
+        if class_name != strong && class_name != weak {
+            return Ok(Some(RustExpr::path("false")));
+        }
+        if !flagged {
+            return Ok(Some(RustExpr::path(if class_name == strong {
+                "true"
+            } else {
+                "false"
+            })));
+        }
+        let value_text = self.operand_expr(value)?;
+        let probe = format!("{value_text}.is_weak()", value_text = value_text.tight());
+        Ok(Some(if class_name == weak {
+            RustExpr::chain(probe)
+        } else {
+            RustExpr::loose(format!("!{probe}"))
+        }))
     }
 
     /// `instanceof` against host classes, then user classes.

@@ -45,21 +45,23 @@ fn new_unresolved_builtin_class_is_missing_stdlib() -> Result<(), String> {
     assert_category(&errors, "WeakRef", DiagnosticCategory::MissingStdlib)
 }
 
-/// `new WeakMap()` / `new WeakSet()` lower to concrete marker-bearing records so
-/// `instanceof` keeps a distinct identity for each host type, rather than erasing
-/// to a shapeless `SmeltUnknown::Object` (which the `isWeakMap`/`isWeakSet`
-/// predicates inspect).
+/// `new WeakMap()` / `new WeakSet()` lower to the typed keyed store of their
+/// strong class (`Map` / `Set`), marked weak by `ExprKind::WeakCollection`.
 ///
-/// These are the host objects with *no* retained structural surface. The ones that
-/// do retain fields have their own construction: `File`/`Blob` through
-/// `BlobFromParts` (see `new_file_lowers_to_blob_from_parts_with_name`) and the
-/// byte buffers and typed-array views through `TypedArrayNew` (see
-/// `new_byte_buffer_host_lowers_to_the_concrete_family`).
+/// Old requirement: each lowered to a marker-only record (`{ __smelt_weakmap:
+/// true }`, a `DictLit` erased to `unknown`), which kept `instanceof` and
+/// `isMap` apart but had no methods: `cache.set(k, v)` threw "value is not a
+/// function" at run time. New requirement: the value is a typed `JsMap` /
+/// `Set` carrying its own methods, and the weak mark keeps it out of `Map` /
+/// `Set` (`instanceof`, `isMap`, `Object.prototype.toString`), which the
+/// `weak_collections` Node-parity fixture checks at run time; the erased form
+/// still carries the `__smelt_weakmap` / `__smelt_weakset` marker the
+/// `isWeakMap` predicates read (`runtime/js_map.rs`).
 #[test]
-fn new_marker_only_host_builtins_lower_to_concrete_marker_records() -> Result<(), String> {
-    for (source, marker) in [
-        ("const w = new WeakMap();", "__smelt_weakmap"),
-        ("const w = new WeakSet();", "__smelt_weakset"),
+fn new_weak_collections_lower_to_the_marked_keyed_store() -> Result<(), String> {
+    for source in [
+        "const w = new WeakMap<object, string>();",
+        "const w = new WeakSet<object>();",
     ] {
         let mut ctx = HirCtx::new();
         let module_id = lower_ok(source, &mut ctx)?;
@@ -67,17 +69,13 @@ fn new_marker_only_host_builtins_lower_to_concrete_marker_records() -> Result<()
         let body = module_body(&ctx, module)?;
         ensure!(
             body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == marker
-            )),
-            "expected `{source}` to carry the `{marker}` marker key",
-        );
-        ensure!(
-            body.exprs.iter().any(|expr| matches!(
                 (&expr.kind, ctx.krate.types.get(expr.ty)),
-                (ExprKind::DictLit(_), Some(Type::Dict(_, _)))
+                (
+                    ExprKind::WeakCollection { .. },
+                    Some(Type::JsMap(_, _) | Type::Set(_))
+                )
             )),
-            "expected `{source}` to lower to a concrete record (DictLit + Dict type)",
+            "expected `{source}` to lower to a weak-marked typed keyed store",
         );
     }
     Ok(())

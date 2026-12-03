@@ -94,6 +94,11 @@ pub(in crate::lowering) struct ClassRegistry {
     /// The static fields of the classes being lowered, innermost last: a method
     /// reads its own class's statics before the class has an item.
     statics_in_flight: Vec<(String, Vec<smelt_hir::StaticField>)>,
+    /// The non-generic static methods of the classes being lowered, beside
+    /// their `statics_in_flight` entry: the class symbol and each method's
+    /// signature, so a method body calls a sibling static (`C.m()`, `C.#m()`)
+    /// before the class has an item.
+    static_methods_in_flight: Vec<(String, Symbol, Vec<MethodSig>)>,
     /// The class scopes local declarations shadowed, innermost last.
     shadows: Vec<ClassScopeSnapshot>,
     /// How many function and closure bodies enclose the code being lowered.
@@ -251,6 +256,37 @@ impl ClassRegistry {
         self.statics_in_flight.push((name, fields));
     }
 
+    /// Publish the static method signatures of class `name` (symbol
+    /// `class`) for its own method bodies, until the matching
+    /// [`Self::truncate_statics_in_flight`].
+    pub(in crate::lowering) fn push_static_methods_in_flight(
+        &mut self,
+        name: String,
+        class: Symbol,
+        methods: Vec<MethodSig>,
+    ) {
+        self.static_methods_in_flight.push((name, class, methods));
+    }
+
+    /// The class symbol of `name` and its static method signature whose
+    /// source key is `method`, when `name` is a class still being lowered.
+    pub(in crate::lowering) fn static_method_in_flight(
+        &self,
+        name: &str,
+        method: impl Fn(Symbol) -> bool,
+    ) -> Option<(Symbol, &MethodSig)> {
+        let name = self.alias_target(name);
+        let (_, class, methods) = self
+            .static_methods_in_flight
+            .iter()
+            .rev()
+            .find(|(class, _, _)| class == name)?;
+        methods
+            .iter()
+            .find(|sig| method(sig.name))
+            .map(|sig| (*class, sig))
+    }
+
     /// How many classes are publishing their statics.
     pub(in crate::lowering) fn statics_in_flight_depth(&self) -> usize {
         self.statics_in_flight.len()
@@ -259,6 +295,7 @@ impl ClassRegistry {
     /// End every [`Self::push_statics_in_flight`] past `depth`.
     pub(in crate::lowering) fn truncate_statics_in_flight(&mut self, depth: usize) {
         self.statics_in_flight.truncate(depth);
+        self.static_methods_in_flight.truncate(depth);
     }
 
     /// The static fields of `name`, when it is a class still being lowered.

@@ -32,6 +32,13 @@
 #[derive(Clone)]
 pub struct SmeltJsMap<K, V> {
     id: usize,
+    //~ Whether this is a `WeakMap`: the same keyed store (keys by identity,
+    //~ which is what SameValueZero gives an object key), but an instance of
+    //~ `WeakMap`, never of `Map`, and erased under `__smelt_weakmap`. Entries
+    //~ are held strongly: a dropped key's entry is unreachable through the
+    //~ map's API (a `WeakMap` cannot be iterated or sized), so only memory,
+    //~ never a value a program reads, differs from a collecting `WeakMap`.
+    weak: bool,
     store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsMapStore<K, V>>>,
 }
 
@@ -86,7 +93,7 @@ impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
     fn position(&self, key: &K, hash: Option<u64>) -> Option<usize> { self.index.slots(hash).iter().copied().find(|slot| self.entries[*slot].0.same_js_key(key)) }
 }
 
-impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMap<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltJsMap").field("id", &self.id).field("entries", &self.store.borrow().entries).finish() } }
+impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMap<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsMap"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<K, V> SmeltJsMap<K, V> {
     //~ The key, value and entry at insertion position `index`, read live: an
@@ -100,7 +107,13 @@ impl<K, V> SmeltJsMap<K, V> {
     fn smelt_value_at(&self, index: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(index).map(|(_, value)| value.clone()) }
     #[allow(dead_code)]
     fn smelt_entry_at(&self, index: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(index).cloned() }
-    fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
+    fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
+    //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.
+    #[allow(dead_code)]
+    const fn into_weak(mut self) -> Self { self.weak = true; self }
+    //~ Whether this is a `WeakMap` rather than a `Map` (`instanceof`).
+    #[allow(dead_code)]
+    const fn is_weak(&self) -> bool { self.weak }
     //~ `clear` removes every entry without comparing keys, so it needs no
     //~ `SmeltJsKeyEq`/`Clone` bounds and lives on the unbounded impl block. It
     //~ replaces the store in place (through the shared `RefCell`, so every alias
@@ -151,11 +164,11 @@ impl<K, V> Default for SmeltJsMap<K, V> {
 //~ index up front. Every key type a Map can be built with already satisfies it
 //~ (the map's own accessors demand it), so this widens no call site.
 impl<K: SmeltJsKeyEq, V, const N: usize> From<[(K, V); N]> for SmeltJsMap<K, V> {
-    fn from(entries: [(K, V); N]) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(Vec::from(entries)))) } }
+    fn from(entries: [(K, V); N]) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(Vec::from(entries)))) } }
 }
 
 impl<K: SmeltJsKeyEq, V> ::std::iter::FromIterator<(K, V)> for SmeltJsMap<K, V> {
-    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(iter.into_iter().collect()))) } }
+    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::from_entries(iter.into_iter().collect()))) } }
 }
 
 impl<K: Clone, V: Clone> IntoIterator for SmeltJsMap<K, V> {
@@ -177,11 +190,12 @@ impl<K: SmeltJsKeyEq + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
 impl<K: IntoSmeltUnknown + Clone, V: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsMap<K, V> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&K::into_smelt_unknown, &V::into_smelt_unknown) } }
 
 impl<K: Clone, V: Clone> SmeltJsMap<K, V> {
-    //~ The erased `__smelt_map` marker object, each key and value erased by
+    //~ The erased `__smelt_map` marker object (`__smelt_weakmap` for a
+    //~ `WeakMap`), each key and value erased by
     //~ `erase_key`/`erase_value`: the element types' `IntoSmeltUnknown`, or the
     //~ emitter's typed erasure where an element type erases differently from its
     //~ Rust storage (a `number | null` value, whose `None` is `null`).
-    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.clone().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let object = Vec::from([("__smelt_map".to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.clone().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
 // @smelt:item-end

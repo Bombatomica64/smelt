@@ -254,6 +254,23 @@ impl ModuleBuilder<'_> {
         // is the honest hint, and the existing union injection at the call
         // boundary then wraps the concretely typed value.
         let type_hint = self.array_literal_union_arm_hint(type_hint);
+        // An EMPTY literal in a record slot (`map.get(c) || []` where the map
+        // holds `Record<number, string>`): TypeScript accepts it because an
+        // array is an object of index properties, and the empty one has none,
+        // so the value the slot holds is the empty record it is typed as. Its
+        // index reads (`cache[i]`, absent) and writes (`cache[i] = v`) are the
+        // record's. The literal used to keep its list ABI under the record
+        // type and did not compile (`vec![]` where a `SmeltRecord` was due).
+        if array.elements.is_empty()
+            && let Some(hint) = type_hint
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Dict(..)))
+        {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::DictLit(Vec::new()),
+                ty: hint,
+                span: self.span(array.span.start, array.span.end),
+            }));
+        }
         let mut items = Vec::new();
         let tuple_hints = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
             Some(Type::Tuple(tuple_items)) => Some(tuple_items.clone()),

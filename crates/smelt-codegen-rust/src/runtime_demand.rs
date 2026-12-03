@@ -99,6 +99,9 @@ declare_needs! {
     DateLocalTime,
     /// A Date with an explicit IANA time zone.
     DateTimezoneContext,
+    /// The object integrity table (`SMELT_INTEGRITY`): `Object.freeze`,
+    /// `seal`, `preventExtensions`, their queries and the write guards.
+    ObjectIntegrity,
     /// The local-time `Date` string methods (`smelt_date_local_string`).
     DateLocalString,
     /// The `Date` host class.
@@ -424,6 +427,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PrimSet, &[Need::ObjectIds]),
     (Need::DepRegress, &[Need::ObjectIds, Need::JsString]),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
+    (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
     (Need::DateLocalString, &[Need::DateLocalTime]),
     (

@@ -121,6 +121,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_callable_of"),
     Entry::Item("smelt_instance_of_value"),
     Entry::Item("smelt_object_to_string_tag"),
+    Entry::Item("SMELT_INTEGRITY"),
     Entry::Item("impl_PartialEq_for_SmeltObject"),
     Entry::Item("SmeltArrayProps"),
     Entry::Item("smelt_alias_erased_generic_list"),
