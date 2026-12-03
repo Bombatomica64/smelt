@@ -511,3 +511,124 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
         "any_parameter_passed_along_is_an_implicit_generic",
     )
 }
+
+/// Rule: a generator step's `done` reads the step's tag, never the `T` it
+/// carries (`generic_lifting::rvalue_preserves_opacity`), so a body that
+/// loops `for...of` over a `Generator<T>` only moves its `T`s and keeps them
+/// generic beside the erased values its iterator close holds (the `any` slots
+/// of `Generator<T, any, any>`, the pending thrown value).
+///
+/// Behaviour: the program prints Node's output on the `break`, `throw` and
+/// generator-failure paths, `finally` blocks included. Type preservation:
+/// each function keeps `T`. Before the rule all three were emitted as
+/// `(xs: SmeltGenerator<SmeltUnknown, (), SmeltUnknown>, ..)` with an erased
+/// result. Calling a generic throwing function from a `try` whose result is
+/// discarded panicked the emitter (the throwing-call site coerced from the
+/// declared return, `SmeltList<SmeltUnknown>`, where the call evaluates to the
+/// monomorphized `SmeltList<f64>`).
+#[test]
+fn generator_loop_keeps_type_parameter() -> TestResult {
+    let source = r#"// Generic functions that loop `for...of` over a `Generator<T>`: an early
+// `break` closes the generator (its `finally` runs), a `throw` out of the loop
+// body closes it before the `catch`, and a generator that throws propagates
+// through the loop. None of that inspects a `T`, so every function keeps it.
+function firstK<T>(xs: Generator<T>, k: number): T[] {
+  const out: T[] = [];
+  for (const x of xs) {
+    if (out.length >= k) break;
+    out.push(x);
+  }
+  return out;
+}
+
+function collectUntilThrow<T>(xs: Generator<T>, stop: number): T[] {
+  const out: T[] = [];
+  try {
+    for (const x of xs) {
+      if (out.length === stop) throw new Error("stop at " + stop);
+      out.push(x);
+    }
+  } catch (e) {
+    console.log("caught", (e as Error).message);
+  } finally {
+    console.log("outer finally", out.length);
+  }
+  return out;
+}
+
+function lastOf<T>(xs: Generator<T>, fallback: T): T {
+  let last = fallback;
+  for (const x of xs) {
+    last = x;
+  }
+  return last;
+}
+
+function* naturals(log: string[]): Generator<number> {
+  let i = 0;
+  try {
+    while (true) {
+      yield i++;
+    }
+  } finally {
+    log.push("naturals closed at " + i);
+  }
+}
+
+function* words(): Generator<string> {
+  try {
+    yield "a";
+    yield "b";
+    yield "c";
+  } finally {
+    console.log("words finally");
+  }
+}
+
+function* failing(): Generator<number> {
+  yield 1;
+  yield 2;
+  throw new Error("generator failed");
+}
+
+function* sevenEight(): Generator<number> {
+  yield 7;
+  yield 8;
+}
+
+const log: string[] = [];
+console.log(firstK(naturals(log), 3).join(","));
+console.log(log.join(";"));
+console.log(firstK(words(), 2).join(","));
+console.log(firstK(words(), 10).join(","));
+console.log(collectUntilThrow(naturals(log), 2).join(","));
+console.log(log.join(";"));
+console.log(collectUntilThrow(words(), 1).join(","));
+try {
+  firstK(failing(), 5);
+} catch (e) {
+  console.log("propagated", (e as Error).message);
+}
+console.log(lastOf(words(), "none"));
+console.log(lastOf(sevenEight(), -1));
+"#;
+    let expected = "0,1,2\nnaturals closed at 4\nwords finally\na,b\nwords finally\na,b,c\ncaught stop at 2\nouter finally 2\n0,1\nnaturals closed at 4;naturals closed at 3\nwords finally\ncaught stop at 1\nouter finally 1\na\npropagated generator failed\nwords finally\nc\n8\n";
+    let (generated, stdout) = build_and_run("generator_loop_keeps_type_parameter", source)?;
+    for signature in [
+        r"pub(crate) fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn collect_until_throw<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, stop: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn last_of<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, fallback: T) -> Result<T, Box<dyn std::error::Error>> {",
+    ] {
+        ensure(
+            generated.contains(signature),
+            format!("missing `{signature}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "generator_loop_keeps_type_parameter",
+    )
+}

@@ -359,14 +359,24 @@ impl FunctionEmitter<'_> {
         }
         let suspends = rendered.suspends();
         let raw_call = rendered.into_call();
-        let source_ty = self.call_source_ty(callee, Some(local.ty))?;
-        // Seam 3 (`emitter::seam_assertions`): `__smelt_value` below is the
-        // value the EMITTED call produced, and it is coerced from the DECLARED
-        // return type. The remaining site that still asks the declared question
-        // about a call result; both answers are computable from what is in
-        // scope, so compare them.
-        #[cfg(debug_assertions)]
-        self.debug_assert_declared_return_is_emitted_return(callee, args, local.ty, source_ty);
+        // `__smelt_value` below is the value the EMITTED call produced, so it
+        // is coerced from the type that call evaluates to, not from the
+        // callee's DECLARED return (Seam 3, `emitter::seam_assertions`): a
+        // generic callee monomorphized at this call site (`firstK<T>(..): T[]`
+        // called with numbers) evaluates to `SmeltList<f64>` where the declared
+        // return renders `SmeltList<SmeltUnknown>`. A call that suspends runs
+        // in place, so its value is the settled one, not the future.
+        let source_ty = match self.call_emitted_source_ty(callee, args, local.ty)? {
+            emitted if suspends => match self.mir.types.get(emitted) {
+                Some(Type::Future(settled))
+                    if !matches!(self.mir.types.get(local.ty), Some(Type::Future(_))) =>
+                {
+                    *settled
+                }
+                _ => emitted,
+            },
+            emitted => emitted,
+        };
         let name = self.local_name(dest)?;
         let dest_type_text = if matches!(
             self.mir.types.get(local.ty),

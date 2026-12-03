@@ -175,41 +175,9 @@ impl FunctionEmitter<'_> {
         );
     }
 
-    /// Seam 3: the declared return type versus the type the emitted call really
-    /// evaluates to.
-    ///
-    /// `call_source_ty` answers "what did the callee declare"; the emitted call
-    /// evaluates to `call_emitted_source_ty`, which additionally accounts for a
-    /// signature that erased a return type parameter and for a call site that
-    /// monomorphized one. A coercion site that asks the first question while the
-    /// value in hand answers the second coerces from the wrong type. One such
-    /// site produced six `E0308`s in radash and reached CI.
-    ///
-    /// Called from the sites that coerce a *call result* through
-    /// `call_source_ty`, where both answers are computable from arguments
-    /// already in scope.
-    pub(super) fn debug_assert_declared_return_is_emitted_return(
-        &self,
-        callee: &Callee,
-        args: &[Operand],
-        dest_ty: TypeId,
-        declared_return_ty: TypeId,
-    ) {
-        let Ok(emitted) = self.call_emitted_source_ty(callee, args, dest_ty) else {
-            return;
-        };
-        let scope = self.current_function_type_params();
-        let substitution = TypeSubstitution::lexical(&scope);
-        debug_assert_eq!(
-            declared_return_ty,
-            emitted,
-            "call in `{}` coerces its result from the DECLARED return `{}` but the emitted call \
-             evaluates to `{}`: use `call_emitted_source_ty` at this site",
-            self.seam_context_name(),
-            self.seam_type(declared_return_ty, &substitution),
-            self.seam_type(emitted, &substitution),
-        );
-    }
+    // Seam 3 (the declared return versus the type the emitted call evaluates
+    // to) has no check left: its last site, the throwing-call terminator,
+    // now coerces from `call_emitted_source_ty` itself.
 
     /// Seam 4: an argument for a parameter the callee declares behind an `F{n}`
     /// bound must be rendered by the borrowed-callback path.
