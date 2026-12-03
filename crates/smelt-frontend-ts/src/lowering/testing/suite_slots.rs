@@ -167,9 +167,9 @@ impl ModuleBuilder<'_> {
                         .iter()
                         .any(|name| declared.contains(name) && !scope.shared.contains(name));
                 if replayed {
-                    for name in reached {
-                        dropped |= scope.shared.remove(name);
-                    }
+                    let before = scope.shared.len();
+                    scope.shared.retain(|name| !reached.contains(name));
+                    dropped |= scope.shared.len() != before;
                 }
             }
             if !dropped {

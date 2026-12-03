@@ -2084,7 +2084,7 @@ describe("suite", () => {
         .items
         .iter()
         .filter_map(|item| match item {
-            smelt_hir::Item::MutableGlobal(global) => ctx.krate.symbols.get(global.name),
+            Item::MutableGlobal(global) => ctx.krate.symbols.get(global.name),
             _ => None,
         })
         .collect();
@@ -2095,7 +2095,7 @@ describe("suite", () => {
         .items
         .iter()
         .filter_map(|item| match item {
-            smelt_hir::Item::Function(function) if function.is_test => Some(function),
+            Item::Function(function) if function.is_test => Some(function),
             _ => None,
         })
         .collect();

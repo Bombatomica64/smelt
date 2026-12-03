@@ -467,18 +467,8 @@ test('afterAll ran once the suite was done', () => {
     run_fixture(source, "test_file_one_module_instance");
 }
 
-#[test]
-#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
-fn a_describe_body_runs_once_and_its_tests_share_its_bindings() {
-    // Vitest calls a `describe` callback once, while collecting the file
-    // (after the top level, depth first, each body before the bodies it
-    // nests), and the scope's tests and hooks close over that one call's
-    // bindings: a write one test or hook makes is what the next test reads.
-    // A body binding the tests share observably is a scope slot evaluated by
-    // the scope's collection step; a sibling `describe`'s same-named binding
-    // is its own; a body side effect runs once, at collection. Every value
-    // below is what Node computes for this file under vitest's semantics.
-    let source = r"
+/// The file `a_describe_body_runs_once_and_its_tests_share_its_bindings` runs.
+const DESCRIBE_BODY_SHARED_BINDINGS: &str = r"
 import { test, expect, describe, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
 const log: string[] = [];
@@ -552,7 +542,22 @@ test('describe bodies ran once, at collection, in order', () => {
   ]);
 });
 ";
-    run_fixture(source, "describe_body_shared_bindings");
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_describe_body_runs_once_and_its_tests_share_its_bindings() {
+    // Vitest calls a `describe` callback once, while collecting the file
+    // (after the top level, depth first, each body before the bodies it
+    // nests), and the scope's tests and hooks close over that one call's
+    // bindings: a write one test or hook makes is what the next test reads.
+    // A body binding the tests share observably is a scope slot evaluated by
+    // the scope's collection step; a sibling `describe`'s same-named binding
+    // is its own; a body side effect runs once, at collection. Every value
+    // below is what Node computes for this file under vitest's semantics.
+    run_fixture(
+        DESCRIBE_BODY_SHARED_BINDINGS,
+        "describe_body_shared_bindings",
+    );
 }
 
 #[test]
@@ -587,9 +592,9 @@ describe('cleanup', () => {
     run_fixture_judged(
         source,
         "describe_after_each_after_failure",
-        |source, crate_dir| {
+        |file, crate_dir| {
             run_generated_tests_failing_exactly(
-                source,
+                file,
                 &["cleanup > a failing test leaves a resource open"],
                 crate_dir,
             );
