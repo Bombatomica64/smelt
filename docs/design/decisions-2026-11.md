@@ -87,3 +87,32 @@ layer hand-written Rust would not have. D2 is exact for `export const` and funct
 `NS[k]` for a literal-union `k` (a typed match) are typed, no `SmeltUnknown`. A module that exports a mutable
 `export let` read through a namespace value is refused with a clear diagnostic naming the binding. Writes through
 `NS` are a type error in TypeScript already. No `Rc` cycles, no thread-local state.
+
+## E. Reference cycles — decision: P1, synchronous cycle collection (decided 2026-12-03)
+
+**Problem.** Reference counting frees a value when its count reaches zero; JavaScript frees it when it is
+unreachable. They disagree on cycles, and `docs/design/memory.md` §5 measured six ordinary shapes that leak for
+the whole program (parent ↔ child links, erased objects referencing each other, a record whose function field
+captures the record, a method pushing a `this`-capturing closure into `this.handlers`, a closure stored in a
+`Map` it captures, a self-recursive closure that leaves its frame). None of them has a back-edge a structural
+rule can make weak (§5).
+
+**Options** (`memory.md` §6): P1 synchronous Bacon–Rajan cycle collection over the reference cells the emitter
+can prove cyclic; P2 request-scoped arenas; P3 document the shapes and warn.
+
+**Decision: P1** ("go with p1"). Implemented over plain `std::rc::Rc`, not a crate's `Cc` pointer: the
+maintained crates (`bacon-rajan-cc`, `dumpster`, `rust-cc`) each need their own handle type, which would break
+`Rc<dyn View>` unsizing, the `Weak` back-edges W1–W7 and A1, `Rc::new_cyclic`, `Rc<dyn Any>` downcasts and
+identity by address. The runtime module (`crates/smelt-runtime/src/runtime/cycle_collector.rs`) counts internal
+edges with traced `SmeltCcTrace` impls and compares them with `Rc::strong_count`.
+
+**Guarantees.** A program with no provable cycle generates byte-identical output to before (examples and the
+six corpora checked against the previous binary). Only a type on a cycle the emitter proves (`memory.md` §6) is
+traced; everything else is plain `Rc`. Collection runs only at a release of a candidate (a handle drop), never
+inside user code, and clears only unreachable values, so no destructor observes a half-cleared live object.
+
+**Function identities.** es-toolkit's compat `curry` leaked through a seventh shape: `this instanceof wrapper`
+gives the constructor `wrapper` a `prototype` whose `constructor` points back at it, stored in the function
+identity the address-keyed callable table holds while `wrapper` lives. The collector reports that identity as an
+edge of the registered closure the table entry describes and clears a garbage identity's properties; a clone
+held elsewhere stays an external reference, so the edge can only free what is unreachable.

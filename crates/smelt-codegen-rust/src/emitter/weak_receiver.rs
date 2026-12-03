@@ -231,6 +231,34 @@ impl WeakReceiverPlan {
         self.listeners.get(&closure).copied()
     }
 
+    /// Whether `capture` of closure `closure`, built in `function`, is the
+    /// weak capture of the instance (or record literal) the closure is stored
+    /// on: the record a bound method captures, or a constructor's instance.
+    pub(crate) fn captures_receiver_weakly(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+        closure: ClosureId,
+        capture: &smelt_mir::MirClosureCapture,
+    ) -> bool {
+        if !self.is_weak_closure(closure) {
+            return false;
+        }
+        if let Some(record) = self.bound_record_local(closure) {
+            return record == capture.source_local;
+        }
+        let ty = usize::try_from(capture.source_local.0)
+            .ok()
+            .and_then(|index| function.locals.get(index))
+            .map(|local| local.ty);
+        let Some(Type::Class { name, .. }) = ty.and_then(|declared| mir.types.get(declared)) else {
+            return false;
+        };
+        self.has_weak_fields(*name)
+            && crate::classify::constructor_instance_local(mir, function, *name)
+                == Some(capture.source_local)
+    }
+
     /// Whether any class in the program has a weak-receiver field.
     pub(crate) fn is_empty(&self) -> bool {
         self.classes.is_empty()
@@ -859,14 +887,22 @@ pub(crate) fn drop_impl_text(
     type_params: &str,
     type_args: &str,
     fields: &[(String, &str)],
+    release: bool,
 ) -> String {
     let shared = fields
         .iter()
         .map(|(field, slot)| format!("smelt_inner.{field}{slot}.smelt_closure_shared()"))
         .collect::<Vec<_>>()
         .join(" || ");
+    // A cycle-collector root also releases a candidate
+    // (`crate::cycle_collection`): the pin above only acts at the last handle.
+    let release_text = if release {
+        format!(" {}", crate::cycle_collection::RELEASE_STATEMENT)
+    } else {
+        String::new()
+    };
     format!(
-        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if ::std::rc::Rc::strong_count(&self.0) == 1 {{ let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| {shared}); if smelt_shared {{ ::std::mem::forget(::std::rc::Rc::clone(&self.0)); }} }} }} }}"
+        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if ::std::rc::Rc::strong_count(&self.0) == 1 {{ let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| {shared}); if smelt_shared {{ ::std::mem::forget(::std::rc::Rc::clone(&self.0)); }} }}{release_text} }} }}"
     )
 }
 
@@ -969,21 +1005,12 @@ impl super::FunctionEmitter<'_> {
         closure: ClosureId,
         capture: &smelt_mir::MirClosureCapture,
     ) -> bool {
-        if !self.context.weak_receivers().is_weak_closure(closure) {
-            return false;
-        }
-        if let Some(record) = self.context.weak_receivers().bound_record_local(closure) {
-            return record == capture.source_local;
-        }
-        let Ok(local) = self.local_decl(capture.source_local) else {
-            return false;
-        };
-        let Some(Type::Class { name, .. }) = self.mir.types.get(local.ty) else {
-            return false;
-        };
-        self.context.weak_receivers().has_weak_fields(*name)
-            && crate::classify::constructor_instance_local(self.mir, self.function, *name)
-                == Some(capture.source_local)
+        self.context.weak_receivers().captures_receiver_weakly(
+            self.mir,
+            self.function,
+            closure,
+            capture,
+        )
     }
 }
 

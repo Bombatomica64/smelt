@@ -1,10 +1,9 @@
 # Memory: who owns what in a generated program
 
-Status: rules in force (they describe `main` after the branch that added this file), plus one open proposal (§6)
-that needs the project owner's review before any implementation.
+Status: rules in force (they describe `main`); §6 (cycle collection) implemented.
 
 A generated program frees memory the way a hand-written Rust program does: by ownership and reference counts
-(`Rc`), with no tracing collector. JavaScript frees an object when it becomes *unreachable*; reference counting
+(`Rc`), plus a cycle collector scoped to the types that can form a cycle (§6). JavaScript frees an object when it becomes *unreachable*; reference counting
 frees it when its *count reaches zero*. The two agree except on cycles: two values that hold each other are
 unreachable together in JavaScript and are never freed with `Rc`. Every leak this project has had is one of
 two shapes:
@@ -48,11 +47,11 @@ below says why that holds and what restores a strong path when it stops holding 
 | W4 | erased generator → itself | `[Symbol.iterator]()` answers the generator | `SmeltWeakObject` in the generator's slot | none needed: the slot is in the object it names |
 | W5 | callable table `wrapped` origin → the typed closure | erasing a typed closure registers it | `callable_registry.rs` (`SmeltFunctionOrigin`) | the adapter itself captures the origin, so while the adapter can be looked up the origin is alive |
 | W6 | source `AbortSignal` → its dependents | `new Request(url, { signal })` | `abort.rs` (`smelt_abort_follower`) | a dependent with `abort` listeners is held strongly until it aborts (the spec's own rule) |
-| W7 | self-recursive closure → its own binding cell | `const f = (x) => .. f(x - 1) ..` in a function | `capture_analysis.rs` (`closure_capture_is_non_escaping_self_reference`), `CellUpgrade::SelfRecursive` | weak only while the closure value never leaves the frame: in the frame every read of the binding is a call of it (or its own definition's capture); in its own body it is called, or captured by a closure the call creates (a `flatMap` callback, `next` in Hono's `compose`), and a running async body keeps the cell alive across its awaits (`smelt_keep_alive`). A returned closure, or one pushed, stored or passed on, keeps the strong capture (it works, and leaks; §5). Before this branch only closures the MIR escape pass saw *returned* were excluded: `fns.push(f); return fns` panicked on the next recursive call, and es-toolkit's compat `curry` returned its self-reading `wrapper` with a weak self-binding |
+| W7 | self-recursive closure → its own binding cell | `const f = (x) => .. f(x - 1) ..` in a function | `capture_analysis.rs` (`closure_capture_is_non_escaping_self_reference`), `closure_frame.rs`, `CellUpgrade::SelfRecursive` | weak only while the closure value never leaves the frame: in the frame every read of the binding is a call of it (or its own definition's capture); in its own body it is called, or captured by a closure the call creates (a `flatMap` callback, `next` in Hono's `compose`), and a running async body keeps the cell alive across its awaits (`smelt_keep_alive`). A returned closure, or one pushed, stored or passed on, keeps the strong capture (it works, and the cycle collector frees it; §6). Before this branch only closures the MIR escape pass saw *returned* were excluded: `fns.push(f); return fns` panicked on the next recursive call, and es-toolkit's compat `curry` returned its self-reading `wrapper` with a weak self-binding |
 
 Qualification is *structural*, never by name: W1/W3 qualify on "the closure's only use is to be stored into (or
 registered on) a field of the instance it captures, in the constructor, and nothing else writes that field". A
-closure that does not qualify keeps its strong capture and its cycle (§5): correctness first.
+closure that does not qualify keeps its strong capture and its cycle, which the collector frees (§6): correctness first.
 
 ## 3. Side tables
 
@@ -61,7 +60,9 @@ must die with the object it describes. The forms in force:
 
 * **Address-keyed** (`SmeltAddressTable`, `callable_registry.rs`): the entry owns a `Weak` of the allocation its
   key names, which also reserves the address (no reuse while the entry exists). An amortized sweep at 4× the live
-  size removes dead entries and cascades until a pass frees nothing.
+  size removes dead entries and cascades until a pass frees nothing. A value the entry owns that points back at
+  the allocation (a constructor identity's `prototype.constructor`) would pin it; the cycle collector follows
+  that edge (§6).
 * **Id-keyed with owners** (`SMELT_ARRAY_PROPS`, `SMELT_OBJECT_PROTOTYPES`): ids are never reused, but a
   value can be copied into a new store that carries the same id (a typed record recovered from an erased object,
   an erased view of a typed record). The entry lists the stores that carry the id as owners — every constructor
@@ -82,7 +83,7 @@ A new side table must use one of these forms, and say in its doc comment which o
 1. **Prefer a plain owner.** If a value has one owner, put it in that owner (a field, a `OnceCell`), not in a table
    keyed by the owner's id.
 2. **A closure stored into what it captures is a cycle.** Before emitting one, decide whether the edge is a
-   back-edge (§2) and qualify it structurally with escape handling, or keep it strong and list the shape in §5.
+   back-edge (§2) and qualify it structurally with escape handling, or keep it strong and check that the cycle plan (§6) traces the shape, with a row in `tests/cycle_collection_runtime.rs`.
    Never make a capture weak without a proof that the target is alive whenever the closure can run.
 3. **Release continuations at settlement.** A promise, emitter or stream that runs callbacks must drop them when
    they can no longer run (settled, removed, aborted), not when the owner is dropped.
@@ -91,9 +92,10 @@ A new side table must use one of these forms, and say in its doc comment which o
 5. **Measure it.** A leak fix comes with a deterministic probe (an entry count after N iterations, or a `Weak`
    that must be dead after the last strong handle drops), and with the probe's failure checked by restoring the
    leak. The runtime tiers that hold these probes: `tests/callable_object_identity_runtime.rs` (W1, W2, W4, W5,
-   the address tables), `tests/memory_ownership_runtime.rs` (W3, W6, the prototype table, the request signal).
+   the address tables), `tests/memory_ownership_runtime.rs` (W3, W6, the prototype table, the request signal),
+   `tests/cycle_collection_runtime.rs` (the collected cycles of §5).
 
-## 5. Cycles that still leak (measured)
+## 5. Cycles reference counting leaks (measured)
 
 Probe program: one TypeScript file per shape, run at N and 4N iterations, peak RSS from `/usr/bin/time -v`
 (release build of the generated crate, `main` at `00898cd18` vs this branch). A flat row is freed; a row growing
@@ -104,12 +106,12 @@ with N leaks.
 | `Object.create(proto)` per iteration | side table | 17 / 55 MB | 4.6 / 4.7 MB |
 | `new Request(url).signal` per iteration | side table | 21 / 71 MB | 4.2 / 4.2 MB |
 | listener on the instance's own field emitter (W3) | cycle | panicked (§7); 37 / 133 MB once the panic is fixed | 4.5 / 4.5 MB |
-| record literal whose function field is assigned a closure capturing the record (`b.get = () => b.data`) | cycle | 17 / 58 MB | unchanged |
-| parent ↔ child links (`child.parent = this; this.children.push(child)`) | data cycle | 37 / 134 MB | unchanged |
-| method pushing a closure capturing `this` into `this.handlers` | cycle | 21 / 70 MB | unchanged |
-| closure stored in a `Map` it captures | cycle | 26 / 92 MB | unchanged |
-| erased objects referencing each other (`a.b = b; b.a = a`) | data cycle | 37 / 137 MB | unchanged |
-| self-recursive closure that leaves its frame (returned, or pushed into a returned list) | cycle (W7 keeps it strong) | not measured | unchanged |
+| record literal whose function field is assigned a closure capturing the record (`b.get = () => b.data`) | cycle | 17 / 58 MB | unchanged; collected by §6 |
+| parent ↔ child links (`child.parent = this; this.children.push(child)`) | data cycle | 37 / 134 MB | unchanged; collected by §6 |
+| method pushing a closure capturing `this` into `this.handlers` | cycle | 21 / 70 MB | unchanged; collected by §6 |
+| closure stored in a `Map` it captures | cycle | 26 / 92 MB | unchanged; collected by §6 |
+| erased objects referencing each other (`a.b = b; b.a = a`) | data cycle | 37 / 137 MB | unchanged; collected by §6 |
+| self-recursive closure that leaves its frame (returned, or pushed into a returned list) | cycle (W7 keeps it strong) | not measured | unchanged; collected by §6 |
 | class-field arrow passed as a callback, bound method, promise chain | — | flat (4.1–4.4 MB) | flat |
 
 The hono_crud servers do not reach any of these: on `main` at `00898cd18`, 100k mixed requests (`GET /todos`,
@@ -120,33 +122,97 @@ Why the remaining rows are not given weak edges: none of them is a back-edge tha
 `child.parent` may be the only path to the parent (`const c = root.children[0]; root = null; c.parent`), and a
 closure pushed into a list can be moved back out (`pop`, `splice`, `shift`) without any handle seeing it, so a
 drop-time share check is not sound for containers the way it is for a single field. Making these edges weak would
-turn a leak into a wrong answer or a panic, which §4 rule 2 forbids.
+turn a leak into a wrong answer or a panic, which §4 rule 2 forbids. They are freed by the cycle collector
+instead (§6).
 
-## 6. Proposal (needs review): collect the cycles reference counting cannot
-
-**Not implemented. Stop here for the owner's decision.**
+## 6. Cycle collection (implemented: P1, `decisions-2026-11.md` §E)
 
 The rows of §5 are ordinary JavaScript: trees with parent links, objects that point at each other, callbacks
 that reach their owner. A hand-written Rust port would restructure them (an arena with indices, `Weak` parents
-chosen by a human who knows the access pattern). A transpiler cannot know the access pattern, so the options are:
+chosen by a human who knows the access pattern); a transpiler cannot know the access pattern. The options were
+P1 (synchronous cycle collection), P2 (request-scoped arenas: servers only, unsound for anything a request
+stores globally) and P3 (document and warn). P1 was chosen and is in force.
 
-* **P1, synchronous cycle collection over reference cells (recommended).** Bacon–Rajan trial deletion, the
-  algorithm CPython and `bacon-rajan-cc` use: when a reference cell's strong count is decremented to a non-zero
-  value, it becomes a *candidate root*; periodically (amortized, like the side-table sweeps) the collector
-  subtracts internal references by tracing candidates' fields and frees the subgraphs whose counts reach zero.
-  It needs a `Trace` impl for every generated reference type (derivable: the emitter already knows every field
-  type) and a different handle type (`Cc<RefCell<T>>` instead of `Rc<RefCell<T>>`) only for classes and records
-  the emitter finds on a possible cycle (a field type that can reach its own type, or a closure field). Acyclic
-  types keep plain `Rc`, so programs without cycles pay nothing. Cost: a representation change for cyclic types,
-  a dependency (or ~600 lines of runtime), and pause times bounded by the candidate set.
-* **P2, request-scoped arenas.** Allocate every value created while serving a request in an arena freed when the
-  response is sent. Fits servers only, and is unsound for anything the request stores globally (caches, the
-  todos array).
-* **P3, document and stop.** Keep §5 as the profile's limits and reject (at build time, as a warning) the
-  shapes a structural check can detect (`x.f = this` into a value `this` also stores).
+### The algorithm
 
-Recommendation: P1, scoped to the types the emitter can prove cyclic. It is the only option that keeps
-JavaScript's semantics for every row of §5 without a human choosing which edge is weak.
+`crates/smelt-runtime/src/runtime/cycle_collector.rs`: Bacon–Rajan trial deletion, the algorithm CPython and
+`bacon-rajan-cc` use, over plain `std::rc::Rc`. No handle type changes, so `Rc<dyn View>`, the `Weak` back-edges
+of §2, `Rc::new_cyclic`, downcasts and identity by address all keep working.
+
+* **Candidates.** A traced reference cell becomes a candidate root when one of its handles is dropped while
+  others remain (`smelt_cc_release`, from the record handle's `Drop`, or `SmeltObject`/`SmeltArray`'s for erased
+  cycles). A closure with a traced capture registers itself when it is built (`smelt_cc_closure`), keyed by
+  its address and holding a `Weak` that reserves it.
+* **Collection** runs when the work since the last one passes a threshold (at least 4096, then twice the
+  traced cells and closures that survived), so its cost is amortized against the allocations that fed it. It
+  discovers the subgraph reachable from the candidates through `SmeltCcTrace` edges, holding one strong handle
+  per node; a node's *external* count is `strong_count - 1 - internal edges`. Nodes with external references,
+  and everything they reach, are live. The rest is garbage: each garbage cell's traced fields are taken out
+  (`smelt_cc_clear`) into a sink, and the sink and the held handles are dropped, which frees the cycle.
+* **Safe points.** A collection starts only inside a handle `Drop`, never while user code holds a borrow it
+  observes: a cell that is borrowed (`try_borrow` fails) counts as live, clearing touches only garbage (no live
+  value can reach it), and the drop cascade runs only generated or runtime `Drop`s. A reentrant release during
+  the cascade queues a candidate for the next collection instead of starting one.
+* **Closures are verified, not trusted.** A closure's edges are recorded once, at creation, from its
+  captures; the runtime keeps them only if the captured cells' strong counts rose by exactly the number of
+  recorded edges (otherwise the closure is opaque: it keeps its targets live). An emitter that captured through
+  a copy the collector cannot see therefore leaks, never frees a live value. An edge to a closure that is not
+  itself registered is dropped at registration: such a closure is never a node, so the edge leads nowhere.
+* **A function's own properties.** A function identity (`SmeltFunctionIdentity`, `callable_registry.rs`)
+  stores the function's JavaScript properties, and a constructor's `prototype` points back at the function
+  through `constructor`. That loop runs through the address-keyed callable table (§3), whose entry lives
+  exactly as long as the callable it describes, so the collector reports the entry's identity as an edge of the
+  registered closure it describes (`smelt_cc_identity_edge`) and clears a garbage identity's properties. A clone
+  held anywhere else (a linked allocation that is not registered, a transient handle) is an external reference.
+
+### Which types are collected
+
+`crates/smelt-codegen-rust/src/cycle_collection.rs` builds the program's ownership graph over types and decides
+what is traced; everything else stays exactly as before (byte-identical output).
+
+* **Nodes and edges.** A type owns its parts (`Option`/list → element, `Map` → key and value), a reference class
+  handle owns its record, a record owns its field types, *the function type* owns the captures of every closure
+  that can outlive its frame (`closure_frame.rs`: a closure only ever called where it is built cannot), through
+  a cell when the capture is shared or written after creation, and *an erased value* owns what the program
+  writes into erased objects (the written local's type).
+* **Cyclic** = a strongly connected component of that graph (or a self-edge) that contains a mutable node (a
+  list, map, record, capture cell or erased object): only a mutation can close a cycle after creation.
+* **Traced** = every type that reaches a cyclic node and has `SmeltCcTrace` impls (records, lists, maps,
+  options, functions `Rc<F>` of any signature, erased values and erased function values, primitives as leaves).
+  A garbage record is cleared by taking its whole inner value (`mem::take`, leaving the record's `Default`):
+  every field at once, a bare function field included, with no field type spelled a second time.
+* **Roots** = cyclic, non-generic reference records: their handle's `Drop` releases candidates. Registered
+  closures are roots by construction; erased objects are when the program has an erased cycle.
+
+Limits, each a leak (never an unsafety): generic reference records are traced but not roots (a `Drop` impl
+cannot add the `'static` bound the release needs; a cycle through one is still found from another root);
+structural views, polymorphic class hierarchies and value structs are not traced; `Set`, tuples and unions are
+leaves; mutual recursion between two local closures is found only when one of them leaves its frame. A closure
+that captures a callback parameter its generic function only borrows (`&F`) is not registered: it cannot
+outlive the frame the borrow lives in, and naming the borrowed capture would cost the function its generics
+(es-toolkit's `differenceBy` was emitted erased that way), and so is one capturing an enclosing closure's capture of such a callback (radash's `merge`: its `find` callback inside the `reduce` callback; `binds_borrowed_callback`).
+
+### Evidence
+
+All six cycle rows of §5, and es-toolkit's compat `curry` (a constructor `function` value read through
+`instanceof`, whose `prototype.constructor` points back at it: 77 / 302 MB before the identity edge, 63 / 245 MB
+on main), are flat with the collector (release build, peak RSS, N = 20k / 80k, output equal to
+Node): parent ↔ child 4.1 / 4.2 MB, record function field 6.1 / 6.2 MB, `this.handlers` 5.2 / 5.5 MB, closure in
+its `Map` 11.3 / 11.4 MB, self-recursive closure leaving its frame 9.5 / 9.9 MB, erased objects 6.4 / 6.3 MB, compat `curry` 11.3 / 11.4 MB.
+CPU (user + system, the minimum of 7 interleaved runs at 80k, main → collector): parent ↔ child 0.12 → 0.22 s,
+record function field 0.06 → 0.06 s, `this.handlers` 0.09 → 0.11 s, closure in its `Map` 0.09 → 0.11 s,
+self-recursive closure 0.06 → 0.07 s, erased objects 0.22 → 0.16 s (main pays page faults for the memory it
+leaks). About 100 ns per freed node. Corpus test suites (generated crates' `cargo test`, the minimum of 3
+interleaved runs, main → collector, pass/fail identical): radash 0.12 → 0.13 s, date-fns 0.17 → 0.17 s, remeda
+5.89 → 5.78 s, ts-pattern 0.77 → 0.80 s, hono 31.8 → 30.5 s, es-toolkit 0.27 → 0.27 s; typedness and es-toolkit's
+avoidable erasure are identical. The shipped hono_crud server carries the collector and stays flat at 13.1–13.3 MB RSS over 200k mixed requests. A program with no provable cycle is byte-identical to its output without
+the collector, so it pays nothing.
+`tests/cycle_collection_runtime.rs` pins each row (peak live heap at N and 4N, counted by a per-thread
+allocator); planted defect: `smelt_cc_collect` returning before tracing fails it (parent ↔ child peaks at 3.5 MB at 5k and
+14.2 MB at 20k iterations), and dropping the function-identity edge (`smelt_cc_identity_edge`) fails
+`a_constructor_prototype_pointing_back_at_its_function_is_freed`. The runtime's unit tests
+(`cycle_collector.rs`) cover a reachable cycle surviving, a borrowed cell never being cleared and a capture the
+closure does not own not being an edge.
 
 ## 7. Defects found on the way (not leaks)
 

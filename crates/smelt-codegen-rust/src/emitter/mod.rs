@@ -130,6 +130,7 @@ mod construct;
 mod control_flow;
 mod control_flow_match;
 mod core;
+mod cycle_capture;
 mod date_clock;
 mod default_value;
 mod dict_entry_update;
@@ -231,6 +232,7 @@ mod widened_view;
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
+pub(crate) use core::terminator_successors;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
@@ -394,6 +396,9 @@ pub(crate) struct EmitContext {
     /// Closures stored on the instance they capture, which capture it weakly
     /// (see [`weak_receiver`]).
     weak_receivers: weak_receiver::WeakReceiverPlan,
+    /// Which types the cycle collector traces, and which records are its
+    /// candidate roots ([`crate::cycle_collection`]).
+    cycle_plan: crate::cycle_collection::CyclePlan,
     /// Which declared type-parameter positions each generated class and
     /// interface keeps in its emitted Rust, computed once by
     /// [`crate::generic_elision::compute`].
@@ -517,6 +522,28 @@ impl EmitContext {
         }
         let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let structural_views = crate::structural_views::StructuralViews::plan(mir);
+        // A collected record's handle is the plain `Rc<RefCell<Inner>>`; a view
+        // or polymorphic handle is opaque to the collector.
+        let cycle_handles: HashSet<Symbol> = reference_classes
+            .iter()
+            .copied()
+            .filter(|name| {
+                !structural_views.is_target(*name)
+                    && !crate::class_polymorphism::in_polymorphic_hierarchy(
+                        mir,
+                        &polymorphic_classes,
+                        *name,
+                    )
+            })
+            .collect();
+        let weak_receivers = weak_receiver::WeakReceiverPlan::of(mir, &reference_classes);
+        let cycle_plan = crate::cycle_collection::CyclePlan::plan(
+            mir,
+            &cycle_handles,
+            &weak_receivers,
+            demand.has(Need::Unknown),
+        );
 
         Ok(Self {
             none_ty,
@@ -537,7 +564,7 @@ impl EmitContext {
             generic_functions: RefCell::new(HashSet::new()),
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
-            weak_receivers: weak_receiver::WeakReceiverPlan::of(mir, &reference_classes),
+            weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
                 .into_iter()
@@ -552,7 +579,8 @@ impl EmitContext {
                 .collect(),
             polymorphic_classes,
             widened_classes,
-            structural_views: crate::structural_views::StructuralViews::plan(mir),
+            structural_views,
+            cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
             reference_classes,
@@ -733,7 +761,13 @@ impl EmitContext {
         !self.live_records.is_empty()
     }
 
-    /// The closures that capture their receiver weakly (see [`weak_receiver`]).
+    /// Which types sit on a possible reference cycle and are traced by the
+    /// cycle collector (see [`crate::cycle_collection`]).
+    pub(crate) const fn cycle_plan(&self) -> &crate::cycle_collection::CyclePlan {
+        &self.cycle_plan
+    }
+
+    /// Closures stored on the instance they capture (see [`weak_receiver`]).
     pub(crate) fn weak_receivers(&self) -> &weak_receiver::WeakReceiverPlan {
         &self.weak_receivers
     }

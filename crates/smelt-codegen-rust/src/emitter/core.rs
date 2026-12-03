@@ -532,7 +532,7 @@ pub(super) fn flow_successors(block: &BasicBlock) -> Vec<smelt_mir::BlockId> {
 }
 
 /// Return all direct successor blocks of a terminator.
-pub(super) fn terminator_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
+pub(crate) fn terminator_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
     match terminator {
         Terminator::Goto(target) => vec![*target],
         Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {

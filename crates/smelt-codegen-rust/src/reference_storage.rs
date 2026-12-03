@@ -191,6 +191,11 @@ pub(crate) fn emit_reference_record_storage(
         })
         .map(|field| field.name)
         .collect();
+    // The cycle collector (`crate::cycle_collection`): a plain handle on a
+    // possible cycle reports its edges, and a root releases candidates.
+    let collected =
+        layout.is_none() && !view_target && context.cycle_plan().is_traced_record(*declared_name);
+    let collected_root = collected && context.cycle_plan().is_root(*declared_name);
     if !weak_fields.is_empty() {
         let cell = if polymorphic {
             format!(
@@ -223,6 +228,7 @@ pub(crate) fn emit_reference_record_storage(
             type_params,
             type_args,
             &checked,
+            collected_root,
         ));
         writer.blank_line();
     }
@@ -379,6 +385,21 @@ pub(crate) fn emit_reference_record_storage(
                 );
             },
         );
+    }
+
+    if collected {
+        writer.line(crate::cycle_collection::record_trace_impls(
+            mir,
+            context,
+            (name, &inner_name),
+            impl_generics,
+            type_args,
+            *declared_name,
+            level_fields,
+        ));
+        if collected_root && weak_fields.is_empty() {
+            writer.line(crate::cycle_collection::root_drop_impl(name));
+        }
     }
 
     // The polymorphic layout (`crate::class_polymorphism`): a nested record

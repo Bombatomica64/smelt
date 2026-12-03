@@ -195,6 +195,10 @@ impl SmeltObject {
 //~ elements; a shared container is left to its other handles.
 impl Drop for SmeltArray {
     fn drop(&mut self) {
+// @smelt:if erased_cycles
+        //~ Released to a non-zero count: a candidate root (`cycle_collector.rs`).
+        smelt_cc_release(&self.values);
+// @smelt:end
         if ::std::rc::Rc::strong_count(&self.values) != 1 { return; }
         let Ok(mut values) = self.values.try_borrow_mut() else { return };
         if !values.iter().any(SmeltUnknown::smelt_is_erased_container) { return; }
@@ -206,6 +210,9 @@ impl Drop for SmeltArray {
 
 impl Drop for SmeltObject {
     fn drop(&mut self) {
+// @smelt:if erased_cycles
+        smelt_cc_release(&self.store);
+// @smelt:end
         if let Some(pending) = smelt_take_object_values(self) { smelt_drop_erased_values(pending); }
     }
 }

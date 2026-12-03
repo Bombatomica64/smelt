@@ -16,6 +16,9 @@ struct RenderedClosure {
     /// block that clones them. A caller that hands the closure out binds them
     /// otherwise.
     binds_captures: bool,
+    /// The cycle edges its captures own (`cycle_capture`), recorded when the
+    /// closure becomes a function value.
+    cycle_edges: Vec<String>,
 }
 
 impl FunctionEmitter<'_> {
@@ -129,6 +132,7 @@ impl FunctionEmitter<'_> {
         let RenderedClosure {
             text: closure,
             binds_captures,
+            cycle_edges,
         } = closure;
         if matches!(self.mir.types.get(dest_ty), Some(Type::Function(_))) {
             let adjusted_closure = if !has_captures || binds_captures {
@@ -294,8 +298,21 @@ impl FunctionEmitter<'_> {
                 let length = source_closure
                     .required_params
                     .unwrap_or_else(|| source_closure.rest.unwrap_or(source_closure.params.len()));
+                // A closure on a possible cycle is registered with the cycle
+                // collector, adapter included (`cycle_capture`).
+                let callback = if binds_captures && !cycle_edges.is_empty() {
+                    cycle_capture::registered_erased_callback(
+                        &cycle_edges,
+                        &adjusted_closure,
+                        &return_text,
+                    )
+                } else {
+                    format!(
+                        "{{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}"
+                    )
+                };
                 let erased_function = RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltErasedFunction {{ callback: {{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}, length: {length}.0, object: None }}"
+                    "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}"
                 )));
                 // A bare function-item-as-value wrapper carries a stable item
                 // key. Building this `SmeltErasedFunction` inline would mint a
@@ -317,6 +334,21 @@ impl FunctionEmitter<'_> {
                     return Ok(RustExpr::chain(format!("__smelt_fn_erased_{key}()")));
                 }
                 return Ok(erased_function);
+            }
+            if binds_captures && !cycle_edges.is_empty() {
+                // Only a closure stored as a shared `Rc<dyn Fn(..)>` handle can
+                // be held by a heap value; one passed as a generic `F` is not
+                // an `Rc` at all.
+                if self
+                    .rendered_type(dest_ty)?
+                    .to_string()
+                    .starts_with("::std::rc::Rc<dyn Fn")
+                {
+                    return Ok(RustExpr::atom(cycle_capture::registered_closure(
+                        &cycle_edges,
+                        callback_text.as_str(),
+                    )));
+                }
             }
             return Ok(callback_text);
         }
@@ -1043,8 +1075,11 @@ impl FunctionEmitter<'_> {
             return Ok(RenderedClosure {
                 text: body,
                 binds_captures: false,
+                cycle_edges: Vec::new(),
             });
         }
+        let cycle_edges =
+            self.closure_cycle_edges(id, closure, &|local| capture_aliases.contains_key(&local));
         let mut cloned_captures = HashSet::new();
         let mut capture_prelude = closure
             .captures
@@ -1155,6 +1190,7 @@ impl FunctionEmitter<'_> {
         Ok(RenderedClosure {
             text,
             binds_captures: true,
+            cycle_edges,
         })
     }
 
