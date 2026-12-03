@@ -131,6 +131,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/captures.rs"),
     },
     RuntimeModule {
+        name: "cycle_collector",
+        source: include_str!("runtime/cycle_collector.rs"),
+    },
+    RuntimeModule {
         name: "clock",
         source: include_str!("runtime/clock.rs"),
     },

@@ -208,6 +208,10 @@ pub(crate) struct ProgramFacts {
     /// Some record carries the identity of the function it was built from
     /// (`crate::function_identity`).
     pub(crate) function_tokens: bool,
+    /// Some type may sit on a reference cycle (`crate::cycle_collection`).
+    pub(crate) cycle_collection: bool,
+    /// Erased objects may sit on a reference cycle.
+    pub(crate) erased_cycles: bool,
 }
 
 impl ProgramFacts {
@@ -222,6 +226,8 @@ impl ProgramFacts {
                 || context.structural_views().has_converted_fields(),
             converted_views: context.structural_views().has_converted_fields(),
             function_tokens: context.has_function_tokens(),
+            cycle_collection: context.cycle_plan().is_enabled(),
+            erased_cycles: context.cycle_plan().erased_cycles(),
         }
     }
 }
@@ -279,6 +285,9 @@ pub(crate) fn flag_for(
         "converted_views" => Some(facts.converted_views),
         // The token type of a record built from a function value.
         "function_tokens" => Some(facts.function_tokens),
+        // The cycle collector (`crate::cycle_collection`).
+        "cycle_collection" => Some(facts.cycle_collection),
+        "erased_cycles" => Some(facts.cycle_collection && facts.erased_cycles),
         // A Python program's dicts keep insertion order; JavaScript's own-key
         // order moves array-index keys to the front.
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),

@@ -4767,6 +4767,421 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+trait SmeltCcTrace {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges);
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { let _ = sink; }
+}
+
+trait SmeltCcCell {
+    fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool;
+    fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink);
+}
+
+impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
+    fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool {
+        let Ok(value) = self.try_borrow() else { return false };
+        value.smelt_cc_edges(edges);
+        true
+    }
+    fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) {
+        if let Ok(mut value) = self.try_borrow_mut() { value.smelt_cc_clear(sink); }
+    }
+}
+
+struct SmeltCcSink(Vec<Box<dyn ::std::any::Any>>);
+
+impl SmeltCcSink {
+    fn keep<T: 'static>(&mut self, value: T) { self.0.push(Box::new(value)); }
+}
+
+trait SmeltCcCount {
+    fn smelt_cc_strong(&self) -> usize;
+    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>>;
+}
+
+impl<F: ?Sized + 'static> SmeltCcCount for ::std::rc::Rc<F> {
+    fn smelt_cc_strong(&self) -> usize { Self::strong_count(self) }
+    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>> { Some(Box::new(Self::clone(self))) }
+}
+
+impl<F: ?Sized + 'static> SmeltCcCount for ::std::rc::Weak<F> {
+    fn smelt_cc_strong(&self) -> usize { Self::strong_count(self) }
+    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>> { self.upgrade().map(|strong| Box::new(strong) as Box<dyn SmeltCcCount>) }
+}
+
+enum SmeltCcTarget {
+    Cell(::std::rc::Rc<dyn SmeltCcCell>),
+    WeakCell(::std::rc::Weak<dyn SmeltCcCell>),
+    Closure(Box<dyn SmeltCcCount>),
+}
+
+impl SmeltCcTarget {
+    fn strong(&self) -> usize {
+        match self {
+            Self::Cell(cell) => ::std::rc::Rc::strong_count(cell),
+            Self::WeakCell(cell) => cell.strong_count(),
+            Self::Closure(closure) => closure.smelt_cc_strong(),
+        }
+    }
+}
+
+struct SmeltCcEdges {
+    recording: bool,
+    found: Vec<(usize, SmeltCcTarget)>,
+}
+
+#[allow(dead_code)]
+impl SmeltCcEdges {
+    const fn new(recording: bool) -> Self { Self { recording, found: Vec::new() } }
+    fn cell<C: SmeltCcCell + 'static>(&mut self, cell: &::std::rc::Rc<C>) {
+        let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
+        let target = if self.recording {
+            let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
+            SmeltCcTarget::WeakCell(weak)
+        } else {
+            let strong: ::std::rc::Rc<dyn SmeltCcCell> = cell.clone();
+            SmeltCcTarget::Cell(strong)
+        };
+        self.found.push((address, target));
+    }
+    fn closure<F: ?Sized + 'static>(&mut self, closure: &::std::rc::Rc<F>) {
+        let address = ::std::rc::Rc::as_ptr(closure).cast::<()>() as usize;
+        let target: Box<dyn SmeltCcCount> = if self.recording { Box::new(::std::rc::Rc::downgrade(closure)) } else { Box::new(closure.clone()) };
+        self.found.push((address, SmeltCcTarget::Closure(target)));
+    }
+}
+
+struct SmeltCcClosure {
+    this: Box<dyn SmeltCcCount>,
+    captures: Vec<(usize, SmeltCcTarget)>,
+}
+
+struct SmeltCcCaptures(Vec<(usize, SmeltCcTarget, usize)>);
+
+const SMELT_CC_MIN_THRESHOLD: usize = 4096;
+
+struct SmeltCcState {
+    candidates: Vec<::std::rc::Weak<dyn SmeltCcCell>>,
+    closures: ::std::collections::HashMap<usize, SmeltCcClosure, SmeltCcAddressHash>,
+    last_released: usize,
+    work: usize,
+    threshold: usize,
+    collecting: bool,
+    freed: usize,
+    collections: usize,
+}
+
+thread_local! {
+    static SMELT_CC: ::std::cell::RefCell<SmeltCcState> = ::std::cell::RefCell::new(SmeltCcState {
+        candidates: Vec::new(),
+        closures: ::std::collections::HashMap::default(),
+        last_released: 0,
+        work: 0,
+        threshold: SMELT_CC_MIN_THRESHOLD,
+        collecting: false,
+        freed: 0,
+        collections: 0,
+    });
+}
+
+fn smelt_cc_work(queue: impl FnOnce(&mut SmeltCcState)) {
+    let due = SMELT_CC.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else { return false };
+        queue(&mut state);
+        state.work += 1;
+        !state.collecting && state.work >= state.threshold
+    });
+    if due == Ok(true) { smelt_cc_collect(); }
+}
+
+#[allow(dead_code)]
+fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
+    if ::std::rc::Rc::strong_count(cell) <= 1 { return; }
+    let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
+    let due = SMELT_CC.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else { return false };
+        if state.last_released == address { return false; }
+        state.last_released = address;
+        let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
+        state.candidates.push(weak);
+        state.work += 1;
+        !state.collecting && state.work >= state.threshold
+    });
+    if due == Ok(true) { smelt_cc_collect(); }
+}
+
+#[allow(dead_code)]
+fn smelt_cc_capture(record: impl FnOnce(&mut SmeltCcEdges)) -> SmeltCcCaptures {
+    let mut edges = SmeltCcEdges::new(true);
+    record(&mut edges);
+    SmeltCcCaptures(edges.found.into_iter().map(|(address, target)| { let before = target.strong(); (address, target, before) }).collect())
+}
+
+#[allow(dead_code)]
+fn smelt_cc_closure<F: ?Sized + 'static>(captures: SmeltCcCaptures, closure: ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    let owned = |address: usize, after: usize, before: usize| after == before + captures.0.iter().filter(|(other, _, _)| *other == address).count();
+    let rejected: Vec<usize> = captures.0.iter().filter(|(address, target, before)| !owned(*address, target.strong(), *before)).map(|(address, _, _)| *address).collect();
+    // An edge to a closure that is not registered leads nowhere the collector
+    // can follow (such a closure is never a node), so it is not kept: a
+    // closure whose only edges are those is not registered at all.
+    let registered = |address: usize| SMELT_CC.try_with(|state| state.try_borrow().is_ok_and(|state| state.closures.contains_key(&address))).unwrap_or(false);
+    let kept: Vec<(usize, SmeltCcTarget)> = captures.0.into_iter().filter(|(address, target, _)| !rejected.contains(address) && (!matches!(target, SmeltCcTarget::Closure(_)) || registered(*address))).map(|(address, target, _)| (address, target)).collect();
+    if kept.is_empty() { return closure; }
+    let address = ::std::rc::Rc::as_ptr(&closure).cast::<()>() as usize;
+    let entry = SmeltCcClosure { this: Box::new(::std::rc::Rc::downgrade(&closure)), captures: kept };
+    smelt_cc_work(move |state| { state.closures.insert(address, entry); });
+    closure
+}
+
+#[derive(Default, Clone, Copy)]
+struct SmeltCcAddressHash;
+
+impl ::std::hash::BuildHasher for SmeltCcAddressHash {
+    type Hasher = SmeltCcAddressHasher;
+    fn build_hasher(&self) -> SmeltCcAddressHasher { SmeltCcAddressHasher(0) }
+}
+
+struct SmeltCcAddressHasher(u64);
+
+impl ::std::hash::Hasher for SmeltCcAddressHasher {
+    fn finish(&self) -> u64 { self.0 }
+    fn write(&mut self, bytes: &[u8]) { for byte in bytes { self.0 = (self.0 << 8 | u64::from(*byte)).wrapping_mul(0x9E37_79B9_7F4A_7C15); } }
+    fn write_usize(&mut self, value: usize) { self.0 = (value as u64 >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(26); }
+}
+
+struct SmeltCcNode {
+    address: usize,
+    held: SmeltCcHeld,
+    first: usize,
+    last: usize,
+    internal: usize,
+    live: bool,
+}
+
+enum SmeltCcHeld {
+    Cell(::std::rc::Rc<dyn SmeltCcCell>),
+    Closure(Box<dyn SmeltCcCount>),
+}
+
+impl SmeltCcHeld {
+    fn strong(&self) -> usize {
+        match self {
+            Self::Cell(cell) => ::std::rc::Rc::strong_count(cell),
+            Self::Closure(closure) => closure.smelt_cc_strong(),
+        }
+    }
+}
+
+struct SmeltCcGraph {
+    nodes: Vec<SmeltCcNode>,
+    edges: Vec<usize>,
+    index: ::std::collections::HashMap<usize, usize, SmeltCcAddressHash>,
+    pending: Vec<usize>,
+}
+
+impl SmeltCcGraph {
+    fn intern(&mut self, address: usize, held: impl FnOnce() -> Option<SmeltCcHeld>) -> Option<usize> {
+        if let Some(at) = self.index.get(&address) { return Some(*at); }
+        let held = held()?;
+        let at = self.nodes.len();
+        self.nodes.push(SmeltCcNode { address, held, first: 0, last: 0, internal: 0, live: false });
+        self.index.insert(address, at);
+        self.pending.push(at);
+        Some(at)
+    }
+    fn edges_of(&self, at: usize, found: &mut SmeltCcEdges) -> bool {
+        match &self.nodes[at].held {
+            SmeltCcHeld::Cell(cell) => cell.smelt_cc_cell_edges(found),
+            SmeltCcHeld::Closure(_) => {
+                SMELT_CC.with(|state| {
+                    let state = state.borrow();
+                    let Some(closure) = state.closures.get(&self.nodes[at].address) else { return };
+                    for (address, target) in &closure.captures {
+                        let held = match target {
+                            SmeltCcTarget::WeakCell(cell) => cell.upgrade().map(SmeltCcTarget::Cell),
+                            SmeltCcTarget::Closure(closure) => closure.smelt_cc_hold().map(SmeltCcTarget::Closure),
+                            SmeltCcTarget::Cell(cell) => Some(SmeltCcTarget::Cell(cell.clone())),
+                        };
+                        if let Some(held) = held { found.found.push((*address, held)); }
+                    }
+                });
+                smelt_cc_identity_edge(self.nodes[at].address, found);
+                true
+            }
+        }
+    }
+}
+
+impl SmeltCcGraph {
+    fn discover(&mut self) {
+        let mut found = SmeltCcEdges::new(false);
+        while let Some(at) = self.pending.pop() {
+            found.found.clear();
+            let readable = self.edges_of(at, &mut found);
+            let first = self.edges.len();
+            if !readable { self.nodes[at].live = true; }
+            for (address, target) in found.found.drain(..) {
+                let target = match target {
+                    SmeltCcTarget::Cell(cell) => self.intern(address, || Some(SmeltCcHeld::Cell(cell))),
+                    SmeltCcTarget::WeakCell(cell) => self.intern(address, || cell.upgrade().map(SmeltCcHeld::Cell)),
+                    // Only a registered closure is a node: an unregistered one's
+                    // captures are unknown, so it is an external holder.
+                    SmeltCcTarget::Closure(closure) => self.intern(address, || SMELT_CC.with(|state| state.borrow().closures.contains_key(&address)).then(|| SmeltCcHeld::Closure(closure))),
+                };
+                if let Some(target) = target { self.edges.push(target); }
+            }
+            self.nodes[at].first = first;
+            self.nodes[at].last = self.edges.len();
+        }
+    }
+    fn mark_live(&mut self) {
+        for target in &self.edges { self.nodes[*target].internal += 1; }
+        let mut live: Vec<usize> = Vec::new();
+        for (at, node) in self.nodes.iter_mut().enumerate() {
+            // The collector's own handle is one of the strong references.
+            let external = node.held.strong().saturating_sub(1).saturating_sub(node.internal);
+            if external > 0 || node.live { node.live = true; live.push(at); }
+        }
+        while let Some(at) = live.pop() {
+            for edge in self.nodes[at].first..self.nodes[at].last {
+                let target = self.edges[edge];
+                if !self.nodes[target].live { self.nodes[target].live = true; live.push(target); }
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn smelt_cc_collect() -> usize {
+    let Ok(Some((candidates, closures))) = SMELT_CC.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else { return None };
+        if state.collecting { return None; }
+        state.collecting = true;
+        state.work = 0;
+        state.last_released = 0;
+        state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
+        let closures: Vec<(usize, Box<dyn SmeltCcCount>)> = state.closures.iter().filter_map(|(address, closure)| closure.this.smelt_cc_hold().map(|held| (*address, held))).collect();
+        Some((::std::mem::take(&mut state.candidates), closures))
+    }) else { return 0 };
+    let mut graph = SmeltCcGraph { nodes: Vec::new(), edges: Vec::new(), index: ::std::collections::HashMap::default(), pending: Vec::new() };
+    for candidate in candidates {
+        let address = candidate.as_ptr().cast::<()>() as usize;
+        graph.intern(address, || candidate.upgrade().map(SmeltCcHeld::Cell));
+    }
+    for (address, held) in closures { graph.intern(address, || Some(SmeltCcHeld::Closure(held))); }
+    graph.discover();
+    graph.mark_live();
+    let SmeltCcGraph { nodes, .. } = graph;
+    // Clear every garbage cell; dropping the sink and the handles frees them.
+    let mut sink = SmeltCcSink(Vec::new());
+    let mut freed = 0;
+    let mut survivors: Vec<::std::rc::Weak<dyn SmeltCcCell>> = Vec::new();
+    for node in &nodes {
+        match &node.held {
+            SmeltCcHeld::Cell(cell) if node.live => survivors.push(::std::rc::Rc::downgrade(cell)),
+            SmeltCcHeld::Closure(_) if node.live => {}
+            SmeltCcHeld::Cell(cell) => { freed += 1; cell.smelt_cc_cell_clear(&mut sink); }
+            SmeltCcHeld::Closure(_) => freed += 1,
+        }
+    }
+    let live_count = survivors.len();
+    drop(nodes);
+    drop(sink);
+    let _ = SMELT_CC.try_with(|state| {
+        let mut state = state.borrow_mut();
+        state.candidates.extend(survivors);
+        state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
+        let live_closures = state.closures.len();
+        state.threshold = SMELT_CC_MIN_THRESHOLD.max(live_count.saturating_add(live_closures).saturating_mul(2));
+        state.freed += freed;
+        state.collections += 1;
+        state.collecting = false;
+    });
+    freed
+}
+
+#[allow(dead_code)]
+fn smelt_cc_stats() -> (usize, usize) { SMELT_CC.with(|state| { let state = state.borrow(); (state.freed, state.collections) }) }
+
+impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Option<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { if let Some(value) = self { value.smelt_cc_edges(edges); } }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { if let Some(value) = self.take() { sink.keep(value); } }
+}
+
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Vec<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self { value.smelt_cc_edges(edges); } }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(self)); }
+}
+
+impl<F: ?Sized + 'static> SmeltCcTrace for ::std::rc::Rc<F> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.closure(self); }
+}
+
+impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.values); }
+}
+
+impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMap<K, V> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.store); }
+}
+
+impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMapStore<K, V> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for (key, value) in &self.entries { key.smelt_cc_edges(edges); value.smelt_cc_edges(edges); } }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = SmeltJsSlotIndex::new(); }
+}
+
+impl SmeltCcTrace for SmeltUnknown {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) {
+        match self {
+            Self::Object(object) => edges.cell(&object.store),
+            Self::Array(array) => edges.cell(&array.values),
+            // Only a registered closure is followed; any other function value
+            // is opaque (it keeps what it reaches live).
+            Self::Function(function) => edges.closure(function),
+            _ => {}
+        }
+    }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) {
+        if matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) { sink.keep(::std::mem::replace(self, Self::Undefined)); }
+    }
+}
+
+impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in &self.entries { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = None; self.internal = 0; }
+}
+
+impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcCell for SmeltStoreCell<K, V> {
+    fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.cell.smelt_cc_cell_edges(edges) }
+    fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.cell.smelt_cc_cell_clear(sink); }
+}
+
+impl SmeltCcCell for SmeltFunctionIdentityState {
+    fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool {
+        let Ok(properties) = self.properties.try_borrow() else { return false };
+        if let Some(object) = properties.as_ref() { edges.cell(&object.store); }
+        true
+    }
+    fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) {
+        if let Ok(mut properties) = self.properties.try_borrow_mut() { sink.keep(properties.take()); }
+    }
+}
+
+fn smelt_cc_identity_edge(address: usize, edges: &mut SmeltCcEdges) {
+    let identity = SMELT_CALLABLES.try_with(|table| table.try_borrow().ok().and_then(|table| table.get(address).and_then(|meta| meta.identity.clone()))).ok().flatten();
+    if let Some(identity) = identity { edges.cell(&identity.0); }
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -4855,6 +5270,8 @@ impl ::std::fmt::Debug for TableRouterInner {
         formatter.debug_struct("TableRouterInner").finish_non_exhaustive()
     }
 }
+impl SmeltCcTrace for TableRouter { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { smelt_cc.cell(&self.0); } }
+impl SmeltCcTrace for TableRouterInner { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { self.match_.smelt_cc_edges(smelt_cc); } fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) { smelt_sink.keep(::std::mem::take(self)); } }
 impl Clone for TableRouter {
     fn clone(&self) -> Self {
         TableRouter(::std::rc::Rc::clone(&self.0))
@@ -4930,6 +5347,9 @@ impl ::std::fmt::Debug for SmartRouterInner {
         formatter.debug_struct("SmartRouterInner").finish_non_exhaustive()
     }
 }
+impl SmeltCcTrace for SmartRouter { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { smelt_cc.cell(&self.0); } }
+impl SmeltCcTrace for SmartRouterInner { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { self.match_.smelt_cc_edges(smelt_cc); } fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) { smelt_sink.keep(::std::mem::take(self)); } }
+impl Drop for SmartRouter { fn drop(&mut self) { smelt_cc_release(&self.0); } }
 impl Clone for SmartRouter {
     fn clone(&self) -> Self {
         SmartRouter(::std::rc::Rc::clone(&self.0))
@@ -5003,6 +5423,9 @@ impl ::std::fmt::Debug for AppInner {
         formatter.debug_struct("AppInner").finish_non_exhaustive()
     }
 }
+impl SmeltCcTrace for App { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { smelt_cc.cell(&self.0); } }
+impl SmeltCcTrace for AppInner { fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) { self.get.smelt_cc_edges(smelt_cc); self.post.smelt_cc_edges(smelt_cc); } fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) { smelt_sink.keep(::std::mem::take(self)); } }
+impl Drop for App { fn drop(&mut self) { smelt_cc_release(&self.0); } }
 impl Clone for App {
     fn clone(&self) -> Self {
         App(::std::rc::Rc::clone(&self.0))
@@ -5273,7 +5696,7 @@ impl SmartRouter {
     smelt_reset_this();
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<SmartRouter>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouterInner { name: JsString::new(), _routers: SmeltList::new(Vec::<Router>::new()), match_: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { SmeltList::new(Vec::<JsString>::new()) }); smelt_default_callback } })))));
     (*smelt_capture_this.borrow()).0.borrow_mut().name = JsString::from("SmartRouter");
-    let _smelt_tmp_2 = ::std::rc::Rc::new({
+    let _smelt_tmp_2 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_this); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let smelt_capture_this = smelt_capture_this.clone();
     move |closure_arg_0: JsString, closure_arg_1: JsString| -> Result<SmeltList<JsString>, Box<dyn std::error::Error>> { smelt_reset_this();
     let _smelt_tmp_6: SmeltList<Router> = Into::<SmeltList<_>>::into(((*smelt_capture_this.borrow()).0.borrow()._routers).clone());
@@ -5281,19 +5704,19 @@ impl SmartRouter {
     let res: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = router.clone().clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String(smelt_object_value.name.into()))); smelt_object_entries.push(("add".to_owned(), { let smelt_function_value = smelt_object_value.add; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(2).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 3.0); SmeltUnknown::Function(smelt_erased_function) } })); smelt_object_entries.push(("match".to_owned(), { let smelt_function_value = smelt_object_value.match_; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltList::clone(&(smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) })).into_live_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 2.0); SmeltUnknown::Function(smelt_erased_function) } })); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) }); (router.match_.clone())(closure_arg_0.clone(), closure_arg_1.clone()) });
     let _smelt_tmp_8 = { let smelt_bound_callee = router.match_.clone().clone();                          let smelt_bound_receiver = router.clone().clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String(smelt_object_value.name.into()))); smelt_object_entries.push(("add".to_owned(), { let smelt_function_value = smelt_object_value.add; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(2).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 3.0); SmeltUnknown::Function(smelt_erased_function) } })); smelt_object_entries.push(("match".to_owned(), { let smelt_function_value = smelt_object_value.match_; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltList::clone(&(smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) })).into_live_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 2.0); SmeltUnknown::Function(smelt_erased_function) } })); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
     let __smelt_bind_callee = _smelt_tmp_8.clone();
-    let _smelt_tmp_9 = ::std::rc::Rc::new({
+    let _smelt_tmp_9 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { __smelt_bind_callee.smelt_cc_edges(smelt_cc); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let __smelt_bind_callee = __smelt_bind_callee.clone();
     move |closure_arg_0: JsString, closure_arg_1: JsString| { smelt_reset_this();
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into((__smelt_bind_callee)(closure_arg_0.clone(), closure_arg_1.clone()));
     _smelt_tmp_3.clone()
     }
-});
+})) };
     (*smelt_capture_this.borrow()).0.borrow_mut().match_ = _smelt_tmp_9.clone();
     let _smelt_tmp_10: JsString = JsString::from("SmartRouter + ") + &router.name.clone();
     (*smelt_capture_this.borrow()).0.borrow_mut().name = _smelt_tmp_10.clone();
     Ok::<SmeltList<JsString>, Box<dyn std::error::Error>>(res.clone())
     }
-});
+})) };
     (*smelt_capture_this.borrow()).0.borrow_mut().match_ = { let smelt_identity_source = _smelt_tmp_2.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: JsString, smelt_arg1: JsString| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };
     (*smelt_capture_this.borrow()).0.borrow_mut()._routers = Into::<SmeltList<_>>::into(routers.clone());
     return ((*smelt_capture_this.borrow())).clone();
@@ -5357,7 +5780,7 @@ impl App {
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
     verb = verbs.borrow().get(_smelt_tmp_7).cloned().unwrap_or_else(|| JsString::new());
-    _smelt_tmp_10 = ::std::rc::Rc::new({
+    _smelt_tmp_10 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { this.smelt_cc_edges(smelt_cc); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let mut this = this.clone();
     let verb = verb.clone();
     move |closure_arg_0: JsString| -> Result<f64, Box<dyn std::error::Error>> { smelt_reset_this();
@@ -5367,7 +5790,7 @@ impl App {
     let _smelt_tmp_6: f64 = this._register(_smelt_tmp_5.clone())?;
     Ok::<f64, Box<dyn std::error::Error>>(_smelt_tmp_6)
     }
-});
+})) };
     { let smelt_keyed_value = _smelt_tmp_10; let smelt_key = (verb.clone()).to_string(); match smelt_key.as_str() { "get" => { this.0.borrow_mut().get = { let smelt_callback = smelt_keyed_value.clone().clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_adapted }; } "post" => { this.0.borrow_mut().post = { let smelt_callback = smelt_keyed_value.clone().clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_adapted }; } _ => {} } }
     _smelt_tmp_7 = _smelt_tmp_7 + 1;
     }

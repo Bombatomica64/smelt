@@ -40,7 +40,11 @@ console.log(run());
 }
 
 /// A closure that is stored AND handed elsewhere is not cycle-only: it keeps
-/// the strong capture, and no weak-receiver support is emitted.
+/// the strong capture, and no weak-receiver support is emitted. The strong
+/// cycle instance -> field -> closure -> instance is the cycle collector's
+/// (`docs/design/memory.md` §6): `Ctx`'s handle releases a candidate on drop.
+/// Before the collector this test asserted no `Drop` for `Ctx` at all; the
+/// requirement it stands for is "no W1 pin", which the first two asserts keep.
 #[test]
 fn a_stored_closure_that_also_escapes_keeps_the_strong_capture() {
     let source = source_for(
@@ -61,7 +65,14 @@ console.log(run(), keep.length);
 ",
     );
     assert!(!source.contains("SmeltWeakReceiver::new("), "{source}");
-    assert!(!source.contains("impl Drop for Ctx"), "{source}");
+    assert!(
+        !source.contains("if ::std::rc::Rc::strong_count(&self.0) == 1"),
+        "{source}"
+    );
+    assert!(
+        source.contains("impl Drop for Ctx { fn drop(&mut self) { smelt_cc_release(&self.0); } }"),
+        "{source}"
+    );
 }
 
 /// A field that something other than the constructor writes can have its

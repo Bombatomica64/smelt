@@ -85,3 +85,10 @@ field-leak smelt_codegen_rust::emitter::EmitContext::static_receivers
 field-leak smelt_codegen_rust::emitter::EmitContext::structural_views
 field-leak smelt_codegen_rust::emitter::EmitContext::type_param_elision
 field-leak smelt_codegen_rust::emitter::EmitContext::weak_receivers
+
+# `EmitContext::cycle_plan` is the per-crate cycle analysis (`cycle_collection.rs`),
+# held by the context like `weak_receivers` and `deep_equality`. Its interface is
+# its query methods (`is_enabled`, `traces`, `is_root`, ..), asked by the runtime
+# demand, the record emitter and the closure emitter. Five forwarding methods on
+# `EmitContext` would hide nothing and widen the context instead.
+field-leak smelt_codegen_rust::emitter::EmitContext::cycle_plan

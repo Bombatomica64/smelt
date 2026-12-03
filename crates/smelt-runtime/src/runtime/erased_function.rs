@@ -96,8 +96,16 @@ impl SmeltErasedFunction {
             if let Some(callable) = smelt_read_callable(&self.callback, |meta| meta.erased_value.as_ref().and_then(::std::rc::Weak::upgrade)) {
                 return SmeltUnknown::Function(callable);
             }
+// @smelt:if cycle_collection
+            //~ The erased value owns the callback: an edge when the callback is
+            //~ a registered closure (`cycle_collector.rs`).
+            let smelt_cc_captures = smelt_cc_capture(|edges| edges.closure(&self.callback));
+// @smelt:end
             let callback = self.callback.clone();
             let callable: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>((callback)(args)));
+// @smelt:if cycle_collection
+            let callable = smelt_cc_closure(smelt_cc_captures, callable);
+// @smelt:end
             let erased_value = ::std::rc::Rc::downgrade(&callable);
             smelt_update_callable(&self.callback, |meta| meta.erased_value = Some(erased_value));
             //~ The `length` field dies with the struct, so hand it to the registry
@@ -111,9 +119,15 @@ impl SmeltErasedFunction {
             smelt_register_function_length_once(&callable, self.length);
             return SmeltUnknown::Function(callable);
         }
+// @smelt:if cycle_collection
+        let smelt_cc_captures = smelt_cc_capture(|edges| edges.closure(&self.callback));
+// @smelt:end
         let callback = self.callback.clone();
         let length = self.length;
         let callable = ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>((callback)(args)));
+// @smelt:if cycle_collection
+        let callable = smelt_cc_closure(smelt_cc_captures, callable);
+// @smelt:end
         smelt_link_function_identity(&callable, &self.callback);
         smelt_register_function_length_once(&callable, length);
         let callable = SmeltUnknown::Function(callable);

@@ -48,6 +48,7 @@ pub(crate) const EMITTED_TRAITS: &[(&str, &[&str])] = &[
         "SmeltReferenceHandle",
         &["smelt_handle_cell", "smelt_from_handle_cell"],
     ),
+    ("SmeltCcTrace", &["smelt_cc_edges", "smelt_cc_clear"]),
     (
         "SmeltInspect",
         &[

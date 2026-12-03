@@ -720,24 +720,8 @@ impl FunctionEmitter<'_> {
         // `dest == source_local` test misses every real case; follow the temporary.
         // Closure identity is by pointer, because both references come out of
         // `mir.closures`.
-        let mut holders: Vec<LocalId> = Vec::new();
-        for block in &self.function.blocks {
-            for statement in &block.statements {
-                if let Statement::Assign {
-                    dest,
-                    value: Rvalue::Closure { id, .. },
-                    ..
-                } = statement
-                    && self
-                        .mir
-                        .closures
-                        .get(usize::try_from(id.0).unwrap_or(usize::MAX))
-                        .is_some_and(|candidate| std::ptr::eq(candidate, closure))
-                {
-                    holders.push(*dest);
-                }
-            }
-        }
+        let holders =
+            crate::closure_frame::closure_holders(self.mir, &self.function.blocks, closure);
         let holds_this_closure = holders.contains(&capture.source_local)
             // One hop: the binding is assigned a local that holds the closure.
             || self.function.blocks.iter().any(|block| {
@@ -771,10 +755,6 @@ impl FunctionEmitter<'_> {
     /// outlive the frame just as well (`fns.push(down); return fns`), and with
     /// a weak self-reference its next recursive call would find the binding's
     /// cell gone. Those keep the strong capture (`docs/design/memory.md`, W7).
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "use classifier: the listed statement and operand shapes are the allowed reads; every other shape disqualifies"
-    )]
     fn self_reference_stays_in_frame(
         &self,
         closure: &MirClosure,
@@ -782,100 +762,12 @@ impl FunctionEmitter<'_> {
         holders: &[LocalId],
     ) -> bool {
         let names = |local: LocalId| local == capture.source_local || holders.contains(&local);
-        let only_called = |blocks: &[BasicBlock],
-                           is_name: &dyn Fn(LocalId) -> bool,
-                           allow_definition: bool| {
-            blocks.iter().all(|block| {
-                    let statements_ok = block.statements.iter().all(|statement| {
-                        if !statement_reads_any(statement, is_name) {
-                            return true;
-                        }
-                        match statement {
-                            // A copy between the binding and a temporary holding it.
-                            Statement::Assign {
-                                dest,
-                                value:
-                                    Rvalue::Use(
-                                        Operand::Copy(Place::Local(source))
-                                        | Operand::Move(Place::Local(source)),
-                                    ),
-                            } => allow_definition && is_name(*dest) && is_name(*source),
-                            // In the closure's own body: a nested closure created
-                            // during a call (a callback handed to `flatMap`, `next`
-                            // in Hono's `compose`), which runs while that call, or
-                            // the async body keeping the cell alive, is running.
-                            Statement::Assign {
-                                value: Rvalue::Closure { .. },
-                                ..
-                            } if !allow_definition => true,
-                            // In the frame: the closure's own definition, capturing
-                            // the binding. Any other closure capturing it could
-                            // outlive the frame with only a weak handle.
-                            Statement::Assign {
-                                value: Rvalue::Closure { id, captures },
-                                ..
-                            } => {
-                                allow_definition
-                                    && self
-                                        .mir
-                                        .closures
-                                        .get(usize::try_from(id.0).unwrap_or(usize::MAX))
-                                        .is_some_and(|candidate| std::ptr::eq(candidate, closure))
-                                    && captures.iter().all(|operand| match operand {
-                                        Operand::Copy(Place::Local(local))
-                                        | Operand::Move(Place::Local(local)) => {
-                                            !is_name(*local) || *local == capture.source_local
-                                        }
-                                        _ => true,
-                                    })
-                            }
-                            // A call of it, with nothing else reading it (an
-                            // argument would hand the closure on).
-                            Statement::Assign {
-                                value:
-                                    Rvalue::ClosureCall { callee, .. }
-                                    | Rvalue::ClosureCallSpread { callee, .. }
-                                    | Rvalue::ClosureCallRest { callee, .. },
-                                ..
-                            } => {
-                                matches!(callee, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if is_name(*local))
-                                    && statement_name_reads(statement, is_name) == 1
-                            }
-                            _ => false,
-                        }
-                    });
-                    let terminator_ok = match &block.terminator {
-                        Some(Terminator::Call {
-                            callee:
-                                Callee::Indirect(
-                                    Operand::Copy(Place::Local(callee))
-                                    | Operand::Move(Place::Local(callee)),
-                                ),
-                            args,
-                            ..
-                        }) if is_name(*callee) => {
-                            !args.iter().any(|arg| operand_reads_any(arg, is_name))
-                        }
-                        // The temporal-dead-zone check before a read: it inspects
-                        // the binding and hands nothing on.
-                        Some(Terminator::Call {
-                            callee: Callee::Op(op, _),
-                            ..
-                        }) if matches!(**op, Rvalue::BindingCheck { .. }) => true,
-                        Some(terminator) => !terminator_reads_any(terminator, is_name),
-                        None => true,
-                    };
-                    statements_ok && terminator_ok
-                })
-        };
-        if !only_called(&self.function.blocks, &names, true) {
-            return false;
-        }
-        let Some(inner) = capture.target_local else {
-            return true;
-        };
-        let inner_name = |local: LocalId| local == inner;
-        only_called(&closure.blocks, &inner_name, false)
+        crate::closure_frame::closure_stays_in_frame(
+            self.mir,
+            &self.function.blocks,
+            closure,
+            &names,
+        )
     }
 
     /// Return whether an outer binding needs storage shared with a closure.
@@ -1161,34 +1053,4 @@ pub(crate) fn parameter_is_mutable_reference(
 ) -> bool {
     FunctionEmitter::new(mir, context, function)
         .is_ok_and(|emitter| emitter.parameter_needs_mutable_reference_in(function, local))
-}
-
-/// Whether `statement` reads a local `is_name` accepts (through any projection).
-fn statement_reads_any(statement: &Statement, is_name: &dyn Fn(LocalId) -> bool) -> bool {
-    statement_name_reads(statement, is_name) > 0
-}
-
-/// How many reads of a local `is_name` accepts `statement` makes.
-fn statement_name_reads(statement: &Statement, is_name: &dyn Fn(LocalId) -> bool) -> usize {
-    let mut reads = 0usize;
-    statement.read_locals(|local| {
-        if is_name(local) {
-            reads = reads.saturating_add(1);
-        }
-    });
-    reads
-}
-
-/// Whether `operand` reads a local `is_name` accepts (through any projection).
-fn operand_reads_any(operand: &Operand, is_name: &dyn Fn(LocalId) -> bool) -> bool {
-    let mut hit = false;
-    operand.read_locals(&mut |local| hit |= is_name(local));
-    hit
-}
-
-/// Whether `terminator` reads a local `is_name` accepts (through any projection).
-fn terminator_reads_any(terminator: &Terminator, is_name: &dyn Fn(LocalId) -> bool) -> bool {
-    let mut hit = false;
-    terminator.read_locals(|local| hit |= is_name(local));
-    hit
 }

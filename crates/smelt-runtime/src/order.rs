@@ -298,6 +298,13 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltStructuredClone_for_SmeltDate"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltRegExp"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltTypedArray"),
+    Entry::Item("SmeltCcTrace"),
+    Entry::Item("impl_SmeltCcTrace_for_JsString"),
+    Entry::Item("impl_SmeltCcTrace_for_SmeltList_T"),
+    Entry::Item("impl_SmeltCcTrace_for_SmeltBinding_T"),
+    Entry::Item("impl_SmeltCcTrace_for_erased_values"),
+    Entry::Item("impl_SmeltCcCell_for_SmeltFunctionIdentityState"),
+    Entry::Item("impl_SmeltCcTrace_for_SmeltErasedFunction"),
 ];
 
 /// The `util.inspect` runtime, spliced in only when a `console.log` reaches it.

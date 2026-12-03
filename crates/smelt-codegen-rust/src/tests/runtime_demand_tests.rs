@@ -141,6 +141,8 @@ fn every_need_closes_to_a_self_contained_runtime() {
         widened_classes: true,
         converted_views: true,
         function_tokens: true,
+        cycle_collection: true,
+        erased_cycles: true,
     };
     let mut failures = Vec::new();
     for need in Need::ALL {
