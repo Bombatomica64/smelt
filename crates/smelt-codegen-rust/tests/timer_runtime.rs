@@ -333,3 +333,94 @@ test("rejected Error message survives to catch", async () => {
 "#;
     run_timer_fixture(source, "smelt_timer_runtime_reject_error_message");
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn the_mocked_clock_carries_over_between_a_files_tests() {
+    // Vitest keeps one fake clock for the whole file and never resets it
+    // between tests: its runner resets only what the `restoreMocks`,
+    // `mockReset`, `clearMocks`, `unstubEnvs` and `unstubGlobals` options ask
+    // for, all off by default (`clearModuleMocks`). So a pin a test sets is
+    // what the next test reads, and only `vi.useRealTimers()` releases it.
+    // The top level's `vi.setSystemTime` runs once, at import, and the
+    // `describe` body's once, at collection (before any test, so the first
+    // test reads it); `vi.useFakeTimers()` freezes the clock where it reads.
+    // Every value below is what Node computes for this file under vitest's
+    // semantics.
+    let source = r#"
+import { test, expect, describe, vi } from "vitest";
+
+vi.setSystemTime(1500000000000);
+
+test("the first test reads the pin the describe body set at collection", () => {
+  expect(Date.now()).toBe(1600000000000);
+  vi.setSystemTime(1650000000000);
+});
+
+describe("suite", () => {
+  vi.setSystemTime(1600000000000);
+
+  test("a pin carries over to the next test", () => {
+    expect(Date.now()).toBe(1650000000000);
+    vi.useRealTimers();
+  });
+
+  test("a released clock stays released", () => {
+    expect(Date.now()).toBeGreaterThan(1700000000000);
+  });
+});
+
+test("useFakeTimers freezes the clock where it reads", () => {
+  vi.useFakeTimers();
+  const frozen = Date.now();
+  let spins = 0;
+  while (Date.now() === frozen && spins < 2000000) {
+    spins += 1;
+  }
+  expect(Date.now()).toBe(frozen);
+  expect(frozen).toBeGreaterThan(1700000000000);
+});
+
+test("the frozen clock carries over until useRealTimers", () => {
+  const frozen = Date.now();
+  let spins = 0;
+  while (Date.now() === frozen && spins < 2000000) {
+    spins += 1;
+  }
+  expect(Date.now()).toBe(frozen);
+  vi.useRealTimers();
+  spins = 0;
+  while (Date.now() === frozen && spins < 2000000) {
+    spins += 1;
+  }
+  expect(Date.now()).toBeGreaterThan(frozen);
+});
+"#;
+    run_timer_fixture(source, "smelt_timer_runtime_clock_carries_over");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn time_an_earlier_test_waited_has_passed_for_the_later_ones() {
+    // Under vitest the clock only moves forward over a file's tests: time one
+    // test waited has passed for the next. The generated runner's virtual
+    // clock fast-forwards a wait instead of sleeping, and must not rewind
+    // that fast-forward when the next test starts.
+    let source = format!(
+        r#"
+import {{ test, expect }} from "vitest";
+{DELAY_HELPER}
+const start = Date.now();
+
+test("waits", async () => {{
+  await delay(1500);
+  expect(Date.now() - start).toBeGreaterThanOrEqual(1500);
+}});
+
+test("the wait has passed for the next test", () => {{
+  expect(Date.now() - start).toBeGreaterThanOrEqual(1500);
+}});
+"#
+    );
+    run_timer_fixture(&source, "smelt_timer_runtime_clock_never_rewinds");
+}

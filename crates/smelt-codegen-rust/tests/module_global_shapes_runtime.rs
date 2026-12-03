@@ -44,7 +44,7 @@
 #[path = "harness/mod.rs"]
 mod harness;
 
-use harness::{emit_program, run_generated_tests};
+use harness::{Judge, emit_program, run_generated_tests, run_generated_tests_failing_exactly};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
@@ -62,12 +62,17 @@ fn scratch_root() -> PathBuf {
 
 /// Emit `source` as a crate and run its generated Vitest tests.
 fn run_fixture(source: &str, crate_name: &str) {
+    run_fixture_judged(source, crate_name, run_generated_tests);
+}
+
+/// Emit `source` as a crate and hold its generated tests to `judge`.
+fn run_fixture_judged(source: &str, crate_name: &str, judge: Judge) {
     let root = scratch_root();
     let crate_dir = root.join("crate");
     std::fs::create_dir_all(&crate_dir).expect("create crate dir");
     let outcome = std::panic::catch_unwind(|| {
         emit_program(source, crate_name, &crate_dir);
-        run_generated_tests(source, &crate_dir);
+        judge(source, &crate_dir);
     });
     // The scratch root holds the emitted crate (its build lives in the
     // harness shared target directories); it is removed on the FAILURE path
@@ -460,4 +465,134 @@ test('afterAll ran once the suite was done', () => {
 });
 ";
     run_fixture(source, "test_file_one_module_instance");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_describe_body_runs_once_and_its_tests_share_its_bindings() {
+    // Vitest calls a `describe` callback once, while collecting the file
+    // (after the top level, depth first, each body before the bodies it
+    // nests), and the scope's tests and hooks close over that one call's
+    // bindings: a write one test or hook makes is what the next test reads.
+    // A body binding the tests share observably is a scope slot evaluated by
+    // the scope's collection step; a sibling `describe`'s same-named binding
+    // is its own; a body side effect runs once, at collection. Every value
+    // below is what Node computes for this file under vitest's semantics.
+    let source = r"
+import { test, expect, describe, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+
+const log: string[] = [];
+log.push('module');
+
+describe('counter', () => {
+  let count = 0;
+  const seen: string[] = [];
+  let base = 100;
+  log.push('collect counter');
+  beforeAll(() => {
+    base += 1;
+    log.push('beforeAll ' + base);
+  });
+  beforeEach(() => {
+    count += 1;
+  });
+  afterEach(() => {
+    seen.push('after ' + count);
+  });
+  afterAll(() => {
+    log.push('afterAll ' + count);
+  });
+
+  test('the first test sees one beforeEach', () => {
+    expect(count).toBe(1);
+    expect(base).toBe(101);
+    seen.push('first');
+  });
+
+  test('the second test sees the first and its hooks', () => {
+    expect(count).toBe(2);
+    expect(seen).toEqual(['first', 'after 1']);
+  });
+
+  describe('nested', () => {
+    let inner = count * 10 + 5;
+    log.push('collect nested');
+
+    test('a nested scope shares the outer bindings', () => {
+      inner += count;
+      expect(count).toBe(3);
+      expect(inner).toBe(8);
+    });
+  });
+});
+
+describe('sibling', () => {
+  let count = 50;
+  log.push('collect sibling');
+
+  test('a same-named sibling binding is its own', () => {
+    count += 1;
+    expect(count).toBe(51);
+  });
+
+  test('and the sibling tests share it', () => {
+    count += 1;
+    expect(count).toBe(52);
+  });
+});
+
+test('describe bodies ran once, at collection, in order', () => {
+  expect(log).toEqual([
+    'module',
+    'collect counter',
+    'collect nested',
+    'collect sibling',
+    'beforeAll 101',
+    'afterAll 3',
+  ]);
+});
+";
+    run_fixture(source, "describe_body_shared_bindings");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn an_after_each_reading_describe_bindings_runs_after_a_failing_test() {
+    // The `afterEach` reads and writes only its `describe` body's binding,
+    // which is a scope slot, so the runner calls it after each test, the
+    // failing one too, as vitest does. The first test fails on purpose; the
+    // second observes that the cleanup ran.
+    let source = r"
+import { test, expect, describe, afterEach } from 'vitest';
+
+describe('cleanup', () => {
+  let open = 0;
+  const closed: string[] = [];
+  afterEach(() => {
+    closed.push('closed ' + open);
+    open = 0;
+  });
+
+  test('a failing test leaves a resource open', () => {
+    open += 1;
+    expect(open).toBe(2);
+  });
+
+  test('its afterEach still ran', () => {
+    expect(open).toBe(0);
+    expect(closed).toEqual(['closed 1']);
+  });
+});
+";
+    run_fixture_judged(
+        source,
+        "describe_after_each_after_failure",
+        |source, crate_dir| {
+            run_generated_tests_failing_exactly(
+                source,
+                &["cleanup > a failing test leaves a resource open"],
+                crate_dir,
+            );
+        },
+    );
 }

@@ -114,8 +114,22 @@ vi.useRealTimers();
     assert!(source.contains("value.set(None)"), "{source}");
 }
 
+/// Corrected expectation. Old requirement: every native test reset the
+/// mocked clock at entry (`SMELT_DATE_NOW.with(|value| value.set(None))`),
+/// so a `vi.setSystemTime` one test made never reached the next. New
+/// requirement: no test resets it; the mocked clock carries over between a
+/// file's tests until a `vi.useRealTimers()`. Source evidence: vitest 4.1.5
+/// keeps one lazily created `FakeTimers` per `vi` (`timers()` in
+/// `vitest/dist/chunks/test.*.js`), and its runner's `onBeforeTryTask` calls
+/// only `clearModuleMocks`, which acts on `restoreMocks`, `mockReset`,
+/// `clearMocks`, `unstubEnvs` and `unstubGlobals`, all `false` by default
+/// (`defaults.*.js`). Since the generated runner runs a file's tests in one
+/// module instance (`test_runner.rs`), the guarantee the old test aimed at,
+/// that a test observes the clock vitest would show it, now means sharing:
+/// the `timer_runtime` tier's clock fixture checks the values under Node and
+/// real vitest.
 #[test]
-fn isolates_vitest_date_now_state_at_native_test_entry() {
+fn a_native_test_does_not_reset_the_mocked_clock() {
     let source = source_for(
         r#"
 import { test, vi } from "vitest";
@@ -124,17 +138,15 @@ test("sets clock", () => {
   vi.setSystemTime(new Date(2020, 0, 1));
   Date.now();
 });
-test("reads real clock", () => {
+test("reads the clock the first test set", () => {
   Date.now();
 });
 "#,
     );
 
+    assert!(source.contains("value.set(Some("), "{source}");
     assert!(
-        source
-            .matches("SMELT_DATE_NOW.with(|value| value.set(None));")
-            .count()
-            >= 2,
+        !source.contains("SMELT_DATE_NOW.with(|value| value.set(None));"),
         "{source}"
     );
 }

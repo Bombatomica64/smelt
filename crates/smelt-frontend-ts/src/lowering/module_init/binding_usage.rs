@@ -95,8 +95,33 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// The names `statements` write anywhere, at any depth (nested functions
+    /// included), as `(written, written through a nested projection)`: an
+    /// assignment or update target, a direct write through the binding
+    /// (`name[k] = v`, `name.push(v)`), or a nested one (`name.a.b = v`).
+    /// Shadowing is ignored, so the sets over-approximate.
+    pub(in crate::lowering) fn statements_written_names(
+        statements: &[Statement<'_>],
+    ) -> (HashSet<String>, HashSet<String>) {
+        use oxc::ast_visit::Visit;
+        let mut collector = MutatedNameCollector {
+            names: HashSet::new(),
+            mutated_through: HashSet::new(),
+            mutated_through_nested: HashSet::new(),
+        };
+        for statement in statements {
+            collector.visit_statement(statement);
+        }
+        let mut written = collector.names;
+        written.extend(collector.mutated_through);
+        written.extend(collector.mutated_through_nested.iter().cloned());
+        (written, collector.mutated_through_nested)
+    }
+
     /// The free names `expression` reads.
-    pub(super) fn expression_free_names(expression: &Expression<'_>) -> HashSet<String> {
+    pub(in crate::lowering) fn expression_free_names(
+        expression: &Expression<'_>,
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = ReadNameCollector {
             names: HashSet::new(),

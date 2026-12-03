@@ -114,6 +114,11 @@ impl ModuleBuilder<'_> {
         if let Some(local) = self.scope.lookup(name) {
             return ValueBinding::Local(local);
         }
+        // A `describe` body's shared binding (`testing::suite_slots`) is the
+        // innermost binding of its name outside the body being lowered.
+        if self.test_plan.slot(name).is_some() {
+            return ValueBinding::Module;
+        }
         if self.consts.has_enum(name) {
             return ValueBinding::Enum(EnumBinding { name });
         }

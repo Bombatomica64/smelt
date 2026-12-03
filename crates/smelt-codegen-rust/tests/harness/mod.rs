@@ -659,6 +659,59 @@ pub(crate) fn run_generated_tests_plus(source: &str, extra: usize, crate_dir: &P
     );
 }
 
+/// Run the crate's generated tests and require that exactly the tests named
+/// `failing` fail (their vitest names, `describe` titles joined by ` > `),
+/// under Node and in the generated crate, and every other declared test
+/// passes.
+///
+/// For a fixture whose point is what happens AFTER a failing test (an
+/// `afterEach` the runner still calls): the failing test is part of the
+/// fixture, and a test after it observes the state.
+pub(crate) fn run_generated_tests_failing_exactly(
+    source: &str,
+    failing: &[&str],
+    crate_dir: &Path,
+) {
+    let declared = declared_test_count(source);
+    if let Some(verdict) = node_oracle(source, crate_dir) {
+        let mut failed: Vec<&str> = verdict
+            .failed
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        failed.sort_unstable();
+        let mut expected = failing.to_vec();
+        expected.sort_unstable();
+        assert_eq!(
+            failed, expected,
+            "under Node, the fixture's failing tests are not the ones it names: {verdict:?}"
+        );
+        assert_eq!(
+            verdict.passed.len().saturating_add(verdict.failed.len()),
+            declared,
+            "Node ran a different number of tests than the fixture declares: {verdict:?}"
+        );
+    }
+    let run = run_generated_suite(crate_dir);
+    let report = &run.report;
+    assert!(
+        run.counts.is_some(),
+        "generated tests printed no `test result:` summary:
+{report}"
+    );
+    let Some(counts) = run.counts else { return };
+    assert_eq!(
+        counts,
+        TestCounts {
+            passed: declared.saturating_sub(failing.len()),
+            failed: failing.len(),
+        },
+        "the generated crate must fail exactly the {} named tests and pass the rest of the          {declared} declared:
+{report}",
+        failing.len()
+    );
+}
+
 /// Run the crate's generated tests and require that they FAIL on an assertion.
 ///
 /// A deleted assertion is indistinguishable from a satisfied one unless a

@@ -115,6 +115,14 @@ pub struct TestScope {
     /// registered first, whether the test passed or failed.
     #[serde(default)]
     pub after_each: Vec<BodyId>,
+    /// The scope's collection step: what vitest runs once when it calls the
+    /// `describe` callback while collecting the file, before any test runs
+    /// (the scope's shared bindings and its side-effect statements). The
+    /// runner calls every scope's step after the module body, in scope order:
+    /// vitest collects a file's `describe` bodies depth first, each body
+    /// before the scopes it nests, which is the order scopes are numbered in.
+    #[serde(default)]
+    pub collect: Option<BodyId>,
 }
 
 /// One test of a [`TestPlan`].
