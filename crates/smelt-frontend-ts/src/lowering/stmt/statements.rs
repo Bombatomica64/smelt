@@ -54,17 +54,7 @@ impl ModuleBuilder<'_> {
         base: smelt_hir::Symbol,
         base_text: &str,
     ) -> smelt_hir::Symbol {
-        let claimed = |krate: &smelt_hir::Crate, symbol: smelt_hir::Symbol| {
-            krate.items.iter().any(|item| match item {
-                smelt_hir::Item::Class(class) => class.name == symbol,
-                smelt_hir::Item::Interface(interface) => interface.name == symbol,
-                smelt_hir::Item::TypeAlias(alias) => alias.name == symbol,
-                smelt_hir::Item::Function(_)
-                | smelt_hir::Item::Const(_)
-                | smelt_hir::Item::MutableGlobal(_) => false,
-            })
-        };
-        if !claimed(&self.ctx.krate, base) {
+        if !self.ctx.declares_type_named(base) {
             return base;
         }
         let mut round: u32 = 1;
@@ -72,7 +62,7 @@ impl ModuleBuilder<'_> {
             let candidate = self.intern_synthesized_type_name(&smelt_hir::SynthesizedName::new(
                 format!("{base_text}R{round}"),
             ));
-            if !claimed(&self.ctx.krate, candidate) {
+            if !self.ctx.declares_type_named(candidate) {
                 return candidate;
             }
             round = round.saturating_add(1);
@@ -117,14 +107,9 @@ impl ModuleBuilder<'_> {
             || (self.classes.in_body()
                 && (self.classes.declared_in_module(name)
                     || self.ctx.top_level_type_names.contains(name)))
-            || self.ctx.krate.items.iter().any(|item| match item {
-                smelt_hir::Item::Class(lowered) => lowered.name == plain,
-                // An earlier type or interface of the name renders as the same
-                // Rust struct name, so it takes the name as a class does.
-                smelt_hir::Item::TypeAlias(alias) => alias.name == plain,
-                smelt_hir::Item::Interface(interface) => interface.name == plain,
-                _ => false,
-            });
+            // An earlier type or interface of the name renders as the same
+            // Rust struct name, so it takes the name as a class does.
+            || self.ctx.declares_type_named(plain);
         if !taken {
             return;
         }
@@ -146,12 +131,7 @@ impl ModuleBuilder<'_> {
         let plain = self.intern_type_name(name);
         let taken = self.classes.scoped_type_name(name).is_some()
             || (self.classes.in_body() && self.ctx.top_level_type_names.contains(name))
-            || self.ctx.krate.items.iter().any(|item| match item {
-                smelt_hir::Item::TypeAlias(alias) => alias.name == plain,
-                smelt_hir::Item::Interface(interface) => interface.name == plain,
-                smelt_hir::Item::Class(class) => class.name == plain,
-                _ => false,
-            });
+            || self.ctx.declares_type_named(plain);
         if !taken {
             return;
         }

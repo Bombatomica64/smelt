@@ -89,7 +89,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Class { name, .. }) => {
                 let has = crate::classes::find_class(self.mir, *name).is_none_or(|class| {
-                    crate::classes::effective_class_fields(self.mir, class)
+                    self.class_fields(class)
                         .iter()
                         .any(|field| field.visibility.is_own_property())
                 });

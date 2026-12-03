@@ -6,6 +6,7 @@
 //! rendering, so a lookup cannot confuse two items that render alike.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::{Symbol, TypeId};
 use smelt_mir::{FuncId, HirOrigin, Mir, MirClass, MirFunction, MirInterface};
@@ -85,8 +86,9 @@ pub(crate) struct RustNames {
     methods: HashMap<Symbol, RustName>,
     /// Static methods by id, unique within their class's `impl` block.
     statics: HashMap<FuncId, RustName>,
-    /// Every crate-root value and type name a function body could shadow.
-    body_visible: Vec<String>,
+    /// Every crate-root value and type name a function body could shadow, as
+    /// the held layer of each [`Self::body_scope`].
+    body_visible: Rc<HashSet<String>>,
     /// Struct fields by field symbol (see [`plan_fields`]).
     fields: HashMap<Symbol, RustIdent>,
 }
@@ -130,11 +132,13 @@ impl RustNames {
             .collect();
         let methods = plan_instance_methods(mir)?;
         let statics = plan_static_methods(mir, &methods)?;
-        let body_visible = functions
-            .values()
-            .chain(types.values())
-            .map(|name| name.as_str().to_owned())
-            .collect();
+        let body_visible = NameScope::held_keys(
+            NameSpace::Locals,
+            functions
+                .values()
+                .chain(types.values())
+                .map(RustName::as_str),
+        );
         let fields = plan_fields(mir)?;
         Ok(Self {
             types_scope,
@@ -206,11 +210,7 @@ impl RustNames {
     /// body calls, and a local `Item` would shadow the tuple-struct constructor
     /// of a reference class `Item`.
     pub(crate) fn body_scope(&self) -> NameScope {
-        let mut scope = NameScope::new(NameSpace::Locals);
-        for name in &self.body_visible {
-            scope.hold(name);
-        }
-        scope
+        NameScope::over(NameSpace::Locals, Rc::clone(&self.body_visible))
     }
 }
 

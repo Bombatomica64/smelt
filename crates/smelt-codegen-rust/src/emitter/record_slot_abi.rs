@@ -78,9 +78,7 @@ impl FunctionEmitter<'_> {
         }
         let (declared_ty, type_params) = crate::classes::find_class(self.mir, *name)
             .and_then(|class| {
-                let declared = crate::classes::effective_class_fields(self.mir, class)
-                    .into_iter()
-                    .find(|candidate| candidate.name == field)?;
+                let declared = self.class_layout(class).field(field).cloned()?;
                 Some((declared.ty, class.type_params.clone()))
             })
             .or_else(|| {
@@ -118,13 +116,19 @@ impl FunctionEmitter<'_> {
 
     /// The ancestor level of a nested class layout (`crate::class_polymorphism`)
     /// that stores `field`, when it is not `class`'s own level.
+    ///
+    /// Memoized per class and field for the crate
+    /// (`EmitContext::nested_slot_level`): every field access asks, and the
+    /// answer re-derives each level's layout up the chain (#571).
     pub(super) fn nested_slot_level(&self, class: Symbol, field: Symbol) -> Option<Symbol> {
-        crate::class_polymorphism::storing_level(
-            self.mir,
-            self.context.polymorphic_classes(),
-            class,
-            field,
-        )
+        self.context.nested_slot_level(class, field, || {
+            crate::class_polymorphism::storing_level(
+                self.mir,
+                self.context.polymorphic_classes(),
+                class,
+                field,
+            )
+        })
     }
 
     /// The declared slot of `field` when a nested ancestor level stores it:
@@ -144,10 +148,7 @@ impl FunctionEmitter<'_> {
     ) -> Option<(TypeId, CalleeTypeParamBindings)> {
         let declaring = self.nested_slot_level(class, field)?;
         let declaring_class = crate::classes::find_class(self.mir, declaring)?;
-        let declared_ty = crate::classes::effective_class_fields(self.mir, declaring_class)
-            .into_iter()
-            .find(|candidate| candidate.name == field)?
-            .ty;
+        let declared_ty = self.class_layout(declaring_class).field(field).cloned()?.ty;
         let names: Vec<Symbol> = declaring_class
             .type_params
             .iter()

@@ -95,15 +95,15 @@ pub(super) struct SeededLowering {
 impl SeededLowering {
     /// Start a fresh crate with the seed installed in the TypeScript context.
     pub(super) fn new(seed: ManifestSeed) -> Self {
-        let ts = smelt_frontend_ts::HirCtx {
-            written_host_globals: seed.written_host_globals,
-            sets_integrity_levels: seed.sets_integrity_levels,
-            project_sources_outside_crate: seed.project_sources_outside_crate,
-            type_renames: seed.type_renames,
-            top_level_type_names: seed.top_level_type_names,
-            module_identities: seed.module_identities,
-            ..smelt_frontend_ts::HirCtx::new()
-        };
+        // Assigned onto a fresh context rather than built with struct-update
+        // syntax: the context keeps private lookup state of its own.
+        let mut ts = smelt_frontend_ts::HirCtx::new();
+        ts.written_host_globals = seed.written_host_globals;
+        ts.sets_integrity_levels = seed.sets_integrity_levels;
+        ts.project_sources_outside_crate = seed.project_sources_outside_crate;
+        ts.type_renames = seed.type_renames;
+        ts.top_level_type_names = seed.top_level_type_names;
+        ts.module_identities = seed.module_identities;
         Self { ts }
     }
 

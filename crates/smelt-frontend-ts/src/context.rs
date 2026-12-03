@@ -282,6 +282,9 @@ pub struct ItemPredicate {
 pub struct HirCtx {
     /// The HIR crate being constructed.
     pub krate: HirCrate,
+    /// The classes, interfaces and type aliases of each name among `krate.items`;
+    /// see [`Self::latest_interface`].
+    type_declarations: crate::type_declarations::TypeDeclarationIndex,
     /// Exported aliases created by re-export declarations, keyed by the
     /// module that publishes them.
     pub export_aliases: HashMap<QualifiedExport, ItemId>,
@@ -545,6 +548,7 @@ impl HirCtx {
     pub fn new() -> Self {
         Self {
             krate: HirCrate::new(),
+            type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             export_aliases: HashMap::new(),
             known_modules: HashSet::new(),
             unchecked_generic_returns: HashSet::new(),
@@ -590,6 +594,65 @@ impl HirCtx {
             module_identities: HashMap::new(),
             predeclared_unique_symbols: HashMap::new(),
         }
+    }
+}
+
+impl HirCtx {
+    /// The latest interface named `name` among the crate's items: the
+    /// declaration lowered last, so a source `.ts` refines the generated
+    /// `.d.ts` lowered before it. Indexed (`crate::type_declarations`).
+    pub(crate) fn latest_interface(
+        &self,
+        name: smelt_hir::Symbol,
+    ) -> Option<&smelt_hir::Interface> {
+        self.type_declarations
+            .latest_interface(&self.krate.items, name)
+    }
+
+    /// The latest type alias named `name` among the crate's items; see
+    /// [`Self::latest_interface`].
+    pub(crate) fn latest_type_alias(
+        &self,
+        name: smelt_hir::Symbol,
+    ) -> Option<&smelt_hir::TypeAlias> {
+        self.type_declarations
+            .latest_type_alias(&self.krate.items, name)
+    }
+
+    /// Whether the type declaration named `name` lowered last is an alias
+    /// (`true`) or an interface (`false`); `None` when there is neither.
+    pub(crate) fn latest_declaration_is_alias(&self, name: smelt_hir::Symbol) -> Option<bool> {
+        self.type_declarations
+            .latest_is_alias(&self.krate.items, name)
+    }
+
+    /// The latest class named `name` among the crate's items; see
+    /// [`Self::latest_interface`].
+    pub(crate) fn latest_class(&self, name: smelt_hir::Symbol) -> Option<&smelt_hir::Class> {
+        self.type_declarations.latest_class(&self.krate.items, name)
+    }
+
+    /// The first class named `name` among the crate's items.
+    pub(crate) fn first_class(&self, name: smelt_hir::Symbol) -> Option<&smelt_hir::Class> {
+        self.type_declarations.first_class(&self.krate.items, name)
+    }
+
+    /// Every class and interface item named `name`, in no particular order.
+    pub(crate) fn records_named(&self, name: smelt_hir::Symbol) -> Vec<&smelt_hir::Item> {
+        self.type_declarations
+            .records_named(&self.krate.items, name)
+    }
+
+    /// Whether the crate declares a class, interface or type alias named
+    /// `name`.
+    pub(crate) fn declares_type_named(&self, name: smelt_hir::Symbol) -> bool {
+        self.type_declarations
+            .declares_type_named(&self.krate.items, name)
+    }
+
+    /// Record that `krate.items` was truncated to `len` items.
+    pub(crate) fn items_truncated_to(&self, len: usize) {
+        self.type_declarations.forget_from(len);
     }
 }
 

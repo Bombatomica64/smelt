@@ -297,6 +297,21 @@ pub(crate) struct EmitContext {
     /// Whether each union asked about so far is stored as a generated enum; a
     /// pure function of the MIR that every read of a union member asks.
     pub(crate) concrete_unions: RefCell<HashMap<TypeId, bool>>,
+    /// Each class's flattened field layout, derived on first ask; see
+    /// [`Self::class_layout`].
+    class_layouts: crate::classes::ClassLayouts,
+    /// The descriptor each (class, field) resolves to, as the declaring
+    /// class and the descriptor's index; see [`Self::field_descriptor`].
+    field_descriptors: crate::classes::ClassMemberMemo<Option<(Symbol, usize)>>,
+    /// The nested ancestor level storing each (class, field); see
+    /// [`Self::nested_slot_level`].
+    nested_slot_levels: crate::classes::ClassMemberMemo<Option<Symbol>>,
+    /// The class names some interned `Type::Class` names, computed on first
+    /// ask; see [`Self::is_class_type_name`].
+    class_type_names: std::cell::OnceCell<HashSet<Symbol>>,
+    /// Every (subclass, ancestor method) pair a `super` call reaches, found
+    /// once per crate; see [`Self::super_calls`].
+    super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
     /// The bindings of the generic call whose union-typed result is being
     /// converted to its destination (`FunctionEmitter::call_result_at`): the
     /// callee's own type-parameter arms resolve through them.
@@ -454,6 +469,70 @@ impl Drop for ContextCheckpoint<'_> {
 }
 
 impl EmitContext {
+    /// The flattened field layout of `class` in `mir` (the MIR this context
+    /// emits), derived once per class.
+    pub(crate) fn class_layout(
+        &self,
+        mir: &Mir,
+        class: &MirClass,
+    ) -> std::rc::Rc<crate::classes::ClassLayout> {
+        self.class_layouts.of(mir, class)
+    }
+
+    /// The descriptor `field` resolves to on the class `class`, as its
+    /// declaring class and index: `search`'s answer, memoized for the crate
+    /// (a pure function of the MIR, which no longer changes).
+    pub(crate) fn field_descriptor(
+        &self,
+        class: Symbol,
+        field: Symbol,
+        search: impl FnOnce() -> Option<(Symbol, usize)>,
+    ) -> Option<(Symbol, usize)> {
+        self.field_descriptors.get_or(class, field, search)
+    }
+
+    /// The ancestor level of a nested class layout that stores `field` of
+    /// `class` (`crate::class_polymorphism::storing_level`): `search`'s
+    /// answer, memoized for the crate.
+    pub(crate) fn nested_slot_level(
+        &self,
+        class: Symbol,
+        field: Symbol,
+        search: impl FnOnce() -> Option<Symbol>,
+    ) -> Option<Symbol> {
+        self.nested_slot_levels.get_or(class, field, search)
+    }
+
+    /// Whether some interned type of `mir` is the class type `name` (at any
+    /// arguments).
+    pub(crate) fn is_class_type_name(&self, mir: &Mir, name: Symbol) -> bool {
+        self.class_type_names
+            .get_or_init(|| {
+                mir.types
+                    .all()
+                    .iter()
+                    .filter_map(|ty| match ty {
+                        Type::Class { name, .. } => Some(*name),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .contains(&name)
+    }
+
+    /// [`crate::classes::is_super_call`] through this context's layouts.
+    pub(crate) fn is_super_call(&self, mir: &Mir, receiver: Symbol, function: FuncId) -> bool {
+        crate::classes::is_super_call(mir, &self.class_layouts, receiver, function)
+    }
+
+    /// Every (subclass, ancestor method) pair a `super` call in `mir`
+    /// reaches ([`crate::classes::super_calls`]), scanned once: each class's
+    /// impl asks for it, and the MIR does not change during emission.
+    pub(crate) fn super_calls(&self, mir: &Mir) -> &[(Symbol, FuncId)] {
+        self.super_calls
+            .get_or_init(|| crate::classes::super_calls(mir, &self.class_layouts))
+    }
+
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
         Self::new_with(mir, crate::runtime_demand::GenericsCarrier::Always)
@@ -556,6 +635,11 @@ impl EmitContext {
             function_return_types,
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
+            class_layouts: crate::classes::ClassLayouts::default(),
+            field_descriptors: crate::classes::ClassMemberMemo::default(),
+            nested_slot_levels: crate::classes::ClassMemberMemo::default(),
+            class_type_names: std::cell::OnceCell::new(),
+            super_calls: std::cell::OnceCell::new(),
             union_return_bindings: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),

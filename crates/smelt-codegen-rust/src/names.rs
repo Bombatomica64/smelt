@@ -35,6 +35,7 @@ mod plan;
 pub(crate) mod reserved;
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 pub(crate) use plan::{RustNames, TypeDecl, type_claim_order};
 
@@ -161,15 +162,42 @@ pub(crate) struct NameScope {
     space: NameSpace,
     /// Every rendered name claimed (lower-cased for [`NameSpace::Modules`]).
     taken: HashSet<String>,
+    /// Names held by an enclosing layer and shared between the scopes built
+    /// over it ([`Self::over`]): taken in this scope like `taken`, without a
+    /// copy per scope.
+    held: Rc<HashSet<String>>,
 }
 
 impl NameScope {
     /// An empty scope of `space`.
     pub(crate) fn new(space: NameSpace) -> Self {
+        Self::over(space, Rc::default())
+    }
+
+    /// An empty scope of `space` in which every name of `held` (keys already
+    /// in this space's comparison form, see [`Self::held_keys`]) is taken.
+    fn over(space: NameSpace, held: Rc<HashSet<String>>) -> Self {
         Self {
             space,
             taken: HashSet::new(),
+            held,
         }
+    }
+
+    /// The comparison keys of `names` in `space`, to share as the held names
+    /// of every scope built [`Self::over`] them.
+    fn held_keys<'a>(
+        space: NameSpace,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Rc<HashSet<String>> {
+        let probe = Self::new(space);
+        Rc::new(names.into_iter().map(|name| probe.key(name)).collect())
+    }
+
+    /// Takes the comparison key `key`: false when this scope or its held
+    /// layer already has it.
+    fn take(&mut self, key: String) -> bool {
+        !self.held.contains(&key) && self.taken.insert(key)
     }
 
     /// The comparison key of `text` in this scope.
@@ -183,7 +211,8 @@ impl NameScope {
 
     /// Whether `text` is already claimed or held in this scope.
     pub(crate) fn is_taken(&self, text: &str) -> bool {
-        self.taken.contains(&self.key(text))
+        let key = self.key(text);
+        self.held.contains(&key) || self.taken.contains(&key)
     }
 
     /// Holds a name the emitter itself spells in this scope (a constructor's
@@ -191,13 +220,13 @@ impl NameScope {
     /// no claim can take it.
     pub(crate) fn hold(&mut self, emitter_name: &str) {
         let key = self.key(emitter_name);
-        self.taken.insert(key);
+        self.take(key);
     }
 
     /// Claims a name the emitter itself spells (the binary's `fn main`),
     /// bypassing the escape: it must still be free in this scope.
     pub(crate) fn claim_emitter_name(&mut self, text: &'static str) -> Result<RustName, NameClash> {
-        if !self.taken.insert(self.key(text)) {
+        if !self.take(self.key(text)) {
             return Err(NameClash {
                 name: text.to_owned(),
             });
@@ -238,19 +267,19 @@ impl NameScope {
     /// Claims the first free candidate of `base`, `<base>_<salt>`, then
     /// numbered suffixes.
     fn claim_free(&mut self, base: String, salt: Option<u32>) -> RustName {
-        if self.taken.insert(self.key(&base)) {
+        if self.take(self.key(&base)) {
             return RustName(base);
         }
         if let Some(id) = salt {
             let salted = format!("{base}_{id}");
-            if self.taken.insert(self.key(&salted)) {
+            if self.take(self.key(&salted)) {
                 return RustName(salted);
             }
         }
         let mut suffix = 1_usize;
         loop {
             let candidate = format!("{base}_{suffix}");
-            if self.taken.insert(self.key(&candidate)) {
+            if self.take(self.key(&candidate)) {
                 return RustName(candidate);
             }
             suffix = suffix.saturating_add(1);

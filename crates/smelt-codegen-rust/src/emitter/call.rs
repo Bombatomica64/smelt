@@ -821,7 +821,7 @@ impl FunctionEmitter<'_> {
             // the receiver's own method and slot hold.
             let super_copy = match self.mir.types.get(self.operand_ty(receiver)?) {
                 Some(Type::Class { name, .. })
-                    if crate::classes::is_super_call(self.mir, *name, func) =>
+                    if self.context.is_super_call(self.mir, *name, func) =>
                 {
                     crate::classes::super_copy_name(self.context, function)
                 }

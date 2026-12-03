@@ -12,6 +12,7 @@ use crate::lowering::{
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
 /// erased form of an object literal's `get`) stores its getter; the runtime's
@@ -411,14 +412,16 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let mut merged: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> = Vec::new();
+        // The last entry of `merged` with each literal key: a scan of `merged`
+        // per property made a literal of n properties quadratic (#571).
+        // Entries are only ever appended, so the latest index is the last one.
+        let mut latest: HashMap<String, usize> = HashMap::new();
         for (key, value) in entries {
             let Some(text) = key_text(body, key) else {
                 merged.push((key, value));
                 continue;
             };
-            let previous = merged
-                .iter()
-                .rposition(|(other, _)| key_text(body, *other).as_deref() == Some(text.as_str()));
+            let previous = latest.get(&text).copied();
             let pair = previous.and_then(|index| {
                 let earlier = merged.get(index)?.1;
                 let earlier_pairs = Self::accessor_marker_pairs(body, earlier)?;
@@ -437,7 +440,10 @@ impl ModuleBuilder<'_> {
                         pairs.push(later);
                     }
                 }
-                None => merged.push((key, value)),
+                None => {
+                    latest.insert(text, merged.len());
+                    merged.push((key, value));
+                }
             }
         }
         merged

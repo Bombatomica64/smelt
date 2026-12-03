@@ -262,6 +262,23 @@ impl ModuleBuilder<'_> {
         matched: bool,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
+        self.discriminant_narrowing_with(name, field_name, literals, matched, body, &mut None)
+    }
+
+    /// [`Self::discriminant_narrowing`] reading each arm's facts from `memo`
+    /// when it holds those of this union and field, else deriving them into
+    /// it: a `switch` over an n-arm union tests one field in each of its n
+    /// cases, and deriving every arm's facts per case made it quadratic in
+    /// name lookups (#571).
+    fn discriminant_narrowing_with(
+        &mut self,
+        name: &str,
+        field_name: &str,
+        literals: &[Literal],
+        matched: bool,
+        body: &Body,
+        memo: &mut Option<DiscriminantFacts>,
+    ) -> Option<(String, smelt_hir::TypeId)> {
         let local = self.scope.lookup(name)?;
         let ty = self
             .narrowed_type(name)
@@ -271,43 +288,60 @@ impl ModuleBuilder<'_> {
         let Type::Union(items) = self.ctx.krate.types.get(ty)?.clone() else {
             return None;
         };
-        let keeps = |this: &Self, member: smelt_hir::TypeId| {
-            let Some(member_ty) = this.ctx.krate.types.get(member) else {
-                return true;
-            };
-            let admitted = this.arm_field_literals(member_ty, field_name);
-            if matched {
-                this.type_has_known_field(member_ty, field_name)
-                    && (literals.is_empty()
-                        || admitted.is_none_or(|admitted| {
-                            admitted.iter().any(|value| {
-                                literals
-                                    .iter()
-                                    .any(|literal| literal_values_equal(value, literal))
-                            })
-                        }))
-            } else {
-                // An optional discriminant (`{ type?: "one" }`) may be absent,
-                // and an absent field equals no literal, so its arm stays.
-                !admitted.is_some_and(|admitted| {
-                    admitted.iter().all(|value| {
-                        literals
-                            .iter()
-                            .any(|literal| literal_values_equal(value, literal))
-                    })
-                }) || this.arm_field_may_be_undefined(member, field_name)
-            }
-        };
-        if items.iter().all(|item| keeps(self, *item)) {
+        if memo
+            .as_ref()
+            .is_none_or(|facts| facts.union != ty || facts.field != field_name)
+        {
+            *memo = Some(self.discriminant_facts(ty, &items, field_name));
+        }
+        let retained = memo
+            .as_ref()?
+            .arms
+            .iter()
+            .filter(|arm| arm.keeps(literals, matched))
+            .map(|arm| arm.member)
+            .collect::<Vec<_>>();
+        if retained.len() == items.len() {
             return None;
         }
-        let retained = items
-            .iter()
-            .copied()
-            .filter(|item| keeps(self, *item))
-            .collect::<Vec<_>>();
         let narrowed = self.intern_filtered_union(retained)?;
         Some((name.to_owned(), narrowed))
+    }
+
+    /// What a test of `field_name` can tell about each of `items`, the arms
+    /// of the union `union`.
+    fn discriminant_facts(
+        &self,
+        union: smelt_hir::TypeId,
+        items: &[smelt_hir::TypeId],
+        field_name: &str,
+    ) -> DiscriminantFacts {
+        let arms = items
+            .iter()
+            .map(|&member| match self.ctx.krate.types.get(member) {
+                Some(member_ty) => ArmDiscriminant {
+                    member,
+                    known: true,
+                    declares: self.type_has_known_field(member_ty, field_name),
+                    admitted: self
+                        .arm_field_literals(member_ty, field_name)
+                        .map(<[Literal]>::to_vec),
+                    may_be_undefined: self.arm_field_may_be_undefined(member, field_name),
+                },
+                None => ArmDiscriminant {
+                    member,
+                    known: false,
+                    declares: false,
+                    admitted: None,
+                    may_be_undefined: false,
+                },
+            })
+            .collect();
+        DiscriminantFacts {
+            union,
+            field: field_name.to_owned(),
+            arms,
+        }
     }
 
     /// Narrow local `name` by `value.field === undefined` (`matched`) or
@@ -505,7 +539,9 @@ impl ModuleBuilder<'_> {
     /// them, so the union keeps the arms carrying `field` whose recorded
     /// literals admit a label, as [`Self::property_equality_guard`] does for
     /// one comparison. `default` arms pass `matched = false` with every label
-    /// of the switch: the field equals none of them. Returns `None` for
+    /// of the switch: the field equals none of them. `memo` carries the arms'
+    /// facts from one case of the switch to the next (see
+    /// [`Self::discriminant_narrowing_with`]). Returns `None` for
     /// non-union locals, discriminants that are not a plain `local.field`
     /// access, and facts that exclude no arm.
     pub(in crate::lowering) fn switch_discriminant_narrowing(
@@ -514,12 +550,13 @@ impl ModuleBuilder<'_> {
         labels: &[Literal],
         matched: bool,
         body: &Body,
+        memo: &mut Option<DiscriminantFacts>,
     ) -> Option<(String, smelt_hir::TypeId)> {
         let (name, field_name) = Self::static_member_of_local(discriminant)?;
         if !matched && labels.is_empty() {
             return None;
         }
-        self.discriminant_narrowing(&name, &field_name, labels, matched, body)
+        self.discriminant_narrowing_with(&name, &field_name, labels, matched, body, memo)
     }
 
     /// Return whether a concrete type has a statically modeled property.
@@ -531,18 +568,84 @@ impl ModuleBuilder<'_> {
             Type::String | Type::List(_) | Type::Tuple(_) if field == "length" => true,
             Type::Function(_) if matches!(field, "length" | "name" | "prototype") => true,
             Type::Dict(_, _) => true,
-            Type::Class { name, .. } => self.ctx.krate.items.iter().any(|item| match item {
-                smelt_hir::Item::Class(class) if class.name == *name => class
-                    .fields
-                    .iter()
-                    .any(|candidate| self.ctx.krate.symbols.source(candidate.name) == Some(field)),
-                smelt_hir::Item::Interface(interface) if interface.name == *name => interface
-                    .fields
-                    .iter()
-                    .any(|candidate| self.ctx.krate.symbols.source(candidate.name) == Some(field)),
-                _ => false,
-            }),
+            Type::Class { name, .. } => {
+                self.ctx
+                    .records_named(*name)
+                    .into_iter()
+                    .any(|item| match item {
+                        smelt_hir::Item::Class(class) if class.name == *name => {
+                            class.fields.iter().any(|candidate| {
+                                self.ctx.krate.symbols.source(candidate.name) == Some(field)
+                            })
+                        }
+                        smelt_hir::Item::Interface(interface) if interface.name == *name => {
+                            interface.fields.iter().any(|candidate| {
+                                self.ctx.krate.symbols.source(candidate.name) == Some(field)
+                            })
+                        }
+                        _ => false,
+                    })
+            }
             _ => false,
+        }
+    }
+}
+
+/// What a test of one discriminant field tells about each arm of a union, read
+/// from the arms' declarations once for all the tests of a `switch`.
+pub(in crate::lowering) struct DiscriminantFacts {
+    /// The union whose arms these are.
+    union: smelt_hir::TypeId,
+    /// The tested field's source name.
+    field: String,
+    /// One entry per union arm, in the union's order.
+    arms: Vec<ArmDiscriminant>,
+}
+
+/// One union arm's answers to a discriminant test (see
+/// `ModuleBuilder::discriminant_narrowing`).
+struct ArmDiscriminant {
+    /// The arm.
+    member: smelt_hir::TypeId,
+    /// Whether the arm's type is known; an unknown arm is never ruled out.
+    known: bool,
+    /// Whether the arm declares the field (`type_has_known_field`).
+    declares: bool,
+    /// The literals the arm records for the field (`arm_field_literals`).
+    admitted: Option<Vec<Literal>>,
+    /// Whether a read of the field off the arm may be `undefined`
+    /// (`arm_field_may_be_undefined`).
+    may_be_undefined: bool,
+}
+
+impl ArmDiscriminant {
+    /// Whether the arm stays possible when the field equals one of `literals`
+    /// (`matched`; an empty slice only proves the field present) or none of
+    /// them (`!matched`).
+    fn keeps(&self, literals: &[Literal], matched: bool) -> bool {
+        if !self.known {
+            return true;
+        }
+        let admits = |value: &Literal| {
+            literals
+                .iter()
+                .any(|literal| literal_values_equal(value, literal))
+        };
+        if matched {
+            self.declares
+                && (literals.is_empty()
+                    || self
+                        .admitted
+                        .as_ref()
+                        .is_none_or(|admitted| admitted.iter().any(admits)))
+        } else {
+            // An optional discriminant (`{ type?: "one" }`) may be absent,
+            // and an absent field equals no literal, so its arm stays.
+            !self
+                .admitted
+                .as_ref()
+                .is_some_and(|admitted| admitted.iter().all(admits))
+                || self.may_be_undefined
         }
     }
 }

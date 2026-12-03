@@ -722,7 +722,7 @@ impl FunctionEmitter<'_> {
     /// declared types (empty when `name` is neither).
     pub(in crate::emitter) fn class_or_interface_fields(&self, name: Symbol) -> Vec<MirField> {
         crate::classes::find_class(self.mir, name)
-            .map(|class| crate::classes::effective_class_fields(self.mir, class))
+            .map(|class| self.class_fields(class))
             .or_else(|| {
                 self.mir
                     .interfaces
@@ -1143,7 +1143,7 @@ impl FunctionEmitter<'_> {
                     view_write_through::has_live_callable_fields(
                         self.mir,
                         self.context.program_reads_this(),
-                        &crate::classes::effective_class_fields(self.mir, class),
+                        &self.class_fields(class),
                     ),
                 )
             }

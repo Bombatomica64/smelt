@@ -15,7 +15,10 @@
 //! `4n`. The whole in-process pipeline — `to_hir`, `lower_hir`, `optimize`
 //! and `emit_source` — runs on each, nothing is compiled by `rustc`, and the
 //! time is the minimum of [`RUNS`] runs (the minimum is the least noisy
-//! estimate of the work itself). A program at size 1 of the same shape is
+//! estimate of the work itself). Time is the measuring thread's CPU time
+//! where the platform reports it (see [`cpu_now`]), so a loaded machine that
+//! deschedules the test does not count as work; the pipeline is
+//! single-threaded, so that thread's time is all of it. A program at size 1 of the same shape is
 //! measured too, and its time — the fixed cost of the prelude and the
 //! pipeline's setup — is subtracted, so a superlinear term cannot hide behind
 //! a large constant.
@@ -29,9 +32,15 @@
 //! timer noise. No absolute time is asserted, so a slow machine or a debug
 //! build cannot fail it — only a change in the ORDER of growth can.
 //!
-//! A shape that is superlinear for a reason that is not a local fix is
-//! `#[ignore]`d with the measured growth and where the time goes, rather than
-//! passing under a loosened bound. Each names its tracking issue (#571).
+//! # Shapes whose OUTPUT is superlinear
+//!
+//! Some shapes need an emitted program that grows faster than the source: an
+//! `extends` chain flattens every ancestor's members into each descendant, so
+//! its output is O(n^2) by design. For those the bound is on the work per
+//! byte of output instead (see [`assert_linear_in_output`]): time may grow
+//! as fast as the output does, times the same 2.5 headroom, and no faster.
+//! What that catches is a lookup that rescans per emitted item, the O(n)
+//! factor on top of the output that made these shapes cubic before (#571).
 
 #![expect(
     clippy::format_push_string,
@@ -77,11 +86,33 @@ const MAX_N: usize = 1 << 14;
 /// [`assert_linear_up_to`].
 const MAX_NESTING: usize = 128;
 
+/// The largest accepted `time growth / output growth` for a shape whose
+/// output is itself superlinear ([`assert_linear_in_output`]): the same 2.5
+/// headroom [`MAX_GROWTH`] gives linear growth over its ideal 4.
+const MAX_GROWTH_PER_OUTPUT: f64 = 2.5;
+
 /// Serializes the shapes: timings taken while another shape runs on the next
 /// core measure contention, not growth.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-/// Wall time of each pipeline phase for one program.
+/// The time the work so far has taken, for differences between two reads.
+///
+/// The measuring thread's CPU time on Linux (`/proc/thread-self/schedstat`,
+/// whose first field is the nanoseconds the thread ran), so time the thread
+/// spent descheduled on a loaded machine is not counted; elsewhere the wall
+/// clock since the first read.
+fn cpu_now() -> Duration {
+    static WALL_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|stat| stat.split_whitespace().next()?.parse::<u64>().ok())
+        .map_or_else(
+            || WALL_ORIGIN.get_or_init(Instant::now).elapsed(),
+            Duration::from_nanos,
+        )
+}
+
+/// Time of each pipeline phase for one program ([`cpu_now`]).
 #[derive(Clone, Copy, Default, Debug)]
 struct Phases {
     /// `to_hir`.
@@ -108,7 +139,7 @@ impl Phases {
 /// generated shape is valid TypeScript that the pipeline accepts, and a
 /// rejection is a regression this test should report, not time.
 fn run_pipeline(source: &str) -> Phases {
-    let frontend_started = Instant::now();
+    let frontend_started = cpu_now();
     // The manifest build's two frontend passes: type declarations are
     // predeclared across the crate first, then the module is lowered.
     let mut ctx = HirCtx::new();
@@ -120,20 +151,20 @@ fn run_pipeline(source: &str) -> Phases {
     if let Err(error) = to_hir_with_path(source, FileId(0), "main.ts", &mut ctx) {
         panic!("HIR lowering failed: {error:?}\n{source}");
     }
-    let frontend = frontend_started.elapsed();
-    let mir_started = Instant::now();
+    let frontend = cpu_now().saturating_sub(frontend_started);
+    let mir_started = cpu_now();
     let mut mir = match smelt_mir::lower_hir(&ctx.krate) {
         Ok(mir) => mir,
         Err(errors) => panic!("MIR lowering failed: {errors:?}"),
     };
     smelt_mir::opt::optimize(&mut mir);
-    let mir_time = mir_started.elapsed();
-    let codegen_started = Instant::now();
+    let mir_time = cpu_now().saturating_sub(mir_started);
+    let codegen_started = cpu_now();
     let emitted_bytes = match smelt_codegen_rust::emit_source(&mir) {
         Ok(emitted) => emitted.len(),
         Err(error) => panic!("Rust emission failed: {error}"),
     };
-    let codegen = codegen_started.elapsed();
+    let codegen = cpu_now().saturating_sub(codegen_started);
     Phases {
         frontend,
         mir: mir_time,
@@ -156,12 +187,21 @@ fn net(time: Duration, baseline: Duration) -> Duration {
     time.saturating_sub(baseline).max(Duration::from_micros(1))
 }
 
+/// How a shape grew from `n` to `SCALE·n`.
+#[derive(Clone, Copy, Debug)]
+struct Growth {
+    /// `t(SCALE·n) / t(n)`, net of the size-1 baseline.
+    time: f64,
+    /// The same ratio of emitted bytes, net of the size-1 program's.
+    output: f64,
+}
+
 /// Calibrate `n`, measure `n` and `SCALE·n`, report, and return the growth.
 ///
 /// Runs on a thread with a large stack: deeply nested shapes recurse in the
 /// parser and the lowering, and the default test-thread stack is sized for
 /// ordinary programs, not for the 4× size of a calibrated one.
-fn growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) -> f64 {
+fn growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) -> Growth {
     let _guard = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -176,7 +216,12 @@ fn growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String
 }
 
 /// The body of [`growth`], on the large-stack thread.
-fn measure_growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) -> f64 {
+fn measure_growth(
+    shape: &str,
+    start: usize,
+    max_n: usize,
+    generate: fn(usize) -> String,
+) -> Growth {
     let baseline_phases = measure(&generate(1));
     let baseline = baseline_phases.total();
     let baseline_bytes = baseline_phases.emitted_bytes;
@@ -208,7 +253,10 @@ fn measure_growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -
         small.codegen,
         large.codegen,
     );
-    ratio
+    Growth {
+        time: ratio,
+        output: output_growth,
+    }
 }
 
 /// Assert the measured growth of `shape` is within [`MAX_GROWTH`].
@@ -227,13 +275,35 @@ fn assert_linear(shape: &str, start: usize, generate: fn(usize) -> String) {
 /// on some CI runs and not others. The cap keeps the depth deterministic; the
 /// shape still measures growth, from a smaller absolute time.
 fn assert_linear_up_to(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
-    let ratio = growth(shape, start, max_n, generate);
+    let ratio = growth(shape, start, max_n, generate).time;
     assert!(
         ratio < MAX_GROWTH,
         "{shape}: t({SCALE}n)/t(n) = {ratio:.2}, above the linear bound {MAX_GROWTH} \
          (quadratic is {}, cubic {})",
         SCALE * SCALE,
         SCALE * SCALE * SCALE,
+    );
+}
+
+/// Assert the time growth of `shape` is within [`MAX_GROWTH_PER_OUTPUT`]
+/// times its output growth, calibrating no further than `max_n`.
+///
+/// For a shape whose emitted program is itself superlinear in the source (an
+/// `extends` chain flattens every ancestor into each descendant, so it emits
+/// O(n^2) members), [`assert_linear`]'s bound would fail on the output alone,
+/// work a hand-written port has to do too. What must stay linear is the work
+/// per emitted byte: time growing as fast as the output is the inherent cost,
+/// and a further factor of `SCALE` on top of it (a per-member rescan of the
+/// whole chain) is the regression this catches.
+fn assert_linear_in_output(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
+    let growth = growth(shape, start, max_n, generate);
+    let bound = MAX_GROWTH_PER_OUTPUT * growth.output.max(1.0);
+    assert!(
+        growth.time < bound,
+        "{shape}: t({SCALE}n)/t(n) = {:.2}, above {MAX_GROWTH_PER_OUTPUT} x the output growth \
+         {:.2} = {bound:.2}: the work per emitted byte grew with the program",
+        growth.time,
+        growth.output,
     );
 }
 
@@ -387,39 +457,39 @@ fn function_call_ladder(n: usize) -> String {
     source
 }
 
-/// IGNORED: quadratic, and the quadratic is the OUTPUT. Measured growth
-/// 14.8 at n=256 (output growth 16.1): interface `I{k}` flattens to a struct of
-/// `k` fields, so the emitted program holds sum(k) = O(n^2) fields -- the
-/// layout a hand-written port of an `extends` chain also has. The cubic term
-/// on top of that (growth 80 at n=128, 13 s in MIR lowering at 4n) is fixed:
-/// `lower_effective_interface_fields` re-flattened every ancestor for every
-/// interface with a linear-scan dedup, and codegen's
-/// `effective_interface_fields` re-sanitized every candidate per field; both
-/// are memoized / map-indexed now. Un-ignore if the representation stops
-/// flattening.
+/// Quadratic OUTPUT, linear work per emitted byte: interface `I{k}` flattens
+/// to a struct of `k` fields, so the emitted program holds sum(k) = O(n^2)
+/// fields -- the layout a hand-written port of an `extends` chain also has.
+/// The bound is therefore on time growth against output growth (#571):
+/// 15.5-18.9 at n=128 against output growth 15.9. The cubic term this
+/// catches was `lower_effective_interface_fields` re-flattening every
+/// ancestor for every interface; with that memo disabled the growth is 47 at
+/// n=128, over the bound of 39.8.
 #[test]
-#[ignore = "quadratic emitted output (flattened extends chain); tracked in #571, see the comment"]
 fn interface_extends_chain_scales_linearly() {
-    assert_linear("interface extends chain", 16, interface_extends_chain);
+    assert_linear_in_output(
+        "interface extends chain",
+        16,
+        MAX_N,
+        interface_extends_chain,
+    );
 }
 
-/// IGNORED: superlinear in codegen. Measured growth 56 at n=32 (output growth
-/// 16.1, codegen 0.25 s -> 14.5 s). Two causes, neither local:
-/// * inheritance is FLATTENED -- every subclass re-emits every inherited
-///   field and method (`effective_class_methods`), so the output itself is
-///   O(n^2);
-/// * each emitted field access re-derives the class layout by a scan over the
-///   O(n) flattened fields (`effective_class_fields` from `place_ty`,
-///   `structural_record_fields`, `class_index_store_types`,
-///   `storage_field_is_function`, `descriptor_for_field`), adding a further O(n)
-///   factor per access. The class lookups under it are indexed now.
-///
-/// `effective_class_fields`' quadratic override lookup is fixed (map-indexed);
-/// the remaining fix is a per-class layout cache in `EmitContext`.
+/// Quadratic OUTPUT, linear work per emitted byte: inheritance is
+/// FLATTENED, every subclass re-emits every inherited field and method
+/// (`effective_class_methods`), so the output itself is O(n^2) and the bound
+/// is on time growth against output growth (#571): 10-15 at n=32 against
+/// output growth 16.1. The further O(n) factor this catches (growth 49 at
+/// n=32, over the bound of 40.3) was each field access re-deriving the
+/// class's flattened layout (`effective_class_fields`), each class's impl
+/// rescanning every body for `super` calls, and every function body
+/// re-holding every crate name; emission reads layouts from a per-class
+/// cache (`EmitContext::class_layout`), scans `super` calls once
+/// (`EmitContext::super_calls`) and builds body scopes over one shared set.
+/// Smaller n hides the factor behind the fixed per-class cost.
 #[test]
-#[ignore = "superlinear codegen (flattened inheritance + per-access layout scans); tracked in #571, see the comment"]
 fn class_extends_chain_scales_linearly() {
-    assert_linear("class extends chain", 8, class_extends_chain);
+    assert_linear_in_output("class extends chain", 32, MAX_N, class_extends_chain);
 }
 
 #[test]
@@ -427,32 +497,29 @@ fn string_literal_union_scales_linearly() {
     assert_linear("string-literal union", 32, string_literal_union);
 }
 
-/// IGNORED: superlinear in the frontend. Measured growth 20 at n=64 (output
-/// growth 4.0): frontend 31 ms -> 900 ms, codegen 39 ms -> 372 ms. Every `s.v{k}`
-/// read asks each of the n members for its field type, and
-/// `ModuleBuilder::find_interface` walks all HIR items for each ask. Codegen's
-/// class lookups are indexed (`Mir::class_named`) and a union's concreteness is
-/// memoized; what remains there is `union_member_declares_field` asking every
-/// member per read. The frontend fix is a symbol -> item index; the HIR crate's
-/// `items` is a public `Vec` several passes rewrite in place, so that index is
-/// not a local change.
+/// Every `s.v{k}` read asks each of the n members for its field type, so a
+/// per-ask walk of all HIR items made this quadratic in the frontend (growth
+/// 13.4 at n=128): `ModuleBuilder::find_interface` resolves a name through
+/// an index of the crate's type declarations now (`type_declarations`), and
+/// a `switch` judges each member's discriminant once rather than per case
+/// (growth 6 at n=128, #571). Below n=128 the walk hides behind fixed cost.
 #[test]
-#[ignore = "superlinear frontend: per-member item lookups; tracked in #571, see the comment"]
 fn discriminated_object_union_scales_linearly() {
-    assert_linear("discriminated object union", 8, discriminated_object_union);
+    assert_linear(
+        "discriminated object union",
+        128,
+        discriminated_object_union,
+    );
 }
 
-/// IGNORED: quadratic in the frontend. Measured growth 10.5 at n=512 (output
-/// growth 4.0, frontend 74 ms -> 829 ms): the object literal's contextual type
-/// resolves every member through `ModuleBuilder::find_interface`, a linear walk
-/// of all HIR items (`object_literal_type`, `contextual_record_literal_type`,
-/// `class_field_type`). Same root cause as the discriminated union. The
-/// symbol interner's linear scan (the dominant cost before, growth 12.4 at
-/// n=256) is fixed: `SymbolInterner` is hash-indexed now.
+/// The object literal's contextual type resolves every member interface by
+/// name (`object_literal_type`, `contextual_record_literal_type`,
+/// `class_field_type`); a walk of all HIR items per lookup made this
+/// quadratic (growth 11 at n=1024; 5.4-5.6 with the index). Same index as
+/// the discriminated union (#571).
 #[test]
-#[ignore = "quadratic frontend item lookups; tracked in #571, see the comment"]
 fn long_intersection_scales_linearly() {
-    assert_linear("long intersection", 16, long_intersection);
+    assert_linear("long intersection", 1024, long_intersection);
 }
 
 #[test]
@@ -469,16 +536,15 @@ fn array_push_statements_scale_linearly() {
     assert_linear("array filled by push statements", 64, array_push_statements);
 }
 
-/// IGNORED: quadratic, and the quadratic is the OUTPUT. Measured growth 15.3
-/// at n=128 with output growth 14.1: each of the n `.value` steps is a
-/// temporary annotated with its full remaining type, `Box<Box<...>>` of depth
-/// n-k, so the emitted text is O(n^2). The cubic-looking part (growth 21 at
-/// n=128, MIR 7 ms -> 648 ms) was `TypeInterner::intern`, a linear scan over
-/// every interned type on every intern; it is hash-indexed now.
+/// Quadratic OUTPUT, linear work per emitted byte: each of the n `.value`
+/// steps is a temporary annotated with its full remaining type,
+/// `Box<Box<...>>` of depth n-k, so the emitted text is O(n^2), and the
+/// bound is on time growth against output growth (#571): 12-15 at n=128
+/// against output growth 14.4. A walk over every local's rendered type per
+/// declared local (cubic) fails it at growth 36 against a bound of 24.
 #[test]
-#[ignore = "quadratic emitted output (nested type annotations); tracked in #571, see the comment"]
 fn nested_generic_type_scales_linearly() {
-    assert_linear_up_to("nested generic type", 4, MAX_NESTING, nested_generic_type);
+    assert_linear_in_output("nested generic type", 4, MAX_NESTING, nested_generic_type);
 }
 
 #[test]

@@ -4,6 +4,21 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// The flattened field layout of `class`, derived once per class for the
+    /// whole crate (`EmitContext::class_layout`).
+    pub(super) fn class_layout(
+        &self,
+        class: &MirClass,
+    ) -> std::rc::Rc<crate::classes::ClassLayout> {
+        self.context.class_layout(self.mir, class)
+    }
+
+    /// [`crate::classes::effective_class_fields`] of `class`, from its cached
+    /// layout.
+    pub(super) fn class_fields(&self, class: &MirClass) -> Vec<MirField> {
+        self.class_layout(class).fields().to_vec()
+    }
+
     /// Returns the value type produced by awaiting `future`.
     ///
     /// An awaited operand's static type is a `Future<Item>`; the awaited value
@@ -214,12 +229,11 @@ impl FunctionEmitter<'_> {
             return None;
         };
         let class = crate::classes::find_class(self.mir, *name)?;
-        let store_field = crate::classes::effective_class_fields(self.mir, class)
-            .into_iter()
-            .find(|field| {
-                self.symbol_source_name(field.name)
-                    .is_ok_and(|source| source == smelt_hir::CLASS_INDEX_STORE_FIELD)
-            })?;
+        let layout = self.class_layout(class);
+        let store_field = layout.fields().iter().find(|field| {
+            self.symbol_source_name(field.name)
+                .is_ok_and(|source| source == smelt_hir::CLASS_INDEX_STORE_FIELD)
+        })?;
         match self.mir.types.get(store_field.ty) {
             Some(Type::Dict(key_ty, value_ty)) => Some((*key_ty, *value_ty)),
             _ => None,
@@ -239,26 +253,24 @@ impl FunctionEmitter<'_> {
         // A shape (interface / synthetic object-literal shape) is a record type
         // in exactly the same sense a class is, so its declared fields answer
         // here too; the reference-record field paths in `place` rely on it.
-        let Some(fields) = crate::classes::find_class(self.mir, *name)
-            .map(|class| crate::classes::effective_class_fields(self.mir, class))
-            .or_else(|| {
-                self.mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == *name)
-                    .map(|interface| {
-                        crate::classes::effective_interface_fields(self.mir, interface)
-                    })
-            })
-        else {
-            return false;
-        };
-        fields.iter().any(|candidate| {
+        let named = |candidate: &MirField| {
             candidate.name == field
                 && self
                     .symbol_source_name(candidate.name)
                     .is_ok_and(|source| source != smelt_hir::CLASS_INDEX_STORE_FIELD)
-        })
+        };
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            return self.class_layout(class).field(field).is_some_and(named);
+        }
+        self.mir
+            .interfaces
+            .iter()
+            .find(|interface| interface.name == *name)
+            .is_some_and(|interface| {
+                crate::classes::effective_interface_fields(self.mir, interface)
+                    .iter()
+                    .any(named)
+            })
     }
 
     /// Returns whether a type is a callable-interface struct.

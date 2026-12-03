@@ -1133,6 +1133,10 @@ pub(crate) fn storing_level(
     class: Symbol,
     field: Symbol,
 ) -> Option<Symbol> {
+    // A class that nests no base stores every field itself, or the field is
+    // nowhere: either way no ancestor level stores it. Answered before
+    // deriving the class's layout, which every field access asks (#571).
+    nested_base(mir, polymorphic, class)?;
     let stores = |level: Symbol| {
         find_class(mir, level).is_some_and(|found| {
             level_fields(mir, polymorphic, found)

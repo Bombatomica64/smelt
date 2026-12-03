@@ -47,6 +47,9 @@ impl ModuleBuilder<'_> {
         let mut arms = Vec::new();
         let mut default = None;
         let mut pending_empty_labels = Vec::new();
+        // Every case tests the same discriminant field of the same union:
+        // its arms' facts are read once for the whole switch.
+        let mut discriminant_facts = None;
 
         let case_count = switch_stmt.cases.len();
         for (case_index, case) in switch_stmt.cases.iter().enumerate() {
@@ -88,6 +91,7 @@ impl ModuleBuilder<'_> {
                         &labels,
                         true,
                         body,
+                        &mut discriminant_facts,
                     )
                 });
                 fact.map(|(name, target)| std::collections::HashMap::from([(name, target)]))
@@ -105,6 +109,7 @@ impl ModuleBuilder<'_> {
                             labels,
                             false,
                             body,
+                            &mut discriminant_facts,
                         )
                     })
                     .map(|(name, target)| std::collections::HashMap::from([(name, target)]))

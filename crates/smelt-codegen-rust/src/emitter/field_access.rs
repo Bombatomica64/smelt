@@ -78,9 +78,9 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .map(|param| param.name)
                     .collect::<Vec<_>>(),
-                crate::classes::effective_class_fields(self.mir, class)
-                    .into_iter()
-                    .find(|class_field| class_field.name == field)
+                self.class_layout(class)
+                    .field(field)
+                    .cloned()
                     .map(|class_field| class_field.ty),
             )
         } else if let Some(interface) = self
@@ -497,7 +497,8 @@ impl FunctionEmitter<'_> {
                 .join(", ");
             class_name = format!("{class_name}::<{args}>");
         }
-        let mut fields = crate::classes::effective_class_fields(self.mir, class_item)
+        let mut fields = self
+            .class_fields(class_item)
             .into_iter()
             .map(|field| {
                 let name = self.context.names().field_text(self.mir, field.name);

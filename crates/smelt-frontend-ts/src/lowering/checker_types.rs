@@ -1078,15 +1078,10 @@ impl ModuleBuilder<'_> {
     /// into the fields): a shape this refuses keeps the map.
     fn viewable_shape(&self, name: smelt_hir::Symbol) -> Option<&smelt_hir::Interface> {
         let krate = &self.ctx.krate;
-        let mut shape = None;
-        for item in &krate.items {
-            match item {
-                Item::Class(class) if class.name == name => return None,
-                Item::Interface(interface) if interface.name == name => shape = Some(interface),
-                _ => {}
-            }
+        if self.ctx.latest_class(name).is_some() {
+            return None;
         }
-        let shape = shape?;
+        let shape = self.ctx.latest_interface(name)?;
         let spelled = |symbol: smelt_hir::Symbol| {
             krate
                 .names

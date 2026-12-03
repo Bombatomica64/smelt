@@ -31,13 +31,8 @@ impl FunctionEmitter<'_> {
     /// are erased into placeholder method references instead of dispatching
     /// through the concrete adapter-bound closure.
     pub(in crate::emitter) fn storage_field_is_function(&self, ty: TypeId, field: Symbol) -> bool {
-        self.structural_record_fields(ty)
-            .and_then(|fields| {
-                fields
-                    .into_iter()
-                    .find(|candidate| candidate.name == field)
-                    .map(|candidate| candidate.ty)
-            })
+        self.structural_record_field(ty, field)
+            .map(|candidate| candidate.ty)
             .is_some_and(|field_ty| matches!(self.mir.types.get(field_ty), Some(Type::Function(_))))
     }
 

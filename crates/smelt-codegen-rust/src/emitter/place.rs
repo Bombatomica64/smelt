@@ -9,7 +9,7 @@ use crate::rust::RustExpr;
 /// bound, and the literal its emitted test spells.
 const JS_MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-impl FunctionEmitter<'_> {
+impl<'mir> FunctionEmitter<'mir> {
     /// Render a dotted property name as the concrete key type of a dictionary.
     ///
     /// JavaScript permits dotted writes on records whose key domain widened to
@@ -344,15 +344,48 @@ impl FunctionEmitter<'_> {
         &self,
         ty: TypeId,
         field: Symbol,
-    ) -> Option<(&MirClass, &MirDescriptor)> {
+    ) -> Option<(&'mir MirClass, &'mir MirDescriptor)> {
         let Type::Class { name, .. } = self.mir.types.get(ty)? else {
             return None;
         };
-        let class = crate::classes::find_class(self.mir, *name)?;
-        if let Some(descriptor) = class
+        self.class_descriptor_for_field(*name, field)
+    }
+
+    /// [`Self::descriptor_for_field`] on the class `class_name`.
+    fn class_descriptor_for_field(
+        &self,
+        class_name: Symbol,
+        field: Symbol,
+    ) -> Option<(&'mir MirClass, &'mir MirDescriptor)> {
+        let (owner, index) = self.descriptor_slot(class_name, field)?;
+        let owner = crate::classes::find_class(self.mir, owner)?;
+        Some((owner, owner.descriptors.get(index)?))
+    }
+
+    /// The class (by name) and index of the descriptor `field` resolves to on
+    /// `class_name`, memoized per class and field for the crate
+    /// (`EmitContext::field_descriptor`): every field access asks, and the
+    /// search walks the whole base chain, which made a long `extends` chain a
+    /// further O(n) per access (#571).
+    fn descriptor_slot(&self, class_name: Symbol, field: Symbol) -> Option<(Symbol, usize)> {
+        self.context.field_descriptor(class_name, field, || {
+            self.search_descriptor_for_field(class_name, field)
+        })
+    }
+
+    /// [`Self::descriptor_slot`], searched: the class's own descriptor unless
+    /// an instance field shadows it, else the first base's that has one.
+    fn search_descriptor_for_field(
+        &self,
+        class_name: Symbol,
+        field: Symbol,
+    ) -> Option<(Symbol, usize)> {
+        let class = crate::classes::find_class(self.mir, class_name)?;
+        if let Some((index, descriptor)) = class
             .descriptors
             .iter()
-            .find(|descriptor| descriptor.name == field)
+            .enumerate()
+            .find(|(_, descriptor)| descriptor.name == field)
         {
             // An instance DATA property shadows a prototype accessor of the same
             // name, which is why a matching field wins here. A `Visibility::
@@ -369,32 +402,27 @@ impl FunctionEmitter<'_> {
             // those are the BASE's properties, reached through the frame's
             // inherited-static accessor (`decls::evaluation_statics`), so only
             // the frame's own fields shadow its accessors.
-            let candidates = if class.statics_of.is_some() {
-                class.fields.clone()
-            } else {
-                crate::classes::effective_class_fields(self.mir, class)
+            let shadows = |candidate: &MirField| {
+                candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
             };
             let instance_storage_shadows = !descriptor.data_descriptor
-                && candidates.iter().any(|candidate| {
-                    candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
-                });
+                && if class.statics_of.is_some() {
+                    class.fields.iter().any(shadows)
+                } else {
+                    self.class_layout(class).field(field).is_some_and(shadows)
+                };
             if !instance_storage_shadows {
-                return Some((class, descriptor));
+                return Some((class.name, index));
             }
         }
-        // The bases in order (the base chain under single inheritance).
+        // The bases in order (the base chain under single inheritance). A
+        // base no interned type names is not searched, as when the search
+        // went through the base's type.
         class.program_bases().into_iter().find_map(|base| {
-            let base_ty = self
-                .mir
-                .types
-                .all()
-                .iter()
-                .position(|candidate| {
-                    matches!(candidate, Type::Class { name: candidate_name, .. } if *candidate_name == base)
-                })
-                .and_then(|index| u32::try_from(index).ok())
-                .map(TypeId)?;
-            self.descriptor_for_field(base_ty, field)
+            if !self.context.is_class_type_name(self.mir, base) {
+                return None;
+            }
+            self.descriptor_slot(base, field)
         })
     }
 
