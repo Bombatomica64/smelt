@@ -13,7 +13,7 @@ use std::fs;
 
 use common::{
     TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt,
-    utf8_path,
+    utf8_path, workspace_root,
 };
 
 /// Build `source` as `src/main.ts`, run it, and return (generated Rust, stdout).
@@ -509,5 +509,44 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
         "main.ts",
         expected,
         "any_parameter_passed_along_is_an_implicit_generic",
+    )
+}
+
+/// Rule: a generator step's `done` reads the step's tag, never the `T` it
+/// carries (`generic_lifting::rvalue_preserves_opacity`), so a body that
+/// loops `for...of` over a `Generator<T>` only moves its `T`s and keeps them
+/// generic beside the erased values its iterator close holds (the `any` slots
+/// of `Generator<T, any, any>`, the pending thrown value).
+///
+/// Behaviour: the program prints Node's output on the `break`, `throw` and
+/// generator-failure paths, `finally` blocks included. Type preservation:
+/// each function keeps `T`. Before the rule all three were emitted as
+/// `(xs: SmeltGenerator<SmeltUnknown, (), SmeltUnknown>, ..)` with an erased
+/// result. Calling a generic throwing function from a `try` whose result is
+/// discarded panicked the emitter (the throwing-call site coerced from the
+/// declared return, `SmeltList<SmeltUnknown>`, where the call evaluates to the
+/// monomorphized `SmeltList<f64>`).
+#[test]
+fn generator_loop_keeps_type_parameter() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
+    let source = fs::read_to_string(fixtures.join("generator_loop.ts"))?;
+    let expected = fs::read_to_string(fixtures.join("generator_loop.stdout"))?;
+    let (generated, stdout) = build_and_run("generator_loop_keeps_type_parameter", &source)?;
+    for signature in [
+        r"pub(crate) fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn collect_until_throw<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, stop: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>> {",
+        r"pub(crate) fn last_of<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltGenerator<T, (), SmeltUnknown>, fallback: T) -> Result<T, Box<dyn std::error::Error>> {",
+    ] {
+        ensure(
+            generated.contains(signature),
+            format!("missing `{signature}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &expected,
+        "generator_loop_keeps_type_parameter",
     )
 }

@@ -664,6 +664,10 @@ fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            // A generator step's `done` reads the step's tag (yielded or
+            // complete), never the `T` it carries: `for (const x of xs)` over
+            // a `Generator<T>` tests it before every element.
+            | Rvalue::GeneratorDone { .. }
             // A function's name reads its metadata, never a value it holds.
             | Rvalue::FunctionName { .. }
             // Handing a `T` to a callback moves it into the callee. Whether that

@@ -1,0 +1,18 @@
+0,1,2
+naturals closed at 4
+words finally
+a,b
+words finally
+a,b,c
+caught stop at 2
+outer finally 2
+0,1
+naturals closed at 4;naturals closed at 3
+words finally
+caught stop at 1
+outer finally 1
+a
+propagated generator failed
+words finally
+c
+8
