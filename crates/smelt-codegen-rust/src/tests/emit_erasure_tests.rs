@@ -828,12 +828,14 @@ fn erased_reads_and_writes_reach_a_byte_buffers_bytes() {
     // `result[i] = clone(source[i])` produced a record with stray numeric keys.
     // `o[k]` and `o.k` are one JavaScript operation, so the erased index read
     // resolves its OBJECT arm through the same `smelt_get_object_field` helper
-    // the erased field read uses rather than inlining its own lookup; the byte
-    // -buffer attempt lives inside that helper, asserted just below.
+    // the erased field read uses rather than inlining its own lookup (the
+    // runtime's `smelt_index_number` falls back to `smelt_get_unknown_field`,
+    // which reaches it); the byte-buffer attempt lives inside that helper,
+    // asserted just below.
     let indexed = source_for("export function f(value: any): any { return value[1]; }");
     assert!(
-        indexed
-            .contains("SmeltUnknown::Object(smelt_values) => smelt_get_object_field(&smelt_values"),
+        indexed.contains("smelt_index_number(&")
+            && indexed.contains("smelt_get_unknown_field(value, &smelt_number_to_string(index))"),
         "an erased index read must resolve an object through the field helper:\n{indexed}"
     );
     let field = source_for("export function f(value: any): any { return value.length; }");
@@ -1004,15 +1006,19 @@ export function pick(value: unknown, index: number): unknown {
 ",
     );
 
+    // The read is one call to the runtime helper (`emitter/erased_index.rs`),
+    // whose array and string arms answer the miss as `undefined`.
     assert!(
-        source.contains(
-            "and_then(|smelt_position| smelt_values.get(smelt_position).cloned()).unwrap_or(SmeltUnknown::Undefined)"
-        ),
+        source.contains("smelt_index_number(&"),
+        "an erased numeric index read calls the runtime helper:\n{source}"
+    );
+    assert!(
+        source.contains("SmeltUnknown::Array(values) => return values.get(position).unwrap_or(SmeltUnknown::Undefined)"),
         "a missing array element on an erased receiver is `undefined`:\n{source}"
     );
     assert!(
         source.contains(
-            "smelt_value.char_at(smelt_position).map(|smelt_ch| SmeltUnknown::String(smelt_ch.into()))).unwrap_or(SmeltUnknown::Undefined)"
+            "return text.char_at(position).map_or(SmeltUnknown::Undefined, SmeltUnknown::String)"
         ),
         "a missing string character on an erased receiver is `undefined`:\n{source}"
     );

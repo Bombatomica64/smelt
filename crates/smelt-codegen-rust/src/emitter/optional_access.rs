@@ -888,6 +888,27 @@ impl FunctionEmitter<'_> {
                         "match {scrutinee} {{ smelt_indexed @ (SmeltUnknown::String(_) | SmeltUnknown::Array(_)) => match smelt_get_unknown_field(&smelt_indexed, &{key_text}).clone() {{ SmeltUnknown::Undefined => None, _smelt_element => Some({element_text}) }}, SmeltUnknown::Object(smelt_values) => {object_some}, {primitive_none}, }}", scrutinee = scrutinee.delimited(), key_text = key_text.tight()
                     ))));
                 }
+                // A JavaScript subscript `value?.[key]` is one property read
+                // through the runtime helper the non-optional `value[key]` takes
+                // (`erased_index.rs`), whose `undefined` is the absent read. A
+                // `from_end` read (`.at(i)`, Python's `x[-1]`) keeps the inline
+                // arms below, which count a negative position back.
+                if self.indexes_utf16() && !from_end {
+                    let read = self.js_erased_index_expr(&scrutinee, index)?;
+                    let present = if result_is_string {
+                        format!(
+                            "match _smelt_element {{ SmeltUnknown::String(smelt_value) => {}, other => {} }}",
+                            self.text_from_unknown_string("smelt_value"),
+                            self.text_from_string("other.to_string()"),
+                        )
+                    } else {
+                        element_text
+                    };
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "match {read} {{ SmeltUnknown::Undefined => None, _smelt_element => Some({present}) }}",
+                        read = read.delimited()
+                    ))));
+                }
                 // The same slot rule as the typed arms
                 // (`optional_normalized_index_expr`): a subscript key follows
                 // JavaScript's array-index rule (`js_element_position`), and

@@ -1222,6 +1222,8 @@ impl FunctionEmitter<'_> {
         // `base_text` is usually already an owned temporary (an operand render
         // clones the local it reads), so take an owned copy rather than
         // deep-copying the erased base a second time on every index read.
+        // The JavaScript read borrows its receiver, so it takes the original.
+        let borrowed_base = base_text;
         let base_text = &base_text.cloned_value();
         let index_ty = self.operand_ty(index)?;
         let index_text = self.operand_expr(index)?;
@@ -1259,6 +1261,9 @@ impl FunctionEmitter<'_> {
                 key_text = key_text.tight(),
             )));
         }
+        if self.indexes_utf16() {
+            return self.js_erased_index_expr(borrowed_base, index);
+        }
         let numeric_index_text = match self.mir.types.get(index_ty) {
             Some(Type::Int | Type::Float) => index_text,
             Some(Type::Bool) => RustExpr::loose(format!(
@@ -1294,25 +1299,13 @@ impl FunctionEmitter<'_> {
         } else {
             base_text.clone()
         };
-        // How the numeric key picks a slot is the source language's subscript
-        // rule. A JavaScript key is a property key: only a canonical array
-        // index names an element, so `-1`, `1.5` and `NaN` miss
-        // (`js_element_position`) rather than counting back from the end or
-        // truncating onto a real slot. Python counts a negative index back
-        // from the end.
+        // Python's subscript rule: a negative index counts back from the end.
+        // (A JavaScript read returned above, through `js_erased_index_expr`.)
         let normalize = |len: &str| {
-            if self.function.language == smelt_hir::Language::TypeScript {
-                format!(
-                    "let smelt_normalized = {};",
-                    self.js_element_position(index, &numeric_index_text, index_ty)
-                        .delimited()
-                )
-            } else {
-                format!(
-                    "let smelt_len = {len} as i64; let smelt_index = {numeric_index_text} as i64; let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};",
-                    numeric_index_text = numeric_index_text.as_cast_operand(),
-                )
-            }
+            format!(
+                "let smelt_len = {len} as i64; let smelt_index = {numeric_index_text} as i64; let smelt_normalized = if smelt_index < 0 {{ smelt_len + smelt_index }} else {{ smelt_index }};",
+                numeric_index_text = numeric_index_text.as_cast_operand(),
+            )
         };
         let element_read = RustExpr::atom(format!(
             r"match {base_text} {{

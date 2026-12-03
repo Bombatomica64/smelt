@@ -210,10 +210,7 @@ function first<S extends `a${string}`>(value: S): string {
     );
 
     assert!(source.contains("SmeltUnknown::String(value)"), "{source}");
-    assert!(
-        source.contains("smelt_value.char_at(smelt_position)"),
-        "{source}"
-    );
+    assert!(source.contains("smelt_index_number(&"), "{source}");
     assert!(!source.contains("SmeltUnknown::Null.clone()"), "{source}");
 }
 

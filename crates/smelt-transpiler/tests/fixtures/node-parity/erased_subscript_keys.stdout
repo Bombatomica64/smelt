@@ -15,3 +15,72 @@ any[2/2] = 20; anyString[2/2] = b
 any[3/2] = undefined; anyString[3/2] = undefined
 any[4/2] = 30; anyString[4/2] = c
 any[5/2] = undefined; anyString[5/2] = undefined
+list[0] 10
+text[0] "h"
+record[0] "zero"
+list[2] 30
+text[2] "l"
+record[2] undefined
+list[3] undefined
+text[3] "l"
+record[3] undefined
+list[-1] undefined
+text[-1] undefined
+record[-1] "minus one"
+list[1.5] undefined
+text[1.5] undefined
+record[1.5] "one and a half"
+list[NaN] undefined
+text[NaN] undefined
+record[NaN] "nan"
+list[-0] 10
+text[-0] "h"
+record[-0] "zero"
+list[1:number] 20
+text[1:number] "é"
+record[1:number] undefined
+list[1:string] 20
+text[1:string] "é"
+record[1:string] undefined
+list[01:string] undefined
+text[01:string] undefined
+record[01:string] undefined
+list[length:string] 3
+text[length:string] 5
+record[length:string] 7
+list[true:boolean] undefined
+text[true:boolean] undefined
+record[true:boolean] "yes"
+list[null:object] undefined
+text[null:object] undefined
+record[null:object] "nil"
+list[undefined:undefined] undefined
+text[undefined:undefined] undefined
+record[undefined:undefined] "undef"
+list[-1:string] undefined
+text[-1:string] undefined
+record[-1:string] "minus one"
+flagged[-1] "named"
+number[0] undefined
+map.size via key 3
+list?.[1] 20
+record?.[1] undefined
+list?.[-1] undefined
+record?.[-1] "minus one"
+list?.[1.5] undefined
+record?.[1.5] "one and a half"
+list?.[NaN] undefined
+record?.[NaN] "nan"
+list?.[1] 20
+record?.[1] undefined
+list?.[01] undefined
+record?.[01] undefined
+list?.[true] undefined
+record?.[true] "yes"
+null?.[0] undefined
+text?.[1] "é"
+text?.[-1] undefined
+list?.[-1] as text undefined
+list.at(-1) 30
+list.at(1.5) 20
+text.at(-1) "o"

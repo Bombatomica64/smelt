@@ -149,10 +149,10 @@ mod smelt_prop_key {
     impl<T: SmeltToPropKey> SmeltToPropKey for Option<T> { fn smelt_to_prop_key(&self) -> SmeltPropKey { self.as_ref().map_or_else(|| "undefined".smelt_to_prop_key(), SmeltToPropKey::smelt_to_prop_key) } }
     impl<T: SmeltToPropKey + ?Sized> SmeltToPropKey for &T { fn smelt_to_prop_key(&self) -> SmeltPropKey { (**self).smelt_to_prop_key() } }
     //~ An erased key: a symbol stays a symbol, everything else is its string.
-    //~ `smelt_property_key` already is `ToString` for every other tag, but it
-    //~ answers the reserved spelling for a symbol, which is the erased
-    //~ storage form and not a key, so the symbol arm is taken first.
-    impl SmeltToPropKey for SmeltUnknown { fn smelt_to_prop_key(&self) -> SmeltPropKey { match self { Self::Symbol(spelling) => SmeltSymbol::from_shared(spelling.clone()).smelt_to_prop_key(), Self::String(text) => text.smelt_to_prop_key(), Self::Null => "null".smelt_to_prop_key(), other => smelt_property_key(other.clone()).smelt_to_prop_key() } } }
+    //~ `smelt_property_key` already is `ToString` for every other tag (`null`
+    //~ included), but it answers the reserved spelling for a symbol, which is
+    //~ the erased storage form and not a key, so the symbol arm is taken first.
+    impl SmeltToPropKey for SmeltUnknown { fn smelt_to_prop_key(&self) -> SmeltPropKey { match self { Self::Symbol(spelling) => SmeltSymbol::from_shared(spelling.clone()).smelt_to_prop_key(), Self::String(text) => text.smelt_to_prop_key(), other => smelt_property_key(other.clone()).smelt_to_prop_key() } } }
 
     //~ A property-key record IS a JavaScript object, so it is backed by the
     //~ object field store itself: a `SmeltRecord<JsString, V>` keyed by each
