@@ -50,7 +50,9 @@
 //! expression statement of the body (`vi.useFakeTimers()`, `log.push("x")`)
 //! runs in the collection step too, once, unless it reads a per-test binding,
 //! is a framework configuration call lowering resolves per test, or calls a
-//! setup helper that may register hooks (see `may_call_setup_helper`).
+//! setup helper that may register hooks (see `may_call_setup_helper`). Such a
+//! replayed statement runs once per test, so a binding it references is never
+//! a slot (`drop_names_replayed_statements_reach`).
 
 use super::suite_hooks::{ReferencedNames, declared_names};
 use crate::SmeltError;
@@ -112,6 +114,70 @@ impl<'a> ScopeBody<'a> {
 }
 
 impl ModuleBuilder<'_> {
+    /// Drop from `scope`'s shared names every name an expression statement
+    /// that stays in each test's replay references. Such a statement runs once
+    /// per test, so a slot it reaches would take its effect once per test
+    /// instead of once per scope: `app.use(cors())` would stack a middleware
+    /// onto one shared `app` for every test. Any method call can mutate the
+    /// receiver, so a reference is enough. The name keeps its per-test replay,
+    /// where the statement's effect lands on a fresh binding each time. A
+    /// statement stays replayed when it is not a registration with the test
+    /// framework (`it`, `beforeEach`, `describe`, ...) and calls a setup
+    /// helper, is a framework configuration call, or reads a per-test name: a
+    /// table row, or a body binding that is not a slot candidate. That last
+    /// case is why this repeats until no name leaves the candidates.
+    pub(in crate::lowering) fn drop_names_replayed_statements_reach(
+        &self,
+        scope: &mut ScopeBody<'_>,
+        table_bindings: &[(&str, TableBindingValue<'_>)],
+    ) {
+        let declared: HashSet<String> = scope
+            .statements
+            .iter()
+            .flat_map(|statement| declared_names(statement))
+            .chain(table_bindings.iter().map(|(name, _)| (*name).to_owned()))
+            .collect();
+        let replay_candidates: Vec<(&Statement<'_>, HashSet<String>)> = scope
+            .statements
+            .iter()
+            .filter_map(|statement| {
+                let Statement::ExpressionStatement(expr_stmt) = statement else {
+                    return None;
+                };
+                if callee_root(&expr_stmt.expression)
+                    .is_some_and(|root| self.imports.is_test_builtin(root))
+                {
+                    return None;
+                }
+                let mut reached = Self::expression_free_names(&expr_stmt.expression);
+                reached.extend(Self::statements_written_names(std::slice::from_ref(statement)).0);
+                Some((statement, reached))
+            })
+            .collect();
+        loop {
+            let mut dropped = false;
+            for (statement, reached) in &replay_candidates {
+                let Statement::ExpressionStatement(expr_stmt) = statement else {
+                    continue;
+                };
+                let expression = &expr_stmt.expression;
+                let replayed = self.is_test_framework_configuration(expression)
+                    || self.may_call_setup_helper(expression)
+                    || reached
+                        .iter()
+                        .any(|name| declared.contains(name) && !scope.shared.contains(name));
+                if replayed {
+                    for name in reached {
+                        dropped |= scope.shared.remove(name);
+                    }
+                }
+            }
+            if !dropped {
+                return;
+            }
+        }
+    }
+
     /// Make the `describe` body declaration `statement` a scope slot when the
     /// module docs' rule allows, binding its name in the current scope and
     /// queueing it for the collection step, and return the slot's item. `None`
@@ -420,5 +486,24 @@ impl<'a> Visit<'a> for CalleeRoots {
             }
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
+    }
+}
+
+/// The identifier a call statement's callee chain starts from: `it` in
+/// `it.each(rows)("name", fn)`, `app` in `app.use(fn)`. `None` when the
+/// expression is not a call or the chain starts elsewhere.
+fn callee_root<'e>(expression: &'e Expression<'_>) -> Option<&'e str> {
+    let mut current = expression;
+    loop {
+        current = match current {
+            Expression::CallExpression(call) => &call.callee,
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member) => &member.object,
+            Expression::TaggedTemplateExpression(tagged) => &tagged.tag,
+            Expression::ParenthesizedExpression(inner) => &inner.expression,
+            Expression::AwaitExpression(inner) => &inner.argument,
+            Expression::Identifier(identifier) => return Some(identifier.name.as_str()),
+            _ => return None,
+        };
     }
 }

@@ -141,6 +141,9 @@ impl ModuleBuilder<'_> {
             .test_plan
             .claim_scope_body()
             .then(|| super::suite_slots::ScopeBody::new(statements));
+        if let Some(scope) = scope_body.as_mut() {
+            self.drop_names_replayed_statements_reach(scope, table_bindings);
+        }
         for statement in statements {
             if let Some(scope) = scope_body.as_mut()
                 && let Some(slot) =

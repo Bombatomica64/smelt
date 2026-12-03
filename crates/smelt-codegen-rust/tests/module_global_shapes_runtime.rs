@@ -596,3 +596,49 @@ describe('cleanup', () => {
         },
     );
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_describe_binding_a_replayed_statement_reaches_stays_per_test() {
+    // `registry.use(plugin())` calls a function that is not the test
+    // framework's, so it stays in each test's replay (it could register
+    // hooks). Under vitest it ran once, at collection, so each test sees one
+    // registration. `registry` is read by an `afterEach`, which would make it
+    // a slot, but the replayed call would then register into it once per
+    // test; so `registry` keeps its per-test replay, and the hook its inline
+    // run. `sizes` is still a slot: the `afterEach` writes it. Every value
+    // below is what Node computes under vitest's semantics.
+    let source = r"
+import { test, expect, describe, afterEach } from 'vitest';
+
+class Registry {
+  items: string[] = [];
+  use(item: string): void {
+    this.items.push(item);
+  }
+}
+
+function plugin(): string {
+  return 'plugin';
+}
+
+describe('registry', () => {
+  const registry = new Registry();
+  const sizes: number[] = [];
+  registry.use(plugin());
+  afterEach(() => {
+    sizes.push(registry.items.length);
+  });
+
+  test('the first test sees one registration', () => {
+    expect(registry.items).toEqual(['plugin']);
+  });
+
+  test('the second test sees one registration', () => {
+    expect(registry.items).toEqual(['plugin']);
+    expect(sizes).toEqual([1]);
+  });
+});
+";
+    run_fixture(source, "describe_replayed_reach");
+}

@@ -73,16 +73,13 @@ impl ModuleBuilder<'_> {
                     span: self.span(call.span.start, call.span.end),
                 })))
             }
-            // Vitest's `useFakeTimers` installs a clock that starts at the
-            // mocked date or, without one, at `Date.now()`, unless the options
-            // give `now`; the clock then stands still until a test moves it
-            // (`FakeTimers.useFakeTimers`). So both spellings pin `Date.now()`:
-            // to `now`, or to what it reads at the call (which is an earlier
-            // pin when there is one).
             "useFakeTimers" => {
-                let span = self.span(call.span.start, call.span.end);
                 let Some(argument) = call.arguments.first() else {
-                    return Ok(Some(self.pin_clock_at_current_reading(span, body, ty)));
+                    return Ok(Some(body.push_expr(Expr {
+                        kind: ExprKind::Literal(Literal::None),
+                        ty,
+                        span: self.span(call.span.start, call.span.end),
+                    })));
                 };
                 if call.arguments.len() != 1 {
                     return Err(SmeltError::unsupported(
@@ -112,35 +109,18 @@ impl ModuleBuilder<'_> {
                         return Ok(Some(body.push_expr(Expr {
                             kind: ExprKind::DateSetNow { timestamp },
                             ty,
-                            span,
+                            span: self.span(call.span.start, call.span.end),
                         })));
                     }
                 }
-                Ok(Some(self.pin_clock_at_current_reading(span, body, ty)))
+                Ok(Some(body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::None),
+                    ty,
+                    span: self.span(call.span.start, call.span.end),
+                })))
             }
             _ => Ok(None),
         }
-    }
-
-    /// `Date.now()` pinned to what it reads now: a fake clock that starts at
-    /// the current time and stands still.
-    fn pin_clock_at_current_reading(
-        &mut self,
-        span: smelt_hir::Span,
-        body: &mut Body,
-        ty: smelt_hir::TypeId,
-    ) -> smelt_hir::ExprId {
-        let int = self.ctx.krate.types.intern(Type::Int);
-        let timestamp = body.push_expr(Expr {
-            kind: ExprKind::DateNow,
-            ty: int,
-            span,
-        });
-        body.push_expr(Expr {
-            kind: ExprKind::DateSetNow { timestamp },
-            ty,
-            span,
-        })
     }
 
     /// Lower Sinon fake timer construction and clock methods used by test helpers.

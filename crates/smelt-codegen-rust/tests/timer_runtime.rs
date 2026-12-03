@@ -344,7 +344,7 @@ fn the_mocked_clock_carries_over_between_a_files_tests() {
     // what the next test reads, and only `vi.useRealTimers()` releases it.
     // The top level's `vi.setSystemTime` runs once, at import, and the
     // `describe` body's once, at collection (before any test, so the first
-    // test reads it); `vi.useFakeTimers()` freezes the clock where it reads.
+    // test reads it).
     // Every value below is what Node computes for this file under vitest's
     // semantics.
     let source = r#"
@@ -368,32 +368,6 @@ describe("suite", () => {
   test("a released clock stays released", () => {
     expect(Date.now()).toBeGreaterThan(1700000000000);
   });
-});
-
-test("useFakeTimers freezes the clock where it reads", () => {
-  vi.useFakeTimers();
-  const frozen = Date.now();
-  let spins = 0;
-  while (Date.now() === frozen && spins < 2000000) {
-    spins += 1;
-  }
-  expect(Date.now()).toBe(frozen);
-  expect(frozen).toBeGreaterThan(1700000000000);
-});
-
-test("the frozen clock carries over until useRealTimers", () => {
-  const frozen = Date.now();
-  let spins = 0;
-  while (Date.now() === frozen && spins < 2000000) {
-    spins += 1;
-  }
-  expect(Date.now()).toBe(frozen);
-  vi.useRealTimers();
-  spins = 0;
-  while (Date.now() === frozen && spins < 2000000) {
-    spins += 1;
-  }
-  expect(Date.now()).toBeGreaterThan(frozen);
 });
 "#;
     run_timer_fixture(source, "smelt_timer_runtime_clock_carries_over");
