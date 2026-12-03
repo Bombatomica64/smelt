@@ -45,7 +45,7 @@ fn merge (FuncId(2)) -> Options
     %1 = global_get #0
     %2 = copy %0
     %4 = copy %2.field28 ?? copy %1.field28
-    %5 = record_spread {Symbol(28): move %4} copies [Symbol(29): copy %1, Symbol(29): copy %0, Symbol(30): copy %1, Symbol(30): copy %0]
+    %5 = record_spread {Symbol(28): move %4} copies [Symbol(29): copy %1, Symbol(29): copy %0, Symbol(30): copy %1, Symbol(30): copy %0] sources [copy %1, copy %0]
     return move %5
 
 fn describe (FuncId(3)) -> String
@@ -438,7 +438,7 @@ fn main (FuncId(27)) -> None throws
   bb33:
     %6 = copy %3
     %7 = "b"
-    %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3]
+    %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
     %52 = call @console_log(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
   bb34:
     return none

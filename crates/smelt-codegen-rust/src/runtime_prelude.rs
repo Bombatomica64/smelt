@@ -398,6 +398,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "erased_list_write_back" => Need::ErasedListWriteBack,
         "accessors" => Need::Accessors,
         "presence" => Need::Presence,
+        "json_extras" => Need::JsonExtras,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
         "dep_tokio" => Need::DepTokio,

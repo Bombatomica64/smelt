@@ -53,6 +53,9 @@ pub(crate) struct CloneRecord {
     fields: Vec<MirField>,
     /// Shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`).
     reference: bool,
+    /// Where the record keeps a typed JSON decode's undeclared properties
+    /// (`crate::json_extras`), which the copy owns too.
+    json_extras: Option<crate::json_extras::ExtrasStorage>,
 }
 
 /// The records whose struct layout the per-program impl can copy (module
@@ -93,6 +96,7 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
                 rust_name: planned.as_str().to_owned(),
                 fields,
                 reference: context.is_reference_class(symbol),
+                json_extras: crate::json_extras::storage(mir, context, symbol),
             },
         );
     }
@@ -179,11 +183,23 @@ fn record_impl_text(mir: &Mir, context: &EmitContext, record: &CloneRecord) -> S
                 "        let smelt_field = self.0.borrow().{field}.smelt_clone_in(memo)?; smelt_copy.0.borrow_mut().{field} = smelt_field;\n"
             ));
         }
+        if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
+            text.push_str(&format!(
+                "        {}::of_live(self).smelt_clone_in(memo)?.adopt_into_live(&smelt_copy);\n",
+                crate::json_extras::EXTRAS_TYPE
+            ));
+        }
     } else {
         text.push_str("        let mut smelt_copy = self.clone();\n");
         for field in &field_names {
             text.push_str(&format!(
                 "        smelt_copy.{field} = self.{field}.smelt_clone_in(memo)?;\n"
+            ));
+        }
+        if record.json_extras == Some(crate::json_extras::ExtrasStorage::Field) {
+            text.push_str(&format!(
+                "        smelt_copy.{field} = self.{field}.smelt_clone_in(memo)?;\n",
+                field = crate::json_extras::EXTRAS_FIELD
             ));
         }
     }

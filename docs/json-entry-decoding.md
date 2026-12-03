@@ -58,8 +58,10 @@ parse unchanged. Python's `json.loads` is unchanged: it never decodes.
   `p?: T` and `p: T | undefined` may be missing. `null` is accepted only where
   the declared type admits `null` — `p?: T` and `p: T | undefined` reject it,
   `p: T | null` accepts it, following TypeScript.
-* **Extra properties are dropped**, as `Bun.validate` drops them: the decoded
-  struct has no slot for a property its type does not declare.
+* **Extra properties are kept**, beside the typed fields (see "Undeclared
+  properties" below): under structural typing a decoded `Point` still owns a
+  key `Point` does not name, as it does in Node. (`Bun.validate` drops them;
+  smelt follows Node here.)
 * **Arrays** element by element, **tuples** with exact arity,
   **`Record<string, T>`** value by value.
 * **Unions**: arms are tried in smelt's canonical union order and the first arm
@@ -82,18 +84,55 @@ erased JSON value, coerced into the destination as before), and nothing throws:
 
 ## Divergences from Node
 
-These are intentional and Bun-aligned:
+This one is intentional and Bun-aligned:
 
 1. **Mismatching JSON throws.** Node carries a wrong value on silently
    (`double(body.visits)` with `"visits": "3"` computes with the string);
    smelt throws the `TypeError` above at the boundary.
-2. **Undeclared properties are gone.** `JSON.stringify` of a decoded value
-   differs from Node only by the undeclared keys it no longer has.
 
 For JSON that matches its type the decoded values are Node's, except where
 smelt's existing storage already differs: a `null` stored in a `T | null`
 property reads back as `undefined`, the pre-existing `Option` storage of
 nullish values.
+
+## Undeclared properties
+
+`const p: Point = JSON.parse('{"x":1,"y":2,"z":3}')` keeps `z`: re-serializing
+`p`, spreading it (`{ ...p }`, also into a wider record), `Object.keys`/
+`values`/`entries`, `for…in`, `toEqual`, `structuredClone`, `console.log` and an
+erased view of it all see `z`, as in Node. The typed fields keep their concrete
+types; only the undeclared values are erased JSON values.
+
+Which records keep them is a whole-program fact (`smelt_mir::json_extras`): the
+records a typed decode builds, closed under record-to-record conversions and
+typed spreads (`RecordSpread`'s `sources`). A program with no typed decode
+emits exactly what it did before. Storage (`crates/smelt-codegen-rust/src/json_extras.rs`):
+
+* a by-value record has one hidden field, `_smelt_json_extras: SmeltJsonExtras`
+  (`Option<Box<Vec<(JsString, SmeltUnknown)>>>`: one word and no allocation
+  when the JSON had no undeclared key), filled by the decoder and by recovery
+  from an erased object, and read by the record's erasure, `console.log`,
+  deep equality, structured clone, conversions and spreads;
+* a live reference record (one whose keys the program enumerates, see
+  `emitter/live_view.rs`) keeps them in its open shape, the side table that
+  already holds what its erased views add: the decoder adopts the parsed
+  object's keys and their JSON order (`SmeltObject::smelt_adopt`).
+
+Key order and presence agree with `docs/design/optional-field-presence.md`: an
+absent optional key is not listed, a present one is listed in its declared
+place, and the undeclared keys follow the declared ones on a by-value record.
+
+Limits:
+
+* A by-value record lists its undeclared keys after all its declared ones
+  (`{ ...decoded, name: "n" }` prints `name` before `z`; Node prints `z`
+  first). A live record keeps the JSON order of a decoded object, but a record
+  built by a spread lists its declared keys first.
+* A spread or conversion into a record type copies the source's undeclared
+  keys and not its declared fields that the target type does not declare (the
+  existing typed-spread rule).
+* A value that crosses an erased slot (`unknown`, a type parameter) and is
+  recovered as a record outside the set loses them.
 
 ## Known limits
 
@@ -125,7 +164,9 @@ nullish values.
   `MirInterface::decode_facts`.
 * Codegen: `crates/smelt-codegen-rust/src/emitter/json_decode.rs` emits the
   support helpers, one `smelt_json_decode_<T>` entry adapter per target and one
-  `smelt_decode_<T>` decoder per composite type, into the generated prelude.
+  `smelt_decode_<T>` decoder per composite type, into the generated prelude;
+  `crates/smelt-codegen-rust/src/json_extras.rs` and
+  `crates/smelt-runtime/src/runtime/json_extras.rs` keep undeclared properties.
 * Tests: `part04_tests.rs` (`json_parse_takes_its_declared_target_from_every_
   entry_position`, `json_body_read_takes_its_declared_target`,
   `interface_records_json_decode_facts_per_property`), `emit_python_json_tests.rs`

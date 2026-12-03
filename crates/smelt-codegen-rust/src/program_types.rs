@@ -162,6 +162,9 @@ fn emit_interface_type(
     // A record built from a function value keeps the function's identity
     // (`crate::function_identity`).
     let function_token = context.carries_function_identity(interface.name);
+    // A record a typed JSON decode builds keeps the properties its type does
+    // not declare (`crate::json_extras`).
+    let json_extras = crate::json_extras::has_field(mir, context, interface.name);
     // An interface-backed record is a by-value struct, exactly like a value
     // class, so it supports structural equality (JS `==`/`===`/`toBe`, and
     // derived comparisons in generated specs) under the same rule: every
@@ -209,6 +212,7 @@ fn emit_interface_type(
         && !fields
             .iter()
             .any(|field| accessor_prelude::is_accessor_field(mir, interface.name, field.name))
+        && !json_extras
     {
         serde_derived = true;
         writer.line(format!(
@@ -259,6 +263,9 @@ fn emit_interface_type(
         }
         if function_token {
             block_writer.line(crate::function_identity::field_declaration(serde_derived));
+        }
+        if json_extras {
+            block_writer.line(crate::json_extras::field_declaration());
         }
     });
     if has_function_field {

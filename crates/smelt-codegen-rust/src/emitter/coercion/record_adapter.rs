@@ -246,6 +246,10 @@ impl FunctionEmitter<'_> {
         };
         self.push_class_identity_field(&mut field_text, *name, Some((source, identity_source)));
         self.push_function_identity_field(&mut field_text, *name, Some((source, identity_source)));
+        // The same object under another record type keeps the properties
+        // neither type declares (`crate::json_extras`).
+        let extras = self.converted_json_extras(source, *name);
+        self.push_json_extras_field(&mut field_text, *name, extras.as_ref());
         // A reference-class target is a handle newtype over its `Inner` record,
         // so the field-wise value is built as the record and wrapped in a fresh
         // shared cell. This is the structural conversion between two distinct
@@ -260,8 +264,15 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let copied =
+            let mut copied =
                 format!("{target_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))");
+            if let Some(extras) = extras.as_ref().filter(|_| {
+                crate::json_extras::storage(self.mir, self.context, *name)
+                    == Some(crate::json_extras::ExtrasStorage::OpenShape)
+            }) {
+                copied = crate::json_extras::adopt_into_live(&RustExpr::atom(copied), extras)
+                    .into_string();
+            }
             // A downcast checks whether the instance IS one of the target's
             // classes first and keeps it when it is; the field-wise copy is
             // only the answer for an instance of another class.
@@ -461,6 +472,7 @@ impl FunctionEmitter<'_> {
         }
         self.push_class_identity_field(&mut field_text, *name, None);
         self.push_function_identity_field(&mut field_text, *name, None);
+        self.push_json_extras_field(&mut field_text, *name, None);
         // The source is read once per field, so it is bound once: `value_text`
         // may be a call, and re-evaluating it per field would both duplicate
         // its effects and move any by-value argument more than once.
@@ -716,6 +728,17 @@ impl FunctionEmitter<'_> {
             self.push_class_identity_field(&mut field_text, *name, None);
         }
         self.push_function_identity_field(&mut field_text, *name, None);
+        // An erased object's own keys the record type does not declare stay
+        // the record's (`crate::json_extras`).
+        let erased_extras =
+            (source_is_erased && self.dict_uses_smelt_record(source_key)).then(|| {
+                RustExpr::atom(format!(
+                    "{}::from_entries(smelt_record_map.iter(), {})",
+                    crate::json_extras::EXTRAS_TYPE,
+                    crate::json_extras::declared_keys(self.mir, *name)
+                ))
+            });
+        self.push_json_extras_field(&mut field_text, *name, erased_extras.as_ref());
         // A reference class is a `Rc<RefCell<Inner>>` newtype, not a named-field
         // struct. The record round-trip must mint a fresh shared cell around the
         // reconstructed inner record rather than emit a struct literal against a
@@ -1052,5 +1075,23 @@ impl FunctionEmitter<'_> {
             .type_param_elision()
             .retain_carried(name, (0..declared).collect::<Vec<_>>())
             .len()
+    }
+}
+
+impl FunctionEmitter<'_> {
+    /// The undeclared properties a conversion of a `source`-typed value
+    /// (bound as `smelt_struct_value`) to the record `target` carries over:
+    /// `None` when the target keeps none or the source holds none
+    /// (`crate::json_extras`). A key the target declares is its field's.
+    fn converted_json_extras(&self, source: TypeId, target: Symbol) -> Option<RustExpr> {
+        crate::json_extras::storage(self.mir, self.context, target)?;
+        let held = crate::json_extras::storage_of_type(self.mir, self.context, source)?;
+        let extras = crate::json_extras::extras_of(&RustExpr::path("smelt_struct_value"), held);
+        Some(RustExpr::atom(format!(
+            "{}::spread([{}], {})",
+            crate::json_extras::EXTRAS_TYPE,
+            extras.into_string(),
+            crate::json_extras::declared_keys(self.mir, target)
+        )))
     }
 }

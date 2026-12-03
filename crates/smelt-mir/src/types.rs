@@ -123,6 +123,10 @@ pub struct Mir {
     /// value instead of an `Option`; see [`crate::presence`].
     #[serde(default)]
     pub presence_fields: Vec<(Symbol, Symbol)>,
+    /// Records that keep the properties of a typed JSON decode their type
+    /// does not declare, sorted by symbol id; see [`crate::json_extras`].
+    #[serde(default)]
+    pub json_extras_records: Vec<Symbol>,
     /// The types inherited member copies are emitted at: a base class's method
     /// or constructor re-emitted into a subclass with the base's type
     /// parameters substituted by the subclass's arguments. No function holds
@@ -196,6 +200,7 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             presence_fields: Vec::new(),
+            json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),

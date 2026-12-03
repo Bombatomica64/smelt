@@ -244,6 +244,13 @@ pub(crate) fn emit_default_impl_for_storage_type(
                             crate::function_identity::FUNCTION_IDENTITY_FIELD
                         ));
                     }
+                    // A defaulted record has no undeclared property
+                    // (`crate::json_extras`).
+                    if presence_owner
+                        .is_some_and(|owner| crate::json_extras::has_field(mir, context, owner))
+                    {
+                        self_writer.line(format!("{},", crate::json_extras::empty_field_init()));
+                    }
                 });
             });
         },

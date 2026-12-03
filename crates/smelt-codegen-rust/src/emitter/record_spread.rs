@@ -18,9 +18,14 @@
 //! * a presence source over an `Option` target writes when the key is present
 //!   (a present `undefined` overrides an earlier value, as in JavaScript).
 //!
+//! A target that keeps undeclared properties (`crate::json_extras`) also takes
+//! the sources' undeclared ones it does not declare, the later source winning
+//! a key.
+//!
 //! Requirements: the result holds, for every declared field, the value and
-//! (for a presence field) the key presence JavaScript's spread gives it; the
-//! record type is the destination's, nothing is erased.
+//! (for a presence field) the key presence JavaScript's spread gives it, and
+//! every source key the target type does not declare when the target keeps
+//! them; the record type is the destination's, nothing is erased.
 
 use super::*;
 use crate::presence_storage;
@@ -29,11 +34,12 @@ use crate::rust::RustExpr;
 impl FunctionEmitter<'_> {
     /// The record `dest_ty` built from `entries` (fields some property always
     /// writes) and `copies` (`(field, source)` pairs written when the source
-    /// carries the key, in source order).
+    /// carries the key, in source order); `sources` are the spread sources.
     pub(super) fn record_spread_expr(
         &self,
         entries: &[(Symbol, Operand)],
         copies: &[(Symbol, Operand)],
+        sources: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let Some(Type::Class { name, args }) = self.mir.types.get(dest_ty) else {
@@ -71,7 +77,46 @@ impl FunctionEmitter<'_> {
             }
             field_text.push(format!("{field_name}: {}", value.delimited()));
         }
-        self.finish_record_literal(*name, args.len(), dest_ty, field_text)
+        let extras = self.spread_json_extras(sources, *name)?;
+        self.finish_record_literal_with_extras(
+            *name,
+            args.len(),
+            dest_ty,
+            field_text,
+            extras.as_ref(),
+        )
+    }
+
+    /// The undeclared properties the record `target` takes from the spread
+    /// `sources` (`crate::json_extras`): `None` when the target keeps none or
+    /// no source holds any.
+    fn spread_json_extras(
+        &self,
+        sources: &[Operand],
+        target: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if crate::json_extras::storage(self.mir, self.context, target).is_none() {
+            return Ok(None);
+        }
+        let mut held = Vec::new();
+        for source in sources {
+            let source_ty = self.operand_ty(source)?;
+            if let Some(storage) =
+                crate::json_extras::storage_of_type(self.mir, self.context, source_ty)
+            {
+                let receiver = self.operand_borrow_expr(source)?;
+                held.push(crate::json_extras::extras_of(&receiver, storage).into_string());
+            }
+        }
+        if held.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "{}::spread([{}], {})",
+            crate::json_extras::EXTRAS_TYPE,
+            held.join(", "),
+            crate::json_extras::declared_keys(self.mir, target)
+        ))))
     }
 
     /// `earlier` overwritten by field `field` of the spread source `source`

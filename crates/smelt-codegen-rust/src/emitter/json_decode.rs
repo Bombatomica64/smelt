@@ -21,8 +21,7 @@
 //! error record `instanceof TypeError`) on the first mismatch.
 //!
 //! Behavioral requirement: for JSON that matches `T`, the decoded value is the
-//! value Node produces (properties `T` does not declare are dropped — see
-//! below). For JSON that does not match, Node silently carries the wrong value;
+//! value Node produces, properties `T` does not declare included (see below). For JSON that does not match, Node silently carries the wrong value;
 //! smelt throws `TypeError: expected <type>, got <value> at <path>` — an
 //! intentional, Bun-aligned divergence documented in `docs/json-entry-decoding.md`.
 //!
@@ -44,8 +43,9 @@
 //!   declared type admits `null` (properties without recorded facts — none
 //!   are produced by declared interfaces — accept both, as their `Optional`
 //!   storage does).
-//! * Extra properties are dropped (the struct has no slot for them), as
-//!   `Bun.validate` does.
+//! * Extra properties are kept beside the typed fields
+//!   (`crate::json_extras`): a value of a structural type still owns them, so
+//!   re-serializing, spreading or enumerating it sees them, as in Node.
 //! * Arrays element-wise, tuples with exact arity, `Record<string, T>` /
 //!   string index signatures value-wise.
 //! * Unions arm by arm in smelt's canonical union order; the first arm that
@@ -535,6 +535,19 @@ impl FunctionEmitter<'_> {
             ));
             inits.push(format!("{rust_field}: field_{index}"));
         }
+        // The object's keys the type does not declare stay the record's
+        // (`crate::json_extras`): a by-value record holds them in its hidden
+        // field; a live record's open shape takes the object's own keys and
+        // their order (`SmeltObject::smelt_adopt`, as an erased object
+        // narrowed to the record does).
+        let extras = crate::json_extras::storage(self.mir, self.context, interface.name);
+        if extras == Some(crate::json_extras::ExtrasStorage::Field) {
+            inits.push(crate::json_extras::field_init(&RustExpr::atom(format!(
+                "{}::undeclared(object, {})",
+                crate::json_extras::EXTRAS_TYPE,
+                crate::json_extras::declared_keys(self.mir, interface.name)
+            ))));
+        }
         // A reference record is a shared cell (`Name(Rc<RefCell<NameInner>>)`):
         // the decoded fields fill a fresh inner record, as its literal does.
         if let Some(Type::Class { name, .. }) = self.mir.types.get(ty)
@@ -542,9 +555,15 @@ impl FunctionEmitter<'_> {
         {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, *name, &inits)?;
-            text.push_str(&format!(
-                "    Ok({struct_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner}))))"
-            ));
+            if extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
+                text.push_str(&format!(
+                    "    let record = {struct_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})));\n    object.smelt_adopt(&record);\n    Ok(record)"
+                ));
+            } else {
+                text.push_str(&format!(
+                    "    Ok({struct_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner}))))"
+                ));
+            }
             return Ok(text);
         }
         text.push_str(&format!("    Ok({struct_name} {{ {} }})", inits.join(", ")));
@@ -570,68 +589,6 @@ impl FunctionEmitter<'_> {
             parse = crate::thrown::JSON_PARSE_FN,
         ))
     }
-}
-
-/// Every decode target named by a `JSON.parse` call in the program.
-fn json_decode_targets(mir: &Mir) -> Vec<TypeId> {
-    let mut targets = Vec::new();
-    let bodies = mir
-        .functions
-        .iter()
-        .map(|function| (&function.blocks, &function.locals))
-        .chain(
-            mir.closures
-                .iter()
-                .map(|closure| (&closure.blocks, &closure.locals)),
-        );
-    for (blocks, locals) in bodies {
-        for block in blocks {
-            if let Some(Terminator::Call {
-                callee: Callee::Op(op, _),
-                ..
-            }) = &block.terminator
-                && let Rvalue::JsonParse {
-                    target: Some(target),
-                    ..
-                } = &**op
-                && !targets.contains(target)
-            {
-                targets.push(*target);
-            }
-            // A `json()` body read the frontend retyped `Promise<T>` (see
-            // `adopt_json_body_read_target`) decodes into `T` as well.
-            for statement in &block.statements {
-                let Statement::Assign {
-                    dest,
-                    value:
-                        Rvalue::ResponseOp {
-                            op: smelt_hir::ResponseOp::Json,
-                            ..
-                        }
-                        | Rvalue::RequestOp {
-                            op: smelt_hir::RequestOp::Json,
-                            ..
-                        },
-                } = statement
-                else {
-                    continue;
-                };
-                let Some(local) = usize::try_from(dest.0)
-                    .ok()
-                    .and_then(|index| locals.get(index))
-                else {
-                    continue;
-                };
-                if let Some(Type::Future(target)) = mir.types.get(local.ty)
-                    && !targets.contains(target)
-                {
-                    targets.push(*target);
-                }
-            }
-        }
-    }
-    targets.sort_by_key(|target| target.0);
-    targets
 }
 
 impl FunctionEmitter<'_> {
@@ -681,7 +638,7 @@ pub(crate) fn emit_json_decoders(mir: &Mir, context: &EmitContext) -> Result<Str
         return Ok(String::new());
     };
     let emitter = FunctionEmitter::new(mir, context, function)?;
-    let targets = json_decode_targets(mir)
+    let targets = smelt_mir::json_extras::decode_targets(mir)
         .into_iter()
         .filter(|target| emitter.json_decode_target(Some(*target)).is_some())
         .collect::<Vec<_>>();

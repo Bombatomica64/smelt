@@ -49,6 +49,7 @@ mod lower;
 /// MIR optimization passes.
 pub mod opt;
 
+pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;

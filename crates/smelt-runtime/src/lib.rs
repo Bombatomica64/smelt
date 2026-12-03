@@ -91,6 +91,7 @@ mod runtime {
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");
+    include!("runtime/json_extras.rs");
     include!("runtime/array.rs");
     include!("runtime/bigint.rs");
     include!("runtime/binding.rs");
