@@ -489,6 +489,15 @@ impl ModuleBuilder<'_> {
     /// wrote can never hold. The unbound parameter is the evidence that
     /// the concrete claim has no basis, so the erased return wins --
     /// the same reasoning as `renders_as_erased_function` above.
+    ///
+    /// The implementation's return may also be the one the call keeps
+    /// outright (`representable_overload_return_ty` prefers a variadic
+    /// implementation return over an erased fixed-arity overload claim:
+    /// es-toolkit `partialRight` returns `(...args: any[]) => ReturnType<F>`).
+    /// It is spelled with the callee's own type parameters, so it is
+    /// instantiated from the arguments the same way, unbound parameters
+    /// erased; returned raw, a callee parameter (`FRet`) leaked into the
+    /// caller as the type of a value.
     fn unbound_overload_return_ty(
         &mut self,
         callee: &ItemCallee,
@@ -500,38 +509,43 @@ impl ModuleBuilder<'_> {
         let params = &callee.params;
         let callee_type_params = &callee.type_params;
         let implementation_return_ty = callee.return_ty;
-        match self.return_leaf_type_param(implementation_return_ty) {
-            Some(name) if return_ty != implementation_return_ty => {
-                let mut substitutions = HashMap::new();
-                for (param, arg) in params.iter().zip(args) {
-                    let arg_ty = Self::expr_ty(body, *arg);
-                    let _ = self.infer_callee_type_bindings(
-                        callee_type_params,
-                        *param,
-                        arg_ty,
-                        &mut substitutions,
-                    );
-                }
-                // An assertion around the call is evidence too, as for
-                // the single-signature instantiation above.
-                self.bind_from_asserted_return(
-                    callee_type_params,
-                    implementation_return_ty,
-                    span,
-                    &mut substitutions,
-                );
-                if substitutions.contains_key(&name) {
-                    return_ty
-                } else {
-                    // Still instantiate the implementation's unbound
-                    // parameters (this one included) to `unknown`, so the
-                    // erased return never leaks a raw callee `TypeParam`.
-                    self.complete_callee_type_substitution(callee_type_params, &mut substitutions);
-                    self.substitute_type_params(implementation_return_ty, &substitutions)
-                }
-            }
-            _ => return_ty,
+        let leaf = self.return_leaf_type_param(implementation_return_ty);
+        let overload_promise = leaf.filter(|_| return_ty != implementation_return_ty);
+        // The implementation's own return, kept over an overload's
+        // (`representable_overload_return_ty`), is spelled with the callee's
+        // type parameters, which are out of scope at the call: it is
+        // instantiated like a single-signature call's return.
+        let kept_implementation_return = return_ty == implementation_return_ty
+            && self.mentions_type_params(return_ty, callee_type_params);
+        if overload_promise.is_none() && !kept_implementation_return {
+            return return_ty;
         }
+        let mut substitutions = HashMap::new();
+        for (param, arg) in params.iter().zip(args) {
+            let arg_ty = Self::expr_ty(body, *arg);
+            let _ = self.infer_callee_type_bindings(
+                callee_type_params,
+                *param,
+                arg_ty,
+                &mut substitutions,
+            );
+        }
+        // An assertion around the call is evidence too, as for
+        // the single-signature instantiation above.
+        self.bind_from_asserted_return(
+            callee_type_params,
+            implementation_return_ty,
+            span,
+            &mut substitutions,
+        );
+        if overload_promise.is_some_and(|name| substitutions.contains_key(&name)) {
+            return return_ty;
+        }
+        // Instantiate the implementation's unbound parameters (the promised
+        // one included) to `unknown`, so the erased return never leaks a raw
+        // callee `TypeParam`.
+        self.complete_callee_type_substitution(callee_type_params, &mut substitutions);
+        self.substitute_type_params(implementation_return_ty, &substitutions)
     }
 
     /// Call a name that is not a function item: an import, or a const holding a

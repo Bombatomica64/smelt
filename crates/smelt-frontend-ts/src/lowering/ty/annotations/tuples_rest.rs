@@ -36,11 +36,57 @@ impl ModuleBuilder<'_> {
         Ok(list_ty)
     }
 
+    /// Whether `ty` is a type parameter standing for a whole argument list
+    /// (`HirCtx::argument_list_type_params`).
+    pub(in crate::lowering) fn is_argument_list_param(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::TypeParam { name }) if self.ctx.argument_list_type_params.contains(name)
+        )
+    }
+
+    /// The type of a closure's rest parameter annotated `annotated`, used at a
+    /// contextual signature whose rest slot is `contextual`.
+    ///
+    /// A rest annotated with an erased list (`...args: any[]`) used where the
+    /// context takes a whole argument list (an `as F` cast or a typed slot
+    /// whose rest is `FArgs`) takes that argument list: `any[]` admits every
+    /// list, and the contextual signature is the one the closure is called
+    /// through (Rule A of `docs/design/variadic-callable-generics.md`). Any
+    /// other annotation is kept as written.
+    pub(in crate::lowering) fn contextual_argument_list_rest(
+        &self,
+        annotated: Option<smelt_hir::TypeId>,
+        contextual: Option<smelt_hir::TypeId>,
+    ) -> Option<smelt_hir::TypeId> {
+        match (annotated, contextual) {
+            (Some(annotated), Some(contextual))
+                if self.is_argument_list_param(contextual)
+                    && matches!(
+                        self.ctx.krate.types.get(annotated),
+                        Some(Type::List(element))
+                            if matches!(self.ctx.krate.types.get(*element), Some(Type::Unknown))
+                    ) =>
+            {
+                Some(contextual)
+            }
+            (annotated, _) => annotated,
+        }
+    }
+
     /// Resolve a rest-parameter annotation to the runtime array binding type and item type.
     pub(in crate::lowering) fn rest_param_array_type(
         &mut self,
         ty: smelt_hir::TypeId,
     ) -> Result<(smelt_hir::TypeId, smelt_hir::TypeId), SmeltError> {
+        if self.is_argument_list_param(ty) {
+            // A whole argument list (`docs/design/variadic-callable-generics.md`,
+            // Rule A): the rest slot IS the parameter, one tuple value. It has
+            // no element a positional argument could be packed as; a call
+            // into it spreads a value of the parameter itself.
+            let item_ty = self.unknown_type(NotNewErasure::NoHint);
+            return Ok((ty, item_ty));
+        }
         let ty = self.type_param_constraint_or_self(ty);
         match self.ctx.krate.types.get(ty).cloned() {
             Some(Type::List(item_ty)) => Ok((ty, item_ty)),

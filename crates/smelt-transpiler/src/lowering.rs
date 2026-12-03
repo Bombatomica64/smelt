@@ -615,7 +615,11 @@ pub(crate) fn lower_to_emittable_mir(
 ) -> Result<(smelt_mir::Mir, Vec<smelt_hir::ErasureRecord>), Box<dyn std::error::Error>> {
     let mut mir = smelt_mir::compile_observed(krate, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-    let settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
+    let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
+    settled.extend(
+        smelt_codegen_rust::settle_argument_lists(&mut mir)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
+    );
     Ok((mir, settled))
 }
 

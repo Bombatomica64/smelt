@@ -4,7 +4,7 @@
 //! their constraints, building substitution maps, and applying substitutions
 //! through HIR types, interface fields, and method signatures.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{Declaration, Program, Statement};
 
@@ -12,13 +12,30 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use smelt_hir::{ErasureReason, Field, FunctionType, MethodSig, Span, Type, TypeParamDef};
 
+/// How a generic declaration's parameters are read, beyond the plain
+/// reading of each as a type parameter (see
+/// [`ModuleBuilder::push_type_parameter_scope_carrying`]).
+#[derive(Default)]
+pub(in crate::lowering) struct ScopeReadings {
+    /// Array-bounded parameters carried as their element, with a concrete
+    /// element bound when they have one (`ty/element_params.rs`).
+    pub(in crate::lowering) element_carried: HashMap<String, Option<smelt_hir::TypeId>>,
+    /// Parameters read as a primitive type (`ty/primitive_params.rs`).
+    pub(in crate::lowering) primitive: HashMap<String, smelt_hir::TypeId>,
+    /// Parameters standing for a whole argument list, declaring no bound.
+    pub(in crate::lowering) argument_lists: HashSet<String>,
+    /// Callable-bounded parameters decomposed into their function type
+    /// (`ty/callable_params.rs`).
+    pub(in crate::lowering) callables: HashMap<String, super::callable_params::DecomposedCallable>,
+}
+
 impl ModuleBuilder<'_> {
     /// Lower a TypeScript type parameter declaration and push its symbols as an active scope.
     pub(in crate::lowering) fn push_type_parameter_scope(
         &mut self,
         params: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
-        self.push_type_parameter_scope_carrying(params, &HashMap::new(), &HashMap::new())
+        self.push_type_parameter_scope_carrying(params, &ScopeReadings::default())
     }
 
     /// [`Self::push_type_parameter_scope`] where each parameter named in
@@ -27,13 +44,26 @@ impl ModuleBuilder<'_> {
     /// its lowered constraint and default are the element types of the
     /// declared ones (see `ty/element_params.rs`). Each parameter named in
     /// `primitive` resolves to the primitive type given there (see
-    /// `ty/primitive_params.rs`).
+    /// `ty/primitive_params.rs`). Each parameter named in `argument_lists`
+    /// stands for a whole argument list and declares no bound: its erased
+    /// array bound is what every argument tuple satisfies, so nothing of it
+    /// is lowered (`docs/design/variadic-callable-generics.md`, Rule A).
+    ///
+    /// Each parameter named in `callables` is a callable-bounded parameter
+    /// decomposed into the type parameters of its function type (Rule B of
+    /// the same document): its name resolves to that function type, and the
+    /// declaration lists the decomposed parameters in its place.
     pub(in crate::lowering) fn push_type_parameter_scope_carrying(
         &mut self,
         params: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
-        element_carried: &HashMap<String, Option<smelt_hir::TypeId>>,
-        primitive: &HashMap<String, smelt_hir::TypeId>,
+        readings: &ScopeReadings,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
+        let ScopeReadings {
+            element_carried,
+            primitive,
+            argument_lists,
+            callables,
+        } = readings;
         let Some(params) = params else {
             self.types.push_param_types(HashMap::new());
             self.types.push_param_constraints(HashMap::new());
@@ -50,6 +80,9 @@ impl ModuleBuilder<'_> {
             if let Some(bound) = primitive.get(param.name.name.as_str()) {
                 ty = *bound;
             }
+            if let Some(callable) = callables.get(param.name.name.as_str()) {
+                ty = callable.function;
+            }
             scope.insert(param.name.name.to_string(), ty);
         }
         self.types.push_param_types(scope);
@@ -63,6 +96,20 @@ impl ModuleBuilder<'_> {
         let mut lower_bounds = || -> Result<(), SmeltError> {
             for param in &params.params {
                 let name = self.intern_declared_type_param(param);
+                if let Some(callable) = callables.get(param.name.name.as_str()) {
+                    lowered.extend(callable.params.iter().cloned());
+                    continue;
+                }
+                if argument_lists.contains(param.name.name.as_str()) {
+                    lowered.push(TypeParamDef {
+                        name,
+                        constraint: None,
+                        default: None,
+                        span: self.span(param.span.start, param.span.end),
+                        implicit_param: None,
+                    });
+                    continue;
+                }
                 let constraint = param
                     .constraint
                     .as_ref()
@@ -933,16 +980,41 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.intern(Type::Class { name, args })
             }
             Type::Function(function) => {
-                let params = function
+                let mut params: Vec<smelt_hir::TypeId> = function
                     .params
                     .into_iter()
                     .map(|param| self.substitute_type_params(param, substitutions))
                     .collect();
                 let return_ty = self.substitute_type_params(function.return_ty, substitutions);
+                let mut rest = function.rest;
+                let mut required_params = function.required_params;
+                // An argument list bound to a tuple (`(...args: A) => R` with
+                // `A := [X, Y]`) is the fixed-arity `(x: X, y: Y) => R`, as
+                // TypeScript reads it and as a tuple rest annotation lowers
+                // (`lowering/tuple_rest.rs`).
+                if let Some(index) = rest.filter(|index| index + 1 == params.len())
+                    && let Some(elements) = self.fixed_tuple_rest_elements(params[index])
+                {
+                    params.truncate(index);
+                    required_params = Some(
+                        index
+                            + elements
+                                .iter()
+                                .take_while(|element| {
+                                    !matches!(
+                                        self.ctx.krate.types.get(**element),
+                                        Some(Type::Optional(..))
+                                    )
+                                })
+                                .count(),
+                    );
+                    params.extend(elements);
+                    rest = None;
+                }
                 self.ctx.krate.types.intern(Type::Function(FunctionType {
                     params,
-                    rest: function.rest,
-                    required_params: function.required_params,
+                    rest,
+                    required_params,
                     mutable_params: Vec::new(),
                     return_ty,
                     is_async: function.is_async,

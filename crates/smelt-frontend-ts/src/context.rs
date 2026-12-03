@@ -419,6 +419,12 @@ pub struct HirCtx {
     /// An explicit type argument for one names the whole list and binds the
     /// element.
     pub element_carried_type_params: HashSet<smelt_hir::Symbol>,
+    /// Function type parameters that stand for a whole ARGUMENT LIST: an
+    /// erased-element array bound (`A extends unknown[]`) typing a rest
+    /// parameter of a callable in the signature. A rest slot of one keeps the
+    /// parameter as its type, so the list lifts to a Rust tuple parameter
+    /// (`docs/design/variadic-callable-generics.md`, Rule A).
+    pub argument_list_type_params: HashSet<smelt_hir::Symbol>,
     /// Value types declared by class string index signatures (`[k: string]: T`).
     ///
     /// Populated when a class declaration carries a `TSIndexSignature`, and read
@@ -573,6 +579,7 @@ impl HirCtx {
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
+            argument_list_type_params: HashSet::new(),
             interface_extends: Published::default(),
             interface_index_values: Published::default(),
             class_index_values: Published::default(),

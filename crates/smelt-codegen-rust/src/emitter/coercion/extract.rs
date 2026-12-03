@@ -244,6 +244,21 @@ impl FunctionEmitter<'_> {
                 statements.push(format!(
                     "smelt_call_args.extend(smelt_arg{index}.clone().into_iter().map(|smelt_value| {item_text}));"
                 ));
+            } else if function.rest == Some(index)
+                && matches!(
+                    self.mir.types.get(*param_ty),
+                    Some(Type::TypeParam { .. } | Type::Tuple(_))
+                )
+            {
+                // An argument list in the rest slot (Rule A of
+                // `docs/design/variadic-callable-generics.md`) is one tuple
+                // holding every trailing argument: it erases to the array of
+                // them, which is spread into the call, not pushed as one value.
+                let erased = self.erase_rendered(&RustExpr::path(format!("smelt_arg{index}")), *param_ty)?;
+                statements.push(format!(
+                    "if let SmeltUnknown::Array(smelt_values) = {erased} {{ smelt_call_args.extend(smelt_values.into_vec()); }}",
+                    erased = erased.delimited()
+                ));
             } else {
                 // `arg{index}` is a binding in the adapter closure, and the
                 // erased vector owns its elements. A `&mut T` parameter binds a

@@ -528,6 +528,7 @@ mod tests {
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),
+            argument_lists_settled: false,
             index: crate::index::MirIndex::default(),
         }
     }

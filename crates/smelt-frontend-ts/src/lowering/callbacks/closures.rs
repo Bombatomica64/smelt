@@ -191,6 +191,27 @@ impl ModuleBuilder<'_> {
         let arguments = *args.last().ok_or_else(|| {
             SmeltError::unsupported(span, "callback apply call requires an arguments array")
         })?;
+        // A callee that is one argument list (`(...args: A) => R`, Rule A of
+        // `docs/design/variadic-callable-generics.md`) takes the array as that
+        // list, whole: it is the value the slot holds, not elements of it.
+        if let Some(Type::Function(function)) = self.ctx.krate.types.get(receiver_ty).cloned()
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, callee)),
+                Some(Type::Function(_))
+            )
+            && function.params.len() == 1
+            && function.rest == Some(0)
+            && self.is_argument_list_param(function.params[0])
+        {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::ClosureCall {
+                    callee,
+                    args: vec![arguments],
+                },
+                ty,
+                span,
+            }));
+        }
         // A callee that is all rest takes the array as that rest list.
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(receiver_ty).cloned()
             && matches!(
@@ -540,6 +561,7 @@ impl ModuleBuilder<'_> {
                             .filter(|index| *index == rest_index)
                             .and_then(|index| function_ty.params.get(index).copied())
                     });
+                    let annotated_ty = this.contextual_argument_list_rest(annotated_ty, hint_rest_ty);
                     let source_ty = annotated_ty
                         .or(hint_rest_ty)
                         .unwrap_or_else(|| this.erase_with(ErasureReason::MissingAnnotation, "function expression rest"));

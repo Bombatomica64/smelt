@@ -68,6 +68,7 @@
 use smelt_mir::Mir;
 
 mod accessor_prelude;
+mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
@@ -136,6 +137,7 @@ pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMe
 pub use erased_list_alias::{ERASED_GENERIC_ARRAY_ALIAS_FN, ERASED_GENERIC_LIST_ALIAS_FN};
 pub use error::EmitError;
 pub(crate) use error::{compact_index, id_index};
+pub use argument_lists::settle_argument_lists;
 pub use implicit_generics::settle_implicit_generics;
 pub use names::reserved::is_rust_keyword;
 pub use options::{
@@ -148,7 +150,8 @@ pub use options::{
 /// per source file. Uses the emitter's own type rendering so it matches the
 /// generated crate; see `emitter::typedness`.
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    emitter::typedness::measure(&implicit_generics::settled(mir))
+    let settled = implicit_generics::settled(mir)?;
+    emitter::typedness::measure(&settled)
 }
 
 /// Tests for the code generator.

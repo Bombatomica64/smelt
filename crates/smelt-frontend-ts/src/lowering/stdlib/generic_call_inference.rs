@@ -593,6 +593,43 @@ impl ModuleBuilder<'_> {
                 return false;
             }
         }
+        // An argument list (`(...args: A) => R`, Rule A of
+        // `docs/design/variadic-callable-generics.md`) takes a callback of any
+        // fixed arity and binds `A` to the tuple of its trailing parameters, as
+        // TypeScript does. The return is then compared as for any callback.
+        if let Some(index) = expected.rest.filter(|index| index + 1 == expected.params.len())
+            && let Some(Type::TypeParam { name }) = self
+                .ctx
+                .krate
+                .types
+                .get(expected.params[index])
+                .cloned()
+            && self.ctx.argument_list_type_params.contains(&name)
+            && !substitutions.contains_key(&name)
+            && actual.rest.is_none()
+            && actual.params.len() >= index
+        {
+            let mut actual_substitutions = HashMap::new();
+            for (expected_param, actual_param) in expected.params[..index].iter().zip(&actual.params) {
+                let expected_param = self.substitute_type_params(*expected_param, substitutions);
+                if !self.infer_callable_parameter_type(
+                    expected_param,
+                    *actual_param,
+                    &mut actual_substitutions,
+                ) {
+                    return false;
+                }
+            }
+            let tuple = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Tuple(actual.params[index..].to_vec()));
+            substitutions.insert(name, tuple);
+            let actual_return_ty =
+                self.substitute_type_params(actual.return_ty, &actual_substitutions);
+            return self.infer_overload_type(expected.return_ty, actual_return_ty, substitutions);
+        }
         // A generic or erased rest (`(...args: A) => R` with `A extends
         // any[]`, which lowers to its erased constraint, or `(...args: any[])
         // => R`) takes a callback of any fixed arity: TypeScript binds `A` to

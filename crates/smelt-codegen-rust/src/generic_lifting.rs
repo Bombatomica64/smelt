@@ -773,7 +773,14 @@ pub(crate) fn liftable_type_params(
                     elision,
                     name,
                 )
-                .is_some())
+                .is_some()
+                || type_param_inferable_through_argument_list_callback(
+                    mir,
+                    function,
+                    owned_callback_params,
+                    elision,
+                    name,
+                ))
                 // ... and every callback position it *also* occupies must be one
                 // the renderer can express (§4.4). This stays ANDed onto BOTH
                 // branches: it is the renderability rule and applies to every
@@ -860,6 +867,13 @@ pub(crate) fn type_param_refusal(
             name,
         )
         .is_none()
+        && !type_param_inferable_through_argument_list_callback(
+            mir,
+            function,
+            owned_callback_params,
+            elision,
+            name,
+        )
     {
         return Some("no inference source in the emitted signature");
     }
@@ -978,6 +992,7 @@ fn callback_only_params_are_pinned_at_every_call_site(
     // Only parameters with no direct value position at all are at risk; the
     // rest are pinned by an ordinary argument and need no inference power from
     // the callback position (§1.3).
+    let argument_lists = own_argument_lists(mir, function);
     let callback_only: Vec<(Symbol, usize)> = function
         .type_params
         .iter()
@@ -991,7 +1006,7 @@ fn callback_only_params_are_pinned_at_every_call_site(
                 .map(|index| (type_param.name, index))
         })
         .collect();
-    if callback_only.is_empty() {
+    if callback_only.is_empty() && argument_lists.is_empty() {
         return true;
     }
 
@@ -1026,9 +1041,63 @@ fn callback_only_params_are_pinned_at_every_call_site(
                     return false;
                 }
             }
+            // (d) an argument list (Rule A of
+            // `docs/design/variadic-callable-generics.md`) instantiated at
+            // anything but a tuple. An erased instantiation renders the list
+            // as ONE `SmeltUnknown`, which reads as a single argument: the
+            // callback behind it would be called with its first argument only.
+            // Unlike an ordinary parameter, it has no sound erased reading, so
+            // the list stays the erased rest list instead
+            // (`argument_lists::settle_argument_lists`).
+            for &name in &argument_lists {
+                if !matches!(
+                    bindings.get(name),
+                    Some(generic_bindings::TypeParamBinding::Concrete(_))
+                ) {
+                    return false;
+                }
+            }
         }
     }
     true
+}
+
+/// The type parameters of `function` that are argument lists: each types the
+/// rest slot of a function type in a parameter or the return of `function`.
+fn own_argument_lists(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
+    let mut lists = HashSet::new();
+    let mut visit = |ty: TypeId| collect_rest_slot_params(mir, ty, &mut lists);
+    for param in &function.params {
+        if let Some(local) = id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|index| function.locals.get(index))
+        {
+            visit(local.ty);
+        }
+    }
+    visit(function.return_ty);
+    function
+        .type_params
+        .iter()
+        .map(|param| param.name)
+        .filter(|name| lists.contains(name))
+        .collect()
+}
+
+/// Collect every type parameter typing the rest slot of a function type
+/// anywhere inside `ty`.
+fn collect_rest_slot_params(mir: &Mir, ty: TypeId, lists: &mut HashSet<Symbol>) {
+    let Some(kind) = mir.types.get(ty) else {
+        return;
+    };
+    if let Type::Function(function) = kind
+        && let Some((_, name)) = generic_bindings::argument_list_slot(mir, function)
+    {
+        lists.insert(name);
+    }
+    for child in kind.children() {
+        collect_rest_slot_params(mir, child, lists);
+    }
 }
 
 /// Whether the class- or interface-bounded type parameter `type_param` of
@@ -1795,6 +1864,69 @@ fn type_param_inferable_through_callback(
     None
 }
 
+/// Whether `name` is inferable from an OWNED callback parameter whose rest
+/// slot is one of `function`'s own argument lists (`f: (...args: A) => R`,
+/// Rule A of `docs/design/variadic-callable-generics.md`).
+///
+/// Such a slot never matches the caller's positional callable, so every call
+/// site bridges the argument (`record_slot_abi::slot_abi_bridge`), and the
+/// bridge binds its adapter to the slot type INSTANTIATED at that site
+/// (`let smelt_slot_adapted: Rc<dyn Fn((f64,)) -> bool> = ..`). rustc then
+/// reads every parameter of the slot, the argument list and the return alike,
+/// off a value of exactly that type, with no unsize coercion in between.
+fn type_param_inferable_through_argument_list_callback(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    function.params.iter().enumerate().any(|(index, param)| {
+        if !owned_callback_param_is_liftable(mir, function, owned, index, *param) {
+            return false;
+        }
+        let Some(local) = id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|slot| function.locals.get(slot))
+        else {
+            return false;
+        };
+        let Some(Type::Function(callback)) = mir.types.get(local.ty) else {
+            return false;
+        };
+        let Some((_, list)) = generic_bindings::argument_list_slot(mir, callback) else {
+            return false;
+        };
+        function.type_params.iter().any(|param| param.name == list)
+            && (list == name
+                || callback
+                    .params
+                    .iter()
+                    .chain(std::iter::once(&callback.return_ty))
+                    .any(|part| type_param_preserved_in_emitted_type(mir, elision, *part, name)))
+    })
+}
+
+/// Whether `function` returns a callable over one of its own argument lists
+/// (`(...args: A) => R`) in which `name` occurs only at the top level: every
+/// call site re-packs that result for the caller
+/// (`call::argument_list_return_bridge`), so the occurrence needs no ABI the
+/// caller already shares.
+fn returned_callable_is_bridged(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    let Some(Type::Function(returned)) = mir.types.get(function.return_ty) else {
+        return false;
+    };
+    let Some((_, list)) = generic_bindings::argument_list_slot(mir, returned) else {
+        return false;
+    };
+    function.type_params.iter().any(|param| param.name == list)
+        && returned
+            .params
+            .iter()
+            .chain(std::iter::once(&returned.return_ty))
+            .all(|part| !type_param_in_callback(mir, *part, name))
+}
+
 /// Return whether every callback occurrence of `name` in `function`'s parameter
 /// list sits in a position the current callback representation can express.
 ///
@@ -1862,7 +1994,8 @@ fn callback_occurrences_are_liftable(
         // `Fn(f64)`, and no return-side ABI bridge is emitted (E0308).
         let borrowed = callback_param_shape_is_liftable(mir, function, owned, index, *param);
         let owned_liftable = owned_callback_param_is_liftable(mir, function, owned, index, *param)
-            && !type_param_in_callback(mir, function.return_ty, name);
+            && (!type_param_in_callback(mir, function.return_ty, name)
+                || returned_callable_is_bridged(mir, function, name));
         if !borrowed && !owned_liftable {
             return false;
         }

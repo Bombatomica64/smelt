@@ -393,6 +393,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
+        let call_text = &self.argument_list_return_bridge(call_text, callee, args, source_ty)?;
         let bindings = if let Callee::Static(func) = callee
             && self.generic_union_return(source_ty)
         {
@@ -411,6 +412,52 @@ impl FunctionEmitter<'_> {
         let converted = self.rendered_at_type(call_text, source_ty, dest_ty, &self.render_scope());
         self.context.union_return_bindings.replace(previous);
         converted
+    }
+
+    /// `call_text` re-packed for the caller when the callee returns a
+    /// callable over its own argument list (`fn(...A) -> R`, Rule A of
+    /// `docs/design/variadic-callable-generics.md`): the emitted call yields
+    /// the packed `Fn((X, Y)) -> R` at this call site's bindings, while
+    /// `source_ty`, the substituted return, is the positional `Fn(X, Y) -> R`
+    /// the caller holds. Any other call is returned as it is.
+    fn argument_list_return_bridge(
+        &self,
+        call_text: &RustExpr,
+        callee: &Callee,
+        args: &[Operand],
+        source_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Callee::Static(func) = callee else {
+            return Ok(call_text.clone());
+        };
+        let function = self
+            .mir
+            .functions
+            .get(id_index(func.0, "function index does not fit usize")?)
+            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        if !self.callee_emits_generics(function.id) {
+            return Ok(call_text.clone());
+        }
+        let Some(pinned) = self.static_call_monomorphization(function, args)? else {
+            return Ok(call_text.clone());
+        };
+        if pinned.return_ty != source_ty {
+            return Ok(call_text.clone());
+        }
+        let caller_scope = self.current_function_type_params();
+        let caller = TypeSubstitution::lexical(&caller_scope);
+        let callee_side = TypeSubstitution::lexical(&caller_scope).with_bindings(&pinned.bindings);
+        if !self.argument_list_bridge_needed(
+            (function.return_ty, &callee_side),
+            (source_ty, &caller),
+        )? {
+            return Ok(call_text.clone());
+        }
+        self.slot_abi_bridge(
+            call_text,
+            (function.return_ty, &callee_side),
+            (source_ty, &caller),
+        )
     }
 
     /// Returns the Rust type a call *actually* evaluates to in the emitted code.

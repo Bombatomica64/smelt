@@ -750,6 +750,21 @@ impl FunctionEmitter<'_> {
                         "{open}smelt_args.iter().skip({index}).cloned().map(|smelt_value| {item_text}).collect::<SmeltList<_>>(){close}", item_text = item_text.delimited()
                     ));
                 }
+                // An argument list in the rest slot (`(...args: A) => R`, Rule A
+                // of `docs/design/variadic-callable-generics.md`) is ONE value
+                // holding every trailing argument: the tuple is read back from
+                // the array of them, not from the argument at its index.
+                if function.rest == Some(index)
+                    && matches!(
+                        self.mir.types.get(*param_ty),
+                        Some(Type::TypeParam { .. } | Type::Tuple(_))
+                    )
+                {
+                    let list = RustExpr::atom(format!(
+                        "SmeltUnknown::Array(SmeltArray::new(smelt_args.iter().skip({index}).cloned().collect::<Vec<_>>()))"
+                    ));
+                    return Ok(self.erased_argument_at_param_expr(&list, *param_ty)?.into_string());
+                }
                 let item = RustExpr::chain(self.carrier_format(self.carrier()?, format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)")));
                 let value = self.erased_argument_at_param_expr(&item, *param_ty)?;
                 let arg = if function

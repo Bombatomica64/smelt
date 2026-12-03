@@ -127,6 +127,13 @@ impl ModuleBuilder<'_> {
                 .as_ref()
                 .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
                 .transpose()?;
+            let contextual_rest = contextual_function.and_then(|function| {
+                function
+                    .rest
+                    .filter(|index| *index == rest_index)
+                    .and_then(|index| function.params.get(index).copied())
+            });
+            let annotated = self.contextual_argument_list_rest(annotated, contextual_rest);
             let contextual_tuple = contextual_function
                 .filter(|function| function.rest.is_none())
                 .map(|function| {

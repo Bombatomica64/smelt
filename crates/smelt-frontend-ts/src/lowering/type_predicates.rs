@@ -83,6 +83,7 @@ impl ModuleBuilder<'_> {
             crate::lowering::ty::element_params::FunctionSignature {
                 params,
                 return_type: Some(annotation),
+                body: None,
             },
         )
         .ok()?;
