@@ -182,9 +182,6 @@ impl FunctionEmitter<'_> {
             out.push_str(&format!("    {prologue}\n"));
         }
         self.emit_shared_parameter_preludes(out)?;
-        if self.function.is_test && self.context.test_runtime_resets.date_now {
-            out.push_str("    SMELT_DATE_NOW.with(|value| value.set(None));\n");
-        }
         if self.function.is_test && self.context.test_runtime_resets.timers {
             out.push_str(&format!(
                 "    {reset_timers}();\n",

@@ -29,12 +29,12 @@ thread_local! {
     static SMELT_LIVE_HANDLES: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
 }
 
-//~ Start a test function from an empty event loop.
+//~ Start a test function from an empty event loop. The clock is left as it
+//~ is: time a test file's earlier test fast-forwarded has passed for the
+//~ later ones too, as real time has under vitest.
 fn smelt_reset_timers() {
     SMELT_NEXT_TIMER_ID.with(|next| next.set(1));
     SMELT_NEXT_TIMER_SEQ.with(|next| next.set(1));
-    SMELT_VIRTUAL_MS.with(|virtual_ms| virtual_ms.set(0));
-    SMELT_TIMER_EPOCH.with(|epoch| epoch.set(None));
     let dropped = SMELT_TIMERS.with(|timers| ::std::mem::take(&mut *timers.borrow_mut()));
     drop(dropped);
     SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().clear());

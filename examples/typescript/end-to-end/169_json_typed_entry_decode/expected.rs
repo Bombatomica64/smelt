@@ -3987,8 +3987,6 @@ thread_local! {
 fn smelt_reset_timers() {
     SMELT_NEXT_TIMER_ID.with(|next| next.set(1));
     SMELT_NEXT_TIMER_SEQ.with(|next| next.set(1));
-    SMELT_VIRTUAL_MS.with(|virtual_ms| virtual_ms.set(0));
-    SMELT_TIMER_EPOCH.with(|epoch| epoch.set(None));
     let dropped = SMELT_TIMERS.with(|timers| ::std::mem::take(&mut *timers.borrow_mut()));
     drop(dropped);
     SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().clear());

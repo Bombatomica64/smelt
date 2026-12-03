@@ -2037,6 +2037,119 @@ describe("outer", () => {
 }
 
 #[test]
+fn vitest_describe_bindings_tests_share_are_scope_slots() -> Result<(), String> {
+    // Vitest calls a `describe` callback once, so its tests share its
+    // bindings. A body binding written somewhere (`count`) or read by an
+    // `afterEach` (`seen`) is a scope slot, initialized by the scope's
+    // collection step, so the `afterEach` is a runner-called hook; a binding
+    // only tests read (`label`) keeps its per-test replay, and so does the
+    // setup-helper call (`register()`), whose hooks a replay reproduces.
+    let source = ts!(r#"
+import { describe, test, expect, afterEach } from "vitest";
+
+function register(): void {}
+
+describe("suite", () => {
+  let count = 0;
+  const seen: string[] = [];
+  const label = "x";
+  register();
+  afterEach(() => {
+    seen.push("done");
+  });
+  test("first", () => {
+    count += 1;
+    expect(count + label.length).toBe(2);
+  });
+  test("second", () => {
+    expect(seen.length + count).toBe(2);
+  });
+});
+"#);
+    let mut ctx = HirCtx::new();
+    lower_path_ok(source, "src/describe-slots.test.ts", &mut ctx)?;
+    let plan = ctx
+        .krate
+        .test_plans
+        .first()
+        .ok_or_else(|| "expected a test plan".to_owned())?;
+    let suite = plan
+        .scopes
+        .get(1)
+        .ok_or_else(|| "expected the describe scope".to_owned())?;
+    ensure!(suite.collect.is_some(), "expected a collection step");
+    ensure_eq!(suite.after_each.len(), 1);
+    let slots: Vec<&str> = ctx
+        .krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::MutableGlobal(global) => ctx.krate.symbols.get(global.name),
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(slots, vec!["count", "seen"]);
+    // `label` and the helper call still replay into each test.
+    let tests: Vec<_> = ctx
+        .krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Function(function) if function.is_test => Some(function),
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(tests.len(), 2);
+    for test in tests {
+        let body = test
+            .body
+            .and_then(|body| ctx.krate.bodies.get(usize::try_from(body.0).ok()?))
+            .ok_or_else(|| "missing test body".to_owned())?;
+        let named = |name: &str| {
+            body.locals
+                .iter()
+                .any(|local| local.name.and_then(|n| ctx.krate.symbols.get(n)) == Some(name))
+        };
+        ensure!(named("label"), "`label` keeps its per-test replay");
+        ensure!(
+            !named("count") && !named("seen"),
+            "scope slots are not replayed"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn vitest_top_level_clock_calls_run_once_in_the_module_body() -> Result<(), String> {
+    // Vitest keeps the fake clock for the whole file and never resets it
+    // between tests, so a top-level `vi.setSystemTime` runs once, with the
+    // module body, and is not replayed into each test (where it would undo a
+    // test's own `vi.useRealTimers()` before the next test).
+    let source = ts!(r#"
+import { test, expect, vi } from "vitest";
+
+vi.setSystemTime(1500000000000);
+
+test("reads the clock", () => {
+  expect(Date.now()).toBe(1500000000000);
+});
+"#);
+    let mut ctx = HirCtx::new();
+    let module_id = lower_path_ok(source, "src/clock.test.ts", &mut ctx)?;
+    let module = module(&ctx, module_id)?;
+    let sets_clock = |body: &smelt_hir::Body| {
+        body.exprs
+            .iter()
+            .any(|expr| matches!(expr.kind, ExprKind::DateSetNow { .. }))
+    };
+    ensure!(sets_clock(module_body(&ctx, module)?));
+    let test = function_item(&ctx, module, 0)?;
+    ensure!(test.is_test);
+    ensure!(!sets_clock(function_body(&ctx, test)?));
+    Ok(())
+}
+
+#[test]
 fn vitest_setup_helpers_inline_registered_before_each_callbacks() -> Result<(), String> {
     let source = ts!(r#"
 import { beforeEach, describe, test, vi } from "vitest";

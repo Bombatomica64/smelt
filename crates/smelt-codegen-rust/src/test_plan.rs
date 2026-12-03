@@ -39,7 +39,7 @@ pub(crate) fn test_body_name(test_name: &str) -> String {
 }
 
 /// Whether `function` is a step a test plan calls besides the tests: a scope
-/// hook or a test module's body.
+/// hook, a scope's collection step or a test module's body.
 pub(crate) fn is_plan_step(mir: &Mir, function: &MirFunction) -> bool {
     let HirOrigin::Body(body) = function.origin else {
         return false;
@@ -47,7 +47,8 @@ pub(crate) fn is_plan_step(mir: &Mir, function: &MirFunction) -> bool {
     mir.test_plans.iter().any(|plan| {
         plan.module_body == Some(body)
             || plan.scopes.iter().any(|scope| {
-                scope.before_all.contains(&body)
+                scope.collect == Some(body)
+                    || scope.before_all.contains(&body)
                     || scope.after_all.contains(&body)
                     || scope.after_each.contains(&body)
             })
@@ -60,7 +61,8 @@ pub(crate) type Home = Option<String>;
 /// One module's runner while it is assembled.
 #[derive(Default)]
 struct Runner {
-    /// The module body steps, run once before the first test.
+    /// The module body steps, then the scopes' collection steps, run once
+    /// before the first test.
     setup: Vec<String>,
     /// The scopes; 0 is the file.
     scopes: Vec<ScopeText>,
@@ -131,6 +133,15 @@ pub(crate) fn emit_test_runners(
             runner
                 .setup
                 .push(step_text(context, function, homes, &home)?);
+        }
+        // Then the `describe` bodies, as vitest collects them after importing
+        // the file: in scope order, each body before the scopes it nests.
+        for scope in &plan.scopes {
+            if let Some(function) = scope.collect.and_then(|body| by_body.get(&body)) {
+                runner
+                    .setup
+                    .push(step_text(context, function, homes, &home)?);
+            }
         }
         for (index, scope) in plan.scopes.iter().enumerate() {
             let hooks = |bodies: &[BodyId]| -> Result<Vec<String>, EmitError> {

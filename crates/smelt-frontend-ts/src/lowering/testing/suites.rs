@@ -107,7 +107,7 @@ impl ModuleBuilder<'_> {
         inherited_after_each: Vec<&'a oxc::ast::ast::ArrowFunctionExpression<'a>>,
         table_bindings: &[(&'a str, TableBindingValue<'a>)],
     ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
-        let parent = self.test_plan.enter_scope();
+        let open = self.test_plan.enter_scope();
         let items = self.describe_scope_declarations(
             statements,
             group_name,
@@ -116,7 +116,7 @@ impl ModuleBuilder<'_> {
             inherited_after_each,
             table_bindings,
         );
-        self.test_plan.leave_scope(parent);
+        self.test_plan.leave_scope(open);
         items
     }
 
@@ -135,7 +135,23 @@ impl ModuleBuilder<'_> {
         let mut setup = inherited_setup;
         let mut before_each = inherited_before_each;
         let mut after_each = inherited_after_each;
+        // The scope's own body (not an `if` branch or a loop body inside it)
+        // may share bindings across its tests: see `suite_slots`.
+        let mut scope_body = self
+            .test_plan
+            .claim_scope_body()
+            .then(|| super::suite_slots::ScopeBody::new(statements));
+        if let Some(scope) = scope_body.as_mut() {
+            self.drop_names_replayed_statements_reach(scope, table_bindings);
+        }
         for statement in statements {
+            if let Some(scope) = scope_body.as_mut()
+                && let Some(slot) =
+                    self.scope_slot_declaration(scope, statement, &setup, table_bindings)
+            {
+                items.push(slot);
+                continue;
+            }
             if matches!(
                 statement,
                 Statement::VariableDeclaration(_) | Statement::FunctionDeclaration(_)
@@ -291,7 +307,15 @@ impl ModuleBuilder<'_> {
                 )?);
                 continue;
             }
+            if let Some(scope) = scope_body.as_mut()
+                && self.collect_scope_statement(scope, statement, &setup, table_bindings)
+            {
+                continue;
+            }
             setup.push(statement);
+        }
+        if let Some(scope) = &scope_body {
+            items.extend(self.scope_collect_function(scope)?);
         }
         self.restore_test_suite_class_scope(class_scope);
         Ok(items)

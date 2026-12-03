@@ -12,15 +12,19 @@
 //!
 //! A hook can only run apart from the tests when everything it reads lives
 //! apart from them too. Module bindings do: a module binding a test or hook
-//! reads is a module slot (`collect_item_context_reads`). A `describe` body's
-//! own bindings, a `describe.each` row's bindings, and a module binding that
-//! cannot be a slot (a destructured or uninitialized declaration) do not:
-//! they are replayed into each test as a per-test copy, so a hook that names
-//! one keeps running inside each test, where the copy is (an inlined
-//! `afterEach` then runs only when the test body completes). Inlined
-//! `afterEach` hooks run inside the test, so before any the runner calls: the
-//! two keep vitest's innermost-first order unless an inlined hook belongs to
-//! a scope outside a runner-called one.
+//! reads is a module slot (`collect_item_context_reads`). So does a `describe`
+//! body's binding such a hook reads or anything writes: it is a scope slot,
+//! evaluated once by the scope's collection step (`suite_slots`), and never
+//! enters the setup the tests replay. A `describe.each` row's bindings, a body
+//! binding that cannot be a slot (uninitialized, destructured, erased, or
+//! initialized from a per-test binding), and a module binding that cannot be
+//! a slot (a destructured or uninitialized declaration) do not: they are
+//! replayed into each test as a per-test copy, so a hook that names one keeps
+//! running inside each test, where the copy is (an inlined `afterEach` then
+//! runs only when the test body completes). Inlined `afterEach` hooks run
+//! inside the test, so before any the runner calls: the two keep vitest's
+//! innermost-first order unless an inlined hook belongs to a scope outside a
+//! runner-called one.
 
 use super::plan::ScopeHook;
 use crate::SmeltError;
@@ -126,8 +130,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a hook reading `read` reads no binding that only a test's own
-    /// body holds: a
-    /// `describe` body's setup binding, a table row binding, or a module
+    /// body holds: a `describe` body's setup binding (a scope slot is not
+    /// one: it never enters the setup), a table row binding, or a module
     /// binding that cannot be a module slot.
     fn hook_runs_apart_from_tests(
         &self,
@@ -222,9 +226,9 @@ impl ModuleBuilder<'_> {
 /// Every identifier a callback reads or writes, shadowing ignored (an
 /// over-approximation that only keeps a hook inline).
 #[derive(Default)]
-struct ReferencedNames {
+pub(super) struct ReferencedNames {
     /// The names seen.
-    names: HashSet<String>,
+    pub(super) names: HashSet<String>,
 }
 
 impl<'a> Visit<'a> for ReferencedNames {

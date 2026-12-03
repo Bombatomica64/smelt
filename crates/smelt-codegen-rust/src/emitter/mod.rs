@@ -238,16 +238,23 @@ pub(crate) use structured_clone::emit_structured_clone_support;
 use types::MutablePrefix;
 pub(crate) use union::emit_union_definitions;
 
-/// Process-wide runtime state an emitted native test resets before its body,
-/// so mock state one test installs does not leak into the next.
+/// Runtime state an emitted native test resets before its body.
 ///
-/// Each flag is set only when the program uses the matching runtime, so a
-/// crate that never touches it emits no reset.
+/// Only the event loop's queues: every step of a test file's runner gets an
+/// async runtime of its own (`test_runner.rs`), so a job or timer a finished
+/// test left pending cannot run in the next one's. Vitest's one event loop
+/// would still run it; that is a known divergence. The mocked clock is NOT
+/// reset: vitest keeps one `FakeTimers` instance (and the real clock) for the
+/// whole file, and resets between tests only what the `restoreMocks`,
+/// `mockReset`, `clearMocks`, `unstubEnvs` and `unstubGlobals` options ask for
+/// (`clearModuleMocks`), all off by default, so a `vi.setSystemTime` one test
+/// makes is what the next test reads.
+///
+/// The flag is set only when the program uses the timer runtime, so a crate
+/// that never touches it emits no reset.
 #[derive(Clone, Copy)]
 struct TestRuntimeResets {
-    /// Mutable `Date.now()` mock state.
-    date_now: bool,
-    /// Virtual timer runtime state.
+    /// Virtual timer queue and job state.
     timers: bool,
 }
 
@@ -514,7 +521,6 @@ impl EmitContext {
             none_ty,
             bound_traits,
             test_runtime_resets: TestRuntimeResets {
-                date_now: demand.has(Need::DateNow),
                 timers: demand.has(Need::Timers),
             },
             names,

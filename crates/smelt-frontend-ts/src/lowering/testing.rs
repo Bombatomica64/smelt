@@ -12,6 +12,7 @@ mod mocks;
 mod plan;
 mod recognition;
 mod suite_hooks;
+mod suite_slots;
 mod suites;
 mod to_throw;
 mod type_tests;

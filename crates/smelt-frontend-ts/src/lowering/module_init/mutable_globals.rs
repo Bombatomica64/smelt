@@ -575,7 +575,7 @@ impl ModuleBuilder<'_> {
         name: &str,
         init: &Expression<'_>,
     ) -> Result<(), SmeltError> {
-        let Some(item) = self.mutable_global_items.get(name).copied() else {
+        let Some(item) = self.slot_item(name) else {
             return Ok(());
         };
         let (global_ty, span) = match self.item_ref(item) {
@@ -682,7 +682,7 @@ impl ModuleBuilder<'_> {
         if !self.is_lifted_global_declarator(name, binding_span) {
             return;
         }
-        let Some(item) = self.mutable_global_items.get(name).copied() else {
+        let Some(item) = self.slot_item(name) else {
             return;
         };
         let Item::MutableGlobal(global) = self.item_ref(item) else {
@@ -737,10 +737,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The slot `name` names where it is read: an open `describe` scope's
+    /// slot (`testing::suite_slots`), innermost first, else this module's own
+    /// slot. A `describe` body's binding shadows a module binding of the same
+    /// name, as the callback's scope does in JavaScript.
+    fn slot_item(&self, name: &str) -> Option<smelt_hir::ItemId> {
+        self.test_plan
+            .slot(name)
+            .or_else(|| self.mutable_global_items.get(name).copied())
+    }
+
     /// Return the mutable-global HIR item for a name, with the type of its
     /// live value, if it was lifted.
     ///
-    /// This module's own slot answers first. Otherwise the name may be an
+    /// An open `describe` scope's slot answers first, then this module's own
+    /// slot (see [`Self::slot_item`]). Otherwise the name may be an
     /// imported slot, which `items` carries under its local name. `items` is
     /// seeded with every earlier module's items by bare name
     /// (`visible_items`), so a same-named PRIVATE slot of another module is
@@ -749,7 +760,7 @@ impl ModuleBuilder<'_> {
     /// `eo` locale read `en-US`'s `matchMonthPatterns` slot in place of its own
     /// folded `matchMonthPatterns`.
     pub(in crate::lowering) fn mutable_global_ref(&self, name: &str) -> Option<MutableGlobalRef> {
-        if let Some(item) = self.mutable_global_items.get(name).copied() {
+        if let Some(item) = self.slot_item(name) {
             return self
                 .mutable_global_type(item)
                 .map(|ty| MutableGlobalRef { item, ty });
@@ -791,7 +802,7 @@ impl ModuleBuilder<'_> {
         name: &str,
         binding_span: oxc::span::Span,
     ) -> bool {
-        let Some(item) = self.mutable_global_items.get(name).copied() else {
+        let Some(item) = self.slot_item(name) else {
             return false;
         };
         let Item::MutableGlobal(global_item) = self.item_ref(item) else {

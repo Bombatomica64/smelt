@@ -10,36 +10,51 @@
 // also compares classes, `undefined` properties and sparseness.
 
 //
-// Hooks follow vitest's defaults: the file's `describe` bodies run at import
-// (collection), then the tests run in source order; a scope's `beforeAll` runs
-// before its first test and its `afterAll` after its last (later-registered
-// first), `beforeEach` hooks run outermost first and `afterEach` hooks
-// innermost and last-registered first, even after the test failed. A failing
-// `beforeAll` fails every test of its scope.
+// Collection follows vitest's runner (`@vitest/runner`'s `collectTests` and a
+// suite collector's `collect`): the file's top level runs first, and a
+// `describe` only registers its callback; once the file is imported, the
+// callbacks run depth first, each body before the bodies it registered. The
+// tests then run in source order. Hooks follow vitest's defaults: a scope's
+// `beforeAll` runs before its first test and its `afterAll` after its last
+// (later-registered first), `beforeEach` hooks run outermost first and
+// `afterEach` hooks innermost and last-registered first, even after the test
+// failed. A failing `beforeAll` fails every test of its scope.
 
-const tests = [];
-const prefixes = [];
-const root = { parent: null, beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] };
+function suite(parent, prefix, body) {
+  return { parent, prefix, body, tasks: [], beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] };
+}
+const root = suite(null, [], null);
 let scope = root;
 
-function register(name, fn) {
-  tests.push({ name: [...prefixes, name].join(" > "), fn, scope });
-}
-
 export function test(name, fn) {
-  register(name, fn);
+  scope.tasks.push({ name: [...scope.prefix, name].join(" > "), fn, scope });
 }
 export const it = test;
 export function describe(name, body) {
-  prefixes.push(name);
-  const parent = scope;
-  scope = { parent, beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] };
-  try {
-    body();
-  } finally {
-    prefixes.pop();
-    scope = parent;
+  scope.tasks.push({ suite: suite(scope, [...scope.prefix, name], body) });
+}
+
+// Run a suite's callback, then collect the suites it registered, in order.
+function collect(collected) {
+  if (collected.body) {
+    const outer = scope;
+    scope = collected;
+    try {
+      collected.body();
+    } finally {
+      scope = outer;
+    }
   }
+  for (const task of collected.tasks) if (task.suite) collect(task.suite);
+}
+
+// The collected tests in source order.
+function testsOf(collected, out = []) {
+  for (const task of collected.tasks) {
+    if (task.suite) testsOf(task.suite, out);
+    else out.push(task);
+  }
+  return out;
 }
 export function beforeAll(fn) {
   scope.beforeAll.push(fn);
@@ -333,7 +348,30 @@ expect.not = asymmetric(true);
 
 const spies = [];
 
+// The clock `Date.now()` reads, as vitest's `FakeTimers` keeps it: one
+// instance for the whole file, never reset between tests (vitest's
+// `clearModuleMocks` resets mocks, envs and globals only, each behind an
+// option that is off by default). `vi.useFakeTimers()` freezes the clock at
+// the current reading (`{ now }` sets it), `vi.setSystemTime` moves it, and
+// `vi.useRealTimers()` releases it.
+const realNow = Date.now.bind(Date);
+let fakeNow = null;
+Date.now = () => fakeNow ?? realNow();
+const timestamp = (value) => (value instanceof Date ? value.getTime() : new Date(value).getTime());
+
 export const vi = {
+  useFakeTimers(config) {
+    fakeNow = config?.now !== undefined ? timestamp(config.now) : Date.now();
+    return vi;
+  },
+  useRealTimers() {
+    fakeNow = null;
+    return vi;
+  },
+  setSystemTime(time) {
+    fakeNow = time === undefined ? realNow() : timestamp(time);
+    return vi;
+  },
   spyOn(target, key) {
     const original = target[key];
     const spy = vi.fn(function (...args) {
@@ -368,6 +406,8 @@ globalThis.jest = vi;
 // tests: a microtask queued at import time would run before the importing
 // module's body, so wait for the next macrotask.
 setTimeout(async () => {
+  collect(root);
+  const tests = testsOf(root);
   let passed = 0;
   let failed = 0;
   const lines = [];
