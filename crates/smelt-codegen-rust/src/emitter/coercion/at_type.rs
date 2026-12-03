@@ -823,6 +823,49 @@ impl FunctionEmitter<'_> {
                 completed = completed.delimited()
             )));
         }
+        // A synchronous generator at another generator type (`nat():
+        // Generator<number>`, whose resume type is the erased one, returned to
+        // an `Iterator<number>` slot, whose resume type is `undefined`): the
+        // same state machine through `SmeltGenerator::adapt`, values sent in
+        // converted to the source's types and steps out to the target's.
+        if let (
+            Some(&Type::Generator {
+                is_async: false,
+                yield_ty: source_yield,
+                return_ty: source_return,
+                next_ty: source_next,
+            }),
+            Some(&Type::Generator {
+                is_async: false,
+                yield_ty: target_yield,
+                return_ty: target_return,
+                next_ty: target_next,
+            }),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+            && self.collected_container_type(source, scope)?
+                != self.collected_container_type(target, scope)?
+        {
+            let value = RustExpr::path("smelt_value");
+            let mut adapters = Vec::new();
+            for (from, to) in [
+                (target_next, source_next),
+                (target_return, source_return),
+                (source_yield, target_yield),
+                (source_return, target_return),
+            ] {
+                let converted = self.rendered_at_type(&value, from, to, scope)?;
+                adapters.push(format!(
+                    "|smelt_value: {}| {}",
+                    self.collected_container_type(from, scope)?,
+                    converted.delimited()
+                ));
+            }
+            return Ok(RustExpr::chain(format!(
+                "{value_text}.adapt({adapters})",
+                value_text = value_text.parenthesized_if_needed(),
+                adapters = adapters.join(", ")
+            )));
+        }
         if let (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) =
             (self.mir.types.get(source), self.mir.types.get(target))
             && source_items.len() == target_items.len()

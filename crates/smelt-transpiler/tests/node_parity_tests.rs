@@ -3042,3 +3042,16 @@ fn object_integrity() -> TestResult {
 fn record_absent_typeof() -> TestResult {
     verify_node_parity("record_absent_typeof")
 }
+
+/// A generic function whose callback returns an iterator (`() => Generator<T>`,
+/// `() => Iterable<T>`, `() => Iterator<T>`) keeps `T`: the callback lifts to
+/// `F0: Fn() -> SmeltGenerator<T, ..>` like `() => T[]` does, and the call
+/// site binds `T` from a generator argument. Covers an infinite generator cut
+/// short by `break` (its `finally` runs), an array behind an `Iterable<T>`, and
+/// stepping an `Iterator<T>` by hand over a `Generator<T>` (seen through
+/// `SmeltGenerator::adapt`, its resume type differing). The generator forms
+/// were erased, and the `Iterator<T>` call did not compile.
+#[test]
+fn generic_callback_returning_an_iterator() -> TestResult {
+    verify_node_parity("generic_callback_returning_an_iterator")
+}

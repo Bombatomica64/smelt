@@ -2842,6 +2842,16 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
         };
         Self { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source }
     }
+    #[allow(dead_code)]
+    fn adapt<Y2: 'static, R2: Clone + Default + 'static, N2: 'static>(&self, sent: impl Fn(N2) -> N + 'static, returned_in: impl Fn(R2) -> R + 'static, yielded: impl Fn(Y) -> Y2 + 'static, returned_out: impl Fn(R) -> R2 + 'static) -> SmeltGenerator<Y2, R2, N2> {
+        let inner = self.clone();
+        let resume = move |command: SmeltGeneratorCommand<N2, R2>| {
+            let command = match command { SmeltGeneratorCommand::Next(value) => SmeltGeneratorCommand::Next(value.map(&sent)), SmeltGeneratorCommand::Return(value) => SmeltGeneratorCommand::Return(value.map(&returned_in)), SmeltGeneratorCommand::Throw(error) => SmeltGeneratorCommand::Throw(error) };
+            inner.try_resume(command).map(|step| match step { SmeltGeneratorResult::Yielded(value) => SmeltGeneratorResult::Yielded(yielded(value)), SmeltGeneratorResult::Complete(value) => SmeltGeneratorResult::Complete(returned_out(value)) })
+        };
+        let identity: ::std::rc::Rc<dyn ::std::any::Any> = match &self.source { Some(source) => source.clone(), None => self.resume.clone() };
+        SmeltGenerator { resume: ::std::rc::Rc::new(::std::cell::RefCell::new(Box::new(resume))), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)), started: ::std::rc::Rc::new(::std::cell::Cell::new(true)), latches: false, source: Some(identity) }
+    }
 }
 fn smelt_live_iterator<Y: 'static>(mut at: impl FnMut(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
     let mut index = 0_usize;

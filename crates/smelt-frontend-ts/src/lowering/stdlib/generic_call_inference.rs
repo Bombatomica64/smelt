@@ -466,6 +466,29 @@ impl ModuleBuilder<'_> {
             | (Some(Type::Future(expected_item)), Some(Type::Future(actual_item))) => {
                 self.infer_overload_type(expected_item, actual_item, substitutions)
             }
+            // A generator binds slot by slot, like any other constructor whose
+            // arguments the emitted type spells (`SmeltGenerator<Y, R, N>`):
+            // `mk: () => Generator<T>` fed `nat: () => Generator<number>`
+            // binds `T = number`.
+            (
+                Some(Type::Generator {
+                    is_async: expected_async,
+                    yield_ty: expected_yield,
+                    return_ty: expected_return,
+                    next_ty: expected_next,
+                }),
+                Some(Type::Generator {
+                    is_async: actual_async,
+                    yield_ty: actual_yield,
+                    return_ty: actual_return,
+                    next_ty: actual_next,
+                }),
+            ) => {
+                expected_async == actual_async
+                    && self.infer_overload_type(expected_yield, actual_yield, substitutions)
+                    && self.infer_overload_type(expected_return, actual_return, substitutions)
+                    && self.infer_overload_type(expected_next, actual_next, substitutions)
+            }
             (
                 Some(Type::Dict(expected_key, expected_value)),
                 Some(Type::Dict(actual_key, actual_value)),

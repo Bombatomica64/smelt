@@ -621,6 +621,50 @@ const v = pickFirst(nums, (n) => (n > 1 ? 'big' : 'small'), 0);
     );
 }
 
+/// A callback whose only home for `T` is its *return* lifts as `&F0` with an
+/// `F0: Fn() -> R<T>` bound whatever the return's shape: `() => T[]` always
+/// did, and `() => Generator<T>` must too.
+///
+/// Old requirement: the trial's signature check read only the parameter text
+/// (`mk: &F0`), so a body the trial judged through MIR (a `for...of` over the
+/// generator) was demoted to `&dyn Fn() -> SmeltGenerator<SmeltUnknown, ..>`
+/// for lack of a spelled `T`. New requirement: the `F{n}` bound spells the type
+/// parameters its callback carries, the same as a value parameter does, since
+/// the caller's closure pins them through it.
+#[test]
+fn callback_returning_a_generator_lifts_like_one_returning_an_array() {
+    let source = source_for(
+        r"
+function headOf<T>(mk: () => T[]): T { return mk()[0]; }
+function firstK<T>(mk: () => Generator<T>, k: number): T[] {
+  const out: T[] = [];
+  for (const x of mk()) { if (out.length >= k) break; out.push(x); }
+  return out;
+}
+function* nat(): Generator<number> { let i = 0; while (true) { yield i++; } }
+console.log(headOf(() => [3, 4]));
+console.log(firstK(nat, 3).join(','));
+",
+    );
+
+    assert_eq!(
+        rust_items(&source, &["sig head_of", "sig first_k"]),
+        r"fn head_of<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn() -> SmeltList<T> + ?Sized>(mk: &F0) -> T
+
+fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn() -> SmeltGenerator<T, (), SmeltUnknown> + ?Sized>(mk: &F0, k: f64) -> Result<SmeltList<T>, Box<dyn std::error::Error>>"
+    );
+    // The call site binds `T = f64` from the generator argument and passes it
+    // straight through, with no erasure round-trip of the result.
+    let main_body = source
+        .split("fn main()")
+        .nth(1)
+        .unwrap_or_else(|| panic!("expected a generated `main`:\n{source}"));
+    assert!(
+        main_body.contains(": SmeltList<f64> = first_k("),
+        "the call site must bind `T` from the generator's yield type:\n{source}"
+    );
+}
+
 /// A type parameter COMPARED inside a closure body does not lift even when the enclosing
 /// function body only moves it, because the comparison runs against the erased carrier.
 ///
