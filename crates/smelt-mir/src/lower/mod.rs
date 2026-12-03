@@ -388,6 +388,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.functions = slots.finish()?;
     run_finalization_passes(&mut mir, &facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
+    mir.json_extras_records = crate::json_extras::extras_records(&mir);
     Ok(mir)
 }
 

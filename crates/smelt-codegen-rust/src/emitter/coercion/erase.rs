@@ -1096,6 +1096,16 @@ impl FunctionEmitter<'_> {
                 "SmeltObject::with_id(smelt_reference_object_identity(&smelt_struct_value.0), smelt_object_entries)",
                 "smelt_struct_value",
             )
+        } else if crate::json_extras::has_field(self.mir, self.context, name) {
+            // The record's undeclared properties follow its declared ones
+            // (`crate::json_extras`), as its `IntoSmeltUnknown` lists them.
+            self.carrier_expr(
+                self.carrier()?,
+                &RustExpr::atom(format!(
+                    "{{ let smelt_object = SmeltObject::new(smelt_object_entries); for (smelt_key, smelt_value) in smelt_struct_value.{}.clone().into_entries() {{ smelt_object.insert(smelt_key, smelt_value); }} smelt_object }}",
+                    crate::json_extras::EXTRAS_FIELD
+                )),
+            )
         } else {
             self.carrier_expr(
                 self.carrier()?,

@@ -442,9 +442,12 @@ fn json_matching_a_declared_type_decodes_into_concrete_values() {
     // declared type yields the values Node yields (every expectation below was
     // checked against `node --experimental-transform-types`) -- through a
     // return type, an annotation, a tuple annotation and `JSON.parse<T>`.
-    // The one deliberate difference is the last `point` line: a property the
-    // type does not declare is dropped (Node keeps `"z":3`), as `Bun.validate`
-    // drops it.
+    // The last `point` line keeps a property the type does not declare, as
+    // Node does (`crate::json_extras` in the code generator). Corrected
+    // requirement: it used to expect `{"x":1,"y":2}` (the key dropped, as
+    // `Bun.validate` drops it) and was listed as an open Node defect; under
+    // structural typing a `Point` still owns `z`, so Node's
+    // `{"x":1,"y":2,"z":3}` is the requirement.
     let source = format!(
         r#"
 import {{ test, expect }} from "vitest";
@@ -470,7 +473,7 @@ test("JSON matching a declared type decodes", () => {{
   expect(pair[1]).toBe(true);
   expect(JSON.parse<number[]>("[1,2,3]").length).toBe(3);
   const point: Point = JSON.parse('{{"x":1,"y":2,"z":3}}');
-  expect(JSON.stringify(point)).toBe('{{"x":1,"y":2}}');
+  expect(JSON.stringify(point)).toBe('{{"x":1,"y":2,"z":3}}');
 }});
 "#
     );
@@ -511,6 +514,75 @@ test("JSON not matching a declared type throws a catchable TypeError", () => {{
 "#
     );
     run_fixture(&source, "smelt_json_decode_mismatch");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_decoded_record_keeps_the_keys_its_type_does_not_declare() {
+    // Under structural typing a value decoded into `Point` still owns the
+    // keys `Point` does not name, and every construct that enumerates own
+    // keys sees them (`crate::json_extras` in the code generator). Every
+    // expectation is Node's. `Point` and `Box` stay by-value records (the
+    // hidden extras field: re-serializing, spreads into the same and into a
+    // wider record, deep equality, structured clone, an erased view);
+    // `Tagged` is enumerated, so it is a live record whose open shape keeps
+    // the decoded object's keys in their JSON order.
+    let source = r#"
+import { test, expect } from "vitest";
+
+interface Point { x: number; y: number }
+interface Labeled { x: number; y: number; label?: string }
+interface Tagged { id: number; tag: string }
+interface Box { point: Point; tags: Tagged[] }
+
+function decodePoint(text: string): Point {
+  return JSON.parse(text);
+}
+
+function erasedText(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+const BOX = '{"point":{"x":1,"y":2,"q":[1,"a"]},"tags":[{"id":1,"tag":"a","extra":null}],"more":{"n":1}}';
+
+test("a decoded record keeps the keys its type does not declare", () => {
+  const point = decodePoint('{"x":1,"y":2,"z":3}');
+  expect(JSON.stringify(point)).toBe('{"x":1,"y":2,"z":3}');
+  const copy: Point = { ...point };
+  expect(JSON.stringify(copy)).toBe('{"x":1,"y":2,"z":3}');
+  const moved: Point = { ...point, x: 5, y: 6 };
+  expect(JSON.stringify(moved)).toBe('{"x":5,"y":6,"z":3}');
+  const labeled: Labeled = { ...point };
+  expect(JSON.stringify(labeled)).toBe('{"x":1,"y":2,"z":3}');
+  expect(point).toEqual(decodePoint('{"x":1,"y":2,"z":3}'));
+  expect(point).not.toEqual(decodePoint('{"x":1,"y":2,"z":4}'));
+  expect(point).not.toEqual(decodePoint('{"x":1,"y":2}'));
+  const box: Box = JSON.parse(BOX);
+  expect(JSON.stringify(box)).toBe(BOX);
+  expect(JSON.stringify(structuredClone(box))).toBe(BOX);
+  expect(erasedText(box)).toBe(BOX);
+  const plain: Point = { x: 1, y: 2 };
+  expect(JSON.stringify(plain)).toBe('{"x":1,"y":2}');
+});
+
+test("an enumerated decoded record lists the undeclared keys in JSON order", () => {
+  const box: Box = JSON.parse(BOX);
+  const tagged = box.tags[0];
+  expect(Object.keys(tagged)).toEqual(["id", "tag", "extra"]);
+  expect(Object.values(tagged).length).toBe(3);
+  const seen: string[] = [];
+  for (const key in tagged) {
+    seen.push(key);
+  }
+  expect(seen.join(",")).toBe("id,tag,extra");
+  const reordered: Tagged = JSON.parse('{"extra":1,"tag":"b","id":2}');
+  expect(Object.keys(reordered).join(",")).toBe("extra,tag,id");
+  const ordered: Tagged = JSON.parse('{"id":2,"tag":"b","extra":1}');
+  const spread: Tagged = { ...ordered, id: 3 };
+  expect(JSON.stringify(spread)).toBe('{"id":3,"tag":"b","extra":1}');
+});
+"#;
+    run_fixture(source, "smelt_json_decode_extras");
 }
 
 #[test]

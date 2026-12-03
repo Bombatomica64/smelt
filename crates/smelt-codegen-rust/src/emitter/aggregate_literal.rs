@@ -85,6 +85,28 @@ impl FunctionEmitter<'_> {
         fields.push(format!("{field}: {value}"));
     }
 
+    /// Add the hidden undeclared-properties field (`crate::json_extras`) to a
+    /// literal of the by-value record `record` that has one: `extras` when
+    /// the literal copies some (a spread, a conversion), else empty.
+    pub(super) fn push_json_extras_field(
+        &self,
+        fields: &mut Vec<String>,
+        record: Symbol,
+        extras: Option<&RustExpr>,
+    ) {
+        if !crate::json_extras::has_field(self.mir, self.context, record)
+            || fields
+                .iter()
+                .any(|part| part.starts_with(crate::json_extras::EXTRAS_FIELD))
+        {
+            return;
+        }
+        fields.push(extras.map_or_else(
+            crate::json_extras::empty_field_init,
+            crate::json_extras::field_init,
+        ));
+    }
+
     /// A list literal at its destination.
     pub(super) fn list_literal_expr(
         &self,
@@ -717,11 +739,27 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         type_args: usize,
         dest_ty: TypeId,
+        field_text: Vec<String>,
+    ) -> Result<RustExpr, EmitError> {
+        self.finish_record_literal_with_extras(name, type_args, dest_ty, field_text, None)
+    }
+
+    /// [`Self::finish_record_literal`] for a record that also receives the
+    /// undeclared properties `extras` (a `SmeltJsonExtras` expression,
+    /// `crate::json_extras`): its hidden field holds them, or a live record's
+    /// open shape adopts them once it is built.
+    pub(super) fn finish_record_literal_with_extras(
+        &self,
+        name: Symbol,
+        type_args: usize,
+        dest_ty: TypeId,
         mut field_text: Vec<String>,
+        extras: Option<&RustExpr>,
     ) -> Result<RustExpr, EmitError> {
         self.push_phantom_field(&mut field_text, name, type_args);
         self.push_class_identity_field(&mut field_text, name, None);
         self.push_function_identity_field(&mut field_text, name, None);
+        self.push_json_extras_field(&mut field_text, name, extras);
 
         let type_name = self.type_rust_name(name)?;
         // A reference-class record is a handle newtype over its `Inner`
@@ -735,9 +773,18 @@ impl FunctionEmitter<'_> {
                 name,
                 &field_text,
             )?;
-            return Ok(RustExpr::atom(type_name).postfix(format!(
+            let built = RustExpr::atom(type_name).postfix(format!(
                 "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            )));
+            ));
+            return Ok(match extras {
+                Some(carried)
+                    if crate::json_extras::storage(self.mir, self.context, name)
+                        == Some(crate::json_extras::ExtrasStorage::OpenShape) =>
+                {
+                    crate::json_extras::adopt_into_live(&built, carried)
+                }
+                _ => built,
+            });
         }
         Ok(RustExpr::loose(format!(
             "{type_name} {{ {} }}",

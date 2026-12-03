@@ -93,6 +93,8 @@ arms as records. Narrowing (`lowering/narrowing/member_guards.rs`, extending #55
   `Option` field's key only when it holds a value.
 - A present `undefined` reaching a plain `Option` field (a spread into a record whose field is not observed) becomes
   absent there: that field's storage cannot hold the difference, and no construct observes it.
+- A record that keeps a typed JSON decode's undeclared properties (`docs/json-entry-decoding.md`) lists them after its
+  declared keys, with the same presence rule for the declared ones.
 
 ## Verification
 

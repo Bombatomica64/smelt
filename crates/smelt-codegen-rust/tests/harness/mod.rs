@@ -435,11 +435,7 @@ const NODE_DIVERGENCES: &[(&str, &str)] = &[
 /// wrong there and the fix is not made yet: each is an open defect, with what
 /// Node does. Like [`NODE_DIVERGENCES`] they must keep failing under Node; one
 /// that passes there must leave this list.
-const NODE_OPEN_DEFECTS: &[(&str, &str)] = &[(
-    "JSON matching a declared type decodes",
-    "a key the declared type does not name (legal under structural typing) is dropped by the typed \
-         decode, so re-serializing loses it; Node keeps it",
-)];
+const NODE_OPEN_DEFECTS: &[(&str, &str)] = &[];
 
 /// What the Node oracle reported for one fixture.
 #[derive(Debug)]

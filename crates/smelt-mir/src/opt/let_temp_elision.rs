@@ -525,6 +525,7 @@ mod tests {
             names: smelt_hir::OriginalNameTable::default(),
             accessor_fields: Vec::default(),
             presence_fields: Vec::default(),
+            json_extras_records: Vec::default(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),

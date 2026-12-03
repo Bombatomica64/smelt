@@ -117,9 +117,20 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 } else {
                     ""
                 };
-                fn_writer.line(
-                    "SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([",
-                );
+                // A record that keeps undeclared properties
+                // (`crate::json_extras`) lists them after its declared ones.
+                let json_extras = accessor_owner
+                    .is_some_and(|owner| crate::json_extras::has_field(mir, context, owner));
+                if json_extras {
+                    fn_writer.line(format!(
+                        "let smelt_extras = self.{};",
+                        crate::json_extras::EXTRAS_FIELD
+                    ));
+                }
+                let open = if json_extras { "let smelt_erased = " } else { "" };
+                fn_writer.line(format!(
+                    "{open}SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from(["
+                ));
                 for field in fields {
                     if !field.visibility.is_own_property() {
                         continue;
@@ -198,14 +209,19 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                         filter.push_str(test);
                         filter
                     });
+                let close = if json_extras { ";" } else { "" };
                 if absent_keys.is_empty() && presence_keys.is_empty() && !proto_entries {
-                    fn_writer.line("])))");
+                    fn_writer.line(format!("]))){close}"));
                 } else if absent_keys.is_empty() && presence_keys.is_empty() {
-                    fn_writer.line(format!("]).into_iter(){chain_proto}.collect::<Vec<_>>()))"));
+                    fn_writer.line(format!("]).into_iter(){chain_proto}.collect::<Vec<_>>())){close}"));
                 } else if absent_keys.is_empty() {
-                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, _)| {}){chain_proto}.collect::<Vec<_>>()))", presence_tests.join(" && ")));
+                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, _)| {}){chain_proto}.collect::<Vec<_>>())){close}", presence_tests.join(" && ")));
                 } else {
-                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str())){presence_filter}){chain_proto}.collect::<Vec<_>>()))"));
+                    fn_writer.line(format!("]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str())){presence_filter}){chain_proto}.collect::<Vec<_>>())){close}"));
+                }
+                if json_extras {
+                    fn_writer.line("if let SmeltUnknown::Object(smelt_object) = &smelt_erased { for (smelt_key, smelt_value) in smelt_extras.into_entries() { smelt_object.insert(smelt_key, smelt_value); } }");
+                    fn_writer.line("smelt_erased");
                 }
             });
         },
@@ -304,6 +320,18 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
                     fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {
+                        // The object's own keys the record type does not
+                        // declare stay the record's (`crate::json_extras`).
+                        if let Some(owner) = presence_owner
+                            .filter(|owner| crate::json_extras::has_field(mir, context, *owner))
+                        {
+                            body.line(format!(
+                                "result.{} = {}::undeclared(&object, {});",
+                                crate::json_extras::EXTRAS_FIELD,
+                                crate::json_extras::EXTRAS_TYPE,
+                                crate::json_extras::declared_keys(mir, owner)
+                            ));
+                        }
                         // The erased instance's marker names the class it was
                         // constructed as (`crate::class_identity`).
                         if let Some(class) = identity.filter(|class| context.carries_class_identity(*class)) {

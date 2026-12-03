@@ -155,21 +155,22 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #125: None = call #124(#118, #121, #123)
     #126: Options = %3
     #127: Options = %6
-    #128: String = #127.origin
-    #129: Options = %6
+    #128: Options = %6
+    #129: String = #128.origin
     #130: Options = %6
-    #131: String = "b"
-    #132: String = %7
-    #133: Options = record_spread {origin: #132} copies [credentials: #129, max_age: #130]
-    #134: Options = %8
-    #135: String = #134.origin
-    #136: Options = %8
-    #137: Optional<Float> = #136.max_age
-    #138: Options = %8
+    #131: Options = %6
+    #132: String = "b"
+    #133: String = %7
+    #134: Options = record_spread {origin: #133} copies [credentials: #130, max_age: #131] sources [#127]
+    #135: Options = %8
+    #136: String = #135.origin
+    #137: Options = %8
+    #138: Optional<Float> = #137.max_age
     #139: Options = %8
-    #140: Optional<Bool> = #139.credentials
-    #141: None = @49(console_log)
-    #142: None = call #141(#135, #137, #140)
+    #140: Options = %8
+    #141: Optional<Bool> = #140.credentials
+    #142: None = @49(console_log)
+    #143: None = call #142(#136, #138, #141)
   stmts
     s0: #12
     s1: let %0: Plain = #13
@@ -186,9 +187,9 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     s12: let %5: Options = #116
     s13: #125
     s14: let %6: Options = #126
-    s15: let %7: String = #131
-    s16: let %8: Options = #133
-    s17: #142
+    s15: let %7: String = #132
+    s16: let %8: Options = #134
+    s17: #143
 
 interned types
   t0 = String

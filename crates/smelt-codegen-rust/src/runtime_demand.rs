@@ -306,6 +306,9 @@ declare_needs! {
     /// An optional record field stored with its key presence
     /// (`SmeltPresence`, `crate::presence_storage`).
     Presence,
+    /// A record that keeps the properties of a typed JSON decode its type
+    /// does not declare (`SmeltJsonExtras`, `crate::json_extras`).
+    JsonExtras,
     /// Python's number formatting.
     PythonNumberFormat,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
@@ -371,6 +374,8 @@ const DEMAND_WORDS: usize = 2;
 /// a wholly typed program. Their helpers exist for an erased operand, which the
 /// type table already demands.
 const REQUIRES: &[(Need, &[Need])] = &[
+    // The undeclared properties of a decoded record are erased values.
+    (Need::JsonExtras, &[Need::Unknown]),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -964,6 +969,11 @@ impl RuntimeDemand {
                     }
                 }
             }
+            // A typed structured clone of a record that keeps undeclared JSON
+            // properties copies those erased values with the erased helper.
+            if self.has(Need::JsonExtras) && self.has(Need::StructuredCloneTyped) {
+                self.add(Need::StructuredClone);
+            }
             if self.needs == before {
                 return;
             }
@@ -977,6 +987,9 @@ impl RuntimeDemand {
         }
         if !mir.presence_fields.is_empty() {
             self.add(Need::Presence);
+        }
+        if !mir.json_extras_records.is_empty() {
+            self.add(Need::JsonExtras);
         }
         // A per-evaluation class's statics frame erases to a class value
         // (`emitter::statics_frame`), whose static hooks, enumerable view and

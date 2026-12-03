@@ -196,6 +196,14 @@ impl FunctionEmitter<'_> {
                 };
                 parts.push(part.as_binary_operand());
             }
+            // A by-value record's undeclared properties (`crate::json_extras`)
+            // are own properties a structural comparison reads too.
+            if crate::json_extras::has_field(self.mir, self.context, interface.name) {
+                parts.push(format!(
+                    "smelt_left.{field} == smelt_right.{field}",
+                    field = crate::json_extras::EXTRAS_FIELD
+                ));
+            }
             let equal = if parts.is_empty() {
                 "true".to_owned()
             } else {

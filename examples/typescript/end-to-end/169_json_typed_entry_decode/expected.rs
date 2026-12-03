@@ -219,6 +219,42 @@ fn smelt_number_format_checked(method: &str, value: f64, argument: Option<f64>) 
     })
 }
 
+/// A record's own properties its type does not declare, in insertion order.
+#[derive(Clone, Debug, Default)]
+struct SmeltJsonExtras(Option<Box<Vec<(JsString, SmeltUnknown)>>>);
+impl SmeltJsonExtras {
+    /// Build from `entries`, keeping the ones `declared` does not name and
+    /// that are no runtime bookkeeping key.
+    fn from_entries(entries: impl IntoIterator<Item = (JsString, SmeltUnknown)>, declared: &[&str]) -> Self {
+        let kept = entries.into_iter().filter(|(key, _)| !key.starts_with("__smelt") && !declared.iter().any(|name| *key == **name)).collect::<Vec<_>>();
+        Self((!kept.is_empty()).then(|| Box::new(kept)))
+    }
+    /// The properties of the erased `object` that `declared` does not name.
+    fn undeclared(object: &SmeltObject, declared: &[&str]) -> Self { Self::from_entries(object.iter(), declared) }
+    /// The properties of the spread sources `sources`, the later source
+    /// winning a key, that the target type (`declared`) does not name.
+    fn spread(sources: impl IntoIterator<Item = Self>, declared: &[&str]) -> Self {
+        let mut merged: Vec<(JsString, SmeltUnknown)> = Vec::new();
+        for (key, value) in sources.into_iter().flat_map(Self::into_entries) {
+            match merged.iter_mut().find(|(name, _)| *name == key) { Some(slot) => slot.1 = value, None => merged.push((key, value)) }
+        }
+        Self::from_entries(merged, declared)
+    }
+    /// The properties, in insertion order.
+    fn entries(&self) -> &[(JsString, SmeltUnknown)] { self.0.as_deref().map_or(&[], Vec::as_slice) }
+    /// The properties, moved out.
+    fn into_entries(self) -> Vec<(JsString, SmeltUnknown)> { self.0.map_or_else(Vec::new, |entries| *entries) }
+    /// The properties as `console.log` lists them after the declared ones.
+    #[allow(dead_code)]
+    fn inspect_entries(&self) -> Vec<(String, &SmeltUnknown)> { self.entries().iter().map(|(key, value)| (key.to_string_lossy(), value)).collect() }
+}
+// Deep equality: the same keys holding deeply equal values, in any order
+// (own-key order is not part of `toEqual` or a structural `==`).
+impl PartialEq for SmeltJsonExtras {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries().len() == other.entries().len() && self.entries().iter().all(|(key, value)| other.entries().iter().any(|(name, held)| name == key && held == value))
+    }
+}
 /// ECMA-262 `StringToNumber`: the number JavaScript's `Number(text)` answers.
 #[allow(dead_code)]
 fn smelt_string_to_number(text: &str) -> f64 {
@@ -5502,17 +5538,21 @@ impl SmeltFromUnknown for SmeltRequest {
 
 // @smelt:prelude-end — generated program below
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Circle {
     kind: JsString,
     radius: f64,
+    _smelt_json_extras: SmeltJsonExtras,
 }
 impl IntoSmeltUnknown for Circle {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        let smelt_extras = self._smelt_json_extras;
+        let smelt_erased = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("kind".to_owned(), SmeltUnknown::String(self.kind.into())),
         ("radius".to_owned(), SmeltUnknown::Number(self.radius as f64)),
-        ])))
+        ])));
+        if let SmeltUnknown::Object(smelt_object) = &smelt_erased { for (smelt_key, smelt_value) in smelt_extras.into_entries() { smelt_object.insert(smelt_key, smelt_value); } }
+        smelt_erased
     }
 }
 impl SmeltFromUnknown for Circle {
@@ -5520,6 +5560,7 @@ impl SmeltFromUnknown for Circle {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            result._smelt_json_extras = SmeltJsonExtras::undeclared(&object, &["kind", "radius"]);
             if let Some(smelt_field) = smelt_erased_member(&object, "kind") {
                 result.kind = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5540,17 +5581,21 @@ impl SmeltFromUnknown for Circle {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Square {
     kind: JsString,
     side: f64,
+    _smelt_json_extras: SmeltJsonExtras,
 }
 impl IntoSmeltUnknown for Square {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        let smelt_extras = self._smelt_json_extras;
+        let smelt_erased = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("kind".to_owned(), SmeltUnknown::String(self.kind.into())),
         ("side".to_owned(), SmeltUnknown::Number(self.side as f64)),
-        ])))
+        ])));
+        if let SmeltUnknown::Object(smelt_object) = &smelt_erased { for (smelt_key, smelt_value) in smelt_extras.into_entries() { smelt_object.insert(smelt_key, smelt_value); } }
+        smelt_erased
     }
 }
 impl SmeltFromUnknown for Square {
@@ -5558,6 +5603,7 @@ impl SmeltFromUnknown for Square {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            result._smelt_json_extras = SmeltJsonExtras::undeclared(&object, &["kind", "side"]);
             if let Some(smelt_field) = smelt_erased_member(&object, "kind") {
                 result.kind = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5578,17 +5624,21 @@ impl SmeltFromUnknown for Square {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Tree {
     label: JsString,
     children: SmeltList<Tree>,
+    _smelt_json_extras: SmeltJsonExtras,
 }
 impl IntoSmeltUnknown for Tree {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        let smelt_extras = self._smelt_json_extras;
+        let smelt_erased = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("label".to_owned(), SmeltUnknown::String(self.label.into())),
         ("children".to_owned(), SmeltUnknown::Array(self.children.into_iter().map(|smelt_value| (smelt_value).into_smelt_unknown()).collect())),
-        ])))
+        ])));
+        if let SmeltUnknown::Object(smelt_object) = &smelt_erased { for (smelt_key, smelt_value) in smelt_extras.into_entries() { smelt_object.insert(smelt_key, smelt_value); } }
+        smelt_erased
     }
 }
 impl SmeltFromUnknown for Tree {
@@ -5596,6 +5646,7 @@ impl SmeltFromUnknown for Tree {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            result._smelt_json_extras = SmeltJsonExtras::undeclared(&object, &["label", "children"]);
             if let Some(smelt_field) = smelt_erased_member(&object, "label") {
                 result.label = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5625,11 +5676,13 @@ struct Order {
     totals: SmeltRecord<JsString, f64>,
     range: (f64, f64),
     tree: Tree,
+    _smelt_json_extras: SmeltJsonExtras,
 }
 impl IntoSmeltUnknown for Order {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_absent_keys: [&str; 1] = ["note"];
-        SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        let smelt_extras = self._smelt_json_extras;
+        let smelt_erased = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("id".to_owned(), SmeltUnknown::Number(self.id as f64)),
         ("note".to_owned(), self.note.map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))),
         ("priority".to_owned(), SmeltUnknown::String(self.priority.into())),
@@ -5637,7 +5690,9 @@ impl IntoSmeltUnknown for Order {
         ("totals".to_owned(), SmeltUnknown::Object(SmeltObject::new(self.totals.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Number(smelt_value as f64))).collect()))),
         ("range".to_owned(), { let smelt_tuple = self.range; SmeltUnknown::Array(vec![SmeltUnknown::Number(smelt_tuple.0 as f64), SmeltUnknown::Number(smelt_tuple.1 as f64)].into()) }),
         ("tree".to_owned(), (self.tree).into_smelt_unknown()),
-        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()))
+        ]).into_iter().filter(|(smelt_key, smelt_value)| !(matches!(smelt_value, SmeltUnknown::Undefined) && smelt_absent_keys.contains(&smelt_key.as_str()))).collect::<Vec<_>>()));
+        if let SmeltUnknown::Object(smelt_object) = &smelt_erased { for (smelt_key, smelt_value) in smelt_extras.into_entries() { smelt_object.insert(smelt_key, smelt_value); } }
+        smelt_erased
     }
 }
 impl SmeltFromUnknown for Order {
@@ -5645,6 +5700,7 @@ impl SmeltFromUnknown for Order {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            result._smelt_json_extras = SmeltJsonExtras::undeclared(&object, &["id", "note", "priority", "shapes", "totals", "range", "tree"]);
             if let Some(smelt_field) = smelt_erased_member(&object, "id") {
                 result.id = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5700,8 +5756,8 @@ pub enum SmeltUnion2 {
 impl IntoSmeltUnknown for SmeltUnion2 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
-            Self::M0(value) => { let smelt_object_value = value; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("radius".to_owned(), SmeltUnknown::Number(smelt_object_value.radius as f64))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
-            Self::M1(value) => { let smelt_object_value = value; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("side".to_owned(), SmeltUnknown::Number(smelt_object_value.side as f64))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
+            Self::M0(value) => { let smelt_object_value = value; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("radius".to_owned(), SmeltUnknown::Number(smelt_object_value.radius as f64))); SmeltUnknown::Object({ let smelt_object = SmeltObject::new(smelt_object_entries); for (smelt_key, smelt_value) in smelt_struct_value._smelt_json_extras.clone().into_entries() { smelt_object.insert(smelt_key, smelt_value); } smelt_object }) },
+            Self::M1(value) => { let smelt_object_value = value; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("side".to_owned(), SmeltUnknown::Number(smelt_object_value.side as f64))); SmeltUnknown::Object({ let smelt_object = SmeltObject::new(smelt_object_entries); for (smelt_key, smelt_value) in smelt_struct_value._smelt_json_extras.clone().into_entries() { smelt_object.insert(smelt_key, smelt_value); } smelt_object }) },
         }
     }
 }
@@ -5899,7 +5955,7 @@ fn smelt_decode_0(value: &SmeltUnknown, path: &mut String) -> Result<Circle, Sme
     let at = path.len();
     let field_1 = match object.get("radius") { Some(field) => { smelt_decode_number(&field, path)? }, None => return smelt_decode_fail(path, "number", &SmeltUnknown::Undefined) };
     path.truncate(mark);
-    Ok(Circle { kind: field_0, radius: field_1 })
+    Ok(Circle { kind: field_0, radius: field_1, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["kind", "radius"]) })
 }
 
 /// Strict JSON decoder for `Square`.
@@ -5913,7 +5969,7 @@ fn smelt_decode_1(value: &SmeltUnknown, path: &mut String) -> Result<Square, Sme
     let at = path.len();
     let field_1 = match object.get("side") { Some(field) => { smelt_decode_number(&field, path)? }, None => return smelt_decode_fail(path, "number", &SmeltUnknown::Undefined) };
     path.truncate(mark);
-    Ok(Square { kind: field_0, side: field_1 })
+    Ok(Square { kind: field_0, side: field_1, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["kind", "side"]) })
 }
 
 /// Strict JSON decoder for `Order`.
@@ -5947,7 +6003,7 @@ fn smelt_decode_5(value: &SmeltUnknown, path: &mut String) -> Result<Order, Smel
     let at = path.len();
     let field_6 = match object.get("tree") { Some(field) => { smelt_decode_11(&field, path)? }, None => return smelt_decode_fail(path, "Tree", &SmeltUnknown::Undefined) };
     path.truncate(mark);
-    Ok(Order { id: field_0, note: field_1, priority: field_2, shapes: field_3, totals: field_4, range: field_5, tree: field_6 })
+    Ok(Order { id: field_0, note: field_1, priority: field_2, shapes: field_3, totals: field_4, range: field_5, tree: field_6, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["id", "note", "priority", "shapes", "totals", "range", "tree"]) })
 }
 
 /// Strict JSON decoder for `[string, boolean]`.
@@ -6007,7 +6063,7 @@ fn smelt_decode_11(value: &SmeltUnknown, path: &mut String) -> Result<Tree, Smel
     let at = path.len();
     let field_1 = match object.get("children") { Some(field) => { smelt_decode_19(&field, path)? }, None => return smelt_decode_fail(path, "Tree[]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
-    Ok(Tree { label: field_0, children: field_1 })
+    Ok(Tree { label: field_0, children: field_1, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["label", "children"]) })
 }
 
 /// Strict JSON decoder for `Circle | Square`.
@@ -6116,11 +6172,11 @@ fn __smelt_fn_typed_8_0() -> SmeltFnTyped8_0 {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Circle {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter()); { let smelt_record_map = smelt_record_map.clone(); Circle { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Circle", "kind"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), radius: smelt_erased_record_member(&smelt_record_map, "radius").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Circle", "radius"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) } } }, smelt_other => smelt_throw_not_a_record("Circle", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter()); { let smelt_record_map = smelt_record_map.clone(); Circle { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Circle", "kind"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), radius: smelt_erased_record_member(&smelt_record_map, "radius").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Circle", "radius"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "radius"]) } } }, smelt_other => smelt_throw_not_a_record("Circle", &smelt_other) }
 }
 
 fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> Square {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter()); { let smelt_record_map = smelt_record_map.clone(); Square { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Square", "kind"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), side: smelt_erased_record_member(&smelt_record_map, "side").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Square", "side"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) } } }, smelt_other => smelt_throw_not_a_record("Square", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter()); { let smelt_record_map = smelt_record_map.clone(); Square { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Square", "kind"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), side: smelt_erased_record_member(&smelt_record_map, "side").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Square", "side"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "side"]) } } }, smelt_other => smelt_throw_not_a_record("Square", &smelt_other) }
 }
 
 // ==== source_main.rs

@@ -1967,15 +1967,20 @@ macro_rules! op_group_transcribed {
             /// copies only the source's own keys. An optional field stored
             /// with its presence (`smelt_mir::presence`) keeps the source's
             /// presence: `{ ...{} }` leaves it absent and `{ ...{ f: undefined } }`
-            /// makes it present `undefined`.
+            /// makes it present `undefined`. `sources` are the spread sources
+            /// in source order: their properties the target type does not
+            /// declare (a typed JSON decode's undeclared keys,
+            /// `smelt_mir::json_extras`) are the record's too.
             RecordSpread {
                 /// Fields some property always writes, with the final value.
                 entries: symbol_pairs,
                 /// Optional fields a spread source writes when it carries the
                 /// key: `(field, source record)`, in source order.
                 copies: symbol_pairs,
+                /// Every spread source, in source order.
+                sources: many,
             }
-                => (format!("record_spread {{{}}} copies [{}]", entries.join(", "), copies.join(", ")));
+                => (format!("record_spread {{{}}} copies [{}] sources [{}]", entries.join(", "), copies.join(", "), sources.join(", ")));
             /// Return a shallow copy of a dictionary.
             DictCopy {
                 /// Dictionary value to copy.

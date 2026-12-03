@@ -140,6 +140,7 @@ pub(crate) fn struct_impl_text(
     fields: &[InspectField],
     reference: bool,
     live: bool,
+    json_extras: bool,
     view: Option<&ViewInspect>,
 ) -> String {
     let receiver = if reference { "__smelt_inner" } else { "self" };
@@ -245,6 +246,14 @@ pub(crate) fn struct_impl_text(
             ));
         }
     }
+    // A by-value record's undeclared properties (`crate::json_extras`) follow
+    // its declared ones.
+    if json_extras {
+        text.push_str(&format!(
+            "        let smelt_extras = {receiver}.{}.inspect_entries();\n        for (smelt_key, smelt_value) in &smelt_extras {{ entries.push((smelt_key.as_str(), *smelt_value)); }}\n",
+            crate::json_extras::EXTRAS_FIELD
+        ));
+    }
     text.push_str(&format!(
         "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    }}\n}}\n"
     ));
@@ -345,6 +354,7 @@ mod tests {
             ],
             false,
             false,
+            false,
             None,
         );
         assert_eq!(
@@ -370,6 +380,7 @@ mod tests {
                 presence: false,
             }],
             true,
+            false,
             false,
             None,
         );
