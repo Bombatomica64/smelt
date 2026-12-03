@@ -266,11 +266,11 @@ impl FunctionEmitter<'_> {
             )?;
             let mut copied =
                 format!("{target_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))");
-            if let Some(extras) = extras.as_ref().filter(|_| {
+            if let Some(carried) = extras.as_ref().filter(|_| {
                 crate::json_extras::storage(self.mir, self.context, *name)
                     == Some(crate::json_extras::ExtrasStorage::OpenShape)
             }) {
-                copied = crate::json_extras::adopt_into_live(&RustExpr::atom(copied), extras)
+                copied = crate::json_extras::adopt_into_live(&RustExpr::atom(copied), carried)
                     .into_string();
             }
             // A downcast checks whether the instance IS one of the target's

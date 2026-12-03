@@ -777,11 +777,11 @@ impl FunctionEmitter<'_> {
                 "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
             ));
             return Ok(match extras {
-                Some(extras)
+                Some(carried)
                     if crate::json_extras::storage(self.mir, self.context, name)
                         == Some(crate::json_extras::ExtrasStorage::OpenShape) =>
                 {
-                    crate::json_extras::adopt_into_live(&built, extras)
+                    crate::json_extras::adopt_into_live(&built, carried)
                 }
                 _ => built,
             });

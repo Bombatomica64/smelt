@@ -159,7 +159,7 @@ impl ModuleBuilder<'_> {
         let mut copies: Vec<Vec<smelt_hir::ExprId>> = vec![Vec::new(); target_fields.len()];
         // Every spread source, in source order: the keys its type does not
         // declare travel with it (`smelt_mir::json_extras`).
-        let mut sources = Vec::new();
+        let mut spread_sources = Vec::new();
         for piece in pieces {
             match piece {
                 Piece::Spread {
@@ -169,7 +169,7 @@ impl ModuleBuilder<'_> {
                 } => {
                     let spread_name = self.intern_synthesized_name("__smelt_spread");
                     let local = self.capture_bind_value(source, source_ty, spread_name, span, body);
-                    sources.push(body.push_expr(Expr {
+                    spread_sources.push(body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty: source_ty,
                         span,
@@ -273,7 +273,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::RecordSpread {
                 entries,
                 copies: copy_pairs,
-                sources,
+                sources: spread_sources,
             },
             ty: target,
             span,

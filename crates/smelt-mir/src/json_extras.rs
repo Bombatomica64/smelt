@@ -37,6 +37,12 @@ use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statemen
 /// How far type walks recurse.
 const MAX_DEPTH: usize = 16;
 
+/// One function or closure body: its blocks and its locals.
+type Body<'a> = (&'a [BasicBlock], &'a [LocalDecl]);
+
+/// A record's declared fields, as `(name, type)`.
+type RecordFields = Vec<(Symbol, TypeId)>;
+
 /// Every target type a typed decode builds: the declared target of each
 /// `JSON.parse` that has one, and `T` of each `json()` body read the
 /// frontend retyped `Promise<T>`; sorted by type id, without repeats.
@@ -137,7 +143,7 @@ pub fn extras_records(mir: &Mir) -> Vec<Symbol> {
 }
 
 /// Every function and closure body, as its blocks and locals.
-fn bodies(mir: &Mir) -> impl Iterator<Item = (&[BasicBlock], &[LocalDecl])> {
+fn bodies(mir: &Mir) -> impl Iterator<Item = Body<'_>> {
     mir.functions
         .iter()
         .map(|function| (function.blocks.as_slice(), function.locals.as_slice()))
@@ -155,11 +161,11 @@ fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>, depth: usize)
     }
     match mir.types.get(ty) {
         Some(Type::List(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
-            collect_built(mir, *item, found, depth + 1);
+            collect_built(mir, *item, found, depth.saturating_add(1));
         }
         Some(Type::Tuple(items) | Type::Union(items)) => {
             for item in items {
-                collect_built(mir, *item, found, depth + 1);
+                collect_built(mir, *item, found, depth.saturating_add(1));
             }
         }
         Some(Type::Class { name, .. }) => {
@@ -168,7 +174,7 @@ fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>, depth: usize)
             };
             if found.insert(name.0) {
                 for field_ty in fields.iter().map(|(_, field_ty)| *field_ty) {
-                    collect_built(mir, field_ty, found, depth + 1);
+                    collect_built(mir, field_ty, found, depth.saturating_add(1));
                 }
             }
         }
@@ -179,7 +185,7 @@ fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>, depth: usize)
 /// The declared fields `(name, type)` of `ty` when it names a plain record a
 /// decoder or a copy builds as a struct: a non-generic interface that is not
 /// a class.
-fn plain_record_fields(mir: &Mir, ty: TypeId) -> Option<Vec<(Symbol, TypeId)>> {
+fn plain_record_fields(mir: &Mir, ty: TypeId) -> Option<RecordFields> {
     let Some(Type::Class { name, args }) = mir.types.get(ty) else {
         return None;
     };
@@ -200,31 +206,29 @@ fn plain_record_fields(mir: &Mir, ty: TypeId) -> Option<Vec<(Symbol, TypeId)>> {
 /// another type.
 fn visit_copies(mir: &Mir, locals: &[LocalDecl], block: &BasicBlock, found: &mut BTreeSet<u32>) {
     for statement in &block.statements {
-        let (dest, value) = match statement {
-            Statement::Assign { dest, value }
-            | Statement::AssignPlace {
-                place: Place::Local(dest),
-                value,
-            } => (*dest, value),
-            _ => continue,
-        };
-        let Some(dest_ty) = local_ty(locals, dest) else {
+        let (Statement::Assign { dest, value }
+        | Statement::AssignPlace {
+            place: Place::Local(dest),
+            value,
+        }) = statement
+        else {
             continue;
         };
-        match value {
-            Rvalue::Use(operand) => {
-                if let Some(source) = operand_ty(mir, locals, operand) {
-                    flow(mir, source, dest_ty, found, 0);
-                }
+        let Some(dest_ty) = local_ty(locals, *dest) else {
+            continue;
+        };
+        // A plain copy, or a typed spread from each of its sources.
+        let copied: &[Operand] = if let Rvalue::Use(operand) = value {
+            std::slice::from_ref(operand)
+        } else if let Rvalue::RecordSpread { sources, .. } = value {
+            sources
+        } else {
+            &[]
+        };
+        for operand in copied {
+            if let Some(source_ty) = operand_ty(mir, locals, operand) {
+                flow(mir, source_ty, dest_ty, found, 0);
             }
-            Rvalue::RecordSpread { sources, .. } => {
-                for source in sources {
-                    if let Some(source) = operand_ty(mir, locals, source) {
-                        flow(mir, source, dest_ty, found, 0);
-                    }
-                }
-            }
-            _ => {}
         }
     }
     if let Some(Terminator::Call {
@@ -280,8 +284,8 @@ fn flow(mir: &Mir, source: TypeId, dest: TypeId, found: &mut BTreeSet<u32>, dept
                 continue;
             };
             for (field, dest_ty) in &dest_fields {
-                if let Some((_, source_ty)) = source_fields.iter().find(|(name, _)| name == field) {
-                    flow(mir, *source_ty, *dest_ty, found, depth + 1);
+                if let Some((_, held_ty)) = source_fields.iter().find(|(held, _)| held == field) {
+                    flow(mir, *held_ty, *dest_ty, found, depth.saturating_add(1));
                 }
             }
         }
@@ -296,11 +300,11 @@ fn shallow_records(mir: &Mir, ty: TypeId, out: &mut Vec<TypeId>, depth: usize) {
     }
     match mir.types.get(ty) {
         Some(Type::List(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
-            shallow_records(mir, *item, out, depth + 1);
+            shallow_records(mir, *item, out, depth.saturating_add(1));
         }
         Some(Type::Tuple(items) | Type::Union(items)) => {
             for item in items {
-                shallow_records(mir, *item, out, depth + 1);
+                shallow_records(mir, *item, out, depth.saturating_add(1));
             }
         }
         Some(Type::Class { .. }) if !out.contains(&ty) => out.push(ty),

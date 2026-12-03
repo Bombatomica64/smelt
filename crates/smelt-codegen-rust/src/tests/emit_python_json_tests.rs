@@ -193,9 +193,20 @@ const bag = JSON.parse(text) as Record<string, unknown>;
 "#,
     );
 
-    assert!(ts_source.contains(
-        "#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]"
-    ));
+    // Corrected requirement: this used to expect `ServerConfig` to derive
+    // `serde::Serialize, serde::Deserialize`. A record a typed decode builds
+    // now keeps the decoded object's undeclared keys in a hidden
+    // `SmeltJsonExtras` field (`crate::json_extras`; Node keeps them, since
+    // the value is still the parsed object), which a derived serde impl would
+    // drop, so it derives none; the decoder below is the only way in.
+    assert!(
+        ts_source.contains("#[derive(Clone, Debug, Default, PartialEq)]\nstruct ServerConfig"),
+        "{ts_source}"
+    );
+    assert!(
+        ts_source.contains("    _smelt_json_extras: SmeltJsonExtras,"),
+        "{ts_source}"
+    );
     // Every destination -- a generated interface struct as much as a
     // `Record<string, unknown>` -- is decoded from the parsed dynamic value by
     // a generated strict decoder (`emitter::json_decode`), so there is one
@@ -309,10 +320,13 @@ const order: Order = JSON.parse("{}");
         ),
         "{ts_source}"
     );
-    // Undeclared properties have no slot: the struct literal names exactly the
-    // declared fields.
+    // Corrected requirement: this used to expect the struct literal to name
+    // exactly the declared fields (undeclared properties dropped, as
+    // `Bun.validate` drops them). Under structural typing the decoded `Order`
+    // still owns them in Node, so the literal names the declared fields and
+    // keeps the rest beside them (`crate::json_extras`).
     assert!(
-        ts_source.contains("Ok(Order { kind: field_0, mode: field_1, note: field_2, discount: field_3, items: field_4, totals: field_5 })"),
+        ts_source.contains("Ok(Order { kind: field_0, mode: field_1, note: field_2, discount: field_3, items: field_4, totals: field_5, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &[\"kind\", \"mode\", \"note\", \"discount\", \"items\", \"totals\"]) })"),
         "{ts_source}"
     );
     // The mismatch is a catchable `TypeError` record on the throw channel.
