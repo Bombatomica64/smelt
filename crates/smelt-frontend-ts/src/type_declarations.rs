@@ -65,6 +65,10 @@ impl DeclarationKind {
 /// borrows lowering holds on the context), and bringing the index up to date
 /// is a cache fill, invisible to callers.
 #[derive(Debug, Default, Clone)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`HirCtx` holds the index and lowering queries it through the context; `pub` here would be an unreachable_pub"
+)]
 pub(crate) struct TypeDeclarationIndex {
     /// The index proper; see [`IndexState`].
     state: RefCell<IndexState>,
@@ -179,9 +183,12 @@ impl TypeDeclarationIndex {
         kind: DeclarationKind,
         name: Symbol,
     ) -> Option<usize> {
-        self.answer(items, |state| match state.position(which, kind, name) {
-            Some(found) => Self::still_there(items, found, kind, name).then_some(Some(found)),
-            None => Some(None),
+        self.answer(items, |state| {
+            state
+                .position(which, kind, name)
+                .map_or(Some(None), |found| {
+                    Self::still_there(items, found, kind, name).then_some(Some(found))
+                })
         })
         .flatten()
     }
@@ -398,7 +405,8 @@ mod tests {
             })
         };
         let items = vec![class(1, 10), interface(2, 15), class(1, 20)];
-        let start = |found: Option<&smelt_hir::Class>| found.map(|class| class.span.start);
+        let start =
+            |found: Option<&smelt_hir::Class>| found.map(|found_class| found_class.span.start);
         assert_eq!(start(index.first_class(&items, Symbol(1))), Some(10));
         assert_eq!(start(index.latest_class(&items, Symbol(1))), Some(20));
         assert!(index.latest_class(&items, Symbol(2)).is_none());

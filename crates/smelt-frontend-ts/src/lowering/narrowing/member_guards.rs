@@ -318,23 +318,25 @@ impl ModuleBuilder<'_> {
     ) -> DiscriminantFacts {
         let arms = items
             .iter()
-            .map(|&member| match self.ctx.krate.types.get(member) {
-                Some(member_ty) => ArmDiscriminant {
-                    member,
-                    known: true,
-                    declares: self.type_has_known_field(member_ty, field_name),
-                    admitted: self
-                        .arm_field_literals(member_ty, field_name)
-                        .map(<[Literal]>::to_vec),
-                    may_be_undefined: self.arm_field_may_be_undefined(member, field_name),
-                },
-                None => ArmDiscriminant {
-                    member,
-                    known: false,
-                    declares: false,
-                    admitted: None,
-                    may_be_undefined: false,
-                },
+            .map(|&member| {
+                self.ctx.krate.types.get(member).map_or(
+                    ArmDiscriminant {
+                        member,
+                        known: false,
+                        declares: false,
+                        admitted: None,
+                        may_be_undefined: false,
+                    },
+                    |member_ty| ArmDiscriminant {
+                        member,
+                        known: true,
+                        declares: self.type_has_known_field(member_ty, field_name),
+                        admitted: self
+                            .arm_field_literals(member_ty, field_name)
+                            .map(<[Literal]>::to_vec),
+                        may_be_undefined: self.arm_field_may_be_undefined(member, field_name),
+                    },
+                )
             })
             .collect();
         DiscriminantFacts {

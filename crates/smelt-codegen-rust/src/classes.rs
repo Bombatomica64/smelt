@@ -850,18 +850,15 @@ pub(crate) fn effective_class_methods(mir: &Mir, class: &MirClass) -> Vec<FuncId
                 .ok()
                 .and_then(|index| mir.functions.get(index))
                 .and_then(class_method_name);
-            match name.and_then(|name| slots.get(&name).copied()) {
-                Some(slot) => {
-                    if let Some(existing) = methods.get_mut(slot) {
-                        *existing = *method;
-                    }
+            if let Some(slot) = name.and_then(|named| slots.get(&named).copied()) {
+                if let Some(existing) = methods.get_mut(slot) {
+                    *existing = *method;
                 }
-                None => {
-                    if let Some(name) = name {
-                        slots.insert(name, methods.len());
-                    }
-                    methods.push(*method);
+            } else {
+                if let Some(named) = name {
+                    slots.insert(named, methods.len());
                 }
+                methods.push(*method);
             }
         }
     }
@@ -984,11 +981,11 @@ pub(crate) fn is_super_call(
     if class == receiver {
         return false;
     }
-    let Some(class) = find_class(mir, receiver) else {
+    let Some(receiver_class) = find_class(mir, receiver) else {
         return false;
     };
     layouts
-        .of(mir, class)
+        .of(mir, receiver_class)
         .method(method)
         .is_some_and(|resolved| resolved != function)
 }

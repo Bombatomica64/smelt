@@ -357,8 +357,8 @@ impl<'mir> FunctionEmitter<'mir> {
         class_name: Symbol,
         field: Symbol,
     ) -> Option<(&'mir MirClass, &'mir MirDescriptor)> {
-        let (owner, index) = self.descriptor_slot(class_name, field)?;
-        let owner = crate::classes::find_class(self.mir, owner)?;
+        let (owner_name, index) = self.descriptor_slot(class_name, field)?;
+        let owner = crate::classes::find_class(self.mir, owner_name)?;
         Some((owner, owner.descriptors.get(index)?))
     }
 

@@ -511,9 +511,12 @@ impl EmitContext {
                 mir.types
                     .all()
                     .iter()
-                    .filter_map(|ty| match ty {
-                        Type::Class { name, .. } => Some(*name),
-                        _ => None,
+                    .filter_map(|ty| {
+                        if let Type::Class { name: class, .. } = ty {
+                            Some(*class)
+                        } else {
+                            None
+                        }
                     })
                     .collect()
             })

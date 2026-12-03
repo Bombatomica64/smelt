@@ -432,18 +432,17 @@ impl ModuleBuilder<'_> {
                 (Self::accessor_key(body, *earlier_key) != Self::accessor_key(body, later.0))
                     .then_some((index, *later))
             });
-            match pair.and_then(|(index, later)| Some((merged.get(index)?.1, later))) {
-                Some((earlier, later)) => {
-                    if let Some(ExprKind::DictLit(pairs)) =
-                        body.expr_at_mut(earlier).map(|expr| &mut expr.kind)
-                    {
-                        pairs.push(later);
-                    }
+            if let Some((earlier, later)) =
+                pair.and_then(|(index, later)| Some((merged.get(index)?.1, later)))
+            {
+                if let Some(ExprKind::DictLit(pairs)) =
+                    body.expr_at_mut(earlier).map(|expr| &mut expr.kind)
+                {
+                    pairs.push(later);
                 }
-                None => {
-                    latest.insert(text, merged.len());
-                    merged.push((key, value));
-                }
+            } else {
+                latest.insert(text, merged.len());
+                merged.push((key, value));
             }
         }
         merged
