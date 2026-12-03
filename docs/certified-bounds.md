@@ -96,6 +96,10 @@ marks the read `IndexBounds::ProvenInBounds`, and codegen emits
 - End-to-end example 207: flag-off goldens, flag-on goldens
   (`expected.certified.{mir,rs}`), the same stdout with the flag on, Node parity;
   its negative controls read past the end at run time, so a wrong mark panics.
+- Planted defects (2026-12-03, restored after): a guard `a <= b` translated
+  as `a - b <= -1` (the `<` row) in `transfer.rs` fails
+  `inclusive_length_bound_stays_total`; `check_implication` without its
+  `y >= 0` check fails `a_negative_multiplier_is_rejected`.
 - Validation: a `ProvenInBounds` read on anything but a list base with a
   `FixedInt` index is a MIR validation error.
 
@@ -108,34 +112,51 @@ multiplications (binary search, `2 * i + 1`: not integer forms `IntegerRange`
 proves today), reads inside a fused dictionary update, and lists reached through
 a field or a global. Integer tightening (`2x <= 3` to `x <= 1`) is not used.
 
-## Measured (2026-11-29, examples corpus, debug `smelt`, loaded shared machine)
+## Measured (2026-12-03, on main 6f5d3cf7d, examples corpus, debug `smelt`, loaded shared machine)
 
-Correctness and coverage (TypeScript end-to-end corpus, 181 programs):
+Previous figures (2026-11-29, 181 programs) in brackets.
 
-- Flag off: `dump-mir` equals every committed `expected.mir` and the generated
-  Rust equals every committed `expected.rs` (181/181 each): default output is
-  byte-identical.
-- Flag on: 77 list reads have a `FixedInt` index (the candidates); 73 are
-  proven in bounds, in 44 programs. Of the 4 left, 3 are the negative controls
-  of example 207, and one is `this.methods[i]` in example 126: the list is
-  re-read through a field after the guard, and a field read is opaque (it
-  could be a getter), so the guard's length says nothing about it. For scale, the corpus
-  MIR has 166 list element places in all; 75 have a constant index and ~16 an
-  unproven `number` index, both out of scope (see above).
-- 355 LPs, the largest 21 rows x 5 columns; 0 certificates rejected, 0 solver
-  errors, no body gave up.
+Correctness and coverage (TypeScript end-to-end corpus, 184 programs [181]):
 
-Compile time (`SMELT_TIMINGS=1`, summed over the 181 builds): `mir.index_bounds`
-0.67 s in all (LP solving 0.33 s, certificate checking 0.01 s; the rest is
-`list_escape` and the dataflow), against `mir.optimize` 6.6–8.4 s for the same
-builds (run-to-run noise on this machine is larger than the difference). The
-slowest program (`153_this_param_function_as_method`) spends 0.23 s.
+- Flag off: `dump-mir` and the whole generated crate (`smelt build`) are
+  byte-identical to main's binary for all 184 programs, and so is the output of
+  the six library corpora (es-toolkit, remeda, radash, ts-pattern, date-fns,
+  hono at their `ci_pin.py` refs): default output does not change.
+- Flag on: 79 [77] list reads have a `FixedInt` index (the candidates); 75 [73]
+  are proven in bounds, in 45 [44] programs. Of the 4 [4] left, 3 are the
+  negative controls of example 207, and one is `this.methods[i]` in example
+  126: the list is re-read through a field after the guard, and a field read is
+  opaque (it could be a getter), so the guard's length says nothing about it.
+  For scale, the flag-off MIR text has 181 [166] list element places (reads and
+  writes on a `List<..>` local) in all: 80 [75] have a constant index and 21
+  [~16] an unproven `number` (`Float`) index, both out of scope (see above), and
+  one an `Int` index.
+- 365 [355] LPs, the largest 21 x 5 [21 x 5] rows x columns; 0 [0]
+  certificates rejected, 0 [0] solver errors, no body gave up.
 
-Runtime (separate from correctness): an index-heavy micro-benchmark (forward
-sum, reverse scan and adjacent pairs over a 10^6-element list, 100 rounds,
-release build, 15 alternating runs): median 283 ms with the flag, 285 ms
-without; no measurable difference. Both print Node's checksum. The element
+Compile time (`SMELT_TIMINGS=1`, summed over the 184 builds): `mir.index_bounds`
+0.46 s [0.67 s] in all (LP solving 0.27 s [0.33 s], certificate checking 0.01 s
+[0.01 s]; the rest is `list_escape` and the dataflow), against `mir.optimize`
+5.0 s [6.6–8.4 s] for the same builds (run-to-run noise on this machine is
+larger than the difference). The slowest program
+(`122_loop_inside_branch_inside_loop`) spends 0.06 s [0.23 s, then
+`153_this_param_function_as_method`].
+
+Runtime (separate from correctness): `benchmarks/lists/index_reads.ts`
+(forward sum, reverse scan and adjacent pairs over a 10^6-element list, 100
+rounds; every read in it is proven), generated crate built `--release` with and
+without the flag, 15 alternating runs: median 245 ms with the flag, 243 ms without
+[283 ms and 285 ms, on a similar program that was not committed]; no measurable difference. Both print Node's checksum
+(`49399550`). The element
 read cost is dominated by the `Rc<RefCell<Vec>>` borrow, and LLVM already folds
 much of the `get` miss path; the gain of the analysis is the precision of the
 emitted code (`xs[i]` where a hand port writes it), not speed, as the design
 anticipated.
+
+How these were taken: each example's `input.ts` built as a one-file project
+(the `Smelt.toml` of `verify_certified_bounds_example`) with
+`SMELT_TIMINGS=1 smelt build --certified-bounds`; the counts are the sums of the
+`smelt-bounds-certificates.json` headers, the times the sums of the
+`smelt timing:` lines, and the place census a scan of the flag-off
+`smelt dump-mir` text (`%b[i]` with `%b: List<..>`, classed by the index
+operand's local type).
