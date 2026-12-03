@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14323,
+      "concrete": 14331,
       "generic": 398,
       "erased": 6805
     },
@@ -11954,7 +11954,7 @@
     },
     "src/string/escape.spec.ts": {
       "values": {
-        "concrete": 23,
+        "concrete": 29,
         "generic": 0,
         "erased": 0
       },
@@ -12413,7 +12413,7 @@
     },
     "src/string/unescape.spec.ts": {
       "values": {
-        "concrete": 35,
+        "concrete": 37,
         "generic": 0,
         "erased": 0
       },
