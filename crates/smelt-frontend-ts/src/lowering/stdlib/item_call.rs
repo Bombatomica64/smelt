@@ -82,6 +82,7 @@ impl ModuleBuilder<'_> {
         if let Some(signature) = &selected_overload
             && let Some(overload_body) = signature.body
             && !Self::call_has_spread_arguments(call)
+            && !self.call_suppresses_type_errors(call)
         {
             return self.overload_body_call(call, callee_ident, overload_body, signature, body);
         }
@@ -182,6 +183,16 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
         }))
+    }
+
+    /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of
+    /// its arguments: TypeScript rejected it, so the overload it was matched
+    /// to does not describe its arguments, and its body (typed as that
+    /// overload says) cannot take them. The call reaches the implementation.
+    fn call_suppresses_type_errors(&self, call: &oxc::ast::ast::CallExpression<'_>) -> bool {
+        std::iter::once(call.span.start)
+            .chain(call.arguments.iter().map(|argument| oxc::span::GetSpan::span(argument).start))
+            .any(|start| self.has_ts_error_suppression_before(start))
     }
 
     /// Call the body of the overload `signature` selects (`overload_body`, see
