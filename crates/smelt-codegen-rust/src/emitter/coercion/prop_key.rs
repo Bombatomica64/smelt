@@ -15,8 +15,9 @@ impl FunctionEmitter<'_> {
     ///
     /// A value whose runtime type implements `SmeltToPropKey` (a string,
     /// number, boolean, symbol, key, an optional of one, or the erased
-    /// carrier) converts directly. Anything else -- a generated union such as
-    /// `PropertyKey` itself, a type parameter, an object -- is erased first
+    /// carrier, a key-bounded type parameter) converts directly. Anything else
+    /// -- a generated union such as `PropertyKey` itself, an unbounded type
+    /// parameter, an object -- is erased first
     /// through the seam's own `erase_rendered`, and the carrier's conversion
     /// applies `ToPropertyKey` to the tag it holds.
     pub(super) fn prop_key_conversion(
@@ -55,6 +56,12 @@ impl FunctionEmitter<'_> {
             // `i32`, `i64` and `usize` all carry the conversion.
             Some(Type::FixedInt(_)) => true,
             Some(Type::Optional(inner, _)) => self.converts_to_prop_key_directly(*inner),
+            // A key-bounded type parameter (`K extends PropertyKey`) carries
+            // `SmeltToPropKey` as its bound when it lifts, and renders as the
+            // erased carrier, which implements it too, when it does not.
+            Some(Type::TypeParam { name }) => {
+                crate::bound_traits::type_param_is_key_bounded(self.mir, self.function, *name)
+            }
             _ => false,
         }
     }

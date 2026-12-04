@@ -544,9 +544,52 @@ impl ModuleBuilder<'_> {
             }
         }
         // A callback's `key: K` with `K extends keyof T` is a string, whatever
-        // the value arguments left unbound.
+        // the value arguments left unbound. A parameter only a callback's
+        // RETURN spells is the callback's to answer instead: `groupBy(xs, n =>
+        // n % 2 ? "odd" : "even")` binds `K extends PropertyKey` to the
+        // body's `string`, and pinning the hint to the constraint first would
+        // retype that body at `string | number | symbol`, erasing the key
+        // the callee is generic over.
+        let open: Vec<smelt_hir::Symbol> = callee_type_params
+            .iter()
+            .map(|param| param.name)
+            .filter(|name| {
+                substitutions
+                    .get(name)
+                    .is_none_or(|bound| self.ctx.krate.types.get(*bound) == Some(&Type::Unknown))
+            })
+            .collect();
         self.bind_primitive_constraints(callee_type_params, &mut substitutions);
+        for name in self.callback_answered_type_params(params) {
+            if open.contains(&name) {
+                substitutions.remove(&name);
+            }
+        }
         substitutions
+    }
+
+    /// The type parameters a call's callbacks answer: each occurs in the
+    /// return of a function-typed parameter and nowhere a value flows IN (a
+    /// callback's own parameters, or any other parameter).
+    fn callback_answered_type_params(
+        &self,
+        params: &[smelt_hir::TypeId],
+    ) -> Vec<smelt_hir::Symbol> {
+        let mut returned = Vec::new();
+        let mut supplied = Vec::new();
+        for param in params {
+            match self.ctx.krate.types.get(*param) {
+                Some(Type::Function(function)) => {
+                    self.collect_type_params(function.return_ty, &mut returned);
+                    for input in &function.params {
+                        self.collect_type_params(*input, &mut supplied);
+                    }
+                }
+                _ => self.collect_type_params(*param, &mut supplied),
+            }
+        }
+        returned.retain(|name| !supplied.contains(name));
+        returned
     }
 
     /// The return of a call whose overload promises a concrete type over an

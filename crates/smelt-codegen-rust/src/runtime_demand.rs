@@ -1021,6 +1021,16 @@ impl RuntimeDemand {
             if function.is_generator {
                 self.add(Need::Generator);
             }
+            // A key-bounded type parameter (`K extends PropertyKey`) lifts with
+            // the `SmeltToPropKey` bound, which the symbol tier defines
+            // (`bound_traits::constraint_is_property_key`).
+            if function
+                .type_params
+                .iter()
+                .any(|param| crate::bound_traits::constraint_is_property_key(mir, param.constraint))
+            {
+                self.add(Need::Symbol);
+            }
             if function.can_throw {
                 self.add(Need::PanicRoute);
             }

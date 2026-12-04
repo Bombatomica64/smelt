@@ -654,6 +654,87 @@ pub(crate) fn constraint_is_date(mir: &Mir, constraint: Option<TypeId>) -> bool 
                 == Some(smelt_stdlib::StdlibClass::Date))
 }
 
+/// Whether `constraint` only admits property keys: `string`, `number` and
+/// `symbol`, alone or as a union (`K extends PropertyKey`, `K extends string |
+/// number`, and a `keyof T`, which Smelt lowers to `string`).
+///
+/// Such a bound names no member, only a key space, and every type it admits
+/// renders as a Rust type implementing the runtime's `SmeltToPropKey` (a
+/// string, a number, a symbol). A hand port writes the same thing:
+///
+/// ```rust,ignore
+/// fn group_by<T, K: SmeltToPropKey>(xs: SmeltList<T>, key: &impl Fn(&T) -> K)
+///     -> SmeltPropKeyRecord<SmeltList<T>>
+/// ```
+///
+/// so a parameter so bounded lifts with `SmeltToPropKey` as its trait, and a
+/// value of it stored as a record key converts through that trait
+/// (`ToPropertyKey`) instead of through the erased carrier.
+pub(crate) fn constraint_is_property_key(mir: &Mir, constraint: Option<TypeId>) -> bool {
+    let Some(constraint) = constraint else {
+        return false;
+    };
+    let key_member = |ty: TypeId| {
+        matches!(
+            mir.types.get(ty),
+            Some(Type::String | Type::Float | Type::Int | Type::FixedInt(_) | Type::Symbol)
+        )
+    };
+    match mir.types.get(constraint) {
+        Some(Type::Union(members)) => !members.is_empty() && members.iter().all(|m| key_member(*m)),
+        Some(_) => key_member(constraint),
+        None => false,
+    }
+}
+
+/// Whether `constraint` is an open bound: one Smelt lowers to the erased
+/// carrier because it admits every layout (`T extends object`, `T extends
+/// {}`, `T extends unknown`), so it names no member a body could use.
+///
+/// `tsc` already rejects a primitive argument at an `object` bound; Smelt
+/// does not re-check it (AGENTS.md, frontend validation boundaries). What
+/// the bound leaves is a parameter like an unconstrained one: a hand port
+/// writes `fn first_of<T>(xs: &[T]) -> Option<T>`, not a function over the
+/// carrier.
+pub(crate) fn constraint_is_open(mir: &Mir, constraint: Option<TypeId>) -> bool {
+    constraint.is_some_and(|constraint| matches!(mir.types.get(constraint), Some(Type::Unknown)))
+}
+
+/// Whether `constraint` names no member: none at all, an open bound
+/// ([`constraint_is_open`]) or a key space ([`constraint_is_property_key`]).
+/// A parameter so bounded is judged for lifting like an unconstrained one:
+/// its values may be moved and (for a key space) converted to a property
+/// key, never inspected.
+pub(crate) fn constraint_names_no_member(mir: &Mir, constraint: Option<TypeId>) -> bool {
+    constraint.is_none()
+        || constraint_is_open(mir, constraint)
+        || constraint_is_property_key(mir, constraint)
+}
+
+/// Whether type parameter `name`, as seen from `function`, is bounded by a
+/// key space ([`constraint_is_property_key`]): declared so by `function`, or,
+/// for a closure, by the free function that declares it.
+pub(crate) fn type_param_is_key_bounded(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    let declared = |params: &[smelt_hir::TypeParamDef]| {
+        params
+            .iter()
+            .find(|param| param.name == name)
+            .map(|param| constraint_is_property_key(mir, param.constraint))
+    };
+    // A closure declares no parameters and MIR keeps no link to its parent,
+    // so it reads the name's declarations across the module: key-bounded
+    // only when every declaration of `name` is (an unbounded `K` elsewhere
+    // would otherwise be handed a `SmeltToPropKey` call it does not carry).
+    declared(&function.type_params).unwrap_or_else(|| {
+        let mut declarations = mir
+            .functions
+            .iter()
+            .filter_map(|candidate| declared(&candidate.type_params))
+            .peekable();
+        declarations.peek().is_some() && declarations.all(|is_key| is_key)
+    })
+}
+
 /// Whether type parameter `name`, as seen from `function`, is bounded by
 /// `Date`: declared so by `function`, or — for a closure, which declares no
 /// parameters of its own — by the free function that does declare it.

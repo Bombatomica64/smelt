@@ -1,0 +1,10 @@
+2 1 odd,even
+1,2,3 bb|dd
+2,10 y
+1,2,big 1 30
+{"b":2,"a":1}
+{"2":4,"10":3,"b":1,"a":2} 2,10,b,a
+{"1":"y","2":"z","3":"x"} y
+1 2 1
+z 7
+string:q,string:r number:5,number:6
