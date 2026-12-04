@@ -395,18 +395,6 @@ impl FunctionEmitter<'_> {
         if source == target && !matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return Ok(value_text.to_owned());
         }
-        // A value at a `void` slot is evaluated for its effects and dropped:
-        // a method returning its receiver (`set(k, v): this`) bound into an
-        // interface slot declared `set(k, v): void` answers `undefined`
-        // there, and `()` is the slot's only value.
-        if matches!(self.mir.types.get(target), Some(Type::None))
-            && !matches!(self.mir.types.get(source), Some(Type::None | Type::Never))
-        {
-            return Ok(RustExpr::atom(format!(
-                "{{ let _ = {value}; }}",
-                value = value_text.delimited()
-            )));
-        }
         // A value of a type parameter that renders as a real Rust generic (a
         // lifted `T`) into optional layers over that same `T`: present in
         // every layer. It is a `T`, not the erased carrier, so it has no tag

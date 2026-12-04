@@ -3054,6 +3054,8 @@ fn record_absent_typeof() -> TestResult {
 #[test]
 fn generic_callback_returning_an_iterator() -> TestResult {
     verify_node_parity("generic_callback_returning_an_iterator")
+}
+
 /// A class instance at a method-bearing interface slot (a parameter, an
 /// optional field of an object literal, a variable) is the same object: the
 /// interface's methods run on the instance's own state, a property the class
