@@ -70,6 +70,55 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether a JavaScript dictionary (`Record<string, V>`, or a property-key
+    /// record) of `item`s erases to a LIVE view of itself (`SmeltLiveDict` in
+    /// the runtime's `live_view.rs`) rather than a copy.
+    ///
+    /// A dictionary is one JavaScript object: `assignValue(result, k, v)`
+    /// through an `any` parameter writes the caller's `result`, and a value the
+    /// caller writes after the call is read through the erased handle. The
+    /// view converts each value it touches back through `SmeltFromUnknown`, so
+    /// it is chosen for the value types that have that impl in this scope
+    /// (`record::type_supports_from_unknown`; a type parameter carries it as a
+    /// lifted bound, or renders as the carrier). Anything else keeps the copy.
+    pub(in crate::emitter) fn dict_erases_live(&self, item: TypeId) -> bool {
+        self.context.demand().has(Need::LiveDicts)
+            && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
+            && !matches!(self.mir.types.get(item), Some(Type::Unknown))
+            && record::type_supports_from_unknown(self.mir, self.context, item)
+    }
+
+    /// [`Self::dict_erases_live`] for the dictionary `operand` holds: `false`
+    /// when that operand is a dictionary built fresh for this one use (a
+    /// literal `{ id: i }` in a compiler temporary assigned once and read
+    /// once, by this erasure). Nothing else can reach such a dictionary, so
+    /// the erased copy IS the one object, and a copy keeps it an ordinary
+    /// erased object whose properties the cycle collector traces (a live view
+    /// is opaque to it: `a.b = b; b.a = a` through two `any` literals would
+    /// leak through the view's open shape).
+    pub(in crate::emitter) fn dict_erases_live_at(&self, operand: &Operand, item: TypeId) -> bool {
+        let fresh = match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.function.is_single_use_temp(*local)
+                    && matches!(
+                        self.single_assigned_temp_value(*local),
+                        Some(Rvalue::Dict(_))
+                    )
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        };
+        !fresh && self.dict_erases_live(item)
+    }
+
+    /// The erase closure a live dictionary view takes (`Fn(&V) -> SmeltUnknown`),
+    /// from `value_wrap`, the erasure of one owned value named `smelt_value`.
+    pub(in crate::emitter) fn dict_live_erase_closure(value_wrap: &RustExpr) -> String {
+        format!(
+            "move |smelt_value| {{ let smelt_value = ::std::clone::Clone::clone(smelt_value); {value_wrap} }}",
+            value_wrap = value_wrap.delimited()
+        )
+    }
+
     /// Erase a function-typed operand to its `SmeltUnknown::Function` value.
     pub(super) fn erase_function_operand(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         // A bare function-item-as-value wrapper has a stable item key.
@@ -448,6 +497,15 @@ impl FunctionEmitter<'_> {
                     "SmeltUnknown::Object(SmeltObject::from_unknown_record({smelt_owned_value}))", smelt_owned_value = smelt_owned_value.delimited()
                 ))))
             }
+            Some(Type::Dict(key, item))
+                if self.mir.types.get(*key) == Some(&Type::String) && self.dict_erases_live(*item) =>
+            {
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                Ok(smelt_owned_value.postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(".into_live_smelt_unknown_with({})", Self::dict_live_erase_closure(&value_wrap)),
+                )))
+            }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
                 let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
@@ -459,6 +517,12 @@ impl FunctionEmitter<'_> {
                     return Ok(value_text.postfix(".share_unknown()"));
                 }
                 let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
+                if self.dict_erases_live(*item) {
+                    return Ok(value_text.postfix(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(".into_live_smelt_unknown_with({})", Self::dict_live_erase_closure(&value_wrap)),
+                    )));
+                }
                 Ok(value_text.postfix(format!(".to_unknown_with(|smelt_value| {value_wrap})", value_wrap = value_wrap.delimited())))
             }
             Some(Type::Dict(key, item)) => {

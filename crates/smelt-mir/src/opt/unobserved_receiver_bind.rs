@@ -31,30 +31,65 @@ impl Pass for UnobservedReceiverBind {
         }
         let mut changed = false;
         for function in &mut mir.functions {
-            changed |= forward_bound_callees(function);
+            changed |= forward_bound_callees(&mir.types, function);
         }
-        let function_blocks = mir
+        let types = &mir.types;
+        let function_bodies = mir
             .functions
             .iter_mut()
-            .flat_map(|function| function.blocks.iter_mut());
-        let closure_blocks = mir
+            .map(|function| (&function.locals, &mut function.blocks));
+        let closure_bodies = mir
             .closures
             .iter_mut()
-            .flat_map(|closure| closure.blocks.iter_mut());
-        for block in function_blocks.chain(closure_blocks) {
-            for statement in &mut block.statements {
+            .map(|closure| (&closure.locals, &mut closure.blocks));
+        for (locals, blocks) in function_bodies.chain(closure_bodies) {
+            for statement in blocks.iter_mut().flat_map(|block| &mut block.statements) {
                 let Some(value) = statement.value_mut() else {
                     continue;
                 };
                 let Rvalue::BindThis { callee, .. } = value else {
                     continue;
                 };
+                if runtime_may_read_receiver(types, locals, callee) {
+                    continue;
+                }
                 *value = Rvalue::Use(callee.clone());
                 changed = true;
             }
         }
         changed
     }
+}
+
+/// Whether the bound callee may be a runtime builtin method, which reads the
+/// receiver from the `this` channel without any [`Rvalue::ThisRead`] in MIR.
+///
+/// An erased member read (`smelt_get_unknown_field(a, "map")` on an `any`
+/// array) yields the builtin itself, and the builtin takes its receiver from
+/// the channel, so the bind on an erased value HELD IN A LOCAL is observable
+/// (`a.map?.(cb)` reads the member once into a local and calls it bound to
+/// `a`). Two erased callees stay out of this rule, because the emitter
+/// already supplies their receiver: the member place itself (`%a.map`; with
+/// the bind dropped the call reads the member in place and passes its base),
+/// and a compiler temporary assigned a member read (the emitter snapshots the
+/// read's base as the call's receiver, `receiver_snapshot_statement`).
+fn runtime_may_read_receiver(
+    types: &smelt_hir::TypeInterner,
+    locals: &[crate::LocalDecl],
+    callee: &crate::Operand,
+) -> bool {
+    let (crate::Operand::Copy(crate::Place::Local(local))
+    | crate::Operand::Move(crate::Place::Local(local))) = callee
+    else {
+        return false;
+    };
+    usize::try_from(local.0)
+        .ok()
+        .and_then(|index| locals.get(index))
+        .is_some_and(|decl| {
+            !matches!(decl.kind, crate::LocalKind::Temp)
+                && matches!(types.get(decl.ty), Some(smelt_hir::Type::Unknown))
+        })
 }
 
 /// Call a dropped bind's callee directly where the bound temporary was only
@@ -69,7 +104,10 @@ impl Pass for UnobservedReceiverBind {
 /// provably equivalent shape is forwarded -- a compiler temporary assigned
 /// once and read once, by a later call in the same block; anything else keeps
 /// the plain `Use` the caller installs.
-fn forward_bound_callees(function: &mut crate::MirFunction) -> bool {
+fn forward_bound_callees(
+    types: &smelt_hir::TypeInterner,
+    function: &mut crate::MirFunction,
+) -> bool {
     // Decide every forwarding first (the use counts read the whole function),
     // then apply them block by block.
     let forwardable = |body: &crate::MirFunction, dest: crate::LocalId| {
@@ -82,8 +120,8 @@ fn forward_bound_callees(function: &mut crate::MirFunction) -> bool {
         .filter_map(|statement| match statement {
             Statement::Assign {
                 dest,
-                value: Rvalue::BindThis { .. },
-            } => Some(*dest),
+                value: Rvalue::BindThis { callee, .. },
+            } if !runtime_may_read_receiver(types, &function.locals, callee) => Some(*dest),
             Statement::Assign { .. }
             | Statement::AssignPlace { .. }
             | Statement::DictEntryUpdate { .. }

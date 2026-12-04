@@ -1239,6 +1239,13 @@ impl ModuleBuilder<'_> {
     /// record that, like any object literal, has no such own property. Any
     /// other receiver declines here, keeping its lowered receiver for the
     /// route that claims the call.
+    ///
+    /// The optional spellings are the same call: a `Type::Dict` receiver is
+    /// never `null` or `undefined` (an absent one is `Optional`, declined
+    /// here), so `record?.toString()` cannot short-circuit, and the prototype
+    /// member always exists, so `record.toString?.()` always calls it. They
+    /// used to fall through to that own-property read (E0308 in the generated
+    /// Rust, or `[object Undefined]` from the erased default callback).
     pub(in crate::lowering) fn record_object_prototype_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -1248,9 +1255,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let property = member.property.name.as_str();
-        if member.optional
-            || call.optional
-            || !call.arguments.is_empty()
+        if !call.arguments.is_empty()
             || !matches!(property, "toString" | "toLocaleString" | "valueOf")
         {
             return Ok(None);

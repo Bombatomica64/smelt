@@ -279,6 +279,9 @@ declare_needs! {
     LiveContainers,
     /// Live erased views of typed arrays (`SmeltLiveList`).
     LiveArrays,
+    /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
+    /// a `Record<string, V>` handed to an `any`/`unknown` slot is that object.
+    LiveDicts,
     /// A typed list converted to an `unknown[]` slot, linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
@@ -665,6 +668,11 @@ impl RuntimeDemand {
             demand.add(Need::ListLinks);
             demand.add(Need::LiveArrays);
             demand.add(Need::Unknown);
+        }
+        // A typed JavaScript dictionary handed to an erased slot is a live
+        // view of itself (`emitter::live_view::program_erases_dicts`).
+        if crate::emitter::live_view::program_erases_dicts(mir) {
+            demand.add(Need::LiveDicts);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);

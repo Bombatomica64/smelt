@@ -3279,3 +3279,83 @@ fn typed_loose_equality_and_flat() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A JavaScript dictionary handed to an `any`, `unknown` or
+/// `Record<PropertyKey, unknown>` parameter is the caller's object
+/// (`docs/design/record-identity.md`, "Typed dictionaries at erased slots"):
+/// writes through the parameter, a held handle reading later writes and
+/// deletions, `===` between two erasures, narrowing back, dictionaries of
+/// strings, booleans and records, a generic `Record<K, V>` filled through an
+/// `any` helper (es-toolkit's compat `zipObject`), and a literal and a class
+/// instance at the same slot. Before, the dictionary was copied at the slot
+/// and every write through it was lost (`zipObject` returned `{}`).
+///
+/// Type preservation, on the same source: the dictionaries keep their value
+/// types (`SmeltRecord<JsString, f64>`), and the slot holds a live view of
+/// them, not a rebuilt copy. Only a literal built for its one erasure is
+/// copied (nothing else reaches it, and the copy stays visible to the cycle
+/// collector, which a live view is not).
+#[test]
+fn erased_dict_identity() -> TestResult {
+    let name = "erased_dict_identity";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n");
+    for typed in [
+        "fn smelt_global_init__scores__0() -> SmeltRecord<JsString, f64> {",
+        "names: SmeltRecord<JsString, JsString>",
+        "flags: SmeltRecord<JsString, bool>",
+        ".into_live_smelt_unknown_with(",
+        "SmeltPropKeyRecord::smelt_live_from(",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    // A copy is left only for a dictionary built fresh for its one erasure
+    // (the literal `{ x: 0, y: 0 }`, held in a compiler temporary): nothing
+    // else reaches it, so the copy is the one object. A named dictionary is
+    // never copied.
+    let copy = "; SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter()";
+    for (at, _) in program.match_indices(copy) {
+        let copied = program[..at]
+            .rsplit("let smelt_record = ")
+            .next()
+            .unwrap_or_default();
+        ensure(
+            copied.starts_with("_smelt_tmp_"),
+            format!("the named dictionary `{copied}` is copied at an erased slot"),
+        )?;
+    }
+    Ok(())
+}
+
+/// `?.` calls on typed and erased receivers: a record's
+/// `Object.prototype.toString` through `?.`/`?.()` (a record is never
+/// nullish), a `T | undefined` record, erased objects, arrays, functions,
+/// numbers, strings, booleans, `null` and `undefined` receivers, erased
+/// methods and erased callees (`f?.(..)`, `o?.f?.(..)`), and typed optional
+/// callables. A nullish receiver or callee makes the call `undefined` without
+/// evaluating its arguments. Before, `({ a: 1 })?.toString()` read an own
+/// property `toString` off the record (E0308) and a `null` erased callee was
+/// called (`value is not a function`).
+#[test]
+fn optional_call_receivers() -> TestResult {
+    verify_node_parity("optional_call_receivers")
+}

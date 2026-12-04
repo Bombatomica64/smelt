@@ -8,6 +8,63 @@ use oxc::ast::ast::{Argument, Expression};
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type};
 
 impl ModuleBuilder<'_> {
+    /// `f?.(args)` on an erased `f` (`any`/`unknown`): `undefined` when `f`
+    /// is `null` or `undefined`, else `invocation`, the call itself. The arguments
+    /// are evaluated only in the call's arm, as `?.` requires. `f` is a
+    /// binding, so the two tag tests read it again; that read has no effect.
+    ///
+    /// Without the test the call went straight to the runtime's call ABI,
+    /// which throws "value is not a function" for a nullish value.
+    fn optional_erased_callee_call(
+        &mut self,
+        callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
+        invocation: smelt_hir::ExprId,
+        call_span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call_span.start, call_span.end);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut tag_check = |this: &mut Self, kind| -> Result<smelt_hir::ExprId, SmeltError> {
+            let read = this.identifier_expression(
+                callee_ident.name.as_str(),
+                callee_ident.span.start,
+                callee_ident.span.end,
+                body,
+            )?;
+            Ok(body.push_expr(Expr {
+                kind: ExprKind::UnknownIs { value: read, kind },
+                ty: bool_ty,
+                span,
+            }))
+        };
+        let is_null = tag_check(self, smelt_hir::UnknownKind::Null)?;
+        let is_undefined = tag_check(self, smelt_hir::UnknownKind::Undefined)?;
+        let nullish = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: smelt_hir::BinOp::Or,
+                lhs: is_null,
+                rhs: is_undefined,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let result_ty = Self::expr_ty(body, invocation);
+        let absent = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Undefined),
+            ty: result_ty,
+            span,
+        });
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond: nullish,
+                then_expr: absent,
+                else_expr: invocation,
+            },
+            ty: result_ty,
+            span,
+        }))
+    }
+
     /// Lower a call whose callee is a local closure or function-typed local.
     pub(in crate::lowering) fn local_callable_call(
         &mut self,
@@ -110,11 +167,19 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|arg| self.argument(arg, body))
                     .collect::<Result<Vec<_>, _>>()?;
-                return Ok(Some(body.push_expr(Expr {
+                let invocation = body.push_expr(Expr {
                     kind: ExprKind::ClosureCall { callee, args },
                     ty,
                     span: self.span(call.span.start, call.span.end),
-                })));
+                });
+                if call.optional
+                    && matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Unknown))
+                {
+                    return self
+                        .optional_erased_callee_call(callee_ident, invocation, call.span, body)
+                        .map(Some);
+                }
+                return Ok(Some(invocation));
             }
             _ => {
                 return Ok(None);

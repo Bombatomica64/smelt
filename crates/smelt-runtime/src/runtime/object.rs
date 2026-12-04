@@ -157,9 +157,12 @@ impl SmeltObject {
     //~ An erased view of the typed record `record` (see `live_view.rs`): the
     //~ record stays the one object, and this view reads and writes it.
     #[allow(dead_code)]
-    fn smelt_live_view<T: SmeltLiveObject + Clone + 'static>(id: usize, record: T) -> Self {
+    fn smelt_live_view<T: SmeltLiveObject + Clone + 'static>(id: usize, record: T) -> Self { Self::smelt_live_view_of(id, ::std::rc::Rc::new(record)) }
+    //~ `smelt_live_view` of an object already behind its trait.
+    #[allow(dead_code)]
+    fn smelt_live_view_of(id: usize, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> Self {
         let object = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
-        *object.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(record)));
+        *object.store.live.borrow_mut() = Some(SmeltLiveLink::erased(record));
         smelt_object_prototype_adopt(id, || object.store.borrow_mut().smelt_liveness());
         object
     }

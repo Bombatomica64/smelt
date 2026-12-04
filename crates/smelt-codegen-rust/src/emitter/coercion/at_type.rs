@@ -702,6 +702,57 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
+    /// A typed JavaScript dictionary at an `unknown`-valued dictionary slot
+    /// (`Record<string, number>` passed as `Record<PropertyKey, unknown>`):
+    /// the store of its live erased view (`dict_erases_live`), so a write
+    /// through the slot is the caller's. `None` for every other pair, which
+    /// keeps the element-wise rebuild.
+    fn dict_live_widening(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (
+            Some(Type::Dict(source_key, source_value)),
+            Some(Type::Dict(target_key, target_value)),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        if self.mir.types.get(*target_value) != Some(&Type::Unknown)
+            || !self.dict_erases_live(*source_value)
+        {
+            return Ok(None);
+        }
+        let erase = Self::dict_live_erase_closure(
+            &self.erase_rendered(&RustExpr::path("smelt_value"), *source_value)?,
+        );
+        let value = value_text.cloned_value();
+        let text = match (
+            self.mir.types.get(*source_key),
+            self.mir.types.get(*target_key),
+        ) {
+            (Some(Type::String), Some(Type::String)) => {
+                format!(
+                    "{value}.smelt_live_unknown_record({erase})",
+                    value = value.tight()
+                )
+            }
+            (Some(Type::String), Some(Type::PropKey)) => format!(
+                "SmeltPropKeyRecord::smelt_live_from({value}, {erase})",
+                value = value.delimited()
+            ),
+            (Some(Type::PropKey), Some(Type::PropKey)) => {
+                format!("{value}.smelt_live_unknown({erase})", value = value.tight())
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(RustExpr::opaque(
+            self.carrier_format(self.carrier()?, format_args!("{text}")),
+        )))
+    }
+
     /// Rules of [`Self::rendered_at_type`] for two containers of one kind, element by element.
     pub(super) fn rendered_at_same_container(
         &self,
@@ -1373,6 +1424,9 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.tight(),
                 item_text = item_text.delimited()
             )));
+        }
+        if let Some(live) = self.dict_live_widening(value_text, source, target)? {
+            return Ok(live);
         }
         if let (
             Some(

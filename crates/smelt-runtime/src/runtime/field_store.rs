@@ -414,7 +414,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
-        if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().iter().filter(|entry| entry.key.smelt_is_internal_key()).map(|entry| entry.key.clone())); }
+        if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().iter().filter(|entry| entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| object.smelt_owns_internal_key(name))).map(|entry| entry.key.clone())); }
         Some(keys)
     }
     //~ The data entries of a live view, read from its record and not from
@@ -455,9 +455,10 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         let link = live.as_ref()?;
         let name = key.smelt_live_key()?;
         //~ A key in the runtime's namespace is the store's own (a marker, a
-        //~ prototype slot) unless the record declares it: a symbol-keyed
-        //~ property is stored under such a key and is the record's field.
-        if name.smelt_is_internal_key() && !link.object.smelt_field_names().iter().any(|declared| *name == **declared) { return None; }
+        //~ prototype slot) unless the object owns it
+        //~ (`SmeltLiveObject::smelt_owns_internal_key`): a symbol-keyed
+        //~ property is stored under such a key and is the object's.
+        if name.smelt_is_internal_key() && !link.object.smelt_owns_internal_key(name) { return None; }
         Some((::std::rc::Rc::clone(&link.object), name))
     }
     //~ Read a data key of a live view from its record: `Store` when this
@@ -526,7 +527,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
             let value = match kept { Some(entry) if same(&entry.value, &value) => entry.value, _ => value };
             self.insert(key, value);
         }
-        for entry in cached.into_iter().flatten() { if entry.key.smelt_is_internal_key() { self.insert(entry.key, entry.value); } }
+        //~ A symbol key is data (the fresh entries list it when it is still
+        //~ there); only the runtime's markers are the cache's own to keep.
+        for entry in cached.into_iter().flatten() { if entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| name.eq_str_prefix("__smelt_symbol")) { self.insert(entry.key, entry.value); } }
     }
 }
 // @smelt:end

@@ -675,7 +675,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The one rvalue a compiler temporary is assigned, if it is assigned once.
-    fn single_assigned_temp_value(&self, local: LocalId) -> Option<&Rvalue> {
+    pub(in crate::emitter) fn single_assigned_temp_value(&self, local: LocalId) -> Option<&Rvalue> {
         if !matches!(self.local_decl(local).ok()?.kind, LocalKind::Temp) {
             return None;
         }
