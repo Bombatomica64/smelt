@@ -121,8 +121,18 @@ impl ModuleBuilder<'_> {
         // `{ width?: "narrow" | "wide" }`) a literal field discriminates
         // nothing. The union decides (`ts_type_to_hir`).
         let has_discriminant = self.union_arm_literal == Some(literal.span.start);
+        // A member keyed by a symbol (`[Symbol.iterator]: () => Iterator<T>`)
+        // is no entry of a string-keyed map: a `Dict` would store it under a
+        // string and iterate it as one. Such a literal is its own struct
+        // whatever its value types, the member a field of it.
+        let has_symbol_key = literal.members.iter().any(|member| {
+            matches!(member, TSSignature::TSPropertySignature(prop)
+                if prop.computed
+                    && matches!(self.resolve_static_computed_key_name(&prop.key), Some((_, true))))
+        });
         if value_tys.len() < 2
             && !has_discriminant
+            && !has_symbol_key
             && self.uniform_literal_lowering == super::super::UniformLiteralLowering::Dictionary
         {
             return None;

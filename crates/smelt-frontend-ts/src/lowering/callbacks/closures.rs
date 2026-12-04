@@ -396,11 +396,21 @@ impl ModuleBuilder<'_> {
         });
         let return_ty = if let Some(return_type) = &function.return_type {
             self.ts_type_to_hir(&return_type.type_annotation)?
-        } else if let Some((_, function_ty)) = &hint_function {
+        } else if let Some((_, function_ty)) = &hint_function
+            && (!function.generator
+                || matches!(
+                    self.ctx.krate.types.get(function_ty.return_ty),
+                    Some(Type::Generator { .. })
+                ))
+        {
             function_ty.return_ty
         } else if let Some(checker_return) =
             self.checker_function_return_type(function.span.start, function.span.end)
         {
+            // Also a generator whose contextual return is no generator
+            // (`mk: () => Iterable<T>` lowers its return to a thunk): the
+            // body yields, so it returns its own `Generator`, which the
+            // call site adapts to the slot (`callback_iterable_at_slot`).
             // With no annotation and no contextual signature, the checker's
             // inferred return stands in for the annotation the source left
             // out, exactly as for an unannotated arrow
@@ -732,9 +742,16 @@ impl ModuleBuilder<'_> {
         // closure at an arity its body does not have. The rewritten signature is
         // the only one that describes what was lowered.
         // An async wrap above changed the return the hint describes, so the
-        // hint no longer types the closure either.
+        // hint no longer types the closure either, nor does a generator whose
+        // return the hint did not give.
         let function_ty = match hint_function {
-            Some((ty, _)) if !forwards_arguments && !async_wrapped => ty,
+            Some((ty, hinted))
+                if !forwards_arguments
+                    && !async_wrapped
+                    && (!function.generator || hinted.return_ty == return_ty) =>
+            {
+                ty
+            }
             _ => self.ctx.krate.types.intern(Type::Function(FunctionType {
                 params: params.iter().map(|param| param.ty).collect(),
                 rest: rest_index,

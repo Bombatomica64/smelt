@@ -208,54 +208,13 @@ impl ModuleBuilder<'_> {
                     )
                 });
         }
-        let step = match shape {
-            ProtocolShape::Iterator => iterator_step(facts, returned)?,
-            ProtocolShape::Step => returned,
-        };
-        let values = step_values(facts, step)?;
-        let respeller = Respeller {
+        let text = Respeller {
             builder: self,
             facts,
             annotation: (start, end),
             records: false,
-        };
-        // The values' union, spelled; `None` when every value is `undefined`
-        // (the lib's open `TReturn`, which Smelt reads as `undefined`).
-        let is_undefined = |ty: &Option<TsTypeId>| {
-            ty.is_none_or(|ty| {
-                matches!(
-                    facts.types.get(ty).map(|ty| &ty.kind),
-                    Some(TsTypeKind::Undefined | TsTypeKind::Void)
-                )
-            })
-        };
-        let spell = |types: &[Option<TsTypeId>]| -> Option<Option<String>> {
-            let mut spelled: Vec<String> = Vec::new();
-            for ty in types.iter().filter(|ty| !is_undefined(ty)).flatten() {
-                let text = respeller.respell(*ty, 0)?;
-                if !spelled.contains(&text) {
-                    spelled.push(text);
-                }
-            }
-            let undefined_too = types.iter().any(is_undefined);
-            if spelled.is_empty() {
-                return Some(None);
-            }
-            if undefined_too {
-                spelled.push("undefined".to_owned());
-            }
-            Some(Some(spelled.join(" | ")))
-        };
-        let yield_text = spell(&values.yields)?.unwrap_or_else(|| "undefined".to_owned());
-        let return_text = spell(&values.returns)?;
-        let name = match shape {
-            ProtocolShape::Iterator => "Iterator",
-            ProtocolShape::Step => "IteratorResult",
-        };
-        let text = return_text.map_or_else(
-            || format!("{name}<{yield_text}>"),
-            |completion| format!("{name}<{yield_text}, {completion}>"),
-        );
+        }
+        .protocol_spelling(returned, shape)?;
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.lower_respelled_annotation(&text, start, end);
         if lowered.is_none_or(|ty| self.type_mentions_unknown(ty)) {
@@ -425,4 +384,106 @@ impl<'a> Visit<'a> for ReturnedExpressions {
     }
 
     fn visit_class(&mut self, _it: &oxc::ast::ast::Class<'a>) {}
+}
+
+impl Respeller<'_, '_> {
+    /// The lib type spelling `returned` as the protocol `shape` reads it
+    /// (module docs): `Iterator<T, R>` for an iterator's structure,
+    /// `IteratorResult<T, R>` for a step's. `None` when the structure is no
+    /// protocol shape or a value type cannot be spelled here.
+    fn protocol_spelling(&self, returned: TsTypeId, shape: ProtocolShape) -> Option<String> {
+        let step = match shape {
+            ProtocolShape::Iterator => iterator_step(self.facts, returned)?,
+            ProtocolShape::Step => returned,
+        };
+        let values = step_values(self.facts, step)?;
+        // The values' union, spelled; `None` when every value is `undefined`
+        // (the lib's open `TReturn`, which Smelt reads as `undefined`).
+        let is_undefined = |ty: &Option<TsTypeId>| {
+            ty.is_none_or(|ty| {
+                matches!(
+                    self.facts.types.get(ty).map(|ty| &ty.kind),
+                    Some(TsTypeKind::Undefined | TsTypeKind::Void)
+                )
+            })
+        };
+        let spell = |types: &[Option<TsTypeId>]| -> Option<Option<String>> {
+            let mut spelled: Vec<String> = Vec::new();
+            for ty in types.iter().filter(|ty| !is_undefined(ty)).flatten() {
+                let text = self.respell(*ty, 0)?;
+                if !spelled.contains(&text) {
+                    spelled.push(text);
+                }
+            }
+            let undefined_too = types.iter().any(is_undefined);
+            if spelled.is_empty() {
+                return Some(None);
+            }
+            if undefined_too {
+                spelled.push("undefined".to_owned());
+            }
+            Some(Some(spelled.join(" | ")))
+        };
+        let yield_text = spell(&values.yields)?.unwrap_or_else(|| "undefined".to_owned());
+        let return_text = spell(&values.returns)?;
+        let name = match shape {
+            ProtocolShape::Iterator => "Iterator",
+            ProtocolShape::Step => "IteratorResult",
+        };
+        Some(return_text.map_or_else(
+            || format!("{name}<{yield_text}>"),
+            |completion| format!("{name}<{yield_text}, {completion}>"),
+        ))
+    }
+
+    /// The function type of a `[Symbol.iterator]` member typed `member`, a
+    /// nullary function answering an iterator's structure, spelled with the
+    /// `Iterator<T, R>` the checker reads off that structure: the rule of an
+    /// unannotated class method (`checker_method_protocol_type`) for the
+    /// member of an object literal, re-spelled from its checker type. `None`
+    /// for any other member (spelled as typed).
+    ///
+    /// A generator member (`*[Symbol.iterator]() { yield 1; }`) answers the
+    /// `Generator<Y, R, N>` the checker infers, whose `N` is `unknown` when no
+    /// `yield` result is read: the body ignores what `next(v)` sends, so that
+    /// `unknown` is type-level plumbing no value crosses, and the member is
+    /// spelled with `undefined` there, what a `for...of` sends. `Y` and `R`
+    /// are kept as inferred; a read `yield` result keeps its own `N`.
+    pub(super) fn symbol_iterator_member(&self, member: TsTypeId) -> Option<String> {
+        let returned = nullary_return(self.facts, member)?;
+        let iterator = self
+            .unread_resume_generator(returned)
+            .or_else(|| self.protocol_spelling(returned, ProtocolShape::Iterator))?;
+        Some(format!("(() => {iterator})"))
+    }
+
+    /// `Generator<Y, R, undefined>` for the lib's `Generator<Y, R, unknown>`
+    /// (see [`Self::symbol_iterator_member`]); `None` for any other type.
+    fn unread_resume_generator(&self, returned: TsTypeId) -> Option<String> {
+        let Some(TsTypeKind::Named {
+            symbol,
+            type_arguments,
+            ..
+        }) = self.facts.types.get(returned).map(|ty| &ty.kind)
+        else {
+            return None;
+        };
+        let [yielded, completed, sent] = type_arguments.as_slice() else {
+            return None;
+        };
+        if symbol.name != "Generator"
+            || !self.builder.type_name_visible(symbol)
+            || !matches!(
+                self.facts.types.get(*sent).map(|ty| &ty.kind),
+                Some(TsTypeKind::Unknown)
+            )
+        {
+            return None;
+        }
+        Some(format!(
+            "Generator<{}, {}, undefined>",
+            self.respell(*yielded, 0)?,
+            self.respell(*completed, 0)?
+        ))
+    }
 }

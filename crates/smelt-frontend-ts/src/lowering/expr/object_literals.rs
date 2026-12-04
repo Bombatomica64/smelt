@@ -11,7 +11,6 @@ use crate::lowering::{
 };
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
@@ -56,6 +55,19 @@ impl ModuleBuilder<'_> {
         // value: a step `{ value, done }`, or an iterator `{ next, return }`.
         if let Some(value) = self.iterator_protocol_literal(object, type_hint, body)? {
             return Ok(value);
+        }
+        // A member keyed by a well-known symbol (`[Symbol.iterator]() {..}`)
+        // is no entry of a string-keyed map: a `Dict` would store it under a
+        // string, and a `for...of` would iterate the map's entries instead of
+        // calling it. Without a record type from its context, the literal
+        // takes the record the checker types it as (its own struct, the
+        // member a field); `None` there leaves the ordinary lowering.
+        if type_hint
+            .is_none_or(|hint| matches!(self.ctx.krate.types.get(hint), Some(Type::Dict(..))))
+            && self.declares_well_known_symbol_member(object)
+            && let Some(record) = self.checker_own_record_type(object.span.start, object.span.end)
+        {
+            return self.object_expression(object, body, Some(record));
         }
         if object
             .properties
@@ -208,6 +220,21 @@ impl ModuleBuilder<'_> {
         }
         let entries = Self::merge_accessor_pairs(entries, body);
         let ty = self.object_literal_type(&entries, type_hint, body);
+        // A literal for a record type that declares a member under a
+        // well-known symbol, built as a map because a value does not have its
+        // field's type, would reach the record through a conversion that
+        // cannot read that member back (its key is no string) and would hold
+        // a placeholder there: refused, as no general rule types it yet.
+        if let Some(hint) = type_hint
+            && hint != ty
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. }))
+            && self.declares_well_known_symbol_member(object)
+        {
+            return Err(SmeltError::unsupported(
+                self.span(object.span.start, object.span.end),
+                "an object literal whose `[Symbol.*]` member's value does not have the type its record declares (a `Generator<T>` for `() => Iterator<T>`) is not lowered yet; annotate the value with the member's type",
+            ));
+        }
         let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
         let mut entries = self.record_literal_accessor_entries(ty, entries, body);
         let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
@@ -713,13 +740,34 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
-        let field_name = match &property.key {
-            PropertyKey::StaticIdentifier(identifier) => Cow::Borrowed(identifier.name.as_str()),
-            PropertyKey::StringLiteral(literal) => js_str_text(literal.value),
+        // A computed key that names one fixed member (`[Symbol.iterator]`, a
+        // foldable const) is that member's, resolved as the key itself is
+        // (`object_property_key_expr`), so a declaration and a literal name the
+        // same member and the value takes its contextual type.
+        let field = match &property.key {
+            PropertyKey::StaticIdentifier(identifier) if !property.computed => {
+                self.intern_source_name(identifier.name.as_str())
+            }
+            PropertyKey::StringLiteral(literal) => {
+                self.intern_source_name(&js_str_text(literal.value))
+            }
+            key if property.computed => match self.resolve_static_computed_key_name(key)? {
+                (symbol_key, true) => self.intern_symbol_key(&symbol_key),
+                (name, false) => self.intern_source_name(&name),
+            },
             _ => return None,
         };
-        let field = self.intern_source_name(&field_name);
-        let field_ty = self.class_field_type(hint, field).ok()?;
+        // A miss records an erasure for the absent member (and may still
+        // answer the erased type). For a computed key the lookup is only a
+        // probe (a symbol the hint does not declare): a miss gives no hint,
+        // and nothing it recorded stays.
+        let records_before = self.ctx.krate.erasures.len();
+        let field_ty = self.class_field_type(hint, field);
+        if property.computed && self.ctx.krate.erasures.len() > records_before {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
+        let field_ty = field_ty.ok()?;
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly
@@ -872,6 +920,22 @@ impl ModuleBuilder<'_> {
                 object_property.key.span().end,
             ),
         }))
+    }
+
+    /// Whether `object` declares a member under a well-known symbol key
+    /// (`[Symbol.iterator]`), a constant of the language naming one fixed
+    /// member (`ty::computed_key_symbols`).
+    fn declares_well_known_symbol_member(
+        &self,
+        object: &oxc::ast::ast::ObjectExpression<'_>,
+    ) -> bool {
+        object.properties.iter().any(|property| {
+            matches!(property, ObjectPropertyKind::ObjectProperty(property)
+                if property.computed
+                    && matches!(&property.key, PropertyKey::StaticMemberExpression(member)
+                        if matches!(&member.object, Expression::Identifier(receiver) if self.names_host(receiver.name.as_str(), "Symbol"))
+                            && smelt_stdlib::well_known_symbols::storage_key(member.property.name.as_str()).is_some()))
+        })
     }
 
     /// Return true for a computed key that is a fresh `Symbol(...)` call, whose

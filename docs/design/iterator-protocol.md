@@ -36,7 +36,7 @@ A hand-written port gives the protocol one typed shape: a trait object behind a 
 |---|---|---|
 | `Iterator<T, R, N>`, `IterableIterator<T, R, N>`, `IteratorObject<T, R, N>` | `Type::Generator { yield: T, return: R, next: N }` | `SmeltGenerator<T, R, N>` |
 | `IteratorResult<T, R>`, `IteratorYieldResult<T>` | `Type::GeneratorResult { yield: T, return: R }` | `SmeltGeneratorResult<T, R>` (`Yielded(T)` / `Complete(R)`) |
-| `Iterable<T>` (unchanged) | `Type::List(T)` | `SmeltList<T>` |
+| `Iterable<T>` | `Type::Function(() => Generator { T, undefined, undefined })` (its `[Symbol.iterator]`) | `Rc<dyn Fn() -> SmeltGenerator<T, (), ()>>` |
 
 `SmeltGenerator` is a shared handle to one `FnMut(command) -> step` state machine: exactly an object with `next()`
 (and `return()`, the `Return` command). So an `Iterator<T>` value is one whatever produced it: a `function*`, a
@@ -126,6 +126,95 @@ that `d` answers with a yield continues the delegation. Being a `yield` in MIR, 
 `finally` edges every `yield` has (definite assignment, reachability). `yield*` over a list, a string, a tuple, a
 union, and in an async generator keeps the `GeneratorDelegate` loop.
 
+### `Iterable<T>`
+
+`Iterable<T>` is the interface `{ [Symbol.iterator](): Iterator<T> }`, and Smelt lowers a one-method interface as
+that method: an `Iterable<T>` is the thunk `() => Iterator<T>` (`lowering/stmt/iterable_values.rs`). It used to be
+`T[]`, so an argument was drained into a list at the call: an infinite iterable never returned, and the producer's side
+effects all ran before the consumer's.
+
+* A value in an `Iterable<T>` slot (an argument, a return, an annotated binding) becomes a thunk over it, evaluated
+  once where the slot is. Each call of the thunk answers a fresh iterator: an array's live element iterator (op
+  `ListIterator`), a `Set`'s members, a `Map`'s entries, a string's code points, a class's `[Symbol.iterator]()`
+  (adapted as above), or a generator itself (its own iterator, so a second iteration finds it exhausted, as in
+  JavaScript). The value is lowered with the hint `T[]` first, so a literal takes its element types from `T`.
+* Every consumer reaches an iterable through `iteration_generator`, which calls the thunk: `for...of`, spread,
+  `Array.from`, `new Set`/`new Map`, destructuring, `yield*`, and `xs[Symbol.iterator]()` written by the source. A
+  consumer that iterates twice gets two iterators, so an array restarts.
+* An erased value read as an `Iterable<T>` (`x as Iterable<T>`) becomes a thunk that iterates it through the erased
+  protocol each time it is called (its elements extracted to `T` as `T[]` would extract them): the erased boundary
+  the source wrote stays where it was, and laziness is not kept across it.
+* A callback given where its `Iterable<T>` parameter is erased (`useIter<T>(cb: (v: Iterable<T>) => boolean)` called
+  with `(v: Iterable<number>) => ..`) is adapted like any function value, its thunk argument re-typed per call: the
+  thunk's generator converts through `SmeltGenerator::adapt` (`generator_adapter_available`,
+  `emitter/coercion/shapes.rs`), as on `main` the drained list converted element-wise.
+* A generator's function-typed parameters (an `Iterable<T>` among them) are owned, since they move into its producer
+  (`compute_owned_callback_params`).
+* Beside an array arm in a union (`ArrayLike<T> | Iterable<T>`), inside an intersection (`P & Iterable<P>`), and as
+  a type guard's or assertion's target (`value is Iterable<unknown>`), `Iterable<T>` keeps its array view `T[]`
+  (`iterable_member_as_array`). A union of an array with a function value, or an intersection with one, has no
+  concrete representation and would erase; a narrowing names a view of the value it tests, never a conversion. A
+  value converted for such a slot is drained into the array there, as every `Iterable<T>` was before.
+
+An object literal that declares `[Symbol.iterator]` is an iterable too, annotated or not
+(`{ [Symbol.iterator]() { return { next: .. } } }`, `{ *[Symbol.iterator]() { yield 1; } }`, one whose generator reads
+`this`). It is a record whose member is a field named by the symbol's storage key, never a `Dict`: a map's keys are
+strings, so the member would be an entry and `for...of` would iterate the map's `[key, value]` pairs (what `main`
+did, silently). The rules that make it so, each general:
+
+* The checker names a symbol-keyed property with its internal prefix (`\u{7f}@iterator@54`); the model spells it as
+  TypeScript's checker does, `__@iterator@54` (`smelt-ts-types/src/convert.rs`), and the re-spelling writes a
+  well-known one back as the source key, `[Symbol.iterator]` (`checker_types.rs`, `plain_record`).
+* A type literal with a member under a symbol is its own struct whatever its value types
+  (`decls/anonymous_record.rs`): the one-value-type `Dict` fallback does not apply to it. A literal in expression
+  position (returned, stored in an array) with such a member and no record type from its context takes the record
+  the checker types it as (`expr/object_literals.rs`).
+* The re-spelled `[Symbol.iterator]` member takes the protocol type section 4 reads off its structure,
+  `() => Iterator<T, R>`, and a generator member `() => Generator<Y, R, undefined>` when the checker leaves `TNext` at
+  `unknown`: that `unknown` means no `yield` result is read, so no value crosses it
+  (`checker_types/iterator_shape.rs`, `symbol_iterator_member`).
+* A literal whose `[Symbol.iterator]` member's value does not have the type its record declares (a `Generator<T>`
+  given for `() => Iterator<T>` by a type alias the source wrote) is refused with a diagnostic naming the
+  annotation that lowers it (`expr/object_literals.rs`); the adapter from one to the other is not written yet
+  (issue #616).
+
+A callback that returns an iterable (`drainIt<T>(mk: () => Iterable<T>)`) returns the thunk, so its type is
+`() => (() => Generator<T>)`:
+
+* A function value given for it whose result is something else Smelt iterates (`() => [true, false]`, a `Set`, a
+  `function*`) is adapted where the argument is: a closure forwarding its parameters, calling the value and converting
+  the result as any `Iterable<T>` value is (`callback_iterable_at_slot`, `stmt/iterable_values.rs`). A generic slot
+  takes the result's own element type, so the call binds `T` (`infer_overload_type`).
+* A `function*` expression keeps its own `Generator` return under a contextual return that is no generator
+  (`callbacks/closures.rs`), so it yields its own element type and the adapter above converts it.
+* Codegen lifts `T` through the callback when it reaches only the returned callable's result
+  (`generic_lifting.rs`, `returned_callable_is_liftable`, `type_param_preserved_in_returned_value`): rustc infers it
+  through `F0: Fn() -> Rc<dyn Fn() -> SmeltGenerator<T, (), ()>>` from the closure's own return type, as it does for a
+  plain value return. The same rule keeps `T` in `callTwice<T>(mk: () => () => T[])`, which `main` erased (and failed
+  to compile). A `T` in a parameter of the returned callable still demotes: the callee's body supplies that argument,
+  and no call-site adapter bridges it.
+
+The thunk is precise: no erasure, `T` as declared. Like every interface-typed value it is not the object it was made
+from: `Array.isArray(xs)` of an `Iterable<number>` parameter given an array is `false`, and `===` compares thunks.
+A function value of type `() => Iterator<T>` is never an iterable in TypeScript (iterating one, or passing one where
+an iterable is expected, is a type error), so the representations share it.
+
+### The thrown-value slot of a streaming consumer
+
+Old requirement (the draft of this change): `firstK<T>(xs: Iterable<T>, k: number): T[]` keeps `T` generic with 0
+erased values in `smelt typedness-report`. New requirement: `T` generic, and exactly 1 erased value, the
+`smelt_pending_thrown` local. Evidence (typedness report of `firstK`): `main` with `Iterable<T>` drained to a list, 0
+erased (no iterator, nothing to close); `main` given a `Generator<T>` parameter, 3; this lowering, 1.
+
+Why: a consumer that leaves a loop over a live iterator (`break`, `return`, a throw) must close it, so the loop
+lowers to a `try`/`finally` whose `finally` holds a thrown value while it runs (`PENDING_THROWN_LOCAL`,
+`smelt-mir/src/lower/mod.rs`). A JavaScript `throw` may throw any value, so that slot is the genuine dynamic
+boundary `SmeltUnknown` exists for, and the `SmeltUnknown` report already recognizes it by name. A `catch` binding
+gives it no typed alternative: an unannotated one is erased (`ErasureReason::ExternalType`). The typedness report's
+classification is unchanged, so the slot counts as erased there. The guarantee for `T` holds because nothing of `T`
+crosses that slot: the elements travel through the thunk's `SmeltGenerator<T, (), ()>` and the result's
+`SmeltList<T>`, both generic in `T`; the slot only carries an exception in flight across the iterator's `return()`.
+
 ## 3. Why it is typed
 
 The element type is the one the source declares (`Iterator<number>`: `SmeltGenerator<f64, (), ()>`;
@@ -186,9 +275,6 @@ still refused.
   (`Generator<T, R, number>.next()` is accepted) and changes nothing for a `TNext` that includes `undefined`, which
   lowers to an `Option`. Async iterators (`[Symbol.asyncIterator]`, `for await`) are unchanged, and `yield*` in an
   async generator does not forward `return(v)`.
-* `Iterable<T>` stays a list: an iterable passed for an `Iterable<T>` parameter is drained eagerly, so an infinite one
-  does not terminate there. Streaming it means lowering `Iterable<T>` to a lazy carrier at every consumer of such a
-  parameter (the corpora use `Iterable<T>` widely as a list), an ABI change of its own.
 
 ## 6. Related fixes the adapter needed
 

@@ -1889,6 +1889,35 @@ fn rejects_iterator_with_untyped_steps() -> Result<(), String> {
     Ok(())
 }
 
+/// A record type whose one member is keyed by `[Symbol.iterator]` lowers to
+/// a struct (never a `Dict`, whose string keys would iterate as entries). A
+/// literal for it whose member value has another type than the declared one
+/// (`Generator<number>`, whose resume channel is erased, for
+/// `() => Iterator<number>`) would be built as a map and converted to the
+/// record with a placeholder in that member: it is refused instead, and the
+/// same literal with a value of the declared type is accepted.
+#[test]
+fn symbol_keyed_member_of_another_type_is_refused() -> Result<(), String> {
+    let declared = "type Steps = { [Symbol.iterator]: () => Iterator<number> };\n";
+    let mut ctx = HirCtx::new();
+    let refused = format!(
+        "{declared}function* gen(): Generator<number> {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: gen }};\nfor (const v of s) console.log(v);\n"
+    );
+    let errors = lowering_errors(&refused, &mut ctx)?;
+    assert_unsupported_ts(
+        &errors,
+        "`[Symbol.*]` member's value does not have the type",
+    )?;
+    let mut accepted_ctx = HirCtx::new();
+    let accepted = format!(
+        "{declared}function* gen(): Iterator<number> {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: gen }};\nfor (const v of s) console.log(v);\n"
+    );
+    to_hir(&accepted, FileId(0), &mut accepted_ctx).map_err(|lowering_errors| {
+        format!("expected the declared member type to lower: {lowering_errors:?}")
+    })?;
+    Ok(())
+}
+
 /// An iterator object literal with state is a record with bound methods
 /// (decision A1, `stmt::stateful_iterator`); the shapes that stay refused are
 /// a protocol method reading `this` that declares parameters, and a member

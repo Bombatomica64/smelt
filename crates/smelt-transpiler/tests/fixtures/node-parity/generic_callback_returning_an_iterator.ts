@@ -17,6 +17,9 @@ function stepIt<T>(mk: () => Iterator<T>, n: number): T[] {
   for (let i = 0; i < n; i++) { const r = it.next(); if (r.done) break; out.push(r.value); }
   return out;
 }
+// A callback returning a callable keeps T when T reaches only that callable's
+// result (`() => Iterable<T>` hands back a thunk the same way).
+function callTwice<T>(mk: () => () => T[]): T[] { return mk()(); }
 function* nat(): Generator<number> { let i = 0; while (true) { yield i++; } }
 let log: string[] = [];
 function* guarded(): Generator<string> {
@@ -29,3 +32,6 @@ console.log(firstK(guarded, 1).join(","), log.join(","));
 console.log(drainIt(() => [true, false]).join(","));
 console.log(stepIt(() => nat(), 4).join(","));
 console.log(stepIt(guarded, 5).join(","), log.join(","));
+console.log(drainIt(() => new Set(["p", "q", "p"])).join(","));
+console.log(drainIt(function* () { yield 7; yield 8; }).join(","));
+console.log(callTwice(() => () => [1.5, 2.5]).join(","));

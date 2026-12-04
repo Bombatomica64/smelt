@@ -199,7 +199,8 @@ pub struct TsObjectType {
 /// A property of an object type.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TsProperty {
-    /// Property name.
+    /// Property name. A symbol-keyed property is `__@<symbol>@<id>`
+    /// (`__@iterator@54` for `[Symbol.iterator]`), TypeScript's spelling.
     pub name: String,
     /// Property type (without the `undefined` that optionality adds).
     pub ty: TsTypeId,

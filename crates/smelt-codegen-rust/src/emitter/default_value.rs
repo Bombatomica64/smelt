@@ -327,6 +327,21 @@ impl FunctionEmitter<'_> {
                     "SmeltGenerator::new(|_| Ok(SmeltGeneratorResult::Complete(Default::default())))",
                 ))
             }
+            // An iterator that returns and takes `undefined` (what an
+            // `Iterable<T>` thunk answers, `SmeltGenerator<T, (), ()>`) has a
+            // natural placeholder: one that is already done. Any other
+            // generator would need a value of its return type to complete
+            // with.
+            Type::Generator {
+                is_async: false,
+                return_ty,
+                next_ty,
+                ..
+            } if matches!(self.mir.types.get(*return_ty), Some(Type::None))
+                && matches!(self.mir.types.get(*next_ty), Some(Type::None)) =>
+            {
+                Ok(RustExpr::atom("smelt_live_iterator(|_| None)"))
+            }
             Type::Generator { .. } => Err(EmitError::new("a generator value has no eager default")),
             Type::GeneratorResult { return_ty, .. } => Ok(RustExpr::atom(format!(
                 "SmeltGeneratorResult::Complete({})",
@@ -407,8 +422,14 @@ impl FunctionEmitter<'_> {
                     self.rust_type(function.return_ty, false, substitution)?
                         .into_string()
                 };
-                let return_value =
-                    self.default_value_with_scoped_type_params(function.return_ty, substitution)?;
+                // A return type with no default of its own (a generator that
+                // completes with a value) leaves the placeholder a callable
+                // that throws, as a field holding no function does when it is
+                // called; no program calls a default's member before the
+                // field's own value replaces it.
+                let return_value = self
+                    .default_value_with_scoped_type_params(function.return_ty, substitution)
+                    .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"));
                 let body = if function.may_throw {
                     format!(
                         "Ok::<_, {ERROR_BOX}>({return_value})",

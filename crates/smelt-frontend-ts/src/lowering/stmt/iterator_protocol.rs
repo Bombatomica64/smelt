@@ -271,7 +271,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` is the erased record an object literal with
     /// function-valued members lowers to (`Dict<string, unknown>`).
-    fn is_erased_record(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn is_erased_record(&self, ty: TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::Dict(key, value))
@@ -298,6 +298,68 @@ impl ModuleBuilder<'_> {
             Some(Type::GeneratorResult { .. })
         )
         .then_some(step)
+    }
+
+    /// The type of an `Iterable<T>` with element type `item`: the thunk
+    /// `() => Iterator<T>`, whose iterator returns `undefined` and takes
+    /// nothing on resume (the lib's open `TReturn`/`TNext`).
+    pub(in crate::lowering) fn iterable_thunk_type(&mut self, item: TypeId) -> TypeId {
+        let iterator = self.collection_iterator_type(item);
+        self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params: Vec::new(),
+            rest: None,
+            required_params: Some(0),
+            mutable_params: Vec::new(),
+            return_ty: iterator,
+            is_async: false,
+            may_throw: false,
+        }))
+    }
+
+    /// The iterator type an iterable thunk of type `ty` answers, when `ty` is
+    /// one ([`Self::iterable_thunk_type`] of some element type).
+    ///
+    /// A function of no parameters answering a synchronous generator that
+    /// returns and takes `undefined` is only ever an `Iterable<T>`: TypeScript
+    /// rejects iterating any other function value, or passing one where an
+    /// iterable is expected, so the representations may share.
+    pub(in crate::lowering) fn iterable_thunk_iterator(&self, ty: TypeId) -> Option<TypeId> {
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(ty) else {
+            return None;
+        };
+        if !function.params.is_empty() || function.is_async {
+            return None;
+        }
+        let Some(Type::Generator {
+            is_async: false,
+            return_ty,
+            next_ty,
+            ..
+        }) = self.ctx.krate.types.get(function.return_ty)
+        else {
+            return None;
+        };
+        let undefined = |of: TypeId| matches!(self.ctx.krate.types.get(of), Some(Type::None));
+        (undefined(*return_ty) && undefined(*next_ty)).then_some(function.return_ty)
+    }
+
+    /// The iterator an iterable thunk `value` answers: the thunk called
+    /// (`[Symbol.iterator]()`). `None` when `value` is no iterable thunk.
+    pub(in crate::lowering) fn iterable_thunk_call(
+        &self,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let iterator_ty = self.iterable_thunk_iterator(Self::expr_ty(body, value))?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ClosureCall {
+                callee: value,
+                args: Vec::new(),
+            },
+            ty: iterator_ty,
+            span,
+        }))
     }
 
     /// The generator type a hand-written iterator with step type `step` is
@@ -800,11 +862,55 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Option<ExprId> {
+        if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
+            return Some(iterator);
+        }
         let (method, returned) = self.symbol_iterator_method(value, body)?;
         if self.type_mentions_unknown(returned) {
             return None;
         }
-        Some(body.push_expr(Expr {
+        Some(self.symbol_iterator_call(value, method, returned, span, body))
+    }
+
+    /// `value[Symbol.iterator]()` called as its type declares the member: a
+    /// class's method call, or, on a record (an interface or a synthesized
+    /// record, whose member is a function-typed field), a read of that field
+    /// called as a closure, as every other record member call and the
+    /// protocol's own `next()` on a record ([`ProtocolAccess::Member`]) are.
+    fn symbol_iterator_call(
+        &mut self,
+        value: ExprId,
+        method: smelt_hir::Symbol,
+        returned: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let value_ty = Self::expr_ty(body, value);
+        let records_before = self.ctx.krate.erasures.len();
+        let field_ty = self
+            .find_interface_of_type(value_ty)
+            .then(|| self.class_field_type(value_ty, method).ok())
+            .flatten();
+        self.ctx.krate.erasures.truncate(records_before);
+        if let Some(function) = field_ty {
+            let callee = body.push_expr(Expr {
+                kind: ExprKind::Field {
+                    receiver: value,
+                    field: method,
+                },
+                ty: function,
+                span,
+            });
+            return body.push_expr(Expr {
+                kind: ExprKind::ClosureCall {
+                    callee,
+                    args: Vec::new(),
+                },
+                ty: returned,
+                span,
+            });
+        }
+        body.push_expr(Expr {
             kind: ExprKind::Method {
                 receiver: value,
                 method,
@@ -812,7 +918,7 @@ impl ModuleBuilder<'_> {
             },
             ty: returned,
             span,
-        }))
+        })
     }
 
     /// `value` driven as the generator its iteration is, when it is an
@@ -833,24 +939,21 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<Option<ExprId>, SmeltError> {
+        // An `Iterable<T>` value is its `[Symbol.iterator]()` (module
+        // `iterable_values`): call it for a fresh iterator.
+        if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
+            return Ok(Some(iterator));
+        }
         let Some((iterator, returned_ty)) = self.symbol_iterator_method(value, body) else {
             return Ok(None);
         };
-        let call = |into: &mut Body, ty| {
-            into.push_expr(Expr {
-                kind: ExprKind::Method {
-                    receiver: value,
-                    method: iterator,
-                    args: Vec::new(),
-                },
-                ty,
-                span,
-            })
+        let call = |this: &mut Self, into: &mut Body, ty| {
+            this.symbol_iterator_call(value, iterator, ty, span, into)
         };
         match self.ctx.krate.types.get(returned_ty) {
             Some(Type::Generator {
                 is_async: false, ..
-            }) => return Ok(Some(call(body, returned_ty))),
+            }) => return Ok(Some(call(self, body, returned_ty))),
             Some(Type::Generator { is_async: true, .. }) => return Ok(None),
             _ => {}
         }
@@ -858,7 +961,7 @@ impl ModuleBuilder<'_> {
             && let Some(step) = self.protocol_step_type(access)
             && let Some(generator_ty) = self.protocol_generator_type(step)
         {
-            let iterator_value = call(body, returned_ty);
+            let iterator_value = call(self, body, returned_ty);
             if let Some(generator) =
                 self.protocol_generator(access, vec![iterator_value], generator_ty, span, body)
             {

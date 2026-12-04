@@ -1214,7 +1214,11 @@ impl ModuleBuilder<'_> {
     /// type lowered as its own record struct, not a dictionary
     /// (`uniform_literal_lowering`). `None` when it still lowers to something
     /// else than a record.
-    fn checker_own_record_type(&mut self, start: u32, end: u32) -> Option<TypeId> {
+    pub(in crate::lowering) fn checker_own_record_type(
+        &mut self,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
         let previous = std::mem::replace(
             &mut self.uniform_literal_lowering,
             super::UniformLiteralLowering::OwnRecord,
@@ -1720,13 +1724,28 @@ impl Respeller<'_, '_> {
             .map(|property| {
                 let key = if is_identifier(&property.name) {
                     property.name.clone()
-                } else if property.name.starts_with("__@") {
-                    // A symbol-keyed property: no source key spells it.
-                    return None;
+                } else if let Some(symbol) = property.name.strip_prefix("__@") {
+                    // A symbol-keyed property (`__@iterator@54`). A well-known
+                    // symbol is a constant of the language, spelled as the
+                    // computed key source writes (`[Symbol.iterator]`) and
+                    // folded to the same member a declaration names
+                    // (`ty::computed_key_symbols`); any other symbol has no
+                    // spelling.
+                    let name = symbol.split('@').next()?;
+                    if !smelt_stdlib::well_known_symbols::WELL_KNOWN_SYMBOL_NAMES.contains(&name) {
+                        return None;
+                    }
+                    format!("[Symbol.{name}]")
                 } else {
                     string_literal(&property.name)
                 };
-                let ty = self.respell(property.ty, depth)?;
+                let ty = if key == "[Symbol.iterator]"
+                    && let Some(member) = self.symbol_iterator_member(property.ty)
+                {
+                    member
+                } else {
+                    self.respell(property.ty, depth)?
+                };
                 let optional = if property.optional { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
