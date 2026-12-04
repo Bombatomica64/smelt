@@ -87,7 +87,15 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
 /// settled copy otherwise, so a caller that hands the emitter MIR straight
 /// from lowering (codegen's own tests, embedders) emits the same program.
 /// The copy's records are dropped: only the transpiler writes a sidecar.
-pub(crate) fn settled(mir: &Mir) -> Cow<'_, Mir> {
+///
+/// The argument-list type parameters are settled with them
+/// ([`crate::argument_lists`]), by the same rule: a settled program is
+/// borrowed, anything else settled on a copy.
+///
+/// # Errors
+///
+/// Propagates an [`crate::EmitError`] from the argument-list settle pass.
+pub(crate) fn settled(mir: &Mir) -> Result<Cow<'_, Mir>, crate::EmitError> {
     let unsettled = mir.functions.iter().any(|function| {
         function.type_params.iter().any(|param| {
             param.implicit_param.is_some_and(|position| {
@@ -102,12 +110,16 @@ pub(crate) fn settled(mir: &Mir) -> Cow<'_, Mir> {
             })
         })
     });
-    if !unsettled {
-        return Cow::Borrowed(mir);
+    // The settle pass marks every program it sees, one without argument
+    // lists included, so an unmarked program has not been through it.
+    let unsettled_lists = !mir.argument_lists_settled;
+    if !unsettled && !unsettled_lists {
+        return Ok(Cow::Borrowed(mir));
     }
     let mut copy = mir.clone();
-    let _records = settle_implicit_generics(&mut copy);
-    Cow::Owned(copy)
+    let _implicit_records = settle_implicit_generics(&mut copy);
+    let _list_records = crate::argument_lists::settle_argument_lists(&mut copy)?;
+    Ok(Cow::Owned(copy))
 }
 
 /// Decide the implicit parameter `name`, standing for parameter `position`

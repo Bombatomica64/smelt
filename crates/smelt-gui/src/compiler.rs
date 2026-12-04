@@ -284,6 +284,7 @@ fn run_pipeline(ts_source: &str, py_source: &str, inputs: Inputs) -> Result<Stri
     // `x: any` parameters the body only passes along stay generic; the rest
     // return to the erased carrier (`docs/design/any-as-generic.md`).
     let _ = smelt_codegen_rust::settle_implicit_generics(&mut mir);
+    let _ = smelt_codegen_rust::settle_argument_lists(&mut mir);
 
     // ── Rust codegen ────────────────────────────────────────────────
     smelt_codegen_rust::emit_source(&mir).map_err(|error| {

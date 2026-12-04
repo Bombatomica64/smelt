@@ -1057,12 +1057,14 @@ impl ModuleBuilder<'_> {
         signature: OverloadSignature,
         substitutions: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) -> OverloadSignature {
+        let mut substitutions = substitutions.clone();
+        self.bind_unbound_argument_lists(&signature.type_params, &mut substitutions);
         let params = signature
             .params
             .into_iter()
-            .map(|param| self.substitute_type_params(param, substitutions))
+            .map(|param| self.substitute_type_params(param, &substitutions))
             .collect();
-        let return_ty = self.substitute_type_params(signature.return_ty, substitutions);
+        let return_ty = self.substitute_type_params(signature.return_ty, &substitutions);
         OverloadSignature {
             type_params: signature.type_params,
             params,

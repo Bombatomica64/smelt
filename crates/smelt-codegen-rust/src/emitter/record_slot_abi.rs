@@ -40,6 +40,7 @@ use super::FunctionEmitter;
 use super::types::MutablePrefix;
 use crate::EmitError;
 use crate::generic_bindings::{CalleeTypeParamBindings, bind_record_instantiation};
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 use smelt_hir::{FunctionType, Symbol, Type, TypeId};
@@ -357,6 +358,11 @@ impl FunctionEmitter<'_> {
             return Ok(value_text.clone());
         };
         let (from, to) = (from_function.clone(), to_function.clone());
+        if let Some(bridged) =
+            self.argument_list_bridge(value_text, (from_ty, &from, from_env), (to_ty, &to, to_env))?
+        {
+            return Ok(bridged);
+        }
         let Some(abis) = self.record_slot_param_abis(&to, &from) else {
             return Ok(value_text.clone());
         };
@@ -419,6 +425,174 @@ impl FunctionEmitter<'_> {
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
+    }
+
+    /// The argument tuple a function type's argument-list slot is bound to
+    /// in `env`: `(index, elements)` for `(.., ...args: A) => R` with `A`
+    /// substituted by a tuple (`docs/design/variadic-callable-generics.md`).
+    fn bound_argument_list(
+        &self,
+        function: &FunctionType,
+        env: &TypeSubstitution<'_>,
+    ) -> Result<Option<(usize, Vec<TypeId>)>, EmitError> {
+        let Some((index, name)) = crate::generic_bindings::argument_list_slot(self.mir, function)
+        else {
+            return Ok(None);
+        };
+        if env.spells(name) {
+            return Ok(None);
+        }
+        let crate::type_substitution::Resolved::Substituted(bound) = env.resolve(name)? else {
+            return Ok(None);
+        };
+        Ok(match self.mir.types.get(bound) {
+            Some(Type::Tuple(elements)) => Some((index, elements.clone())),
+            _ => None,
+        })
+    }
+
+    /// Bridge a callable between the PACKED argument-list ABI and the
+    /// positional one (`Fn((X, Y)) -> R` and `Fn(X, Y) -> R`), in either
+    /// direction; `None` when neither side is a bound argument list.
+    ///
+    /// A callee keeping an argument list as a Rust tuple parameter (Rule A of
+    /// `docs/design/variadic-callable-generics.md`) declares `Fn(A) -> R`; at
+    /// `A := (X, Y)` its slot takes one tuple, while the caller's value takes
+    /// `X, Y`. Into the slot, the adapter destructures the tuple
+    /// (`move |smelt_arg0: (X, Y)| f(smelt_arg0.0, smelt_arg0.1)`); out of a
+    /// returned packed callable, it rebuilds one (`move |smelt_arg0: X,
+    /// smelt_arg1: Y| g((smelt_arg0, smelt_arg1))`). Each element keeps its own
+    /// type; the reference axis is adjusted per element as for any slot.
+    fn argument_list_bridge(
+        &self,
+        value_text: &RustExpr,
+        (from_ty, from, from_env): (TypeId, &FunctionType, &TypeSubstitution<'_>),
+        (to_ty, to, to_env): (TypeId, &FunctionType, &TypeSubstitution<'_>),
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let packed_to = self.bound_argument_list(to, to_env)?;
+        let packed_from = self.bound_argument_list(from, from_env)?;
+        let forward = |abi_from: bool, abi_to: bool, text: String| match (abi_from, abi_to) {
+            (true, false) => format!("&{text}"),
+            (false, true) => format!("{text}.clone()"),
+            _ => text,
+        };
+        let forwarded = match (packed_to, packed_from) {
+            (Some((index, elements)), None) => {
+                if from.rest.is_some()
+                    || index.checked_add(elements.len()) != Some(from.params.len())
+                {
+                    return Ok(None);
+                }
+                let mut forwarded = Vec::new();
+                for (position, &param) in from.params.iter().enumerate() {
+                    let from_ref = self.callback_param_is_shared_reference(from, position, param);
+                    let (text, to_ref) = match position.checked_sub(index) {
+                        Some(element) => (format!("smelt_arg{index}.{element}"), false),
+                        None => (
+                            format!("smelt_arg{position}"),
+                            to.params.get(position).is_some_and(|&to_param| {
+                                self.callback_param_is_shared_reference(to, position, to_param)
+                            }),
+                        ),
+                    };
+                    forwarded.push(forward(from_ref, to_ref, text));
+                }
+                forwarded.join(", ")
+            }
+            (None, Some((index, elements))) => {
+                if to.rest.is_some() || index.checked_add(elements.len()) != Some(to.params.len()) {
+                    return Ok(None);
+                }
+                let mut forwarded = Vec::new();
+                for (position, (&from_param, &to_param)) in
+                    from.params.iter().zip(&to.params).take(index).enumerate()
+                {
+                    forwarded.push(forward(
+                        self.callback_param_is_shared_reference(from, position, from_param),
+                        self.callback_param_is_shared_reference(to, position, to_param),
+                        format!("smelt_arg{position}"),
+                    ));
+                }
+                let packed = to
+                    .params
+                    .iter()
+                    .enumerate()
+                    .skip(index)
+                    .map(|(position, &to_param)| {
+                        forward(
+                            false,
+                            self.callback_param_is_shared_reference(to, position, to_param),
+                            format!("smelt_arg{position}"),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let tuple = if packed.len() == 1 {
+                    format!("({},)", packed.join(", "))
+                } else {
+                    format!("({})", packed.join(", "))
+                };
+                forwarded.push(tuple);
+                forwarded.join(", ")
+            }
+            _ => return Ok(None),
+        };
+        let slot_text = self.rust_type(to_ty, false, to_env)?.into_string();
+        let param_decls = self
+            .callback_arg_decls(to, to_env, MutablePrefix::Apply)?
+            .join(", ");
+        let call = RustExpr::atom(format!("(smelt_slot_callback)({forwarded})"));
+        let returned = if !from.may_throw
+            && !to.may_throw
+            && (self
+                .nested_slot_callables(from.return_ty, to.return_ty)
+                .is_some()
+                || self.argument_list_bridge_needed(
+                    (from.return_ty, from_env),
+                    (to.return_ty, to_env),
+                )?) {
+            self.slot_abi_bridge(&call, (from.return_ty, from_env), (to.return_ty, to_env))?
+        } else {
+            call
+        };
+        // The re-packed callable is the SAME JavaScript function (`===`, its
+        // `prototype`), as for every other function-shape adapter: it shares
+        // the source's identity when the source is a shared callable.
+        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
+        let link_identity = self.context.demand().has(Need::Unknown)
+            && from_text.starts_with("::std::rc::Rc<dyn Fn")
+            && !from_text.contains('\'');
+        let (identity_source, identity_link) = if link_identity {
+            (
+                "let smelt_identity_source = smelt_slot_callback.clone(); ",
+                "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
+            )
+        } else {
+            ("", "")
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
+             ::std::rc::Rc::new(move |{param_decls}| {returned}); \
+             {identity_link}smelt_slot_adapted }}",
+            value_text = value_text.delimited(),
+            returned = returned.delimited()
+        ))))
+    }
+
+    /// Whether a callable of `from` must be re-packed to be a callable of
+    /// `to`: exactly one side is a bound argument list
+    /// ([`Self::argument_list_bridge`]).
+    pub(super) fn argument_list_bridge_needed(
+        &self,
+        (from_ty, from_env): (TypeId, &TypeSubstitution<'_>),
+        (to_ty, to_env): (TypeId, &TypeSubstitution<'_>),
+    ) -> Result<bool, EmitError> {
+        let (Some(Type::Function(from)), Some(Type::Function(to))) =
+            (self.mir.types.get(from_ty), self.mir.types.get(to_ty))
+        else {
+            return Ok(false);
+        };
+        Ok(self.bound_argument_list(from, from_env)?.is_some()
+            != self.bound_argument_list(to, to_env)?.is_some())
     }
 
     /// An argument for parameter `index` of a call through a record slot,

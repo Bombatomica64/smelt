@@ -26,7 +26,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        self.push_function_type_parameter_scope(
+        self.push_closure_function_type_parameter_scope(
             arrow.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_arrow(arrow),
         )?;
@@ -305,7 +305,7 @@ impl ModuleBuilder<'_> {
         let Some(function_body) = &function.body else {
             return Ok(());
         };
-        self.push_function_type_parameter_scope(
+        self.push_closure_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;

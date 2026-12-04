@@ -136,10 +136,44 @@ impl ModuleBuilder<'_> {
             arguments.extend(after);
             return Ok(arguments);
         };
+        // An argument list (`(...args: A) => R`, Rule A of
+        // `docs/design/variadic-callable-generics.md`) takes the REST of the
+        // spread list as one value, not its next element: the fixed
+        // parameters before it read their elements, and the list from there
+        // on is converted to the argument tuple at the call. A spread that
+        // covers only the list IS that list, passed as written.
+        let argument_list_at = covered_params
+            .last()
+            .filter(|last| self.is_argument_list_param(**last))
+            .map(|_| covered - 1);
+        if argument_list_at == Some(0) {
+            arguments.push(CallArg::Lowered(operand));
+            arguments.extend(after);
+            return Ok(arguments);
+        }
         let spread_name = self.intern_synthesized_name("__smelt_spread");
         let operand_local = self.capture_bind_value(operand, operand_ty, spread_name, span, body);
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         for offset in 0..covered {
+            if argument_list_at == Some(offset) {
+                let list = body.push_expr(Expr {
+                    kind: ExprKind::Local(operand_local),
+                    ty: operand_ty,
+                    span,
+                });
+                let start = self.usize_float_literal(offset, span, body)?;
+                let rest = body.push_expr(Expr {
+                    kind: ExprKind::ListSlice {
+                        list,
+                        start: Some(start),
+                        end: None,
+                    },
+                    ty: operand_ty,
+                    span,
+                });
+                arguments.push(CallArg::Lowered(rest));
+                continue;
+            }
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(operand_local),
                 ty: operand_ty,

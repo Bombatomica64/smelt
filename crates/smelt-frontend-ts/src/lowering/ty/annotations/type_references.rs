@@ -489,13 +489,21 @@ impl ModuleBuilder<'_> {
             ("Parameters" | "ConstructorParameters", [function_arg]) => {
                 let function_ty = self.ts_type_to_hir(function_arg)?;
                 if let Some(Type::Function(function_ty_data)) =
-                    self.ctx.krate.types.get(function_ty)
+                    self.ctx.krate.types.get(function_ty).cloned()
                 {
+                    // `(...args: A) => R` takes exactly the argument list `A`
+                    // (`docs/design/variadic-callable-generics.md`, Rule A).
+                    if let ([only], Some(0)) =
+                        (function_ty_data.params.as_slice(), function_ty_data.rest)
+                        && self.is_argument_list_param(*only)
+                    {
+                        return Ok(*only);
+                    }
                     Ok(self
                         .ctx
                         .krate
                         .types
-                        .intern(Type::Tuple(function_ty_data.params.clone())))
+                        .intern(Type::Tuple(function_ty_data.params)))
                 } else {
                     // Not a callable this lowering can read a signature off — a
                     // host constructor with no modeled signature, or a type

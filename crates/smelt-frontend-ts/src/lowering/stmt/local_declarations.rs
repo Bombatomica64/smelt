@@ -447,7 +447,7 @@ impl ModuleBuilder<'_> {
                 self.synthesize_constructor_function_class(function, statements)?;
                 continue;
             }
-            self.push_function_type_parameter_scope(
+            self.push_closure_function_type_parameter_scope(
                 function.type_parameters.as_deref(),
                 crate::lowering::ty::element_params::FunctionSignature::of_function(function),
             )?;

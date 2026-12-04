@@ -127,6 +127,13 @@ impl ModuleBuilder<'_> {
                 .as_ref()
                 .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
                 .transpose()?;
+            let contextual_rest = contextual_function.and_then(|function| {
+                function
+                    .rest
+                    .filter(|index| *index == rest_index)
+                    .and_then(|index| function.params.get(index).copied())
+            });
+            let annotated = self.contextual_argument_list_rest(annotated, contextual_rest);
             let contextual_tuple = contextual_function
                 .filter(|function| function.rest.is_none())
                 .map(|function| {
@@ -264,6 +271,9 @@ impl ModuleBuilder<'_> {
     /// type, not the rest list/tuple type itself — otherwise `item` would be
     /// typed `T[]` and arithmetic on it fails (E0369/E0308). Parameters before
     /// the rest position resolve positionally as before.
+    ///
+    /// `None` when the rest slot gives no element type (an unbound argument
+    /// list).
     fn contextual_param_type_at(
         &self,
         function: &FunctionType,
@@ -275,6 +285,11 @@ impl ModuleBuilder<'_> {
         {
             return match self.ctx.krate.types.get(rest_ty) {
                 Some(Type::List(item)) => Some(*item),
+                // An argument list (`(...args: A) => R`, Rule A of
+                // `docs/design/variadic-callable-generics.md`) not yet bound
+                // to a tuple has no element type of its own: the parameter
+                // takes the type the checker gave it, as a lost context does.
+                Some(Type::TypeParam { .. }) if self.is_argument_list_param(rest_ty) => None,
                 Some(Type::Tuple(items)) => items
                     .get(index - rest_index)
                     .copied()

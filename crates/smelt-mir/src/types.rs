@@ -145,6 +145,11 @@ pub struct Mir {
     /// [`HirOrigin::Body`] of the functions it names.
     #[serde(default)]
     pub test_plans: Vec<smelt_hir::TestPlan>,
+    /// Whether the backend's argument-list settle pass already ran
+    /// (`smelt_codegen_rust::settle_argument_lists`): every argument-list
+    /// type parameter left in the program then lifts.
+    #[serde(default)]
+    pub argument_lists_settled: bool,
     /// Name and call-site lookups, built on first use; see [`crate::index`].
     #[serde(skip)]
     pub index: crate::index::MirIndex,
@@ -204,6 +209,7 @@ impl Mir {
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),
+            argument_lists_settled: false,
             index: crate::index::MirIndex::default(),
         }
     }

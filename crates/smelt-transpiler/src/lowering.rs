@@ -637,7 +637,11 @@ pub(crate) fn lower_to_emittable_mir(
         );
     }
     let mut mir = compiled.mir;
-    let settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
+    let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
+    settled.extend(
+        smelt_codegen_rust::settle_argument_lists(&mut mir)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
+    );
     Ok(EmittableMir {
         mir,
         settled,

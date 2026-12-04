@@ -3055,3 +3055,33 @@ fn record_absent_typeof() -> TestResult {
 fn generic_callback_returning_an_iterator() -> TestResult {
     verify_node_parity("generic_callback_returning_an_iterator")
 }
+
+/// A type parameter that types a callback rest (`A extends unknown[]` in
+/// `(...args: A) => R`) is the whole argument list: `once(add)` takes and
+/// returns `Rc<dyn Fn((f64, f64)) -> f64>`, bound per call to the caller's
+/// tuple, and calls behave as in Node. The list was the erased
+/// `SmeltList<SmeltUnknown>` (`docs/design/variadic-callable-generics.md`, Rule A).
+#[test]
+fn argument_list_generics() -> TestResult {
+    verify_node_parity("argument_list_generics")
+}
+
+/// The seams of an argument list: a typed list function called through an
+/// erased reference with extra or missing arguments, an erased function behind
+/// a three-element list, a list spread into the slot, a callback whose own rest
+/// is the list (`A = number[]`), and an overload whose list no callback fixes.
+#[test]
+fn argument_list_seams() -> TestResult {
+    verify_node_parity("argument_list_seams")
+}
+
+/// Argument lists that do not lift read as the erased rest list, as before
+/// Rule A: a key callback read from an options record takes the list's one
+/// element (from a module that imports the list function), `...args: any` is
+/// spread whole into the typed callbacks, a generic function's own `T`
+/// callback is adapted at `T`, and a generic arrow that stays a local closure
+/// passes every argument through its value.
+#[test]
+fn argument_list_unlifted() -> TestResult {
+    verify_node_parity_with("argument_list_unlifted", &["lib.ts"])
+}

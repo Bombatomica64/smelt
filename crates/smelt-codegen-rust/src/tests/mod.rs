@@ -265,6 +265,7 @@ fn emitted_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
 }
 
 mod accessor_field_tests;
+mod argument_list_tests;
 mod bigint_tests;
 mod blocker_site_tests;
 mod carrier_trial_tests;
