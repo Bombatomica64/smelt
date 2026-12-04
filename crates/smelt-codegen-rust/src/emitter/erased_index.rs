@@ -23,7 +23,10 @@
 //! numeric-key rule it shares with typed reads (`js_element_position`).
 //! Type-preservation requirement: none changes; the receiver was erased before
 //! and the result is the erased carrier it was, and a numeric key is passed as
-//! the `f64` it is instead of being boxed.
+//! the `f64` it is instead of being boxed. A key typed as a lifted type
+//! parameter stays generic in the signature and crosses into the carrier
+//! only for this read (`generic_lifting_cli_tests::
+//! member_read_off_a_type_parameter_is_an_inspection`).
 //!
 //! Python keeps its own read in `place.rs` (negative indices count from the
 //! end there).
@@ -45,6 +48,16 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_number(&{base}, {index} as f64)",
                 index = index_text.as_cast_operand()
+            )));
+        }
+        // A key typed as a type parameter this function lifts (`K extends
+        // PropertyKey`, `K extends keyof T`) is a Rust generic, not the
+        // carrier: its erased copy comes through the `IntoSmeltUnknown` bound
+        // every lifted parameter declares.
+        if let Some(key) = self.lifted_param_copy(index)? {
+            return Ok(RustExpr::atom(format!(
+                "smelt_index_key(&{base}, {key})",
+                key = key.delimited()
             )));
         }
         let erased_key = matches!(

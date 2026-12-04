@@ -533,6 +533,25 @@ impl FunctionEmitter<'_> {
         // carries a `SmeltUnknown`; reconstruct the concrete union by routing the
         // runtime value to its matching variant. `value_text` must be an owned
         // `SmeltUnknown` expression (the reconstruction consumes it).
+        // A source typed as a type parameter the emitting function lifts (a
+        // `K extends PropertyKey` handed to a `PropertyKey` parameter) is a
+        // Rust generic, not the carrier: it crosses through the
+        // `IntoSmeltUnknown` bound every lifted parameter declares. (`scope`
+        // is the target slot's spelling; the source is rendered in the
+        // function's own.)
+        if matches!(
+            self.mir.types.get(source),
+            Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name)
+        ) {
+            let receiver = union_name(target);
+            return Ok(Some(RustExpr::atom_on(
+                &receiver,
+                format!(
+                    "{receiver}::from_smelt_unknown(({value_text}).into_smelt_unknown())",
+                    value_text = value_text.delimited()
+                ),
+            )));
+        }
         if matches!(
             self.mir.types.get(source),
             Some(Type::Unknown | Type::TypeParam { .. })

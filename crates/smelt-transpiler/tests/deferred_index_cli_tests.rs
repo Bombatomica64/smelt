@@ -259,8 +259,11 @@ fn ensure_locals(generated: &str, locals: &[(&str, &str)]) -> TestResult {
 /// Rule (`deferred_index.rs`): the declared return of a function item that
 /// indexes a type parameter is evaluated by each call that binds it.
 ///
-/// Behaviour: the program prints Node's output; `pluck` is emitted exactly as
-/// before (erased, the signature pinned below). Type preservation: each call
+/// Behaviour: the program prints Node's output; `pluck`'s `T` is emitted
+/// erased as before (the signature pinned below). Old requirement: `pluck(obj:
+/// SmeltUnknown, key: SmeltUnknown)`. New: its `K extends keyof T` is a key
+/// space and lifts as `K: SmeltToPropKey` (`bound_traits::
+/// constraint_is_property_key`), crossing into the carrier only for the read. Type preservation: each call
 /// result has the property's type: a literal key selects one property
 /// (`f64`, `JsString`, the `Point` record, `Option<JsString>` for an optional
 /// one), a `Record<string, number>` gives its value, `T[keyof T]` over a
@@ -276,7 +279,7 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
     let (generated, stdout) = build_and_run("indexed_access_return_is_typed_at_each_call", source)?;
     ensure(
         generated.contains(
-            "pub(crate) fn pluck(obj: SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {",
+            "pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
         ),
         format!("`pluck` is no longer emitted erased:\n{generated}"),
     )?;

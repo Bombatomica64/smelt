@@ -225,13 +225,26 @@ console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
 /// program. Type preservation: `second`, which reads an element out of a
 /// `T[]` (a container read), keeps its `T` beside the erased `K`.
 ///
-/// `second`'s `K` is bounded by `PropertyKey` so that it stays erased and the
+/// `second`'s `K` is bounded by an object-literal type (`{ tag: string }`),
+/// which has no liftable bound trait, so that it stays erased and the
 /// partial lift is what the test exercises. It was `K extends string` until
 /// a parameter bounded by one primitive keyword started lowering as that
-/// primitive (`lowering/ty/primitive_params.rs`): `_label` would be a
-/// `JsString` and `second` fully typed, which that rule's own example
-/// (`201_primitive_bounded_type_parameter`) covers. The pinned signature is
+/// primitive (`lowering/ty/primitive_params.rs`), then `K extends
+/// PropertyKey` until a key-space bound started lifting with the runtime's
+/// `SmeltToPropKey` (`property_key_bound_lifts_with_prop_key_trait`): with
+/// either, `second` is fully typed and no longer a partial lift. Old
+/// requirement: `second<T>(items, _label: SmeltUnknown)` for a
+/// `PropertyKey`-bounded `K`; new: the same signature for a bound that names
+/// a member the emitter has no trait for. `second`'s pinned signature is
 /// unchanged.
+///
+/// `pluck`'s `K extends keyof T` is a key space too (`keyof T` lowers to
+/// `string`), so it lifts while `T`, read into, stays erased. Old
+/// requirement: `pluck(obj: SmeltUnknown, key: SmeltUnknown)`; new:
+/// `pluck<K: SmeltToPropKey + ..>(obj: SmeltUnknown, key: K)`, the key
+/// crossing into the carrier only for the read itself
+/// (`emitter/erased_index.rs`). The member read still makes `T` an
+/// inspection, which is what this test pins.
 ///
 /// Why this is not an end-to-end example: `T[K]` has no Rust type, so each
 /// member-reading function here is erased by construction, and that corpus
@@ -275,7 +288,7 @@ function hasKey<T, K extends keyof T>(obj: T, key: K): boolean {
 }
 
 // A read off a CONTAINER of `T` stays a move: `T` is still a Rust generic.
-function second<T, K extends PropertyKey>(items: T[], _label: K): T {
+function second<T, K extends { tag: string }>(items: T[], _label: K): T {
   return items[1];
 }
 
@@ -287,14 +300,14 @@ console.log(firstField([point], "label"));
 const moved = assign(point, "x", 7);
 console.log(moved.x, point.x);
 console.log(hasKey(point, "y"));
-console.log(second([1, 2, 3], "n"));
-console.log(second(["a", "b"], "s"));
+console.log(second([1, 2, 3], { tag: "n" }));
+console.log(second(["a", "b"], { tag: "s" }));
 "#;
     let expected = "1\norigin\n2\norigin\n7 7\ntrue\n2\nb\n";
     let (generated, stdout) =
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
-        r"pub(crate) fn pluck(obj: SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {",
+        r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
         r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: SmeltUnknown) -> T {",
     ] {
         ensure(
@@ -817,5 +830,191 @@ fn throwing_callbacks_bind_non_throwing_slots() -> TestResult {
         "main.ts",
         expected,
         "throwing_callbacks_bind_non_throwing_slots",
+    )
+}
+
+/// A type parameter bounded by a key space (`K extends PropertyKey`,
+/// `P extends PropertyKey`) is a Rust generic carrying the runtime's
+/// `SmeltToPropKey`, the trait every property key (string, number, symbol)
+/// implements, and each call binds it to the key type its callback or list
+/// supplies.
+///
+/// Requirements: `groupBy`/`keyBy`/`countBy`/`zipObject`/`firstKey` keep `T`,
+/// `K`, `P` and `V` generic, as does `describeAll`, which hands each `K` to
+/// a `PropertyKey` parameter; a call passes its typed list and a callback
+/// returning the concrete key (`-> JsString` for `n % 2 ? "odd" : "even"`,
+/// `-> f64` for `s.length`); output matches Node, numeric keys enumerated as
+/// ascending integer strings before string keys, a symbol key readable back.
+///
+/// Before: the bound had no liftable trait, so every such parameter erased
+/// (`group_by(xs: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) ->
+/// SmeltUnknown)`) and each call converted its list into and out of the
+/// carrier.
+#[test]
+fn property_key_bound_lifts_with_prop_key_trait() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
+    let source = fs::read_to_string(fixtures.join("property_key_bound.ts"))?;
+    let expected = fs::read_to_string(fixtures.join("property_key_bound.stdout"))?;
+    let (generated, stdout) =
+        build_and_run("property_key_bound_lifts_with_prop_key_trait", &source)?;
+    let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
+    for line in [
+        format!(
+            "pub(crate) fn group_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<SmeltList<T>> {{"
+        ),
+        format!(
+            "pub(crate) fn key_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<T> {{"
+        ),
+        format!(
+            "pub(crate) fn count_by<T: {bounds}, K: SmeltToPropKey + {bounds}, F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltPropKeyRecord<f64> {{"
+        ),
+        format!(
+            "pub(crate) fn zip_object<P: SmeltToPropKey + {bounds}, V: {bounds}>(keys: SmeltList<P>, values: SmeltList<V>) -> SmeltPropKeyRecord<V> {{"
+        ),
+        format!(
+            "pub(crate) fn first_key<K: SmeltToPropKey + {bounds}>(ks: SmeltList<K>) -> Option<K> {{"
+        ),
+        // Handing a `K` to a `PropertyKey` parameter erases it through its
+        // bound (`emitter/union.rs`, `inject_union_value`); a `K` passed as
+        // if it were already the carrier does not compile.
+        format!(
+            "pub(crate) fn describe_all<K: SmeltToPropKey + {bounds}>(keys: SmeltList<K>) -> SmeltList<JsString> {{"
+        ),
+        // The callback's body binds K: the call adapts it at the concrete key
+        // type, not at the bound's `string | number | symbol`.
+        "move |smelt_arg0: &f64| -> JsString {".to_owned(),
+        "move |smelt_arg0: &JsString| -> f64 {".to_owned(),
+        "= first_key(".to_owned(),
+        // A `K` value keys the record through its own bound, not through
+        // the erased carrier (`k.clone().into_smelt_unknown()`).
+        "out.entry_or_insert(SmeltToPropKey::smelt_to_prop_key(&(k.clone())),".to_owned(),
+    ] {
+        ensure(
+            generated.contains(&line),
+            format!("missing `{line}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &expected,
+        "property_key_bound_lifts_with_prop_key_trait",
+    )
+}
+
+/// A type parameter bounded by `object` (an open bound: it names no member
+/// and lowers to the erased carrier) lifts like an unconstrained one when
+/// the body only moves its values, and its presence does not demote the
+/// function's other parameters.
+///
+/// Requirements: `firstOf` and `keysOf` keep `T` generic (`Option<T>`, the
+/// caller's `User` flowing through typed); `mapValues`, whose body reads a
+/// member off its `T` (still an inspection, so `T` erases), keeps `V`
+/// generic; output matches Node.
+///
+/// Before: `T extends object` refused the lift ("bounded parameter without
+/// a liftable bound trait"), so `first_of(xs: SmeltList<SmeltUnknown>) ->
+/// Option<SmeltUnknown>`. Lifting it without judging the function by MIR
+/// opacity would erase `mapValues`' `V` together with its inspected `T`.
+#[test]
+fn object_bound_lifts_like_unconstrained() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
+    let source = fs::read_to_string(fixtures.join("object_bound.ts"))?;
+    let expected = fs::read_to_string(fixtures.join("object_bound.stdout"))?;
+    let (generated, stdout) = build_and_run("object_bound_lifts_like_unconstrained", &source)?;
+    let bounds = "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
+    for line in [
+        format!("pub(crate) fn first_of<T: {bounds}>(xs: SmeltList<T>) -> Option<T> {{"),
+        format!("pub(crate) fn keys_of<T: {bounds}>(obj: T) -> SmeltList<JsString> {{"),
+        format!(
+            "pub(crate) fn map_values<V: {bounds}, F0: Fn(&SmeltUnknown, JsString) -> V + ?Sized>(obj: SmeltUnknown, f: &F0) -> SmeltRecord<JsString, V> {{"
+        ),
+        ": Option<User> = first_of(".to_owned(),
+    ] {
+        ensure(
+            generated.contains(&line),
+            format!("missing `{line}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &expected,
+        "object_bound_lifts_like_unconstrained",
+    )
+}
+
+/// A key-bounded parameter in a program with no symbol, record or other
+/// property-key use still finds its `SmeltToPropKey` bound: the runtime's
+/// symbol tier, which defines the trait, is demanded by the bound itself.
+///
+/// Requirement: `pass<K extends string | number>(k: K): K` lifts as
+/// `K: SmeltToPropKey` and the crate compiles and matches Node. Before the
+/// demand, the bound named a trait the trimmed runtime did not emit
+/// (`cannot find trait SmeltToPropKey in this scope`).
+#[test]
+fn key_bound_alone_demands_its_trait() -> TestResult {
+    let source = "function pass<K extends string | number>(k: K): K {\n  return k;\n}\nconsole.log(pass(4), pass(\"q\"));\n";
+    let expected = "4 q\n";
+    let (generated, stdout) = build_and_run("key_bound_alone_demands_its_trait", source)?;
+    let line = "pub(crate) fn pass<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(k: K) -> K {";
+    ensure(
+        generated.contains(line),
+        format!("missing `{line}` in:\n{generated}"),
+    )?;
+    ensure_eq(&stdout.as_str(), &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "key_bound_alone_demands_its_trait",
+    )
+}
+
+/// Rule (`generic_lifting::body_only_moves`): an optional-chain member read
+/// off a value typed as a bare type parameter (`key?.toString()` with
+/// `key?: K`, `args[0]?.toString()` with `args: [key?: K]`) inspects that
+/// `K`, as a projected place (`obj.name`) does; the optional chain lowers to
+/// its own `OptionalField` rvalue, which the rule did not look at.
+///
+/// Behaviour: both functions compile and print Node's output. Before, an
+/// unconstrained `describe2<K>` lifted `K` and its body read the member
+/// through `Borrow<SmeltUnknown>` on a `&K` (E0277, also on main); an open
+/// `K extends object` bound (now lifted like no bound) hit the same in
+/// ts-pattern's `P.map`. Type preservation: `K` erases in both, the only
+/// rendering that answers a member read.
+#[test]
+fn optional_chain_member_read_inspects_the_type_parameter() -> TestResult {
+    let source = r#"function describe<K extends object>(...args: [key?: K]): string {
+  if (args.length === 1) return "got " + args[0]?.toString();
+  return "none";
+}
+function describe2<K>(key?: K): string {
+  return "got " + key?.toString();
+}
+console.log(describe([1, 2]), describe(), describe2(5), describe2("s"));
+"#;
+    let expected = "got 1,2 none got 5 got s\n";
+    let (generated, stdout) = build_and_run(
+        "optional_chain_member_read_inspects_the_type_parameter",
+        source,
+    )?;
+    for line in [
+        "pub(crate) fn describe(args__0: Option<SmeltUnknown>) -> JsString {",
+        "pub(crate) fn describe2(key: Option<SmeltUnknown>) -> JsString {",
+    ] {
+        ensure(
+            generated.contains(line),
+            format!("missing `{line}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout.as_str(), &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "optional_chain_member_read_inspects_the_type_parameter",
     )
 }

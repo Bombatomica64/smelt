@@ -543,7 +543,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Append the type parameter names occurring in `ty`.
-    fn collect_type_params(&self, ty: TypeId, names: &mut Vec<Symbol>) {
+    pub(in crate::lowering) fn collect_type_params(&self, ty: TypeId, names: &mut Vec<Symbol>) {
         match self.ctx.krate.types.get(ty) {
             Some(Type::TypeParam { name }) => {
                 if !names.contains(name) {

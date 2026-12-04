@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14350,
-      "generic": 436,
-      "erased": 6746
+      "concrete": 14348,
+      "generic": 463,
+      "erased": 6719
     },
     "reads": {
       "concrete": 368,
-      "generic": 52,
-      "erased": 971
+      "generic": 58,
+      "erased": 965
     },
     "calls": {
-      "concrete": 2239,
-      "generic": 72,
-      "erased": 1142
+      "concrete": 2238,
+      "generic": 76,
+      "erased": 1138
     }
   },
   "programs": {
@@ -344,8 +344,8 @@
     "src/array/countBy.ts": {
       "values": {
         "concrete": 6,
-        "generic": 2,
-        "erased": 2
+        "generic": 4,
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
@@ -354,8 +354,8 @@
       },
       "calls": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 1
+        "generic": 1,
+        "erased": 0
       }
     },
     "src/array/difference.spec.ts": {
@@ -922,18 +922,18 @@
     "src/array/groupBy.ts": {
       "values": {
         "concrete": 5,
-        "generic": 0,
-        "erased": 5
+        "generic": 5,
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 2
+        "generic": 2,
+        "erased": 0
       },
       "calls": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 1
+        "generic": 1,
+        "erased": 0
       }
     },
     "src/array/head.spec.ts": {
@@ -1211,18 +1211,18 @@
     "src/array/keyBy.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 5
+        "generic": 5,
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 1
+        "generic": 1,
+        "erased": 0
       },
       "calls": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 1
+        "generic": 1,
+        "erased": 0
       }
     },
     "src/array/last.spec.ts": {
@@ -2435,13 +2435,13 @@
     "src/array/zipObject.ts": {
       "values": {
         "concrete": 3,
-        "generic": 0,
-        "erased": 3
+        "generic": 3,
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 1
+        "generic": 1,
+        "erased": 0
       },
       "calls": {
         "concrete": 0,
@@ -4951,13 +4951,13 @@
     "src/compat/array/zipObject.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 3
+        "generic": 3,
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 2
+        "generic": 2,
+        "erased": 0
       },
       "calls": {
         "concrete": 1,
@@ -5104,8 +5104,8 @@
     "src/compat/function/bindKey.ts": {
       "values": {
         "concrete": 15,
-        "generic": 0,
-        "erased": 17
+        "generic": 2,
+        "erased": 15
       },
       "reads": {
         "concrete": 0,
@@ -6039,8 +6039,8 @@
     "src/compat/object/create.ts": {
       "values": {
         "concrete": 9,
-        "generic": 0,
-        "erased": 10
+        "generic": 2,
+        "erased": 8
       },
       "reads": {
         "concrete": 1,
@@ -6345,8 +6345,8 @@
     "src/compat/object/invertBy.ts": {
       "values": {
         "concrete": 10,
-        "generic": 0,
-        "erased": 13
+        "generic": 1,
+        "erased": 12
       },
       "reads": {
         "concrete": 2,
@@ -6617,8 +6617,8 @@
     "src/compat/object/toDefaulted.ts": {
       "values": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 6
+        "generic": 4,
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
@@ -6627,8 +6627,8 @@
       },
       "calls": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 2
+        "generic": 1,
+        "erased": 1
       }
     },
     "src/compat/object/toPairs.ts": {
@@ -9523,7 +9523,7 @@
     },
     "src/math/median.spec.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 13,
         "generic": 0,
         "erased": 0
       },
@@ -9533,7 +9533,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 5,
+        "concrete": 4,
         "generic": 0,
         "erased": 0
       }

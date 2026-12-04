@@ -2289,7 +2289,8 @@ export function groupBy<T, K extends PropertyKey>(
 }
 ",
     );
-    let body = emitted_function_body(&source, "fn group_by(");
+    // `K extends PropertyKey` lifts (`K: SmeltToPropKey`), so the item is generic.
+    let body = emitted_function_body(&source, "fn group_by<");
 
     assert!(
         !body.contains("contains_key"),

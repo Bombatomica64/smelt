@@ -317,6 +317,17 @@ fn body_only_moves(
             if projected {
                 return false;
             }
+            // `x?.name` / `x?.[k]` with `x: T` or `x?: T` reads a member off
+            // the `T` as a projected place does; the optional chain only
+            // lowers to its own rvalue instead of a `Place::Field`.
+            if let Rvalue::OptionalField { receiver, .. } | Rvalue::OptionalIndex { receiver, .. } =
+                value
+                && crate::generic_inspection::operand_is_bare_type_param(
+                    mir, locals, receiver, name,
+                )
+            {
+                return false;
+            }
             // Filling a slot with the absent value carries no `T` at all.
             if let Rvalue::Use(operand) = value
                 && is_absent_constant(operand)
@@ -690,6 +701,13 @@ fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
                 op: AsyncOp::SpawnLocal | AsyncOp::CreateTask,
                 ..
             }
+    ) || matches!(
+        rvalue,
+        // An EMPTY record (`const out = {} as Record<K, T[]>`) holds no `T`
+        // yet, as an empty list does not. A record built WITH entries stays
+        // off the list: its keys are hashed (a key of type `T` is read), and
+        // its values reach the general destination rule.
+        Rvalue::Dict(entries) if entries.is_empty()
     )
 }
 
@@ -752,9 +770,7 @@ pub(crate) fn liftable_type_params(
             // A constrained parameter erases, but only it, unless its bound is a
             // class or interface with a generated trait that every use and every
             // call site can go through (see `bounded_type_param_liftable`).
-            if type_param.constraint.is_some()
-                && !bounded_type_param_liftable(mir, function, type_param, bounds)
-            {
+            if !constraint_admits_lift(mir, function, type_param, bounds) {
                 return false;
             }
             let name = type_param.name;
@@ -852,9 +868,7 @@ pub(crate) fn type_param_refusal(
     ) {
         return Some("a callback-only type parameter is unpinned at a call site");
     }
-    if type_param.constraint.is_some()
-        && !bounded_type_param_liftable(mir, function, type_param, bounds)
-    {
+    if !constraint_admits_lift(mir, function, type_param, bounds) {
         return Some("bounded parameter without a liftable bound trait");
     }
     let directly = function.params.iter().any(|param| {
@@ -917,10 +931,17 @@ pub(crate) fn type_param_refusal(
 /// `Array.from` calls make. This asks the attribution question the trial
 /// cannot: `T` stays opaque exactly when [`type_param_only_moved`] holds for
 /// it.
+///
+/// A parameter whose bound names no member (`T extends object`, `K extends
+/// PropertyKey`, see [`crate::bound_traits::constraint_names_no_member`])
+/// counts as unbounded here: a key-bounded value converts to a property key
+/// through its `SmeltToPropKey` bound. The record such a key indexes
+/// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
+/// sees a carrier touch in every such body.
 pub(crate) fn type_params_stay_opaque(mir: &Mir, function: &MirFunction) -> bool {
     !function.type_params.is_empty()
         && function.type_params.iter().all(|type_param| {
-            type_param.constraint.is_none()
+            crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
                 && type_param_only_moved(mir, function, type_param.name)
                 && !type_param_used_as_map_key(mir, function, type_param.name)
         })
@@ -1126,8 +1147,14 @@ fn inferable_only_through_owned_callback(
 /// Whether the lift of `lifted`, the parameters of `function` the gate passed,
 /// is judged per parameter by MIR opacity rather than by the body-cleanliness
 /// trial: a partial lift (the parameters that did not lift put erased tokens in
-/// the body by design), or one with a parameter only an owned callback infers
-/// ([`inferable_only_through_owned_callback`]). The gate
+/// the body by design), one with a parameter only an owned callback infers
+/// ([`inferable_only_through_owned_callback`]), or one with a parameter whose
+/// bound names no member (`T extends object`, `K extends PropertyKey`, see
+/// [`crate::bound_traits::constraint_names_no_member`]). That last one
+/// erased whole before such bounds lifted, so its OTHER parameters were
+/// already judged as a partial lift; the trial would now demote them all
+/// together whenever the bounded one is inspected (`obj[key]` on a
+/// `T extends object`). The gate
 /// ([`liftable_type_params`]) and the trial
 /// (`FunctionEmitter::renders_real_generics`) both ask this one predicate.
 pub(crate) fn lift_judged_by_mir_opacity(
@@ -1141,6 +1168,11 @@ pub(crate) fn lift_judged_by_mir_opacity(
         || lifted
             .iter()
             .any(|&name| inferable_only_through_owned_callback(mir, function, owned, elision, name))
+        || function.type_params.iter().any(|param| {
+            param.constraint.is_some()
+                && lifted.contains(&param.name)
+                && crate::bound_traits::constraint_names_no_member(mir, param.constraint)
+        })
 }
 
 /// The type parameters of `function` that are argument lists: each types the
@@ -1179,6 +1211,27 @@ fn collect_rest_slot_params(mir: &Mir, ty: TypeId, lists: &mut HashSet<Symbol>) 
     for child in kind.children() {
         collect_rest_slot_params(mir, child, lists);
     }
+}
+
+/// Whether `type_param`'s constraint leaves it free to lift: one naming no
+/// member ([`crate::bound_traits::constraint_names_no_member`]: none, an open
+/// `object` bound, or a key space carried by the runtime's `SmeltToPropKey`),
+/// or a class, interface or `Date` bound whose trait every use and call site
+/// goes through ([`bounded_type_param_liftable`]).
+///
+/// A key bound needs no call-site check: every type it admits renders as a
+/// Rust type implementing `SmeltToPropKey`, the erased carrier included, so
+/// whatever a caller binds satisfies the emitted bound. Its body uses are
+/// judged like an unconstrained parameter's: a value of it is moved, or
+/// converted to a property key (`out[k] = v`), never inspected.
+fn constraint_admits_lift(
+    mir: &Mir,
+    function: &MirFunction,
+    type_param: &smelt_hir::TypeParamDef,
+    bounds: &BoundTraitPlan,
+) -> bool {
+    crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
+        || bounded_type_param_liftable(mir, function, type_param, bounds)
 }
 
 /// Whether the class- or interface-bounded type parameter `type_param` of
@@ -2400,6 +2453,8 @@ pub(crate) fn function_impl_generics_list(
             // constrained parameter whose bound has one.
             let bound_trait = if crate::bound_traits::constraint_is_date(mir, param.constraint) {
                 "DateLike + ".to_owned()
+            } else if crate::bound_traits::constraint_is_property_key(mir, param.constraint) {
+                "SmeltToPropKey + ".to_owned()
             } else {
                 crate::bound_traits::constraint_bound(mir, param.constraint)
                     .and_then(|bound| bounds.trait_for(bound))

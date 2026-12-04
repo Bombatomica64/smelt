@@ -602,16 +602,21 @@ const doubled = mapArr(nums, (x) => x * 2);
 
 /// A constrained type parameter erases only itself; an unconstrained sibling still lifts to
 /// a real Rust generic, so `fallback: T` and the return stay directly inferable.
+///
+/// `K`'s bound is an object-literal type, which has no liftable bound trait. It was
+/// `K extends PropertyKey` until a key-space bound started lifting with `SmeltToPropKey`
+/// (`bound_traits::constraint_is_property_key`); `K` then lifts too and the test would no
+/// longer show one parameter erasing alone. The pinned signature is unchanged.
 #[test]
 fn constrained_type_param_erases_without_demoting_its_siblings() {
     let source = source_for(
         r"
-function pickFirst<T, K extends PropertyKey>(arr: T[], key: (item: T) => K, fallback: T): T {
+function pickFirst<T, K extends { tag: string }>(arr: T[], key: (item: T) => K, fallback: T): T {
   if (arr.length > 0) { return arr[0]; }
   return fallback;
 }
 const nums: number[] = [1, 2, 3];
-const v = pickFirst(nums, (n) => (n > 1 ? 'big' : 'small'), 0);
+const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 ",
     );
 
@@ -672,6 +677,12 @@ fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F
 /// inspection answered on an erased copy (`crate::generic_inspection`, covered by
 /// `scalar_inspection_of_a_type_param_keeps_it_generic`), so the closure here compares two
 /// `T` values instead, which no erased copy of one value answers.
+///
+/// Old requirement: the whole function erased, `K extends PropertyKey` included
+/// (`fn scan(arr: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown)`).
+/// New requirement: `K`, a key space, lifts with `SmeltToPropKey`, and a lift with such a
+/// parameter is judged per parameter by MIR opacity (`lift_judged_by_mir_opacity`), so the
+/// compared `T` still erases alone, which is what this test pins.
 #[test]
 fn type_param_inspected_inside_a_closure_does_not_lift() {
     // The generic parameter list must be absent and the inspected `T` must not reach the
@@ -689,7 +700,7 @@ const r = scan(['a', 'b'], (s) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig scan"]),
-        r"fn scan(arr: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown) -> SmeltList<SmeltUnknown>"
+        r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
     );
 }
 
@@ -753,6 +764,10 @@ fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
 /// callback through `SmeltFromUnknown`. `group` is a fresh local the body never reads after
 /// handing it on, so the recovered copy is unobservable. Checked against Node: a callback that
 /// keeps and mutates its argument sees the same lengths in both.
+///
+/// Old requirement for `K extends PropertyKey`: erased (`-> SmeltUnknown`, `SmeltList<
+/// SmeltUnknown>`). New requirement: a key space lifts with `SmeltToPropKey`
+/// (`bound_traits::constraint_is_property_key`), so `K` is generic beside `T`.
 #[test]
 fn type_param_moved_into_an_erased_container_lifts() {
     let source = source_for(
@@ -772,7 +787,7 @@ const r = collect([[1, 2]], (v) => 'k');
 
     assert_eq!(
         rust_items(&source, &["sig collect"]),
-        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> SmeltUnknown + ?Sized>(rows: SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<SmeltUnknown>"
+        r"fn collect<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltList<T>) -> K + ?Sized>(rows: SmeltList<SmeltList<T>>, key: &F0) -> SmeltList<K>"
     );
 }
 
@@ -885,7 +900,13 @@ return _smelt_tmp_3;
 
 /// A function type parameter bounded by one primitive keyword is that primitive
 /// (`smelt_frontend_ts::lowering::ty::primitive_params`); `PropertyKey`, `keyof T` and a union
-/// of primitives are outside the rule and keep the erased value.
+/// of primitives are outside that rule.
+///
+/// Old requirement: those three kept the erased value (`fn keyed(key: SmeltUnknown) ->
+/// SmeltUnknown`). New requirement: each is a key space and lifts as a generic carrying the
+/// runtime's `SmeltToPropKey` (`bound_traits::constraint_is_property_key`), since every type
+/// it admits is a property key that trait converts; still not the primitive itself, because
+/// a union bound admits several.
 ///
 /// Planted defect: with `primitive_bounded_params` returning no parameter, `echo`, `twice`,
 /// `flip` and `bump` take and return `SmeltUnknown` and this test fails.
@@ -924,11 +945,11 @@ fn flip(flag: bool) -> bool
 
 fn bump(value: ::num_bigint::BigInt) -> ::num_bigint::BigInt
 
-fn keyed(key: SmeltUnknown) -> SmeltUnknown
+fn keyed<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(key: K) -> K
 
-fn either(value: SmeltUnknown) -> SmeltUnknown
+fn either<U: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: U) -> U
 
-fn member(key: SmeltUnknown) -> SmeltUnknown"
+fn member<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(key: K) -> K"
     );
 }
 

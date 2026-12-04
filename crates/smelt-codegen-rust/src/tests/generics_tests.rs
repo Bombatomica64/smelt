@@ -1087,11 +1087,13 @@ fn outer(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>"
 
 #[test]
 fn constrained_type_param_erases_alone_with_callback() {
-    // `groupBy<T, K extends PropertyKey>` emits `T` generically while `K` erases: lifting is
-    // decided per parameter.
+    // `groupBy<T, K extends { tag: string }>` emits `T` generically while `K` erases: lifting
+    // is decided per parameter. `K`'s bound is an object-literal type, which has no liftable
+    // bound trait; it was `PropertyKey` until a key-space bound started lifting with
+    // `SmeltToPropKey` (`bound_traits::constraint_is_property_key`). Signature unchanged.
     let source = source_for(
         r"
-export function groupBy<T, K extends PropertyKey>(xs: T[], key: (x: T) => K): K[] {
+export function groupBy<T, K extends { tag: string }>(xs: T[], key: (x: T) => K): K[] {
   return xs.map(key);
 }
 ",
