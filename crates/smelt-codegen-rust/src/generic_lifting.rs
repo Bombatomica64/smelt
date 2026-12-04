@@ -804,8 +804,9 @@ pub(crate) fn liftable_type_params(
     //
     // A partial lift is new ground: the trial cannot judge it (the parameters
     // that did not lift put erased tokens in the body by design), so opacity is
-    // established per parameter from MIR instead.
-    if base.len() == function.type_params.len() {
+    // established per parameter from MIR instead. So is a lift with a parameter
+    // only an owned callback infers (see `lift_judged_by_mir_opacity`).
+    if !lift_judged_by_mir_opacity(mir, function, owned_callback_params, elision, &base) {
         return base;
     }
     base.into_iter()
@@ -1006,8 +1007,15 @@ fn callback_only_params_are_pinned_at_every_call_site(
             })
         })
         .filter_map(|type_param| {
-            type_param_inferable_through_callback(mir, function, owned, elision, type_param.name)
-                .map(|index| (type_param.name, index))
+            callback_position_of(
+                mir,
+                function,
+                owned,
+                elision,
+                type_param.name,
+                CallbackShapes::Borrowed,
+            )
+            .map(|index| (type_param.name, index))
         })
         .collect();
     if callback_only.is_empty() && argument_lists.is_empty() {
@@ -1064,6 +1072,75 @@ fn callback_only_params_are_pinned_at_every_call_site(
         }
     }
     true
+}
+
+/// Whether `name`, a type parameter of `function`, is inferable ONLY through
+/// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`]):
+/// no value parameter spells it, and neither a borrowed `&F{n}` callback nor an
+/// argument-list callback infers it (`retry<T>(run: () => Promise<T>)`, the `R`
+/// of `mapAsync<T, R>(xs: T[], f: (x: T) => Promise<R>)`).
+///
+/// Such a parameter is judged like a partial lift, by MIR opacity, never by the
+/// carrier trial ([`lift_judged_by_mir_opacity`]): an owned callback that crosses
+/// an erased seam (`callback = limitAsync(callback, n)`, where `limitAsync` is
+/// erased) converts through `SmeltUnknown::Function` by design, which touches
+/// the carrier whatever the body does with the parameter's values. Before owned
+/// callbacks became an inference source that parameter did not lift, the lift
+/// was partial, and the trial never ran; judging the larger lift by the trial
+/// would demote the parameters that lifted before (`mapAsync`'s `T`).
+fn inferable_only_through_owned_callback(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    let directly = function.params.iter().any(|param| {
+        id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|index| function.locals.get(index))
+            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
+    });
+    !directly
+        && callback_position_of(
+            mir,
+            function,
+            owned,
+            elision,
+            name,
+            CallbackShapes::Borrowed,
+        )
+        .is_none()
+        && !type_param_inferable_through_argument_list_callback(mir, function, owned, elision, name)
+        && callback_position_of(
+            mir,
+            function,
+            owned,
+            elision,
+            name,
+            CallbackShapes::BorrowedOrOwned,
+        )
+        .is_some()
+}
+
+/// Whether the lift of `lifted`, the parameters of `function` the gate passed,
+/// is judged per parameter by MIR opacity rather than by the body-cleanliness
+/// trial: a partial lift (the parameters that did not lift put erased tokens in
+/// the body by design), or one with a parameter only an owned callback infers
+/// ([`inferable_only_through_owned_callback`]). The gate
+/// ([`liftable_type_params`]) and the trial
+/// (`FunctionEmitter::renders_real_generics`) both ask this one predicate.
+pub(crate) fn lift_judged_by_mir_opacity(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    lifted: &HashSet<Symbol>,
+) -> bool {
+    lifted.len() < function.type_params.len()
+        || lifted
+            .iter()
+            .any(|&name| inferable_only_through_owned_callback(mir, function, owned, elision, name))
 }
 
 /// The type parameters of `function` that are argument lists: each types the
@@ -1831,6 +1908,17 @@ pub(crate) fn type_param_in_callback(mir: &Mir, ty: TypeId, name: Symbol) -> boo
 /// to disagree, the gate would declare a `T` whose only home in the signature
 /// was a `&dyn Fn(T)` argument position — E0283 at every call site.
 ///
+/// An OWNED callback ([`owned_callback_param_is_liftable`]: stored, captured,
+/// or held across an `await`, emitted `Rc<dyn Fn(..)>`) is an inference
+/// source for a different reason: a call site that pins the callee does not
+/// unsize the argument into the declared slot, it adapts it to the slot
+/// INSTANTIATED at that site (`StaticArgumentKind::OwnedGenericCallback`,
+/// `Rc<dyn Fn(&JsString, f64) -> SmeltFuture<f64>>`), a value of exactly that
+/// type, from which rustc reads every parameter. That is what lets
+/// `mapAsync<T, R>(xs: T[], f: (x: T) => Promise<R>)` keep `R`, whose only
+/// home is the callback's promise. A call site that does not pin it is the
+/// valve's question ([`callback_only_params_are_pinned_at_every_call_site`]).
+///
 /// The index rather than a bool is returned so
 /// [`callback_only_params_are_pinned_at_every_call_site`] can scan exactly the
 /// one argument position that carries the parameter. One decision flows through
@@ -1843,9 +1931,47 @@ fn type_param_inferable_through_callback(
     elision: &TypeParamElision,
     name: Symbol,
 ) -> Option<usize> {
+    callback_position_of(
+        mir,
+        function,
+        owned,
+        elision,
+        name,
+        CallbackShapes::BorrowedOrOwned,
+    )
+}
+
+/// Which callback representations [`callback_position_of`] accepts as an
+/// inference source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CallbackShapes {
+    /// Only a borrowed `&F{n}` callback, inferred from the closure's own type.
+    Borrowed,
+    /// A borrowed callback or an owned `Rc<dyn Fn(..)>` one, adapted to the
+    /// slot instantiated at each call site.
+    BorrowedOrOwned,
+}
+
+/// The index of the first parameter of `function` that is a callback of an
+/// accepted representation (`shapes`) with `name` in one of its parameter
+/// positions or its return: the body of
+/// [`type_param_inferable_through_callback`].
+fn callback_position_of(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+    shapes: CallbackShapes,
+) -> Option<usize> {
     for (index, param) in function.params.iter().enumerate() {
         // The shape half of §4.4, asked through the renderer's own predicate.
-        if !callback_param_shape_is_liftable(mir, function, owned, index, *param) {
+        // An owned callback (`Rc<dyn Fn(..)>`) qualifies too when `shapes`
+        // admits it: see [`type_param_inferable_through_callback`].
+        if !callback_param_shape_is_liftable(mir, function, owned, index, *param)
+            && (shapes == CallbackShapes::Borrowed
+                || !owned_callback_param_is_liftable(mir, function, owned, index, *param))
+        {
             continue;
         }
         let local_index = id_index(param.0, "local index does not fit usize").ok()?;

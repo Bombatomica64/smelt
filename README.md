@@ -105,9 +105,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 184 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9109 | 193 | 56 | 0.6% |
 |  | reads | 1004 | 50 | 20 | 1.9% |
 |  | calls | 2541 | 16 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14341 | 417 | 6776 | 31.5% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14350 | 436 | 6746 | 31.3% |
 |  | reads | 368 | 52 | 971 | 69.8% |
-|  | calls | 2237 | 67 | 1149 | 33.3% |
+|  | calls | 2239 | 72 | 1142 | 33.1% |
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 13328 | 279 | 8937 | 39.6% |
 |  | reads | 346 | 30 | 794 | 67.9% |
 |  | calls | 1751 | 51 | 2649 | 59.5% |
@@ -130,7 +130,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 183 | 146041 | 7524 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2598 | 32764 | 11389 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2598 | 32579 | 11356 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2239 | 43924 | 14523 | advisory |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2552 | 37329 | 8413 | advisory |
 <!-- results:unknown:end -->

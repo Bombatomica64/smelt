@@ -1297,6 +1297,23 @@ impl ModuleBuilder<'_> {
             let contextual_return =
                 self.closure_contextual_return(contextual_function.as_ref(), arrow.r#async);
             let no_return_hint = explicit_return_ty.is_none() && contextual_return.is_none();
+            // The contextual return an async arrow declined, judged by its
+            // awaited value (see `closure_contextual_return`): the fallback
+            // when the checker gives no return either. A sync arrow's declined
+            // return never was a hint.
+            let declined_async_return = contextual_function
+                .as_ref()
+                .filter(|_| arrow.r#async && no_return_hint)
+                .map(
+                    |function| match self.ctx.krate.types.get(function.return_ty) {
+                        Some(Type::Future(_)) => function.return_ty,
+                        _ => self
+                            .ctx
+                            .krate
+                            .types
+                            .intern(Type::Future(function.return_ty)),
+                    },
+                );
             let mut return_ty = explicit_return_ty
                 .or(contextual_return)
                 // not a new erasure: `unknown` is the "no return hint" sentinel
@@ -1327,6 +1344,15 @@ impl ModuleBuilder<'_> {
                 if let Some(checker_return) = self.closure_checker_return(arrow, mark) {
                     self.roll_back_to(mark, body);
                     closure = self.arrow_closure_body_expr(arrow, &params, checker_return, body)?;
+                } else if let Some(declined) = declined_async_return {
+                    // No checker answer (no checker, or one naming a type
+                    // parameter): the async return `closure_contextual_return`
+                    // declined (`Promise<U[]>` of the callee) is still the
+                    // best hint there is, and the one this closure had before
+                    // async returns were judged by their awaited value. It
+                    // types the body at the awaited `List`, not erased.
+                    self.roll_back_to(mark, body);
+                    closure = self.arrow_closure_body_expr(arrow, &params, declined, body)?;
                 } else {
                     self.record_unhinted_closure_return(closure, arrow.span, body);
                 }
@@ -1371,15 +1397,33 @@ impl ModuleBuilder<'_> {
     /// A return that mentions an unresolved type parameter or erased type is what
     /// the closure's own body is about to answer: `countBy(xs, x => x.name)` is
     /// how `K` gets its `string`, so the signature must not pre-empt the body.
-    /// An `async` body answers the awaited value, not its own return, so its
-    /// signature stays.
+    ///
+    /// An `async` body answers the awaited value, so its signature is judged
+    /// by that value (`Promise<R>`'s `R`): one naming a parameter no enclosing
+    /// declaration declares is the callee's uninstantiated signature
+    /// (`mapAsync<T, R>(xs, f: (x: T) => Promise<R>)` handing `async (s) =>
+    /// s.length` the return `Promise<R>`), and one that is erased says
+    /// nothing; either way the closure takes its own return (the checker's,
+    /// see [`Self::arrow_function_expression_with_hint`]), as a sync body
+    /// does. A parameter of an enclosing generic (`Promise<T>` inside
+    /// `outer<T>`) is in scope and stays: the checker's answer naming it would
+    /// be declined (`without_type_params`), so dropping the hint would erase
+    /// what the signature carries.
     pub(in crate::lowering) fn closure_contextual_return(
         &self,
         contextual: Option<&FunctionType>,
         is_async: bool,
     ) -> Option<smelt_hir::TypeId> {
         contextual.map(|function| function.return_ty).filter(|ty| {
-            is_async || (!self.type_mentions_type_param(*ty) && !self.type_contains_unknown(*ty))
+            if is_async {
+                let awaited = match self.ctx.krate.types.get(*ty) {
+                    Some(Type::Future(inner)) => *inner,
+                    _ => *ty,
+                };
+                !self.names_type_param_out_of_scope(awaited) && !self.type_contains_unknown(awaited)
+            } else {
+                !self.type_mentions_type_param(*ty) && !self.type_contains_unknown(*ty)
+            }
         })
     }
 
