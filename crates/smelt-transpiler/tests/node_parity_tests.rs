@@ -3177,7 +3177,12 @@ fn overload_bodies() -> TestResult {
         .map(|(file, text)| (file.as_str(), text.as_str()))
         .collect();
     ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
-    run_in_zone(&project, name, smelt_stdlib::NODE_PROFILE_TIMEZONE, &expected)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
     let program = fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -3200,7 +3205,9 @@ fn overload_bodies() -> TestResult {
         let start = program
             .find(&format!("fn {name}("))
             .ok_or_else(|| format!("missing `{name}`"))?;
-        let end = program[start..].find("\n}\n").map_or(program.len(), |end| start + end);
+        let end = program[start..]
+            .find("\n}\n")
+            .map_or(program.len(), |end| start + end);
         let body = &program[start..end];
         ensure(
             !body.contains("SmeltUnknown") && !body.contains("purry"),

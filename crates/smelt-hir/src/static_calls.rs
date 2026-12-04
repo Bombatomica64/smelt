@@ -67,9 +67,9 @@
 use std::collections::HashMap;
 
 use crate::{
-    FileId, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
-    ExprId, ExprKind, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId, Param,
-    Pattern, Span, Stmt, Symbol, Type, TypeId,
+    BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
+    ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
+    Param, Pattern, Span, Stmt, Symbol, Type, TypeId,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -89,9 +89,7 @@ pub fn specialize_static_calls(krate: &mut Crate) -> usize {
         .filter(|module| module.source.language == Language::TypeScript)
         .flat_map(|module| module.items.iter())
         .filter_map(|item| match krate.items.get(item.0 as usize) {
-            Some(Item::Function(function)) => function
-                .body
-                .map(|body| (body, function.return_ty)),
+            Some(Item::Function(function)) => function.body.map(|body| (body, function.return_ty)),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -151,7 +149,11 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
     let Some(reached) = Reached::of(body) else {
         return true;
     };
-    if reached.let_types.iter().any(|ty| mentions_unknown(krate, *ty)) {
+    if reached
+        .let_types
+        .iter()
+        .any(|ty| mentions_unknown(krate, *ty))
+    {
         return true;
     }
     reached.exprs.iter().any(|expr| {
@@ -306,12 +308,16 @@ fn drop_unread_tuple_lets(body: &mut Body) {
             let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) else {
                 return true;
             };
-            let Some(ExprKind::TupleLit(items)) = body.exprs.get(value.0 as usize).map(|node| &node.kind)
+            let Some(ExprKind::TupleLit(items)) =
+                body.exprs.get(value.0 as usize).map(|node| &node.kind)
             else {
                 return true;
             };
             let pure = items.iter().all(|item| {
-                matches!(body.exprs.get(item.0 as usize).map(|node| &node.kind), Some(ExprKind::Local(_)))
+                matches!(
+                    body.exprs.get(item.0 as usize).map(|node| &node.kind),
+                    Some(ExprKind::Local(_))
+                )
             });
             read.contains(local) || !pure
         })
@@ -335,10 +341,14 @@ fn specialize_body(
     typescript_files: &[FileId],
     body_id: BodyId,
     return_ty: TypeId,
-) -> usize {    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
+) -> usize {
+    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
         return 0;
     };
-    let span = slot.blocks.first().map_or(Span::new(FileId(0), 0, 0), |block| block.span);
+    let span = slot
+        .blocks
+        .first()
+        .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
     let mut caller = std::mem::replace(slot, Body::new(None, span));
     caller.id = body_id;
     let returned = returned_exprs(&caller);
@@ -348,7 +358,8 @@ fn specialize_body(
         let ExprKind::Call { callee, args } = caller.exprs[index].kind.clone() else {
             continue;
         };
-        let Some(ExprKind::Item(item)) = caller.exprs.get(callee.0 as usize).map(|e| e.kind.clone())
+        let Some(ExprKind::Item(item)) =
+            caller.exprs.get(callee.0 as usize).map(|e| e.kind.clone())
         else {
             continue;
         };
@@ -580,7 +591,9 @@ impl Evaluator<'_> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return false;
         };
-        let Some(body) = function.body.and_then(|body| self.krate.bodies.get(body.0 as usize))
+        let Some(body) = function
+            .body
+            .and_then(|body| self.krate.bodies.get(body.0 as usize))
         else {
             return false;
         };
@@ -855,7 +868,12 @@ impl Evaluator<'_> {
     /// erases a function called that way (`smelt_codegen_rust`'s
     /// `called_with_erased_type_param_argument`), so the call would cost the
     /// callee the generic it has today.
-    fn unpinned_at_bare_type_param(&self, param: TypeId, arg: TypeId, type_params: &[Symbol]) -> bool {
+    fn unpinned_at_bare_type_param(
+        &self,
+        param: TypeId,
+        arg: TypeId,
+        type_params: &[Symbol],
+    ) -> bool {
         matches!(self.krate.types.get(param), Some(Type::TypeParam { name }) if type_params.contains(name))
             && matches!(
                 self.krate.types.get(arg),
@@ -873,7 +891,8 @@ impl Evaluator<'_> {
         type_params: &[Symbol],
         binding: &mut HashMap<Symbol, TypeId>,
     ) -> bool {
-        let (Some(param_ty), Some(arg_ty)) = (self.krate.types.get(param), self.krate.types.get(arg))
+        let (Some(param_ty), Some(arg_ty)) =
+            (self.krate.types.get(param), self.krate.types.get(arg))
         else {
             return false;
         };
@@ -940,8 +959,14 @@ fn strict_equal(lhs: &Literal, rhs: &Literal) -> Option<bool> {
         (Literal::String(a), Literal::String(b)) => a == b,
         (Literal::Undefined, Literal::Undefined) | (Literal::None, Literal::None) => true,
         (Literal::Undefined | Literal::None, Literal::Undefined | Literal::None) => false,
-        (Literal::Undefined | Literal::None, Literal::Float(_) | Literal::Bool(_) | Literal::String(_))
-        | (Literal::Float(_) | Literal::Bool(_) | Literal::String(_), Literal::Undefined | Literal::None) => false,
+        (
+            Literal::Undefined | Literal::None,
+            Literal::Float(_) | Literal::Bool(_) | Literal::String(_),
+        )
+        | (
+            Literal::Float(_) | Literal::Bool(_) | Literal::String(_),
+            Literal::Undefined | Literal::None,
+        ) => false,
         _ => return None,
     })
 }
@@ -1014,10 +1039,12 @@ impl CallerLocals {
             };
             let elements = items
                 .iter()
-                .map(|item| match caller.exprs.get(item.0 as usize).map(|expr| &expr.kind) {
-                    Some(ExprKind::Local(element)) if immutable(*element) => Some(*element),
-                    _ => None,
-                })
+                .map(
+                    |item| match caller.exprs.get(item.0 as usize).map(|expr| &expr.kind) {
+                        Some(ExprKind::Local(element)) if immutable(*element) => Some(*element),
+                        _ => None,
+                    },
+                )
                 .collect::<Option<Vec<_>>>();
             if let Some(elements) = elements
                 && immutable(*local)
@@ -1064,12 +1091,12 @@ impl Builder<'_> {
             .params
             .iter()
             .enumerate()
-            .map(|(index, param)| {
-                match (self.krate.types.get(param.ty), demanded.as_ref()) {
+            .map(
+                |(index, param)| match (self.krate.types.get(param.ty), demanded.as_ref()) {
                     (Some(Type::Unknown), Some(demanded)) => demanded[index],
                     _ => param.ty,
-                }
-            })
+                },
+            )
             .collect::<Vec<_>>();
         let mut env = HashMap::new();
         for capture in &closure.captures {
@@ -1121,9 +1148,7 @@ impl Builder<'_> {
         let root = body.root;
         body.push_stmt_to_block(root, Stmt::Return(Some(returned)));
         let return_ty = result.ty()?;
-        let body_id = BodyId(
-            u32::try_from(self.krate.bodies.len() + self.new_bodies.len()).ok()?,
-        );
+        let body_id = BodyId(u32::try_from(self.krate.bodies.len() + self.new_bodies.len()).ok()?);
         body.id = body_id;
         self.new_bodies.push(body);
         let ty = self.krate.types.intern(Type::Function(FunctionType {
@@ -1164,7 +1189,10 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
         .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
     let (kind, ty) = match value {
         Value::Const(literal, ty) => (ExprKind::Literal(literal.clone()), *ty),
-        Value::CallerLocal(local, ty) => (ExprKind::Local(read_caller_local(target, *local, *ty)?), *ty),
+        Value::CallerLocal(local, ty) => (
+            ExprKind::Local(read_caller_local(target, *local, *ty)?),
+            *ty,
+        ),
         Value::Param(index, ty) => {
             let (params, _) = target.closure.as_ref()?;
             (ExprKind::Local(*params.get(*index)?), *ty)
@@ -1226,7 +1254,10 @@ fn read_caller_local(target: &mut Target<'_>, local: LocalId, ty: TypeId) -> Opt
     let Some((_, captures)) = target.closure.as_mut() else {
         return Some(local);
     };
-    if let Some(capture) = captures.iter().find(|capture| capture.source_local == local) {
+    if let Some(capture) = captures
+        .iter()
+        .find(|capture| capture.source_local == local)
+    {
         return capture.body_local;
     }
     let inner = target.body.push_local(LocalDecl {

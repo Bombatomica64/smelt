@@ -174,7 +174,9 @@ impl ModuleBuilder<'_> {
                     .items
                     .iter()
                     .map(|param| match &param.pattern {
-                        BindingPattern::BindingIdentifier(binding) => Some(binding.name.to_string()),
+                        BindingPattern::BindingIdentifier(binding) => {
+                            Some(binding.name.to_string())
+                        }
                         _ => None,
                     })
                     .collect(),

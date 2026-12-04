@@ -514,7 +514,10 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(receiver_ty),
             Some(Type::List(_) | Type::Tuple(_))
         ) && matches!(&key_expr, Expression::StringLiteral(name) if name.value == "length")
-            && matches!(body.exprs.get(receiver.0 as usize).map(|node| &node.kind), Some(ExprKind::Local(_)))
+            && matches!(
+                body.exprs.get(receiver.0 as usize).map(|node| &node.kind),
+                Some(ExprKind::Local(_))
+            )
         {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(true)),

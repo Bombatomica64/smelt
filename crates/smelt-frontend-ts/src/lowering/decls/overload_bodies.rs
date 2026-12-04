@@ -109,7 +109,9 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::ItemId> {
         let erasures = self.ctx.krate.erasures.len();
         let lowered = self.lower_function_declaration(function, name_text, Some(overload));
-        let kept = lowered.ok().and_then(|lowered| self.settled_overload_body(lowered.function));
+        let kept = lowered
+            .ok()
+            .and_then(|lowered| self.settled_overload_body(lowered.function));
         // The body either holds no erased value (below) or is dropped, so
         // what lowering it recorded erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
@@ -194,7 +196,11 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` holds a function type that mentions the type parameter
     /// `name`: below a container, a callback Rust cannot name generically.
-    fn type_param_in_nested_callback(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+    fn type_param_in_nested_callback(
+        &self,
+        ty: smelt_hir::TypeId,
+        name: smelt_hir::Symbol,
+    ) -> bool {
         match self.krate_type(ty) {
             Some(smelt_hir::Type::Function(_)) => self.mentions_type_param_named(ty, name),
             Some(other) => other
@@ -238,9 +244,10 @@ impl ModuleBuilder<'_> {
                 && param.initializer.is_none()
                 && !param.optional
         });
-        let plain_rest = function.params.rest.as_ref().is_none_or(|rest| {
-            matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
-        });
+        let plain_rest =
+            function.params.rest.as_ref().is_none_or(|rest| {
+                matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
+            });
         let wider = implementation
             .params
             .iter()
@@ -277,7 +284,9 @@ fn overload_fits_implementation(
 ) -> bool {
     let fixed = function.params.items.len();
     overload.rest.is_none()
-        && overload.required_params.is_none_or(|required| required == overload.params.len())
+        && overload
+            .required_params
+            .is_none_or(|required| required == overload.params.len())
         && overload.deferred_return.is_none()
         && !overload.is_async
         && if function.params.rest.is_some() {

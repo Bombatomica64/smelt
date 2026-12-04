@@ -191,7 +191,11 @@ impl ModuleBuilder<'_> {
     /// overload says) cannot take them. The call reaches the implementation.
     fn call_suppresses_type_errors(&self, call: &oxc::ast::ast::CallExpression<'_>) -> bool {
         std::iter::once(call.span.start)
-            .chain(call.arguments.iter().map(|argument| oxc::span::GetSpan::span(argument).start))
+            .chain(
+                call.arguments
+                    .iter()
+                    .map(|argument| oxc::span::GetSpan::span(argument).start),
+            )
             .any(|start| self.has_ts_error_suppression_before(start))
     }
 

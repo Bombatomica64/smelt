@@ -155,8 +155,8 @@ impl ModuleBuilder<'_> {
                 .filter(|source| source != name)
                 .map(|source| self.intern_source_name(&source))
                 .filter(|symbol| !taken.contains(symbol));
-            let param_name = source_name
-                .unwrap_or_else(|| self.intern_source_name(&format!("{name}__{index}")));
+            let param_name =
+                source_name.unwrap_or_else(|| self.intern_source_name(&format!("{name}__{index}")));
             taken.push(param_name);
             let local = body.push_local(LocalDecl {
                 name: Some(param_name),
