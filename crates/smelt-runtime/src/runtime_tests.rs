@@ -389,6 +389,115 @@ mod unknown_family {
         assert!(matches!(Option::<f64>::None.into_smelt_unknown(), SmeltUnknown::Undefined | SmeltUnknown::Null), "an absent optional");
     }
 
+    /// `JSON.parse` reads every width of UTF-8 character in a string, and
+    /// reading a string is linear in its length: each character is decoded
+    /// from its own bytes. The reader used to validate the whole rest of the
+    /// text per character, so a 400 KB request body took 20 s to parse.
+    #[test]
+    fn json_parse_reads_strings_in_linear_time() {
+        let text = "{\"t\":\"a\u{e9}\u{2615}\u{1f600}\\n\\u0041\"}";
+        let SmeltUnknown::Object(parsed) = smelt_json_parse(text).expect("valid JSON") else { panic!("an object") };
+        let Some(SmeltUnknown::String(title)) = parsed.get("t") else { panic!("a string member") };
+        assert_eq!(title.to_string(), "a\u{e9}\u{2615}\u{1f600}\nA", "each width decodes to its character");
+        assert_eq!(title.units().len(), 7, "the astral character is two code units");
+        for filler in ["a", "\u{e9}", "\u{1f600}"] {
+            let long = format!("\"{}\"", filler.repeat(300_000));
+            let started = ::std::time::Instant::now();
+            let SmeltUnknown::String(read) = smelt_json_parse(&long).expect("valid JSON") else { panic!("a string") };
+            assert_eq!(read.to_string(), filler.repeat(300_000), "the long string reads back");
+            // Quadratic reading of 300 k characters scans ~45 GB; linear is milliseconds.
+            assert!(started.elapsed() < ::std::time::Duration::from_secs(5), "reading {filler:?} x 300k took {:?}", started.elapsed());
+        }
+    }
+
+    /// Node 24's `SyntaxError` message for each malformed `JSON.parse` input.
+    // JSON inputs such as `{1:2}` are braces, not format arguments.
+    #[allow(clippy::literal_string_with_formatting_args)]
+    const V8_JSON_PARSE_ERRORS: &[(&str, &str)] = &[
+        ("", "Unexpected end of JSON input"),
+        (" ", "Unexpected end of JSON input"),
+        ("{bad json", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+        ("{", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+        ("{\"a\"", "Expected ':' after property name in JSON at position 4 (line 1 column 5)"),
+        ("{\"a\":", "Unexpected end of JSON input"),
+        ("{\"a\":1", "Expected ',' or '}' after property value in JSON at position 6 (line 1 column 7)"),
+        ("{\"a\":1,", "Expected double-quoted property name in JSON at position 7 (line 1 column 8)"),
+        ("{\"a\":1,}", "Expected double-quoted property name in JSON at position 7 (line 1 column 8)"),
+        ("{\"a\" 1}", "Expected ':' after property name in JSON at position 5 (line 1 column 6)"),
+        ("{\"a\":1 \"b\":2}", "Expected ',' or '}' after property value in JSON at position 7 (line 1 column 8)"),
+        ("[", "Unexpected end of JSON input"),
+        ("[1", "Expected ',' or ']' after array element in JSON at position 2 (line 1 column 3)"),
+        ("[1,", "Unexpected end of JSON input"),
+        ("[1,]", "Unexpected token ']', \"[1,]\" is not valid JSON"),
+        ("[1 2]", "Expected ',' or ']' after array element in JSON at position 3 (line 1 column 4)"),
+        ("\"abc", "Unterminated string in JSON at position 4 (line 1 column 5)"),
+        ("\"a\\x\"", "Bad escaped character in JSON at position 3 (line 1 column 4)"),
+        ("\"a\\u12\"", "Bad Unicode escape in JSON at position 6 (line 1 column 7)"),
+        ("\"\u{0001}\"", "Bad control character in string literal in JSON at position 1 (line 1 column 2)"),
+        ("tru", "Unexpected end of JSON input"),
+        ("nul", "Unexpected end of JSON input"),
+        ("true x", "Unexpected non-whitespace character after JSON at position 5 (line 1 column 6)"),
+        ("1 2", "Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"),
+        ("01", "Unexpected number in JSON at position 1 (line 1 column 2)"),
+        ("-", "No number after minus sign in JSON at position 1 (line 1 column 2)"),
+        ("1.", "Unterminated fractional number in JSON at position 2 (line 1 column 3)"),
+        ("1e", "Exponent part is missing a number in JSON at position 2 (line 1 column 3)"),
+        ("1e+", "Exponent part is missing a number in JSON at position 3 (line 1 column 4)"),
+        ("+1", "Unexpected token '+', \"+1\" is not valid JSON"),
+        ("undefined", "\"undefined\" is not valid JSON"),
+        ("{\"a\":tru}", "Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"),
+        ("[1]]", "Unexpected non-whitespace character after JSON at position 3 (line 1 column 4)"),
+        ("{}}", "Unexpected non-whitespace character after JSON at position 2 (line 1 column 3)"),
+        ("'a'", "Unexpected token ''', \"'a'\" is not valid JSON"),
+        ("NaN", "\"NaN\" is not valid JSON"),
+        ("\"a\"b", "Unexpected non-whitespace character after JSON at position 3 (line 1 column 4)"),
+        ("{1:2}", "Expected property name or '}' in JSON at position 1 (line 1 column 2)"),
+        ("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "Unexpected token 'x', \"xxxxxxxxxx\"... is not valid JSON"),
+        ("{\"long\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\" bad}", "Expected ',' or '}' after property value in JSON at position 51 (line 1 column 52)"),
+        ("{\n  \"a\": 1\n  \"b\": 2\n}", "Expected ',' or '}' after property value in JSON at position 13 (line 3 column 3)"),
+        ("\"é😀\" x", "Unexpected non-whitespace character after JSON at position 6 (line 1 column 7)"),
+        ("[\r\n1\r\n2]", "Expected ',' or ']' after array element in JSON at position 6 (line 3 column 1)"),
+        ("{\"a\":1}garbage-and-more-text-here", "Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)"),
+        ("abcdefghijklmnopqrstuvwxyz0123456789", "Unexpected token 'a', \"abcdefghij\"... is not valid JSON"),
+        ("0123456789abcdefghijk[", "Unexpected number in JSON at position 1 (line 1 column 2)"),
+        ("{\"key\": \"value\", \"other\": tru, \"more\": 12345678901234567890}", "Unexpected token ',', ...\"ther\": tru, \"more\": \"... is not valid JSON"),
+        ("Infinity", "\"Infinity\" is not valid JSON"),
+        ("[object Object]", "\"[object Object]\" is not valid JSON"),
+        ("{\"a\":\"\\uZZZZ\"}", "Bad Unicode escape in JSON at position 8 (line 1 column 9)"),
+        ("-x", "No number after minus sign in JSON at position 1 (line 1 column 2)"),
+        ("1.e5", "Unterminated fractional number in JSON at position 2 (line 1 column 3)"),
+        ("[1,2", "Expected ',' or ']' after array element in JSON at position 4 (line 1 column 5)"),
+        ("{\"a\":[1,{\"b\":", "Unexpected end of JSON input"),
+        ("\"\\", "Unexpected end of JSON input"),
+        ("\"\\u", "Bad Unicode escape in JSON at position 3 (line 1 column 4)"),
+        ("  1", "Unexpected token ' ', \"  1\" is not valid JSON"),
+        ("[-]", "No number after minus sign in JSON at position 2 (line 1 column 3)"),
+        ("{\"a\":1}}", "Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)"),
+        ("[1,\r2 3]", "Expected ',' or ']' after array element in JSON at position 6 (line 2 column 3)"),
+        ("[1,\r\n\r\n2 3]", "Expected ',' or ']' after array element in JSON at position 9 (line 3 column 3)"),
+        ("{\"a\":1,\"b\"}", "Expected ':' after property name in JSON at position 10 (line 1 column 11)"),
+        ("[\"a\" \"b\"]", "Expected ',' or ']' after array element in JSON at position 5 (line 1 column 6)"),
+        ("{\"a\":1} ", "Unexpected non-whitespace character after JSON at position 7 (line 1 column 8)"),
+        ("é", "Unexpected token 'é', \"é\" is not valid JSON"),
+        ("[1, 2, 3, 4, 5, 6, 7, 8, x]", "Unexpected token 'x', ...\" 6, 7, 8, x]\" is not valid JSON"),
+    ];
+
+    /// `JSON.parse` throws V8's `SyntaxError` message for malformed text. The
+    /// table is Node 24's output for each input (`JSON.parse(text)` in a
+    /// `try`, `error.message`), not hand-written: the messages used to be
+    /// `serde_json`'s (`key must be a string at line 1 column 2` for `{bad`).
+    #[test]
+    fn json_parse_errors_carry_v8_messages() {
+        for (text, expected) in V8_JSON_PARSE_ERRORS {
+            let Err(error) = smelt_json_parse(*text) else { panic!("{text:?} parsed") };
+            let thrown = smelt_thrown_value(&*error);
+            let SmeltUnknown::Object(object) = &thrown else { panic!("{text:?}: a SyntaxError object") };
+            assert!(matches!(object.get("__smelt_error"), Some(SmeltUnknown::String(class)) if class == "SyntaxError"), "{text:?}: a SyntaxError");
+            let Some(SmeltUnknown::String(message)) = object.get("message") else { panic!("{text:?}: a message") };
+            assert_eq!(message.to_string(), *expected, "JSON.parse({text:?})");
+        }
+    }
+
     /// `JSON.stringify` follows ECMA-262 through the carrier's `Serialize`.
     #[test]
     fn json_serialization_follows_ecma() {

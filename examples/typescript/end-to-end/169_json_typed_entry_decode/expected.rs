@@ -4224,7 +4224,63 @@ fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPani
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 
 /// `JSON.parse`: parse JSON text, throwing a catchable `SyntaxError`.
-fn smelt_json_parse(text: &(impl SmeltHostText + ?Sized)) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; if let Some(value) = SmeltJsonReader::read(text) { return Ok(value); } let message = match serde_json::from_str::<serde_json::Value>(text) { Err(error) => error.to_string(), Ok(_) => "Unexpected token in JSON".to_owned() }; Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("SyntaxError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_json_parse(text: &(impl SmeltHostText + ?Sized)) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; match SmeltJsonReader::read(text) { Ok(value) => Ok(value), Err(fault) => { let message = smelt_json_fault_message(text, &fault); Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("SyntaxError".into())), ("message".to_owned(), SmeltUnknown::String(message)), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) } } }
+
+/// Where and why [`SmeltJsonReader`] stopped: `at` is a byte offset into the text.
+struct SmeltJsonFault { at: usize, kind: SmeltJsonFaultKind }
+
+/// The reasons `JSON.parse` rejects text, one per V8 message.
+#[derive(Clone, Copy)]
+enum SmeltJsonFaultKind { Token, Number, PropertyNameOrBrace, Colon, CommaOrBrace, QuotedPropertyName, CommaOrBracket, UnterminatedString, BadEscape, BadUnicodeEscape, BadControl, Trailing, NoNumberAfterMinus, UnterminatedFraction, MissingExponent }
+
+/// The message V8's `JSON.parse` throws for `fault` in `text` (ECMA-262 leaves
+/// it to the engine; Node's is V8's). Positions count UTF-16 code units, and a
+/// positional message ends with its line and column (`\r\n`, `\r` and `\n`
+/// each end a line).
+fn smelt_json_fault_message(text: &str, fault: &SmeltJsonFault) -> JsString {
+    const CONTEXT: usize = 10;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let before = &text[..fault.at.min(text.len())];
+    let position = before.encode_utf16().count();
+    let fixed = match fault.kind {
+        SmeltJsonFaultKind::Token => None,
+        SmeltJsonFaultKind::Number => Some("Unexpected number in JSON"),
+        SmeltJsonFaultKind::PropertyNameOrBrace => Some("Expected property name or '}' in JSON"),
+        SmeltJsonFaultKind::Colon => Some("Expected ':' after property name in JSON"),
+        SmeltJsonFaultKind::CommaOrBrace => Some("Expected ',' or '}' after property value in JSON"),
+        SmeltJsonFaultKind::QuotedPropertyName => Some("Expected double-quoted property name in JSON"),
+        SmeltJsonFaultKind::CommaOrBracket => Some("Expected ',' or ']' after array element in JSON"),
+        SmeltJsonFaultKind::UnterminatedString => Some("Unterminated string in JSON"),
+        SmeltJsonFaultKind::BadEscape => Some("Bad escaped character in JSON"),
+        SmeltJsonFaultKind::BadUnicodeEscape => Some("Bad Unicode escape in JSON"),
+        SmeltJsonFaultKind::BadControl => Some("Bad control character in string literal in JSON"),
+        SmeltJsonFaultKind::Trailing => Some("Unexpected non-whitespace character after JSON"),
+        SmeltJsonFaultKind::NoNumberAfterMinus => Some("No number after minus sign in JSON"),
+        SmeltJsonFaultKind::UnterminatedFraction => Some("Unterminated fractional number in JSON"),
+        SmeltJsonFaultKind::MissingExponent => Some("Exponent part is missing a number in JSON"),
+    };
+    if let Some(fixed) = fixed {
+        let (mut line, mut column, mut previous) = (1_usize, 1_usize, '\0');
+        for ch in before.chars() {
+            match ch {
+                '\n' if previous == '\r' => {}
+                '\n' | '\r' => { line += 1; column = 1; }
+                _ => column += ch.len_utf16(),
+            }
+            previous = ch;
+        }
+        return JsString::from(format!("{fixed} at position {position} (line {line} column {column})"));
+    }
+    if position >= units.len() { return JsString::from("Unexpected end of JSON input"); }
+    if matches!(text, "NaN" | "Infinity" | "undefined" | "[object Object]") { return JsString::from(format!("\"{text}\" is not valid JSON")); }
+    let (start, end, lead, tail) = if units.len() < CONTEXT * 2 + 1 { (0, units.len(), "", "") } else if position < CONTEXT { (0, position + CONTEXT, "", "...") } else if position < units.len() - CONTEXT { (position - CONTEXT, position + CONTEXT, "...", "...") } else { (position - CONTEXT, units.len(), "...", "") };
+    let mut message: Vec<u16> = "Unexpected token '".encode_utf16().collect();
+    message.push(units[position]);
+    message.extend(format!("', {lead}\"").encode_utf16());
+    message.extend_from_slice(&units[start..end]);
+    message.extend(format!("\"{tail} is not valid JSON").encode_utf16());
+    JsString::from_units(&message)
+}
 
 /// The JSON reader of `JSON.parse` (ECMA-262): every `\uXXXX` escape is the
 /// code unit it names (lone surrogates included), a number is read as an
@@ -4241,23 +4297,32 @@ enum SmeltJsonFrame {
 }
 
 impl SmeltJsonReader<'_> {
-    fn read(text: &str) -> Option<SmeltUnknown> {
+    fn read(text: &str) -> Result<SmeltUnknown, SmeltJsonFault> {
         let mut reader = SmeltJsonReader { text: text.as_bytes(), at: 0 };
         let value = reader.value()?;
         reader.skip_space();
-        (reader.at == reader.text.len()).then_some(value)
+        if reader.at == reader.text.len() { Ok(value) } else { Err(reader.fault(SmeltJsonFaultKind::Trailing)) }
     }
+    const fn fault(&self, kind: SmeltJsonFaultKind) -> SmeltJsonFault { SmeltJsonFault { at: self.at, kind } }
     fn skip_space(&mut self) {
         while matches!(self.text.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) { self.at += 1; }
     }
     fn eat(&mut self, word: &[u8]) -> bool {
         if self.text.get(self.at..self.at + word.len()) == Some(word) { self.at += word.len(); true } else { false }
     }
-    fn value(&mut self) -> Option<SmeltUnknown> {
+    fn literal(&mut self, word: &[u8], value: SmeltUnknown) -> Result<SmeltUnknown, SmeltJsonFault> {
+        for expected in word {
+            if self.text.get(self.at) != Some(expected) { return Err(self.fault(SmeltJsonFaultKind::Token)); }
+            self.at += 1;
+        }
+        Ok(value)
+    }
+    fn value(&mut self) -> Result<SmeltUnknown, SmeltJsonFault> {
         let mut stack: Vec<SmeltJsonFrame> = Vec::new();
         loop {
             self.skip_space();
-            let mut value = match *self.text.get(self.at)? {
+            let Some(&first) = self.text.get(self.at) else { return Err(self.fault(SmeltJsonFaultKind::Token)) };
+            let mut value = match first {
                 b'[' => {
                     self.at += 1;
                     self.skip_space();
@@ -4267,68 +4332,73 @@ impl SmeltJsonReader<'_> {
                     self.at += 1;
                     self.skip_space();
                     let object = SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new());
-                    if self.eat(b"}") { SmeltUnknown::Object(object) } else { let key = self.key()?; stack.push(SmeltJsonFrame::Object(object, key)); continue; }
+                    if self.eat(b"}") { SmeltUnknown::Object(object) } else { let key = self.key(SmeltJsonFaultKind::PropertyNameOrBrace)?; stack.push(SmeltJsonFrame::Object(object, key)); continue; }
                 }
                 b'"' => SmeltUnknown::String(self.string()?),
-                b't' => self.eat(b"true").then_some(SmeltUnknown::Bool(true))?,
-                b'f' => self.eat(b"false").then_some(SmeltUnknown::Bool(false))?,
-                b'n' => self.eat(b"null").then_some(SmeltUnknown::Null)?,
-                _ => self.number()?,
+                b't' => self.literal(b"true", SmeltUnknown::Bool(true))?,
+                b'f' => self.literal(b"false", SmeltUnknown::Bool(false))?,
+                b'n' => self.literal(b"null", SmeltUnknown::Null)?,
+                b'-' | b'0'..=b'9' => self.number()?,
+                _ => return Err(self.fault(SmeltJsonFaultKind::Token)),
             };
             loop {
                 match stack.last_mut() {
-                    None => return Some(value),
+                    None => return Ok(value),
                     Some(SmeltJsonFrame::Array(items)) => {
                         items.push(value);
                         self.skip_space();
                         if self.eat(b",") { break; }
-                        if !self.eat(b"]") { return None; }
-                        let Some(SmeltJsonFrame::Array(items)) = stack.pop() else { return None };
+                        if !self.eat(b"]") { return Err(self.fault(SmeltJsonFaultKind::CommaOrBracket)); }
+                        let Some(SmeltJsonFrame::Array(items)) = stack.pop() else { return Err(self.fault(SmeltJsonFaultKind::CommaOrBracket)) };
                         value = SmeltUnknown::Array(items.into());
                     }
                     Some(SmeltJsonFrame::Object(object, key)) => {
                         object.insert(key.clone(), value);
                         self.skip_space();
-                        if self.eat(b",") { *key = self.key()?; break; }
-                        if !self.eat(b"}") { return None; }
-                        let Some(SmeltJsonFrame::Object(object, _)) = stack.pop() else { return None };
+                        if self.eat(b",") { *key = self.key(SmeltJsonFaultKind::QuotedPropertyName)?; break; }
+                        if !self.eat(b"}") { return Err(self.fault(SmeltJsonFaultKind::CommaOrBrace)); }
+                        let Some(SmeltJsonFrame::Object(object, _)) = stack.pop() else { return Err(self.fault(SmeltJsonFaultKind::CommaOrBrace)) };
                         value = SmeltUnknown::Object(object);
                     }
                 }
             }
         }
     }
-    fn key(&mut self) -> Option<JsString> {
+    fn key(&mut self, missing: SmeltJsonFaultKind) -> Result<JsString, SmeltJsonFault> {
         self.skip_space();
-        if self.text.get(self.at) != Some(&b'"') { return None; }
+        if self.text.get(self.at) != Some(&b'"') { return Err(self.fault(missing)); }
         let key = self.string()?;
         self.skip_space();
-        self.eat(b":").then_some(key)
+        if self.eat(b":") { Ok(key) } else { Err(self.fault(SmeltJsonFaultKind::Colon)) }
     }
-    fn number(&mut self) -> Option<SmeltUnknown> {
+    fn number(&mut self) -> Result<SmeltUnknown, SmeltJsonFault> {
         let start = self.at;
         let digits = |reader: &mut Self| { let from = reader.at; while matches!(reader.text.get(reader.at), Some(b'0'..=b'9')) { reader.at += 1; } reader.at > from };
         self.eat(b"-");
-        if !self.eat(b"0") && !digits(self) { return None; }
-        if self.eat(b".") && !digits(self) { return None; }
+        if self.eat(b"0") {
+            if matches!(self.text.get(self.at), Some(b'0'..=b'9')) { return Err(self.fault(SmeltJsonFaultKind::Number)); }
+        } else if !digits(self) {
+            return Err(self.fault(SmeltJsonFaultKind::NoNumberAfterMinus));
+        }
+        if self.eat(b".") && !digits(self) { return Err(self.fault(SmeltJsonFaultKind::UnterminatedFraction)); }
         if matches!(self.text.get(self.at), Some(b'e' | b'E')) {
             self.at += 1;
             if !self.eat(b"+") { self.eat(b"-"); }
-            if !digits(self) { return None; }
+            if !digits(self) { return Err(self.fault(SmeltJsonFaultKind::MissingExponent)); }
         }
-        let text = ::std::str::from_utf8(self.text.get(start..self.at)?).ok()?;
-        text.parse::<f64>().ok().map(SmeltUnknown::Number)
+        let text = ::std::str::from_utf8(&self.text[start..self.at]).unwrap_or_default();
+        Ok(SmeltUnknown::Number(text.parse::<f64>().unwrap_or(f64::NAN)))
     }
-    fn string(&mut self) -> Option<JsString> {
+    fn string(&mut self) -> Result<JsString, SmeltJsonFault> {
         self.at += 1;
         let mut units: Vec<u16> = Vec::new();
         loop {
-            let byte = *self.text.get(self.at)?;
+            let Some(&byte) = self.text.get(self.at) else { return Err(self.fault(SmeltJsonFaultKind::UnterminatedString)) };
             match byte {
-                b'"' => { self.at += 1; return Some(JsString::from_units(&units)); }
+                b'"' => { self.at += 1; return Ok(JsString::from_units(&units)); }
                 b'\\' => {
-                    let escape = *self.text.get(self.at + 1)?;
-                    self.at += 2;
+                    self.at += 1;
+                    let Some(&escape) = self.text.get(self.at) else { return Err(self.fault(SmeltJsonFaultKind::Token)) };
                     match escape {
                         b'"' => units.push(u16::from(b'"')),
                         b'\\' => units.push(u16::from(b'\\')),
@@ -4339,20 +4409,26 @@ impl SmeltJsonReader<'_> {
                         b'r' => units.push(u16::from(b'\r')),
                         b't' => units.push(u16::from(b'\t')),
                         b'u' => {
-                            let hex = ::std::str::from_utf8(self.text.get(self.at..self.at + 4)?).ok()?;
-                            units.push(u16::from_str_radix(hex, 16).ok()?);
-                            self.at += 4;
+                            let mut unit: u16 = 0;
+                            for _ in 0..4 {
+                                self.at += 1;
+                                let Some(digit) = self.text.get(self.at).and_then(|byte| char::from(*byte).to_digit(16)) else { return Err(self.fault(SmeltJsonFaultKind::BadUnicodeEscape)) };
+                                unit = unit * 16 + u16::try_from(digit).unwrap_or_default();
+                            }
+                            units.push(unit);
                         }
-                        _ => return None,
+                        _ => return Err(self.fault(SmeltJsonFaultKind::BadEscape)),
                     }
+                    self.at += 1;
                 }
-                0x00..=0x1F => return None,
+                0x00..=0x1F => return Err(self.fault(SmeltJsonFaultKind::BadControl)),
+                0x20..=0x7F => { units.push(u16::from(byte)); self.at += 1; }
                 _ => {
-                    let rest = ::std::str::from_utf8(self.text.get(self.at..)?).ok()?;
-                    let ch = rest.chars().next()?;
+                    let width = match byte { 0xC0..=0xDF => 2, 0xE0..=0xEF => 3, _ => 4 };
+                    let ch = ::std::str::from_utf8(&self.text[self.at..self.at + width]).ok().and_then(|text| text.chars().next()).unwrap_or(char::REPLACEMENT_CHARACTER);
                     let mut buffer = [0_u16; 2];
                     units.extend_from_slice(ch.encode_utf16(&mut buffer));
-                    self.at += ch.len_utf8();
+                    self.at += width;
                 }
             }
         }
