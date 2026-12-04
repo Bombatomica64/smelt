@@ -169,8 +169,26 @@ did, silently). The rules that make it so, each general:
   `() => Iterator<T, R>`, and a generator member `() => Generator<Y, R, undefined>` when the checker leaves `TNext` at
   `unknown`: that `unknown` means no `yield` result is read, so no value crosses it
   (`checker_types/iterator_shape.rs`, `symbol_iterator_member`).
-* A binding's `for...of`, and an `Iterable<T>` argument (a generic one included), read the record only through that
-  member, so they keep the struct (`literal_record_uses.rs`, `checker_slot_is_iterator`).
+* A literal whose `[Symbol.iterator]` member's value does not have the type its record declares (a `Generator<T>`
+  given for `() => Iterator<T>` by a type alias the source wrote) is refused with a diagnostic naming the
+  annotation that lowers it (`expr/object_literals.rs`); the adapter from one to the other is not written yet
+  (issue #616).
+
+A callback that returns an iterable (`drainIt<T>(mk: () => Iterable<T>)`) returns the thunk, so its type is
+`() => (() => Generator<T>)`:
+
+* A function value given for it whose result is something else Smelt iterates (`() => [true, false]`, a `Set`, a
+  `function*`) is adapted where the argument is: a closure forwarding its parameters, calling the value and converting
+  the result as any `Iterable<T>` value is (`callback_iterable_at_slot`, `stmt/iterable_values.rs`). A generic slot
+  takes the result's own element type, so the call binds `T` (`infer_overload_type`).
+* A `function*` expression keeps its own `Generator` return under a contextual return that is no generator
+  (`callbacks/closures.rs`), so it yields its own element type and the adapter above converts it.
+* Codegen lifts `T` through the callback when it reaches only the returned callable's result
+  (`generic_lifting.rs`, `returned_callable_is_liftable`, `type_param_preserved_in_returned_value`): rustc infers it
+  through `F0: Fn() -> Rc<dyn Fn() -> SmeltGenerator<T, (), ()>>` from the closure's own return type, as it does for a
+  plain value return. The same rule keeps `T` in `callTwice<T>(mk: () => () => T[])`, which `main` erased (and failed
+  to compile). A `T` in a parameter of the returned callable still demotes: the callee's body supplies that argument,
+  and no call-site adapter bridges it.
 
 The thunk is precise: no erasure, `T` as declared. Like every interface-typed value it is not the object it was made
 from: `Array.isArray(xs)` of an `Iterable<number>` parameter given an array is `false`, and `===` compares thunks.
