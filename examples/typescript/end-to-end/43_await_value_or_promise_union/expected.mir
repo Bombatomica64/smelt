@@ -52,16 +52,17 @@ async fn run (FuncId(2)) -> String
     %7 temp: Cell | Future<Cell>
     %8 temp: Future<Cell>
     %9 temp: Cell
-    %10 temp: Future<Float>
-    %11 temp: Float
-    %12 temp: Float | Future<Float>
-    %13 temp: Future<Float>
-    %14 temp: Float
+    %10 temp: Float | Future<Float>
+    %11 temp: Future<Float>
+    %12 temp: Float
+    %13 temp: Float | Future<Float>
+    %14 temp: Future<Float>
     %15 temp: Float
-    %16 temp: String
+    %16 temp: Float
     %17 temp: String
-    %18 temp: Float
-    %19 temp: String
+    %18 temp: String
+    %19 temp: Float
+    %20 temp: String
   bb0:
     %4 = call fn0(true) -> bb1
   bb1:
@@ -71,18 +72,20 @@ async fn run (FuncId(2)) -> String
   bb2:
     %8 = move %7
     %1 = await move %8
-    %10 = 10.0
-    %2 = await move %10
-    %12 = call fn1(false) -> bb3
+    %10 = call fn1(true) -> bb3
   bb3:
-    %13 = move %12
-    %3 = await move %13
-    %15 = copy %0.field1 + copy %1.field1
-    %16 = "" + move %15
-    %17 = move %16 + "/"
-    %18 = move %2 + move %3
-    %19 = move %17 + move %18
-    return move %19
+    %11 = move %10
+    %2 = await move %11
+    %13 = call fn1(false) -> bb4
+  bb4:
+    %14 = move %13
+    %3 = await move %14
+    %16 = copy %0.field1 + copy %1.field1
+    %17 = "" + move %16
+    %18 = move %17 + "/"
+    %19 = move %2 + move %3
+    %20 = move %18 + move %19
+    return move %20
 
 fn new (FuncId(3)) -> Cell
   locals

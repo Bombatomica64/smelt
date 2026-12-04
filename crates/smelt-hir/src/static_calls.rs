@@ -392,6 +392,14 @@ fn specialize_body(
         if evaluator.decided == 0 || !value.materializable(false) {
             continue;
         }
+        // The call's parent was lowered against the call's type (an `await`
+        // over `T | Promise<T>` unwraps the union it was given), so the value
+        // replaces the call only at that type; a `return` value is adapted to
+        // the declared return instead, which is how an overload body's erased
+        // dispatcher call takes the overload's type.
+        if demand.is_none() && value.ty() != Some(caller.exprs[index].ty) {
+            continue;
+        }
         let caller_locals = CallerLocals::of(&caller);
         let mut builder = Builder {
             krate,
