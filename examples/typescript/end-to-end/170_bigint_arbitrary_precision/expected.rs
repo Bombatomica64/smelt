@@ -5452,7 +5452,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {}n {}n {}n", JsString::from("asUintN:"), _smelt_tmp_80, _smelt_tmp_82, _smelt_tmp_83); };
     _smelt_tmp_85 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), 1.5), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_86 = SmeltUnion15::M1(2.0);
-    _smelt_tmp_87 = smelt_js_loose_eq(&SmeltUnknown::BigInt((::num_bigint::BigInt::from(2_i64)).clone()), &_smelt_tmp_86.clone().into_smelt_unknown());
+    _smelt_tmp_87 = { let smelt_loose_left = ::num_bigint::BigInt::from(2_i64); let smelt_loose_right = _smelt_tmp_86; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion15::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion15::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
     _smelt_tmp_88 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(2_i64), 1.5), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_89 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(3_i64), 3.0), Some(::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal));
     _smelt_tmp_90 = matches!(smelt_bigint_compare_number(&huge, 10000000000000000000000.0), Some(::std::cmp::Ordering::Greater));
@@ -5461,7 +5461,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_93 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Less));
     _smelt_tmp_94 = matches!(smelt_bigint_compare_number(&::num_bigint::BigInt::from(1_i64), f64::NAN), Some(::std::cmp::Ordering::Greater));
     _smelt_tmp_95 = SmeltUnion15::M1(f64::NAN);
-    _smelt_tmp_96 = smelt_js_loose_eq(&SmeltUnknown::BigInt((::num_bigint::BigInt::from(1_i64)).clone()), &_smelt_tmp_95.clone().into_smelt_unknown());
+    _smelt_tmp_96 = { let smelt_loose_left = ::num_bigint::BigInt::from(1_i64); let smelt_loose_right = _smelt_tmp_95; match (&smelt_loose_left, &smelt_loose_right) { (smelt_loose_l, SmeltUnion15::M0(smelt_loose_r)) => smelt_loose_l == smelt_loose_r, (smelt_loose_l, SmeltUnion15::M1(smelt_loose_r)) => smelt_bigint_compare_number(smelt_loose_l, *smelt_loose_r) == Some(::std::cmp::Ordering::Equal) } };
     let _ = { println!("{} {} {} {}", JsString::from("compare NaN:"), _smelt_tmp_93, _smelt_tmp_94, _smelt_tmp_96); };
     _smelt_tmp_98 = (&::num_bigint::BigInt::from(2_i64)) == (&::num_bigint::BigInt::from(2_i64));
     _smelt_tmp_99 = &two_53 + &::num_bigint::BigInt::from(1_i64);

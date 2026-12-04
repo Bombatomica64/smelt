@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 744,
-  "total": 46042,
+  "total": 46039,
   "category_totals": {
     "avoidable-erasure": 11317,
-    "legitimate-boundary": 32127,
+    "legitimate-boundary": 32124,
     "runtime-prelude": 2598
   },
   "shapes": [
@@ -14602,13 +14602,6 @@
       "occurrences": 3,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/debounce.rs:117"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "_smelt_tmp_N = Into::<SmeltList<_>>::into({ fn smelt_flat_values(values: Vec<SmeltUnknown>, smelt_remaining_depth: iN) -> Vec<SmeltUnknown> { if smelt_remaining_depth <= N { return values; } values.into_iter().flat_map(|value| match value { SmeltUnknown::Array(items) => smelt_flat_values(items.into_vec(), smelt_remaining_depth - N), value => vec![value] }).collect::<Vec<_>>() } let smelt_flat_depth = ((N.N_fN) as fN).max(N.N).floor() as iN; let smelt_flat_input = origin_arr.borrow().iter().map(|smelt_item| smelt_item.clone().into_smelt_unknown()).collect::<Vec<_>>(); smelt_flat_values(smelt_flat_input, smelt_flat_depth).into_iter().map(|smelt_value| SmeltUnionN::from_smelt_unknown(smelt_value)).collect::<Vec<_>>() });",
-      "occurrences": 3,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/flatten_spec.rs:25"
     },
     {
       "category": "legitimate-boundary",

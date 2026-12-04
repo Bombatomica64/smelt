@@ -390,10 +390,11 @@ impl RuntimeDemand {
             Rvalue::InstanceOfValue { .. } => {
                 self.add(Need::InstanceOfValue);
             }
-            // IsLooselyEqual runs over erased values (`smelt_js_loose_eq`).
-            Rvalue::Binary { op: smelt_hir::BinOp::JsLooseEq | smelt_hir::BinOp::JsLooseNotEq, .. } => {
-                self.add(Need::Unknown);
-            }
+            // IsLooselyEqual over erased values (`smelt_js_loose_eq`) needs the
+            // carrier; over typed primitive operands it needs none. Which one
+            // depends on the operand types, decided where the body's locals
+            // are known (`RuntimeDemand::scan_loose_equality`).
+            Rvalue::Binary { op: smelt_hir::BinOp::JsLooseEq | smelt_hir::BinOp::JsLooseNotEq, .. } => {}
             Rvalue::UnknownIs { .. } => {
                 self.add(Need::Unknown);
             }
