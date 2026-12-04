@@ -40,7 +40,7 @@ def build():
     cw = (RW - 12) / 2
     r1 = job(RX, y, cw, "corpus", [("B", "compile_corpus + shape grid"), ("B", "SmeltUnknown examples:"),
                                    ("", "  avoidable == 0"), ("B", "typedness examples ratchet"), ("B", "smelt-schema.json")])
-    r2 = job(RX + cw + 12, y, cw, "runtime-tiers ×4", [("B", "every *_runtime test binary"), ("", "  runs generated crates and"),
+    r2 = job(RX + cw + 12, y, cw, "runtime-tiers ×4", [("B", "the runtime_tiers test binary"), ("", "  runs generated crates and"),
                                                      ("", "  checks expect(..) at runtime")], h=r1["h"])
     es = job(RX, r1["b"] + 14, RW, "es-toolkit-regression (es-toolkit-ci-baseline.json)", [
         ("B", "probe blockers ≤ 0, cargo check errors = 0, test build errors = 0"),

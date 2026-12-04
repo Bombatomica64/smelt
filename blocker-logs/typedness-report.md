@@ -101,7 +101,7 @@ rule for a wrong expectation.
   `u = 2`. The `number` typing printed `NaN` for the first. No concrete type,
   union or generic can hold the result, which is a string or a number depending
   on the value, so it is the erased carrier
-  (`crates/smelt-transpiler/tests/dynamic_semantics_cli_tests.rs`,
+  (`crates/smelt-transpiler/tests/cli/dynamic_semantics_cli_tests.rs`,
   `dynamic_addition_follows_javascript`).
 - **New requirement**: only a genuinely dynamic `+` is erased. A definite
   string side keeps the typed concatenation, two numeric sides the typed

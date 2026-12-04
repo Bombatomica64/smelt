@@ -332,7 +332,7 @@ jobs:
       - run: python3 scripts/ci_test_shard.py serial --shard 1 --total 4
   runtime-tiers:
     steps:
-      - run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary(/_runtime$/)'
+      - run: cargo nextest run $NEXTEST_META --run-ignored only -E 'binary_id(smelt-codegen-rust::runtime_tiers)'
   package:
     steps:
       - run: scripts/publish-crates.sh
@@ -486,10 +486,21 @@ class CiGates(unittest.TestCase):
     def test_every_tier_runs_by_pattern(self):
         tiers = check_ci_gates.tier_violations
         self.assertEqual(tiers(["a_runtime", "new_runtime"], GOOD_CI), [])
-        for broken in (GOOD_CI.replace("binary(/_runtime$/)", "binary(a_runtime)"),
+        for broken in (GOOD_CI.replace("binary_id(smelt-codegen-rust::runtime_tiers)", "binary(a_runtime)"),
                        GOOD_CI.replace("--run-ignored only", ""),
                        GOOD_CI.replace("  runtime-tiers:", "  tiers:")):
             self.assertIn("no longer runs every", tiers(["a_runtime"], broken)[0])
+
+    def test_an_undeclared_test_module_is_refused(self):
+        undeclared = check_ci_gates.undeclared_test_modules
+        main = "//! Doc.\n\n#[path = \"../harness/mod.rs\"]\nmod harness;\n\nmod a_runtime;\nmod b_runtime;\n"
+        self.assertEqual(undeclared("t/runtime_tiers", main, ["a_runtime", "b_runtime"]), [])
+        found = undeclared("t/runtime_tiers", main, ["a_runtime", "b_runtime", "c_runtime"])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("mod c_runtime;", found[0])
+        found = undeclared("t/runtime_tiers", main, ["a_runtime"], ["t/d_runtime.rs"])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("does not run", found[0])
 
     def test_silent_skips_are_found(self):
         for source in (

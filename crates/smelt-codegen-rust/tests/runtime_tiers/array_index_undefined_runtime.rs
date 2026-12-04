@@ -1,0 +1,146 @@
+//! Runtime execution tests for JavaScript out-of-range element reads.
+//!
+//! A JavaScript array read is **total**: `arr[5]` on a three-element array and
+//! `arr[-1]` on any array are both `undefined`, never an error. `last([])` needs
+//! both halves: a still-negative index misses instead of aborting, and a source
+//! signature of `T | undefined` keeps the miss as `None`.
+//!
+//! Golden string assertions live in `the `emit_*_tests.rs` files`; they prove the shape is
+//! emitted. Only running the program proves `last([])` is actually `None` and
+//! that no read panics.
+//!
+//! The tier is `#[ignore]`d because it compiles and executes real crates:
+//!
+//! ```sh
+//! cargo test -p smelt-codegen-rust --test runtime_tiers -- --ignored array_index_undefined_runtime::
+//! ```
+
+#![expect(
+    clippy::expect_used,
+    reason = "runtime tests fail fast on invalid fixture setup"
+)]
+
+use crate::harness;
+
+use harness::{emit_program, run_generated_tests};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+/// Returns a unique scratch directory root for this test run.
+fn scratch_root() -> PathBuf {
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "smelt-array-index-runtime-{}-{seq}",
+        std::process::id()
+    ))
+}
+
+/// Emit `source` as a crate and run its generated Vitest tests.
+fn run_fixture(source: &str, crate_name: &str) {
+    let root = scratch_root();
+    let crate_dir = root.join("crate");
+    std::fs::create_dir_all(&crate_dir).expect("create crate dir");
+    let outcome = std::panic::catch_unwind(|| {
+        emit_program(source, crate_name, &crate_dir);
+        run_generated_tests(source, &crate_dir);
+    });
+    // The scratch root holds the emitted crate (its build lives in the
+    // harness shared target directories); it is removed on the FAILURE path
+    // too, rather than left behind in `/tmp` once per failing case.
+    // `SMELT_KEEP_RUNTIME_SCRATCH=1` keeps it for a debugging session.
+    if std::env::var_os("SMELT_KEEP_RUNTIME_SCRATCH").is_none() {
+        drop(std::fs::remove_dir_all(&root));
+    }
+    if let Err(payload) = outcome {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn an_out_of_range_element_read_is_undefined() {
+    let source = r"
+import { test, expect } from 'vitest';
+
+function last<T>(arr: readonly T[]): T | undefined {
+  return arr[arr.length - 1];
+}
+
+function head<T>(arr: readonly T[]): T | undefined {
+  return arr[0];
+}
+
+function total(arr: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < arr.length; i++) {
+    sum += arr[i];
+  }
+  return sum;
+}
+
+test('an empty array has no last element', () => {
+  expect(last([])).toBeUndefined();
+  expect(last([1, 2, 3])).toBe(3);
+});
+test('an empty array has no first element', () => {
+  expect(head([])).toBeUndefined();
+  expect(head(['a', 'b'])).toBe('a');
+});
+test('an in-range read is unaffected', () => {
+  expect(total([1, 2, 3])).toBe(6);
+});
+";
+    run_fixture(source, "smelt_array_index_undefined");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_negative_element_read_does_not_count_back_from_the_end() {
+    // The half of this module's own premise that was still false. A negative
+    // subscript is a PROPERTY key in JavaScript, not a position: only
+    // `Array.prototype.at` counts back from the end. The shared index
+    // normalizer applied Python's `len + index` wrap to both frontends, so
+    // `arr[-1]` answered `arr[arr.length - 1]` — a plausible WRONG VALUE with
+    // no panic, which is exactly the defect class this tier exists to catch.
+    //
+    // The indices below are the ones es-toolkit's `at` normalizes to before it
+    // reads: `at(['a','b','c'], [-4])` adds the length, reaching `-1`, and must
+    // then miss rather than wrap around a second time to `'c'`.
+    //
+    // A string-keyed read is asserted alongside so the two cannot drift: the
+    // wrap made `arr[-1]` and `arr['-1']` answer differently for the same key.
+    let source = r"
+import { test, expect } from 'vitest';
+
+function read(arr: readonly number[], index: number): number | undefined {
+  return arr[index];
+}
+
+function readNested(rows: number[][], row: number, column: number): number | undefined {
+  return rows[row][column];
+}
+
+test('a negative index addresses no element', () => {
+  expect(read([10, 20, 30], -1)).toBeUndefined();
+  expect(read([10, 20, 30], -3)).toBeUndefined();
+  expect(read([10, 20, 30], -100)).toBeUndefined();
+});
+test('at() still counts back from the end', () => {
+  const values = [10, 20, 30];
+  expect(values.at(-1)).toBe(30);
+  expect(values.at(-3)).toBe(10);
+  expect(values.at(-4)).toBeUndefined();
+});
+test('an in-range read is unaffected', () => {
+  expect(read([10, 20, 30], 0)).toBe(10);
+  expect(read([10, 20, 30], 2)).toBe(30);
+  expect(read([10, 20, 30], 3)).toBeUndefined();
+  expect(readNested([[1, 2], [3, 4]], 1, 0)).toBe(3);
+  expect(readNested([[1, 2], [3, 4]], 1, -1)).toBeUndefined();
+});
+";
+    run_fixture(source, "smelt_negative_element_read");
+}

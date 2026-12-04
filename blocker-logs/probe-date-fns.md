@@ -149,7 +149,7 @@ Two general fixes landed on `ts/date-fns-class-bounds`:
    could not resolve it. The check now falls back to the shared HIR class
    item. Regression:
    `build_dispatches_abstract_methods_of_an_imported_abstract_base`
-   (`crates/smelt-transpiler/tests/hir_cli_typescript_tests.rs`). It builds
+   (`crates/smelt-transpiler/tests/cli/hir_cli_typescript_tests.rs`). It builds
    and runs a two-module program and checks the output equals Node's
    `10 1,1,1`. Defect check: with the fallback disabled, the same input
    fails with ``class method `set` is not resolvable``. (A frontend unit

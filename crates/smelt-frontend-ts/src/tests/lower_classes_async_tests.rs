@@ -508,7 +508,7 @@ fn lowers_setters_and_abstract_classes_and_rejects_decorators() -> Result<(), St
     // an accessor descriptor carrying the setter, which is what routes
     // `obj.name = v` to the body instead of storing a field. The `#name` slot
     // beside it is a PRIVATE NAME, an unrelated member, and must not shadow the
-    // accessor: see `crates/smelt-codegen-rust/tests/class_accessor_runtime.rs`.
+    // accessor: see `crates/smelt-codegen-rust/tests/runtime_tiers/class_accessor_runtime.rs`.
     let mut setter_ctx = HirCtx::new();
     lower_ok(
         ts!("class User {

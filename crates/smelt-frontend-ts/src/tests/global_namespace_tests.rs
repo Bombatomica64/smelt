@@ -5,7 +5,7 @@
 //! and a namespace-valued member of one (`crypto.subtle`) is likewise. These
 //! tests pin the LOWERING; the observable answers (`typeof` is `"object"`,
 //! truthiness, `=== undefined`) are executed end to end in
-//! `crates/smelt-codegen-rust/tests/global_namespace_value_runtime.rs`.
+//! `crates/smelt-codegen-rust/tests/runtime_tiers/global_namespace_value_runtime.rs`.
 
 use super::*;
 

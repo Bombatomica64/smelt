@@ -1,0 +1,301 @@
+//! Runtime tier for the cycle collector (`docs/design/memory.md` §6): every
+//! cycle shape of §5 that reference counting alone leaks is freed.
+//!
+//! The fixture holds one exported function per shape, each building a fresh
+//! cycle per iteration and dropping it. The probe appended to the emitted crate
+//! counts this thread's live heap bytes with a counting global allocator and
+//! runs each function at `N` and `4N` iterations: a collected shape's peak stays
+//! flat (the collector's amortized threshold bounds the garbage waiting for a
+//! collection), a leaked one grows with `N`. The vitest cases run on Node too,
+//! so the values the shapes compute are checked against JavaScript.
+//!
+//! Planted defect (recorded in `docs/design/memory.md` §6): making
+//! `smelt_cc_collect` return before tracing fails every row of the probe.
+//!
+//! The tier is `#[ignore]`d because it compiles and executes a real crate:
+//!
+//! ```sh
+//! cargo test -p smelt-codegen-rust --test runtime_tiers -- --ignored cycle_collection_runtime::
+//! ```
+
+#![expect(
+    clippy::expect_used,
+    reason = "runtime tests fail fast on invalid fixture setup"
+)]
+
+use crate::harness;
+
+use harness::{emit_program, run_generated_tests_plus};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+/// Appends the hand-written Rust probe module to the emitted crate's `main.rs`.
+fn append_probe(crate_dir: &Path, probe: &str) {
+    let main = crate_dir.join("src").join("main.rs");
+    let mut source = std::fs::read_to_string(&main).expect("read generated main.rs");
+    source.push('\n');
+    source.push_str(probe);
+    std::fs::write(&main, source).expect("write generated main.rs");
+}
+
+/// A fresh scratch directory for one emitted crate.
+fn scratch_root() -> PathBuf {
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "smelt-cycle-collection-{}-{seq}",
+        std::process::id()
+    ))
+}
+
+/// Emit `source` as a crate, append `probe`, and run the crate's tests.
+fn run_fixture(source: &str, crate_name: &str, probe: &str) {
+    let root = scratch_root();
+    let crate_dir = root.join("crate");
+    std::fs::create_dir_all(&crate_dir).expect("create crate dir");
+    let outcome = std::panic::catch_unwind(|| {
+        emit_program(source, crate_name, &crate_dir);
+        append_probe(&crate_dir, probe);
+        run_generated_tests_plus(source, probe.matches("#[test]").count(), &crate_dir);
+    });
+    if std::env::var_os("SMELT_KEEP_RUNTIME_SCRATCH").is_none() {
+        drop(std::fs::remove_dir_all(&root));
+    }
+    if let Err(payload) = outcome {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+/// One function per §5 cycle shape, and the values they compute (checked on
+/// Node too).
+const FIXTURE: &str = r#"
+import { test, expect } from "vitest";
+
+class TreeNode {
+  parent: TreeNode | null = null;
+  children: TreeNode[] = [];
+  value: number;
+  constructor(value: number) { this.value = value; }
+  add(child: TreeNode): void { child.parent = this; this.children.push(child); }
+}
+
+export function parentChild(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const root = new TreeNode(i);
+    for (let j = 0; j < 4; j++) root.add(new TreeNode(j));
+    total += root.children.length + (root.children[2].parent?.value ?? 0);
+  }
+  return total;
+}
+
+interface Box { data: number[]; get: () => number }
+
+export function recordFunctionField(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const b: Box = { data: [i, i, i], get: () => 0 };
+    b.get = () => b.data.length;
+    total += b.get();
+  }
+  return total;
+}
+
+class Bus {
+  handlers: (() => number)[] = [];
+  count = 1;
+  register(): void { this.handlers.push(() => this.count); }
+  fire(): number { let s = 0; for (const h of this.handlers) s += h(); return s; }
+}
+
+export function thisHandlers(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const b = new Bus();
+    b.register(); b.register();
+    total += b.fire();
+  }
+  return total;
+}
+
+export function mapClosure(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const m = new Map<string, () => number>();
+    m.set("size", () => m.size + i);
+    total += m.get("size")!();
+  }
+  return total;
+}
+
+function countdown(k: number): (x: number) => number {
+  const f = (x: number): number => (x <= 0 ? k : f(x - 1));
+  return f;
+}
+
+export function selfRecursive(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) total += countdown(i)(3);
+  return total;
+}
+
+export function erasedPair(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a: any = { id: i };
+    const b: any = { id: i + 1 };
+    a.b = b;
+    b.a = a;
+    total += a.b.a.id;
+  }
+  return total;
+}
+
+const placeholder = Symbol("placeholder");
+
+// es-toolkit's compat `curry`: `instanceof` gives the constructor function a
+// `prototype` whose `constructor` points back at it, a cycle through the
+// function's own property bag.
+function curry(func: (...args: any[]) => any, arity: number = func.length): ((...args: any[]) => any) & { placeholder: symbol } {
+  const wrapper = function (this: any, ...partialArgs: any[]) {
+    if (partialArgs.length < arity) return -1;
+    if (this instanceof wrapper) return -2;
+    return func.apply(this, partialArgs);
+  };
+  wrapper.placeholder = placeholder;
+  return wrapper;
+}
+
+export function curriedConstructor(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const pad: number[] = new Array(20).fill(i);
+    const add = curry((a: number, b: number) => a + b + pad.length);
+    total += add(i, 1);
+  }
+  return total;
+}
+
+test("a child reaches its parent", () => {
+  expect(parentChild(10)).toBe(85);
+});
+
+test("a record's function field reads the record", () => {
+  expect(recordFunctionField(10)).toBe(30);
+});
+
+test("handlers pushed by a method read their instance", () => {
+  expect(thisHandlers(10)).toBe(20);
+});
+
+test("a closure stored in a map reads the map", () => {
+  expect(mapClosure(10)).toBe(55);
+});
+
+test("a returned self-recursive closure recurses", () => {
+  expect(selfRecursive(10)).toBe(45);
+});
+
+test("erased objects reach each other", () => {
+  expect(erasedPair(10)).toBe(45);
+});
+
+test("a curried constructor function adds", () => {
+  expect(curriedConstructor(10)).toBe(255);
+});
+"#;
+
+/// Rust appended to the emitted crate: each shape's peak live heap at `N` and
+/// `4N` iterations, measured by a per-thread counting allocator.
+const PROBE: &str = r#"
+#[cfg(test)]
+mod smelt_cycle_collection_probe {
+    use super::*;
+    use ::std::alloc::{GlobalAlloc, Layout, System};
+    use ::std::cell::Cell;
+
+    /// Counts this thread's live and peak heap bytes; every other test
+    /// thread's allocations land in its own counters.
+    struct Counting;
+
+    ::std::thread_local! {
+        static LIVE: Cell<isize> = const { Cell::new(0) };
+        static PEAK: Cell<isize> = const { Cell::new(0) };
+    }
+
+    fn account(delta: isize) {
+        let _ = LIVE.try_with(|live| {
+            let now = live.get() + delta;
+            live.set(now);
+            let _ = PEAK.try_with(|peak| if now > peak.get() { peak.set(now) });
+        });
+    }
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            account(layout.size() as isize);
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            account(-(layout.size() as isize));
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            account(new_size as isize - layout.size() as isize);
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// The peak live bytes above the starting point while `run(n)` runs.
+    fn peak_growth(run: &dyn Fn(f64) -> f64, n: f64) -> isize {
+        let start = LIVE.with(Cell::get);
+        PEAK.with(|peak| peak.set(start));
+        let _ = run(n);
+        PEAK.with(Cell::get) - start
+    }
+
+    /// `run` at 4N iterations peaks no higher than at N plus a fixed slack
+    /// (a leak of 4N cycles grows by at least 3N of them).
+    fn stays_flat(name: &str, run: &dyn Fn(f64) -> f64) {
+        let _ = run(2_000.0);
+        let small = peak_growth(run, 5_000.0);
+        let large = peak_growth(run, 20_000.0);
+        assert!(
+            large <= small + small / 2 + 256 * 1024,
+            "{name} grows with its iteration count: peak {small} bytes at 5,000, {large} at 20,000"
+        );
+    }
+
+    /// A shape's result, whether its export returns `f64` or `Result<f64, _>`.
+    trait Total { fn total(self) -> f64; }
+    impl Total for f64 { fn total(self) -> f64 { self } }
+    impl<E: ::std::fmt::Debug> Total for Result<f64, E> {
+        fn total(self) -> f64 { self.expect("the shape threw") }
+    }
+    fn total(value: impl Total) -> f64 { value.total() }
+
+    #[test]
+    fn every_leaking_cycle_shape_is_collected() {
+        stays_flat("parent <-> child links", &|n| total(parent_child(n)));
+        stays_flat("a record's function field capturing the record", &|n| total(record_function_field(n)));
+        stays_flat("a this-capturing closure pushed into this.handlers", &|n| total(this_handlers(n)));
+        stays_flat("a closure stored in the map it captures", &|n| total(map_closure(n)));
+        stays_flat("a returned self-recursive closure", &|n| total(self_recursive(n)));
+        stays_flat("erased objects referencing each other", &|n| total(erased_pair(n)));
+        stays_flat("a constructor function's prototype pointing back at it", &|n| total(curried_constructor(n)));
+        let (freed, collections) = smelt_cc_stats();
+        assert!(freed > 0 && collections > 0, "the collector never ran ({freed} freed in {collections} collections)");
+    }
+}
+"#;
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_collect_the_cycles_reference_counting_leaks() {
+    run_fixture(FIXTURE, "cycle_collection_runtime", PROBE);
+}

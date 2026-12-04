@@ -78,8 +78,8 @@ lines of prelude prepended to a 746-file generated crate.
 
 **What it costs today.** The runtime is never type-checked, clippy'd, rustfmt'd
 or unit-tested on its own terms. Its only test surface is *emit a whole crate
-and `cargo test` it* — which is exactly what `tests/class_identity_runtime.rs`
-and `tests/typed_array_runtime.rs` do, at roughly 30 seconds per case, gated
+and `cargo test` it* — which is exactly what `tests/runtime_tiers/class_identity_runtime.rs`
+and `tests/runtime_tiers/typed_array_runtime.rs` do, at roughly 30 seconds per case, gated
 behind `#[ignore]`. Every representation change therefore pays crate-emission
 latency to learn whether a ten-line helper is correct. That is the real reason
 representation work (`SmeltUnknown`, `SmeltArray` identity, byte-buffer views)

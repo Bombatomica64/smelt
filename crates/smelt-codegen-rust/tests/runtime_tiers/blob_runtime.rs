@@ -1,0 +1,313 @@
+//! Runtime execution tests for the WHATWG `Blob`/`File` value.
+//!
+//! `Blob` and `File` are the byte-backed concrete `SmeltBlob`. Every case below
+//! is behaviour of that representation that no golden or compile-only corpus can
+//! see:
+//!
+//! 1. **`size` is a BYTE count**, so `"héllo 😀"` is eleven and not seven, and
+//!    a blob built from several parts is the sum of their byte lengths.
+//! 2. **`slice` follows the spec**: a negative index counts from the end, an
+//!    out-of-range one clamps, an inverted range is an EMPTY blob rather than
+//!    an error, the content type comes from `slice`'s own third argument and
+//!    never from the source, and the result is a `Blob` even when the source is
+//!    a `File` — so `blob.slice(..) instanceof File` is false.
+//! 3. **A `File` is a `Blob`**: both `instanceof` tests hold on a file and only
+//!    the first holds on a blob. The two share one Rust type, so this is the
+//!    check that the optional-name modeling did not collapse the distinction.
+//! 4. **The body readers round-trip bytes losslessly**, including bytes that are
+//!    not valid UTF-8, and `arrayBuffer()`/`bytes()` answer the concrete byte view.
+//! 5. **A blob part contributes BYTES.** A nested blob contributes its content,
+//!    a string its UTF-8 bytes, and a `Uint8Array` its raw bytes.
+//! 6. **An erased blob is the record every existing consumer reads.** The
+//!    `clone`/`cloneDeepWith` idiom — `value instanceof Blob` then
+//!    `new Blob([value], { type: value.type })` over an `unknown` — has to keep
+//!    working on the erased form, and `type` has to read back off it. (`size`
+//!    is not asserted through a cast: see
+//!    `standards-erased-cast-size-collision.md` (in git history).)
+//!
+//! Each case is a TypeScript Vitest test; lowering emits a `#[test]`, and this
+//! tier emits the crate and runs `cargo test` on it, so a green run means the
+//! generated `expect(...)` calls held at runtime. The tier is `#[ignore]`d
+//! because it compiles and executes a real crate. Run it explicitly:
+//!
+//! ```sh
+//! cargo test -p smelt-codegen-rust --test runtime_tiers -- --ignored blob_runtime::
+//! ```
+
+#![expect(
+    clippy::expect_used,
+    reason = "runtime tests fail fast on invalid fixture setup"
+)]
+
+use crate::harness;
+
+use harness::{emit_program, run_generated_tests};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+/// Returns a unique scratch directory root for this test run.
+fn scratch_root() -> PathBuf {
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("smelt-blob-runtime-{}-{seq}", std::process::id()))
+}
+
+/// Emit `source` as a crate and run its generated Vitest tests.
+fn run_blob_fixture(source: &str, crate_name: &str) {
+    let root = scratch_root();
+    let crate_dir = root.join("crate");
+    std::fs::create_dir_all(&crate_dir).expect("create crate dir");
+    let outcome = std::panic::catch_unwind(|| {
+        emit_program(source, crate_name, &crate_dir);
+        run_generated_tests(source, &crate_dir);
+    });
+    // The scratch root holds the emitted crate (its build lives in the
+    // harness shared target directories); it is removed on the FAILURE path
+    // too, rather than left behind in `/tmp` once per failing case.
+    // `SMELT_KEEP_RUNTIME_SCRATCH=1` keeps it for a debugging session.
+    if std::env::var_os("SMELT_KEEP_RUNTIME_SCRATCH").is_none() {
+        drop(std::fs::remove_dir_all(&root));
+    }
+    if let Err(payload) = outcome {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn size_is_a_byte_count() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("size counts bytes, not characters", () => {
+  expect(new Blob(["hello"]).size).toBe(5);
+  expect(new Blob(["héllo"]).size).toBe(6);
+  expect(new Blob(["héllo 😀"]).size).toBe(11);
+  expect(new Blob([]).size).toBe(0);
+});
+test("several parts sum their byte lengths", () => {
+  expect(new Blob(["a", "bc", "déf"]).size).toBe(7);
+});
+test("type is the empty string when no options were supplied", () => {
+  expect(new Blob(["a"]).type).toBe("");
+  expect(new Blob(["a"], { type: "text/plain" }).type).toBe("text/plain");
+});
+"#;
+    run_blob_fixture(source, "blob_size");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn slice_follows_the_spec() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("a negative index counts from the end and an out-of-range one clamps", () => {
+  const blob = new Blob(["hello, world"], { type: "text/plain" });
+  expect(blob.slice(0, 5).size).toBe(5);
+  expect(blob.slice(-5).size).toBe(5);
+  expect(blob.slice(7).size).toBe(5);
+  expect(blob.slice(0, 99).size).toBe(12);
+  expect(blob.slice(-99).size).toBe(12);
+});
+test("an inverted range is an empty blob", () => {
+  const blob = new Blob(["hello, world"]);
+  expect(blob.slice(9, 2).size).toBe(0);
+  expect(blob.slice(5, 5).size).toBe(0);
+});
+test("the content type comes from slice, never from the source", () => {
+  const blob = new Blob(["hello"], { type: "text/plain" });
+  expect(blob.slice(0, 2).type).toBe("");
+  expect(blob.slice(0, 2, "text/html").type).toBe("text/html");
+});
+test("slicing a File answers a Blob", () => {
+  const file = new File(["report"], "report.csv", { type: "text/csv" });
+  const part = file.slice(0, 3);
+  expect(part instanceof Blob).toBe(true);
+  expect(part instanceof File).toBe(false);
+});
+"#;
+    run_blob_fixture(source, "blob_slice");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_file_is_a_blob() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("both instanceof tests hold on a file and only one on a blob", () => {
+  const blob = new Blob(["a"]);
+  const file = new File(["a"], "a.txt");
+  expect(blob instanceof Blob).toBe(true);
+  expect(blob instanceof File).toBe(false);
+  expect(file instanceof Blob).toBe(true);
+  expect(file instanceof File).toBe(true);
+});
+test("a file carries the two extra data properties", () => {
+  const file = new File(["report"], "report.csv", { type: "text/csv", lastModified: 42 });
+  expect(file.name).toBe("report.csv");
+  expect(file.lastModified).toBe(42);
+  expect(file.type).toBe("text/csv");
+  expect(file.size).toBe(6);
+});
+test("lastModified defaults to the wall clock", () => {
+  // Corrected expectation. Old requirement: a `File` built without
+  // `lastModified` reads 0 (chosen for determinism). New requirement: it reads
+  // the clock at construction, between two `Date.now()` readings around it;
+  // that is what the File API specifies and what Node computes (the runtime
+  // tiers' Node oracle flagged the 0).
+  const before = Date.now();
+  const lastModified = new File(["a"], "a.txt").lastModified;
+  const after = Date.now();
+  expect(lastModified >= before && lastModified <= after).toBe(true);
+});
+test("a file does not equal a same-bytes blob", () => {
+  expect(new File(["a"], "a.txt")).not.toEqual(new Blob(["a"]));
+  expect(new Blob(["a"])).toEqual(new Blob(["a"]));
+});
+"#;
+    run_blob_fixture(source, "blob_file_identity");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn the_body_readers_round_trip_bytes() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("text decodes the bytes", async () => {
+  expect(await new Blob(["hello, world"]).text()).toBe("hello, world");
+  expect(await new Blob(["héllo 😀"]).text()).toBe("héllo 😀");
+  expect(await new Blob([]).text()).toBe("");
+});
+test("arrayBuffer and bytes answer the byte view", async () => {
+  const blob = new Blob(["héllo"]);
+  expect((await blob.arrayBuffer()).byteLength).toBe(6);
+  expect((await blob.bytes()).length).toBe(6);
+});
+test("bytes that are not valid UTF-8 survive the round trip", async () => {
+  // 0xFF is not a valid UTF-8 lead byte, so it survives only as raw bytes.
+  const blob = new Blob([new Uint8Array([104, 105, 255])]);
+  expect(blob.size).toBe(3);
+  const bytes = await blob.bytes();
+  expect(bytes.length).toBe(3);
+});
+test("a sliced blob reads back only its range", async () => {
+  const blob = new Blob(["hello, world"]);
+  expect(await blob.slice(0, 5).text()).toBe("hello");
+  expect(await blob.slice(-5).text()).toBe("world");
+});
+"#;
+    run_blob_fixture(source, "blob_body_readers");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn blob_parts_contribute_bytes() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("a nested blob contributes its bytes", async () => {
+  const inner = new Blob(["hello, world"]);
+  const outer = new Blob([inner, "!"]);
+  expect(outer.size).toBe(13);
+  expect(await outer.text()).toBe("hello, world!");
+});
+test("a Uint8Array part contributes its raw bytes", async () => {
+  const bytes = new TextEncoder().encode("héllo");
+  const blob = new Blob([new Uint8Array([104, 105]), " "]);
+  expect(blob.size).toBe(3);
+  expect(await blob.text()).toBe("hi ");
+  expect(new Blob([bytes]).size).toBe(6);
+});
+test("a nested File contributes its bytes and not its metadata", async () => {
+  const file = new File(["report"], "report.csv");
+  const wrapped = new Blob([file]);
+  expect(wrapped.size).toBe(6);
+  expect(wrapped instanceof File).toBe(false);
+  expect(await wrapped.text()).toBe("report");
+});
+"#;
+    run_blob_fixture(source, "blob_parts");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn an_erased_blob_keeps_the_record_its_consumers_read() {
+    let source = r#"
+import { test, expect } from "vitest";
+test("an erased blob is still a Blob and still reports its type", () => {
+  const blob = new Blob(["hello"], { type: "text/plain" });
+  const erased: unknown = blob;
+  expect(erased instanceof Blob).toBe(true);
+  // `size` is deliberately NOT read here: an interface literal carrying a
+  // `size` field lowers to the same Dict a `Map` does, so `.size` on the cast
+  // value is claimed by the map-size path. That collision is recorded in
+  // `standards-erased-cast-size-collision.md` (in git history) and is unrelated to
+  // how a blob erases — the record does carry `size`.
+  const record = erased as { type: string };
+  expect(record.type).toBe("text/plain");
+});
+test("an erased file keeps both identities and its metadata", () => {
+  const file = new File(["report"], "report.csv", { type: "text/csv", lastModified: 7 });
+  const erased: unknown = file;
+  expect(erased instanceof Blob).toBe(true);
+  expect(erased instanceof File).toBe(true);
+  const record = erased as { name: string; lastModified: number };
+  expect(record.name).toBe("report.csv");
+  expect(record.lastModified).toBe(7);
+});
+test("the clone idiom over an unknown rebuilds an equal blob", async () => {
+  const source: unknown = new Blob(["hello"], { type: "text/plain" });
+  const cloned = source instanceof Blob
+    ? new Blob([source], { type: (source as { type: string }).type })
+    : new Blob([]);
+  expect(cloned.size).toBe(5);
+  expect(cloned.type).toBe("text/plain");
+  expect(await cloned.text()).toBe("hello");
+});
+"#;
+    run_blob_fixture(source, "blob_erased");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_blob_part_contributes_the_same_bytes_concrete_or_erased() {
+    // A blob part contributes its bytes whichever path builds the new blob
+    // (haiku audit F0001). A `Blob[]` parts array takes the concrete
+    // `from_blob_parts`, which reads the part's bytes; a mixed array
+    // (`(Blob | string)[]`, `(Blob | Uint8Array)[]`) and the clone idiom over an
+    // `unknown` take the erased walk, which read the erased record's `content`
+    // string, a LOSSY decoding. So a blob holding the byte 0xFF contributed
+    // 0xFF on the concrete path and the three bytes of U+FFFD (239,191,189) on
+    // the erased one. Expected values are node's.
+    let source = r#"
+import { test, expect } from "vitest";
+test("a binary blob part keeps its bytes in a concrete parts array", async () => {
+  const raw = new Blob([new Uint8Array([255])]);
+  const twice = new Blob([raw, raw]);
+  expect(twice.size).toBe(2);
+  expect(Array.from(await twice.bytes()).join(",")).toBe("255,255");
+});
+test("a binary blob part keeps its bytes in a mixed parts array", async () => {
+  const raw = new Blob([new Uint8Array([255])]);
+  const withText = new Blob([raw, "x"]);
+  expect(withText.size).toBe(2);
+  expect(Array.from(await withText.bytes()).join(",")).toBe("255,120");
+  const withBytes = new Blob([raw, new Uint8Array([1])]);
+  expect(withBytes.size).toBe(2);
+  expect(Array.from(await withBytes.bytes()).join(",")).toBe("255,1");
+});
+test("the clone idiom over an unknown keeps a binary blob's bytes", async () => {
+  const source: unknown = new Blob([new Uint8Array([255, 0, 104])]);
+  const cloned = source instanceof Blob ? new Blob([source]) : new Blob([]);
+  expect(cloned.size).toBe(3);
+  expect(Array.from(await cloned.bytes()).join(",")).toBe("255,0,104");
+});
+test("a UTF-8 blob still round-trips its text through the erased walk", async () => {
+  const inner = new Blob(["héllo"]);
+  const outer = new Blob([inner, "!"]);
+  expect(outer.size).toBe(7);
+  expect(await outer.text()).toBe("héllo!");
+});
+"#;
+    run_blob_fixture(source, "blob_part_bytes");
+}

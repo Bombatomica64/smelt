@@ -30,8 +30,8 @@ STRICT_JOBS = {"ci.yml": ("sandbox", "test"), "coverage.yml": ("coverage",)}
 BUILD_JOB = "build"
 WORKSPACE_COMPILE = re.compile(r"\bcargo (?:\+\S+ )?(?:build|check|clippy|test|nextest archive)\b")
 
-# The selector that makes every `*_runtime` binary a runtime tier.
-TIER_FILTER = "binary(/_runtime$/)"
+# The selector of the one test binary that holds every runtime tier.
+TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
 
 # Versions and commits that belong in .github/compat/libraries.json.
 LITERAL_PINS = (
@@ -86,12 +86,31 @@ def pin_violations(name, text):
 
 
 def tier_violations(on_disk, ci_text):
-    """Every runtime tier on disk is run: ci.yml selects them all by name pattern."""
+    """Every runtime tier on disk is run: ci.yml selects the binary that holds them all."""
     job = job_blocks(ci_text).get("runtime-tiers", "")
     if TIER_FILTER in job and "--run-ignored only" in job:
         return []
-    return [f"ci.yml: job `runtime-tiers` no longer runs every `*_runtime` tier "
+    return [f"ci.yml: job `runtime-tiers` no longer runs every runtime tier "
             f"(`--run-ignored only -E '{TIER_FILTER}'`); {len(on_disk)} tier(s) on disk"]
+
+
+def undeclared_test_modules(binary_dir, main_text, module_files, stray_tiers=()):
+    """Module files of a multi-file test binary that no test runs.
+
+    A directory test binary (`tests/<name>/main.rs`) compiles only the modules
+    its `main.rs` declares, so a file added beside it and never declared is
+    silently never built or run. `stray_tiers` are top-level `tests/*_runtime.rs`
+    files: each would be a binary of its own that the runtime-tiers job does
+    not select.
+    """
+    declared = set(re.findall(r"(?m)^\s*mod ([a-z0-9_]+);", main_text))
+    found = [f"{binary_dir}/{stem}.rs is not declared (`mod {stem};`) in {binary_dir}/main.rs, "
+             "so its tests never build or run"
+             for stem in sorted(module_files) if stem not in declared]
+    found += [f"{path} is a test binary of its own that the runtime-tiers job does not run; "
+              "move it into crates/smelt-codegen-rust/tests/runtime_tiers/ as a module"
+              for path in sorted(stray_tiers)]
+    return found
 
 
 def compile_violations(jobs):
@@ -179,10 +198,20 @@ def main():
     for path in sorted(glob.glob(os.path.join(root, ".github/actions/*/action.yml"))):
         with open(path, encoding="utf-8") as handle:
             violations += pin_violations(os.path.relpath(path, root), handle.read())
-    tiers = glob.glob(os.path.join(root, "crates/smelt-codegen-rust/tests/*_runtime.rs"))
+    tiers = glob.glob(os.path.join(root, "crates/smelt-codegen-rust/tests/runtime_tiers/*_runtime.rs"))
     with open(os.path.join(root, ".github/workflows/ci.yml"), encoding="utf-8") as ci:
         violations += tier_violations(
             [os.path.basename(path)[:-len(".rs")] for path in tiers], ci.read())
+    stray = [os.path.relpath(path, root) for path in
+             glob.glob(os.path.join(root, "crates/smelt-codegen-rust/tests/*_runtime.rs"))]
+    for main_rs in sorted(glob.glob(os.path.join(root, "crates/*/tests/*/main.rs"))):
+        binary_dir = os.path.dirname(main_rs)
+        with open(main_rs, encoding="utf-8") as handle:
+            violations += undeclared_test_modules(
+                os.path.relpath(binary_dir, root), handle.read(),
+                [os.path.basename(path)[:-len(".rs")]
+                 for path in glob.glob(os.path.join(binary_dir, "*.rs")) if not path.endswith("/main.rs")],
+                stray if binary_dir.endswith("/runtime_tiers") else ())
     tests = glob.glob(os.path.join(root, "crates/*/tests/**/*.rs"), recursive=True)
     for path in sorted(tests):
         if "/fixtures/" in path:

@@ -1,6 +1,6 @@
 //! Emission coverage for the WHATWG fetch types.
 //!
-//! The runtime tier (`tests/fetch_types_runtime.rs`) proves the semantics hold
+//! The runtime tier (`tests/runtime_tiers/fetch_types_runtime.rs`) proves the semantics hold
 //! when the crate runs; these tests are the cheap half: they pin the *shape* of
 //! what is emitted, which is what a reviewer reads. Two properties matter here
 //! and neither is visible at runtime:

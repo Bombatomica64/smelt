@@ -548,7 +548,7 @@ const BOUNDARY_MARKERS: [&str; 54] = [
     // policy calls for: `SmeltFromUnknown` in, the real typed method in the
     // middle, an erased result out. Proven in
     // `erased_class_prototype_slot_is_a_boundary` below and executed by
-    // `crates/smelt-codegen-rust/tests/erased_class_method_runtime.rs`.
+    // `crates/smelt-codegen-rust/tests/runtime_tiers/erased_class_method_runtime.rs`.
     boundary::PROTO_ENTRIES_LOCAL,
     boundary::PROTO_ENTRIES,
     // The same slot on the class's ONE prototype object

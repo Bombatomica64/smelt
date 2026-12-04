@@ -3,11 +3,11 @@
 
 #![allow(
     dead_code,
-    reason = "each integration test binary uses a subset of these helpers"
+    reason = "a helper unused by every tier today stays available to the next one"
 )]
 #![allow(
     clippy::redundant_pub_crate,
-    reason = "pub(crate) is correct for a module shared across test binaries; plain pub trips unreachable_pub"
+    reason = "pub(crate) is correct for a helper module of a test binary; plain pub trips unreachable_pub"
 )]
 
 use std::{
