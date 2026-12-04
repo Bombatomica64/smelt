@@ -1763,6 +1763,26 @@ fn type_param_preserved_in_emitted_type(
     }
 }
 
+/// Whether `name` is inferable from a callback's return type `ty`: a value
+/// position of it ([`type_param_preserved_in_emitted_type`]), or, when the
+/// callback returns a callable (`() => Iterable<T>` returns the thunk
+/// `() => Generator<T>`), a value position of that callable's own return.
+/// rustc infers it the same way, through the closure's return type: the
+/// returned `Rc<dyn Fn() -> R>` names `R` whole.
+fn type_param_preserved_in_returned_value(
+    mir: &Mir,
+    elision: &TypeParamElision,
+    ty: TypeId,
+    name: Symbol,
+) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(returned)) => {
+            type_param_preserved_in_returned_value(mir, elision, returned.return_ty, name)
+        }
+        _ => type_param_preserved_in_emitted_type(mir, elision, ty, name),
+    }
+}
+
 /// Return whether `name` appears anywhere inside a function-typed sub-shape of
 /// `ty` (a callback parameter or return).
 ///
@@ -1860,7 +1880,7 @@ fn type_param_inferable_through_callback(
                 callback.rest != Some(nested_index)
                     && type_param_preserved_in_emitted_type(mir, elision, *nested, name)
             })
-            || type_param_preserved_in_emitted_type(mir, elision, callback.return_ty, name);
+            || type_param_preserved_in_returned_value(mir, elision, callback.return_ty, name);
         if inferable {
             return Some(index);
         }
@@ -2015,12 +2035,37 @@ fn callback_occurrences_are_liftable(
             .params
             .iter()
             .any(|nested| type_param_in_callback(mir, *nested, name))
-            || type_param_in_callback(mir, callback.return_ty, name)
+            || !returned_callable_is_liftable(mir, callback.return_ty, name)
         {
             return false;
         }
     }
     true
+}
+
+/// Whether a callback's return type `ty` carries `name` only where the call
+/// site supplies it whole: no function type inside it mentions `name`, or the
+/// returned value is itself a callable (`() => Iterable<T>` lowers its result
+/// to a thunk `() => Generator<T>`) whose parameters do not mention `name`,
+/// recursively, so `name` reaches it only through what it returns.
+///
+/// Behavioral requirement: none, the rule chooses a signature. Type
+/// preservation: the callback's result is produced by the argument and
+/// returned through the callee unchanged, so a lifted `T` met there is the
+/// argument's own element type; a parameter of the returned callable would be
+/// supplied by the callee's body, which renders it under the declared ABI the
+/// call-site adapters do not bridge, so it still demotes.
+fn returned_callable_is_liftable(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(returned)) => {
+            !returned
+                .params
+                .iter()
+                .any(|param| generic_bindings::type_param_occurs(mir, *param, name))
+                && returned_callable_is_liftable(mir, returned.return_ty, name)
+        }
+        _ => !type_param_in_callback(mir, ty, name),
+    }
 }
 
 /// The *shape* half of §4.4: is parameter `index` a **direct, required,

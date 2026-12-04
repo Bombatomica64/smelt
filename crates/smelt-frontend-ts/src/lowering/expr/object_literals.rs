@@ -758,7 +758,15 @@ impl ModuleBuilder<'_> {
             },
             _ => return None,
         };
-        let field_ty = self.class_field_type(hint, field).ok()?;
+        // A miss records an erasure for the absent member; for a computed key
+        // the lookup is only a probe (a symbol the hint does not declare), so
+        // nothing it recorded stays.
+        let records_before = self.ctx.krate.erasures.len();
+        let field_ty = self.class_field_type(hint, field);
+        if field_ty.is_err() && property.computed {
+            self.ctx.krate.erasures.truncate(records_before);
+        }
+        let field_ty = field_ty.ok()?;
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly
@@ -917,14 +925,14 @@ impl ModuleBuilder<'_> {
     /// (`[Symbol.iterator]`), a constant of the language naming one fixed
     /// member (`ty::computed_key_symbols`).
     fn declares_well_known_symbol_member(
-        &mut self,
+        &self,
         object: &oxc::ast::ast::ObjectExpression<'_>,
     ) -> bool {
         object.properties.iter().any(|property| {
             matches!(property, ObjectPropertyKind::ObjectProperty(property)
                 if property.computed
                     && matches!(&property.key, PropertyKey::StaticMemberExpression(member)
-                        if matches!(&member.object, Expression::Identifier(object) if object.name == "Symbol")
+                        if matches!(&member.object, Expression::Identifier(object) if self.names_host(object.name.as_str(), "Symbol"))
                             && smelt_stdlib::well_known_symbols::storage_key(member.property.name.as_str()).is_some()))
         })
     }

@@ -424,6 +424,18 @@ impl ModuleBuilder<'_> {
         if expected == actual {
             return true;
         }
+        // An `Iterable<T>` (the thunk answering its iterator,
+        // `stmt::iterable_values`) fed an array or a set of `X` binds `T = X`:
+        // both iterate their elements, and the slot converts the value to the
+        // thunk at that element type (`drainIt(() => [true, false])`).
+        if let Some(iterator) = self.iterable_thunk_iterator(expected)
+            && let Some(Type::Generator { yield_ty, .. }) =
+                self.ctx.krate.types.get(iterator).cloned()
+            && let Some(Type::List(item) | Type::Set(item)) =
+                self.ctx.krate.types.get(actual).cloned()
+        {
+            return self.infer_overload_type(yield_ty, item, substitutions);
+        }
         match (
             self.ctx.krate.types.get(expected).cloned(),
             self.ctx.krate.types.get(actual).cloned(),

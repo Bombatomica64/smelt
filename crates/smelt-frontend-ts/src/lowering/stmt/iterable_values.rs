@@ -50,7 +50,195 @@ impl ModuleBuilder<'_> {
         {
             return Ok(self.iterable_at_slot(value, hint, body)?.unwrap_or(value));
         }
+        if let Some(hint) = hint
+            && let Some(adapted) = self.callback_iterable_at_slot(value, hint, body)?
+        {
+            return Ok(adapted);
+        }
         self.iterator_value_at_slot(value, hint, body)
+    }
+
+    /// A function `value` for a slot typed `(..) => Iterable<T>` (`hint`)
+    /// whose result is something else Smelt iterates (`() => [true, false]`
+    /// for `mk: () => Iterable<T>`): the function adapted to answer the
+    /// slot's iterable, each call's result converted as a value for an
+    /// `Iterable<T>` slot is ([`Self::iterable_at_slot`]), so a generic slot
+    /// takes the result's own element type. The adapter keeps the value's
+    /// parameters. `None` when the slot answers no iterable, or the value
+    /// already answers one (or a thunk, or an erased value), or is a
+    /// function whose call may throw, is async or has a rest parameter.
+    ///
+    /// Requirements: behavior — the callback runs once per call of the
+    /// adapter, when the callee calls it, and its result is iterated lazily
+    /// as any `Iterable<T>` value is; type preservation — the element type
+    /// is the result's own, never erased.
+    ///
+    /// # Errors
+    /// As [`Self::iterable_at_slot`].
+    fn callback_iterable_at_slot(
+        &mut self,
+        value: ExprId,
+        hint: TypeId,
+        body: &mut Body,
+    ) -> Result<Option<ExprId>, SmeltError> {
+        let Some(Type::Function(slot)) = self.ctx.krate.types.get(hint).cloned() else {
+            return Ok(None);
+        };
+        if self.iterable_thunk_iterator(slot.return_ty).is_none() {
+            return Ok(None);
+        }
+        let value_ty = Self::expr_ty(body, value);
+        let Some(Type::Function(given)) = self.ctx.krate.types.get(value_ty).cloned() else {
+            return Ok(None);
+        };
+        if given.return_ty == slot.return_ty
+            || given.rest.is_some()
+            || given.is_async
+            || given.may_throw
+            || matches!(
+                self.ctx.krate.types.get(given.return_ty),
+                Some(Type::Function(_) | Type::Unknown)
+            )
+        {
+            return Ok(None);
+        }
+        let span = Self::body_expr_span(body, value);
+        let source_symbol = self.intern_synthesized_name("__smelt_iterable_callback");
+        // The adapted function: captures the callback, calls it with its own
+        // arguments, and converts the result for the slot's `Iterable<T>`.
+        let mut call_body = Body::new(None, span);
+        let captured = call_body.push_local(LocalDecl {
+            name: Some(source_symbol),
+            ty: value_ty,
+            mutable: false,
+            span,
+        });
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for (index, param_ty) in given.params.iter().enumerate() {
+            let name = self.intern_synthesized_name(&format!("__smelt_iterable_arg{index}"));
+            let local = call_body.push_local(LocalDecl {
+                name: Some(name),
+                ty: *param_ty,
+                mutable: false,
+                span,
+            });
+            call_body.params.push(local);
+            params.push(Param {
+                name,
+                local,
+                ty: *param_ty,
+                span,
+            });
+            args.push(call_body.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty: *param_ty,
+                span,
+            }));
+        }
+        let callee = call_body.push_expr(Expr {
+            kind: ExprKind::Local(captured),
+            ty: value_ty,
+            span,
+        });
+        let result = call_body.push_expr(Expr {
+            kind: ExprKind::ClosureCall { callee, args },
+            ty: given.return_ty,
+            span,
+        });
+        let Some(iterable) = self.iterable_at_slot(result, slot.return_ty, &mut call_body)? else {
+            return Ok(None);
+        };
+        let iterable_ty = Self::expr_ty(&call_body, iterable);
+        if let Some(root) = call_body.blocks.first_mut() {
+            root.tail = Some(iterable);
+        }
+        let call_body = self.ctx.krate.push_body(call_body);
+        let adapted_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params: given.params.clone(),
+            rest: None,
+            required_params: given.required_params,
+            mutable_params: Vec::new(),
+            return_ty: iterable_ty,
+            is_async: false,
+            may_throw: false,
+        }));
+        // The adapter: `(callback) => adapted`, called at once on the value,
+        // so the callback is evaluated once, where the slot is.
+        let mut adapter = Body::new(None, span);
+        let source_param = adapter.push_local(LocalDecl {
+            name: Some(source_symbol),
+            ty: value_ty,
+            mutable: false,
+            span,
+        });
+        adapter.params.push(source_param);
+        let adapted = adapter.push_expr(Expr {
+            kind: ExprKind::Closure(ClosureExpr {
+                params,
+                rest: None,
+                required_params: given.required_params,
+                return_ty: iterable_ty,
+                captures: vec![ClosureCapture {
+                    source_local: source_param,
+                    body_local: Some(captured),
+                    symbol: source_symbol,
+                    ty: value_ty,
+                    mode: CaptureMode::ByValue,
+                }],
+                body: call_body,
+                name: None,
+                length: None,
+                function_item: None,
+                this_binding: ClosureThis::Own,
+                span,
+            }),
+            ty: adapted_ty,
+            span,
+        });
+        if let Some(root) = adapter.blocks.first_mut() {
+            root.tail = Some(adapted);
+        }
+        let adapter_body = self.ctx.krate.push_body(adapter);
+        let adapter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params: vec![value_ty],
+            rest: None,
+            required_params: Some(1),
+            mutable_params: Vec::new(),
+            return_ty: adapted_ty,
+            is_async: false,
+            may_throw: false,
+        }));
+        let adapter_closure = body.push_expr(Expr {
+            kind: ExprKind::Closure(ClosureExpr {
+                params: vec![Param {
+                    name: source_symbol,
+                    local: source_param,
+                    ty: value_ty,
+                    span,
+                }],
+                rest: None,
+                required_params: Some(1),
+                return_ty: adapted_ty,
+                captures: Vec::new(),
+                body: adapter_body,
+                name: None,
+                length: None,
+                function_item: None,
+                this_binding: ClosureThis::Own,
+                span,
+            }),
+            ty: adapter_ty,
+            span,
+        });
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::ClosureCall {
+                callee: adapter_closure,
+                args: vec![value],
+            },
+            ty: adapted_ty,
+            span,
+        })))
     }
 
     /// `member` as a member of a union with an array arm
@@ -196,6 +384,15 @@ impl ModuleBuilder<'_> {
         let value_ty = Self::expr_ty(body, value);
         if value_ty == hint {
             return Ok(Some(value));
+        }
+        // A function value is never an iterable (TypeScript refuses one where
+        // an `Iterable<T>` is expected), so a slot of the thunk's type that
+        // receives one is a function-typed slot sharing the representation: a
+        // record member `[Symbol.iterator]: () => Iterator<T>`, or a lifted
+        // callback `F: Fn() -> SmeltGenerator<T, (), ()>`. The value converts
+        // as any function does.
+        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::Function(_))) {
+            return Ok(None);
         }
         let span = Self::body_expr_span(body, value);
 
