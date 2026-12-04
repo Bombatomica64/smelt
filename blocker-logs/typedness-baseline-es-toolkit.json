@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14338,
+      "concrete": 14341,
       "generic": 398,
-      "erased": 6798
+      "erased": 6795
     },
     "reads": {
       "concrete": 368,
@@ -11223,9 +11223,9 @@
     },
     "src/predicate/isPlainObject.spec.ts": {
       "values": {
-        "concrete": 148,
+        "concrete": 151,
         "generic": 0,
-        "erased": 31
+        "erased": 28
       },
       "reads": {
         "concrete": 0,
