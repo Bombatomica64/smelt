@@ -116,9 +116,14 @@ impl<'mir> FunctionEmitter<'mir> {
         // record cannot be used there: the parameters that did not lift render as
         // `SmeltUnknown` by design, so they touch the carrier legitimately and
         // would demote the whole function, which is the all-or-nothing behaviour
-        // per-parameter lifting exists to remove.
+        // per-parameter lifting exists to remove. A parameter only an owned
+        // callback infers is judged the same way: its callback crosses erased
+        // seams through the carrier by design.
         let liftable = self.context.liftable_type_params(self.mir, self.function);
-        if liftable.len() < self.function.type_params.len() {
+        if self
+            .context
+            .lift_judged_by_mir_opacity(self.mir, self.function, &liftable)
+        {
             return Ok(TrialRender {
                 clean: !liftable.is_empty(),
                 first_touch: None,
@@ -775,6 +780,24 @@ impl EmitContext {
             &self.bound_traits,
             &self.type_param_elision,
             &self.erased_arguments,
+        )
+    }
+
+    /// Whether the lift of `lifted` is judged per parameter by MIR opacity
+    /// rather than by the body-cleanliness trial (see
+    /// [`crate::generic_lifting::lift_judged_by_mir_opacity`]).
+    pub(crate) fn lift_judged_by_mir_opacity(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+        lifted: &HashSet<Symbol>,
+    ) -> bool {
+        crate::generic_lifting::lift_judged_by_mir_opacity(
+            mir,
+            function,
+            &self.owned_callback_params,
+            &self.type_param_elision,
+            lifted,
         )
     }
 

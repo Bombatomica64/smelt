@@ -674,3 +674,64 @@ console.log(sum);
         "symbol_iterator_member_takes_a_generator_function",
     )
 }
+
+/// Rule: a type parameter whose only home is the promise a callback returns
+/// (`f: (x: T) => Promise<R>`, `run: () => Promise<T>`) is inferred through an
+/// owned callback (`generic_lifting::type_param_inferable_through_callback`):
+/// the call site adapts the argument to the instantiated slot
+/// (`emitter::static_call_args`, rung 4b), so an `async` arrow, a shorter
+/// arrow and a sync arrow returning a promise all bind it
+/// (`generic_bindings::same_call_protocol`, `throws_alike`). The frontend
+/// types an `async` arrow from its body when its contextual return
+/// `Promise<R>` names the callee's parameter (`closure_contextual_return`).
+/// A lift with such a parameter is judged by MIR opacity, not by the carrier
+/// trial (`generic_lifting::lift_judged_by_mir_opacity`): `mapLimited` hands
+/// its owned callback to an erased function, which touches the carrier without
+/// inspecting an `R`.
+///
+/// Behaviour: the program prints Node's output, the retry path that throws
+/// twice included. Type preservation: `mapAsync` keeps `R` and `retry` keeps
+/// `T`, and the callers read `number[]`, `string[]` and `string`. Before the
+/// rule `map_async` lifted only `T` with `f: .. -> SmeltFuture<SmeltUnknown>`,
+/// `retry` was emitted fully erased, and `lengths` and `value` were
+/// `SmeltList<SmeltUnknown>` and `SmeltUnknown` (`map_limited` lifted `T`
+/// only; judged by the trial with `R` lifted, it lost both); with the callee
+/// generic but the binding refused, each call instantiated `SmeltUnknown` and
+/// converted the lists on the way in and out.
+#[test]
+fn async_callback_return_binds_type_parameter() -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/generic-lifting");
+    let source = fs::read_to_string(fixtures.join("async_callback_return.ts"))?;
+    let expected = fs::read_to_string(fixtures.join("async_callback_return.stdout"))?;
+    let (generated, stdout) = build_and_run("async_callback_return_binds_type_parameter", &source)?;
+    for line in [
+        r"pub(crate) async fn map_async<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, f: ::std::rc::Rc<dyn Fn(&T, f64) -> SmeltFuture<R>>) -> Result<SmeltList<R>, Box<dyn std::error::Error>> {",
+        r"pub(crate) async fn retry<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(run: ::std::rc::Rc<dyn Fn() -> SmeltFuture<T>>, attempts: f64) -> Result<T, Box<dyn std::error::Error>> {",
+        "let lengths: SmeltList<f64>;",
+        "let tagged: SmeltList<JsString>;",
+        "let doubled: SmeltList<f64>;",
+        "let value: JsString;",
+        "let total: f64;",
+        r"pub(crate) async fn map_limited<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, mut f: ::std::rc::Rc<dyn Fn(&T, f64) -> SmeltFuture<R>>, limit: Option<f64>) -> Result<SmeltList<R>, Box<dyn std::error::Error>> {",
+        "let sizes: SmeltList<f64>;",
+        "let labels: SmeltList<JsString>;",
+        // Each call instantiates the slot concretely; an erased instantiation
+        // (`map_async::<SmeltUnknown, SmeltUnknown>`, the lists converted on
+        // the way in and out) keeps the lines above but drops these.
+        "::std::rc::Rc<dyn Fn(&JsString, f64) -> SmeltFuture<f64>> =",
+        "::std::rc::Rc<dyn Fn(&JsString, f64) -> SmeltFuture<JsString>> =",
+        "::std::rc::Rc<dyn Fn() -> SmeltFuture<JsString>> =",
+    ] {
+        ensure(
+            generated.contains(line),
+            format!("missing `{line}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source.as_str())],
+        "main.ts",
+        &expected,
+        "async_callback_return_binds_type_parameter",
+    )
+}

@@ -606,13 +606,22 @@ pub(crate) fn substitution_matches(
     }
     // A shorter callback is exact on every position it declares: its leading
     // parameters and return are the slot's under `bindings`, and the call
-    // site's arity adapter drops the trailing arguments.
+    // site's arity adapter drops the trailing arguments. An `async` callback
+    // at a synchronous slot returning a promise (or the reverse) is exact the
+    // same way when it declares every parameter: both are called for a
+    // future ([`same_call_protocol`]), and the call site's adapter bridges the
+    // two callables.
     let (Some(Type::Function(slot)), Some(Type::Function(callback))) =
         (mir.types.get(declared), mir.types.get(actual))
     else {
         return false;
     };
-    callback_accepts_fewer_params(slot, callback)
+    let full_arity_async_bridge = slot.is_async != callback.is_async
+        && slot.params.len() == callback.params.len()
+        && slot.rest == callback.rest
+        && slot.mutable_params == callback.mutable_params
+        && same_call_protocol(mir, slot, callback);
+    (full_arity_async_bridge || callback_accepts_fewer_params(mir, slot, callback))
         && slot
             .params
             .iter()
@@ -709,18 +718,19 @@ fn adapted_generator_matches_where_bound(
 ///
 /// TypeScript accepts `acc => ..` for a `(value: T, index: number) => T`
 /// slot, and JavaScript calls it with both arguments. Neither side may pack a
-/// rest parameter (positions would stop corresponding), sync/async and
-/// throwing must agree, and a mutable (`&mut`) position must agree on every
-/// parameter the callback declares.
+/// rest parameter (positions would stop corresponding), the two must be
+/// called alike ([`same_call_protocol`]) and agree on throwing, and a mutable
+/// (`&mut`) position must agree on every parameter the callback declares.
 pub(crate) fn callback_accepts_fewer_params(
+    mir: &Mir,
     declared: &FunctionType,
     actual: &FunctionType,
 ) -> bool {
     actual.params.len() < declared.params.len()
         && declared.rest.is_none()
         && actual.rest.is_none()
-        && declared.is_async == actual.is_async
-        && declared.may_throw == actual.may_throw
+        && same_call_protocol(mir, declared, actual)
+        && throws_alike(declared, actual)
         && actual
             .mutable_params
             .iter()
@@ -991,7 +1001,7 @@ fn match_function_types(
         match_types_in(mir, declared.return_ty, actual.return_ty, scope, bindings);
         return;
     }
-    if callback_accepts_fewer_params(declared, actual) {
+    if callback_accepts_fewer_params(mir, declared, actual) {
         let used = declared
             .params
             .get(..actual.params.len())
@@ -1003,8 +1013,8 @@ fn match_function_types(
     if declared.params.len() != actual.params.len()
         || declared.rest != actual.rest
         || declared.mutable_params != actual.mutable_params
-        || declared.is_async != actual.is_async
-        || declared.may_throw != actual.may_throw
+        || !same_call_protocol(mir, declared, actual)
+        || !throws_alike(declared, actual)
     {
         for param in &declared.params {
             bindings.observe_occurrences(
@@ -1022,6 +1032,41 @@ fn match_function_types(
     }
     match_type_slices(mir, &declared.params, &actual.params, scope, bindings);
     match_types_in(mir, declared.return_ty, actual.return_ty, scope, bindings);
+}
+
+/// Whether a callback of type `actual` is called the way a slot of type
+/// `declared` calls it, so its parameters and return are evidence for the
+/// slot's.
+///
+/// Both synchronous or both `async` is the same protocol. So is an `async`
+/// callback at a synchronous slot returning a promise, and the reverse: a
+/// caller of either gets a future back and awaits it (`mapAsync<T, R>(xs, f:
+/// (x: T) => Promise<R>)` handed `async (s) => s.length`), and the HIR types
+/// of both already spell that `Future`. The call site adapts the callable to
+/// the slot (`function_shape_adapter`), as for any other shape difference;
+/// refusing the match left the slot's `R` unbound and erased the whole call.
+fn same_call_protocol(mir: &Mir, declared: &FunctionType, actual: &FunctionType) -> bool {
+    declared.is_async == actual.is_async
+        || (matches!(mir.types.get(declared.return_ty), Some(Type::Future(_)))
+            && matches!(mir.types.get(actual.return_ty), Some(Type::Future(_))))
+}
+
+/// Whether a callback of type `actual` throws the way a slot of type
+/// `declared` does, as far as binding is concerned.
+///
+/// Between two callables of one protocol a throwing one returns a `Result`
+/// the other does not. An `async` side's `throw` is not part of how it is
+/// called: it rejects the future it returns, so across the `async`/future
+/// bridge of [`same_call_protocol`] only the synchronous side's throwing
+/// counts, and the call site's adapter takes care of it.
+fn throws_alike(declared: &FunctionType, actual: &FunctionType) -> bool {
+    declared.may_throw == actual.may_throw
+        || (declared.is_async != actual.is_async
+            && !(if declared.is_async {
+                actual.may_throw
+            } else {
+                declared.may_throw
+            }))
 }
 
 /// Calls `visit` on each type parameter occurring anywhere inside `ty`, stopping

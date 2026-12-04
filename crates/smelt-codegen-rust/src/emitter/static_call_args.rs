@@ -269,8 +269,16 @@ impl FunctionEmitter<'_> {
             && free_function_type_params
                 .iter()
                 .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
+            // The instantiated slot is interned here when no earlier phase
+            // had a reason to (`(x: T, i: number) => Promise<R>` at `T =
+            // string, R = number`): it is the type the argument is adapted to.
+            // Failing closed instead passed the callback through unadapted
+            // (rung 5), where a shorter or `async` callback does not fit the
+            // slot (E0593).
             && let Some(substituted) = callee_bindings.and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id(self.mir, target_ty, bindings)
+                crate::generic_bindings::substituted_type_id_interning(
+                    self.mir, target_ty, bindings,
+                )
             })
         {
             return Ok(StaticArgumentKind::OwnedGenericCallback {

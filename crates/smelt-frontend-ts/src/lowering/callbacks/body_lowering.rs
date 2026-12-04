@@ -1371,15 +1371,33 @@ impl ModuleBuilder<'_> {
     /// A return that mentions an unresolved type parameter or erased type is what
     /// the closure's own body is about to answer: `countBy(xs, x => x.name)` is
     /// how `K` gets its `string`, so the signature must not pre-empt the body.
-    /// An `async` body answers the awaited value, not its own return, so its
-    /// signature stays.
+    ///
+    /// An `async` body answers the awaited value, so its signature is judged
+    /// by that value (`Promise<R>`'s `R`): one naming a parameter no enclosing
+    /// declaration declares is the callee's uninstantiated signature
+    /// (`mapAsync<T, R>(xs, f: (x: T) => Promise<R>)` handing `async (s) =>
+    /// s.length` the return `Promise<R>`), and one that is erased says
+    /// nothing; either way the closure takes its own return (the checker's,
+    /// see [`Self::arrow_function_expression_with_hint`]), as a sync body
+    /// does. A parameter of an enclosing generic (`Promise<T>` inside
+    /// `outer<T>`) is in scope and stays: the checker's answer naming it would
+    /// be declined (`without_type_params`), so dropping the hint would erase
+    /// what the signature carries.
     pub(in crate::lowering) fn closure_contextual_return(
         &self,
         contextual: Option<&FunctionType>,
         is_async: bool,
     ) -> Option<smelt_hir::TypeId> {
         contextual.map(|function| function.return_ty).filter(|ty| {
-            is_async || (!self.type_mentions_type_param(*ty) && !self.type_contains_unknown(*ty))
+            if is_async {
+                let awaited = match self.ctx.krate.types.get(*ty) {
+                    Some(Type::Future(inner)) => *inner,
+                    _ => *ty,
+                };
+                !self.names_type_param_out_of_scope(awaited) && !self.type_contains_unknown(awaited)
+            } else {
+                !self.type_mentions_type_param(*ty) && !self.type_contains_unknown(*ty)
+            }
         })
     }
 
