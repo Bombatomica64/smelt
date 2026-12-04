@@ -488,7 +488,7 @@ mod unknown_family {
             let Err(error) = smelt_json_parse(*text) else { panic!("{text:?} parsed") };
             let thrown = smelt_thrown_value(&*error);
             let SmeltUnknown::Object(object) = &thrown else { panic!("{text:?}: a SyntaxError object") };
-            assert!(matches!(object.get("__smelt_error"), Some(SmeltUnknown::String(class)) if class.to_string() == "SyntaxError"), "{text:?}: a SyntaxError");
+            assert!(matches!(object.get("__smelt_error"), Some(SmeltUnknown::String(class)) if class == "SyntaxError"), "{text:?}: a SyntaxError");
             let Some(SmeltUnknown::String(message)) = object.get("message") else { panic!("{text:?}: a message") };
             assert_eq!(message.to_string(), *expected, "JSON.parse({text:?})");
         }
