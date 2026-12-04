@@ -3358,6 +3358,8 @@ fn erased_dict_identity() -> TestResult {
 #[test]
 fn optional_call_receivers() -> TestResult {
     verify_node_parity("optional_call_receivers")
+}
+
 /// A typed list or string-keyed record handed to a genuinely dynamic `any`
 /// parameter erases through its explicit adapter (`IntoSmeltUnknown`, or
 /// `SmeltIntoUnknownWith` handed the element erasure the emitter chose): the

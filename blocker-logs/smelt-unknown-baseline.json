@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 186,
-  "total": 156549,
+  "total": 156661,
   "category_totals": {
     "legitimate-boundary": 7488,
-    "runtime-prelude": 149061
+    "runtime-prelude": 149173
   },
   "shapes": [
     {
@@ -4863,7 +4863,7 @@
       "shape": "_smelt_tmp_N = _smelt_tmp_N.is_match(&match smelt_get_unknown_field(&err.clone(), \"S\").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value { SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(\"S\"), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"S\") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key(\"S\") => { let smelt_error_name = match value.get(\"S\") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get(\"S\") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => \"S\".to_owned() } }; let smelt_error_message = match value.get(\"S\") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!(\"S\") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) });",
       "occurrences": 84,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5828"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5878"
     },
     {
       "category": "runtime-prelude",
@@ -5220,7 +5220,7 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; (*self.N.label_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 60,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5360"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5410"
     },
     {
       "category": "legitimate-boundary",
@@ -5290,7 +5290,7 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().x = smelt_field_value; return Ok(()); }",
       "occurrences": 48,
       "files": 3,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:4989"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5039"
     },
     {
       "category": "runtime-prelude",
@@ -5437,14 +5437,14 @@
       "shape": "static SMELT_LIVE_ERASED: (::std::rc::Rc<dyn Fn(SmeltUnknown) -> SmeltUnknown>, ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>) = (::std::rc::Rc::new(|value| value), ::std::rc::Rc::new(SmeltUnknown::clone));",
       "occurrences": 40,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3287"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3297"
     },
     {
       "category": "legitimate-boundary",
       "shape": "fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {",
       "occurrences": 40,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5048"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5098"
     },
     {
       "category": "runtime-prelude",
@@ -5479,7 +5479,7 @@
       "shape": "let _ = nudge(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(point.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 38,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5066"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5116"
     },
     {
       "category": "runtime-prelude",
@@ -5577,7 +5577,7 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().label = smelt_field_value; return Ok(()); }",
       "occurrences": 36,
       "files": 2,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5279"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5329"
     },
     {
       "category": "legitimate-boundary",
@@ -5899,7 +5899,14 @@
       "shape": "Self { object, key: |name| name, wrap, unwrap, same: |left, right| left.js_strict_eq(right), apply: |store, entries, same| store.resync(entries, same), keeps: |value| matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) }",
       "occurrences": 24,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3293"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3303"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn into_live_smelt_unknown_with(self, erase: impl Fn(&V) -> SmeltUnknown + 'C'",
+      "occurrences": 24,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3353"
     },
     {
       "category": "runtime-prelude",
@@ -5934,35 +5941,35 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; (*self.N.value_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 24,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5540"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5590"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; (*self.N.x_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 24,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5359"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5409"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().score = smelt_field_value; return Ok(()); }",
       "occurrences": 24,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5050"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5100"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; (*self.N.unit_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 24,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5541"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5591"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().handler = smelt_field_value; return Ok(()); }",
       "occurrences": 24,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5049"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5099"
     },
     {
       "category": "legitimate-boundary",
@@ -6200,7 +6207,7 @@
       "shape": "match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map.clone(); match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = SmeltRecordaNcfNcN(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecordaNcfNcNInner { depth: smelt_erased_record_member(&smelt_record_map, \"S\").cloned().map_or_else(|| smelt_throw_missing_record_field(\"S\", \"S\", \"S\"), |smelt_value| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }), name: smelt_erased_record_member(&smelt_record_map, \"S\").cloned().map_or_else(|| smelt_throw_missing_record_field(\"S\", \"S\", \"S\"), |smelt_value| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record(\"S\", &smelt_other) }",
       "occurrences": 23,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6189"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6239"
     },
     {
       "category": "legitimate-boundary",
@@ -6214,7 +6221,7 @@
       "shape": "_smelt_tmp_N = ({ let smelt_bit_lhs = { let smelt_bit_v = ((match smelt_get_unknown_field(&_smelt_tmp_N.clone(), \"S\").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }) as fN).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(N.N) as uN as iN } else { N_iN } }; let smelt_bit_rhs = { let smelt_bit_v = (N.N as fN).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(N.N) as uN as iN } else { N_iN } }; (smelt_bit_lhs | smelt_bit_rhs) as fN });",
       "occurrences": 22,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5704"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5754"
     },
     {
       "category": "legitimate-boundary",
@@ -6333,28 +6340,28 @@
       "shape": "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.N), self))",
       "occurrences": 20,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5068"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5118"
     },
     {
       "category": "legitimate-boundary",
       "shape": "fn smelt_field_entries(&self) -> Vec<(&'C'",
       "occurrences": 20,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5054"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5104"
     },
     {
       "category": "legitimate-boundary",
       "shape": "fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> {",
       "occurrences": 20,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5040"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5090"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let mut smelt_object_entries = Vec::<(&'C'",
       "occurrences": 20,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5057"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5107"
     },
     {
       "category": "legitimate-boundary",
@@ -6403,56 +6410,56 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }; self.N.borrow_mut().params = smelt_field_value; return Ok(()); }",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5130"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5180"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = double(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(margin.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5972"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6022"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = double(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(other.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5975"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6025"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = double(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5952"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6002"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = keep({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5956"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6006"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = nudge(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(other.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5079"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5129"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _ = reshape(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5965"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6015"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: JsString = join_values({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (IntoSmeltUnknown::into_smelt_unknown(names.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5121"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5171"
     },
     {
       "category": "legitimate-boundary",
@@ -6466,21 +6473,21 @@
       "shape": "let _smelt_tmp_N: SmeltRecord<JsString, fN> = remember({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(point.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5069"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5119"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: fN = longest({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (IntoSmeltUnknown::into_smelt_unknown(names.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5123"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5173"
     },
     {
       "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: fN = widen(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as fN)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });",
       "occurrences": 19,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5954"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6004"
     },
     {
       "category": "runtime-prelude",
@@ -6550,14 +6557,28 @@
       "shape": "fn smelt_adopt_typed<T: SmeltLiveObject + Clone + 'C'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'C'",
       "occurrences": 16,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:2146"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:2148"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_field_entries(&self) -> Vec<(&'C'",
+      "occurrences": 16,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3127"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {",
+      "occurrences": 16,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3330"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown>;",
       "occurrences": 16,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3124"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3126"
     },
     {
       "category": "runtime-prelude",
@@ -6572,6 +6593,13 @@
       "occurrences": 16,
       "files": 8,
       "example": "examples/typescript/end-to-end/105_union_instanceof_through_arm_tags/expected.rs:1929"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_live_unknown_record(self, erase: impl Fn(&V) -> SmeltUnknown + 'C'",
+      "occurrences": 16,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3355"
     },
     {
       "category": "runtime-prelude",
@@ -6599,7 +6627,7 @@
       "shape": "fn smelt_typed_view<V: 'C'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'C'",
       "occurrences": 16,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3299"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3309"
     },
     {
       "category": "runtime-prelude",
@@ -6851,21 +6879,21 @@
       "shape": "if *key == \"S\" { if !(matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || matches!(value, SmeltUnknown::String(_))) { return Err(value); } let smelt_field_value = if smelt_unknown_is_nullish(&value) { None } else { Some(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }; (*self.N.note_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 14,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5974"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6024"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !(matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || matches!(value, SmeltUnknown::String(_))) { return Err(value); } let smelt_field_value = if smelt_unknown_is_nullish(&value) { None } else { Some(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }; self.N.borrow_mut().note = smelt_field_value; return Ok(()); }",
       "occurrences": 14,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5715"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5765"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_proto_entries.push((\"S\".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let smelt_result = smelt_receiver.add(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined)), SmeltFromUnknown::smelt_from_unknown(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined)), SmeltFromUnknown::smelt_from_unknown(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined))); Ok({ let () = smelt_result; SmeltUnknown::Undefined }) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity(\"S\")); SmeltUnknown::Function(smelt_method) }));",
       "occurrences": 14,
       "files": 2,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5369"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5419"
     },
     {
       "category": "legitimate-boundary",
@@ -6879,7 +6907,7 @@
       "shape": "let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_N.extend(_smelt_tmp_N.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_N.extend(match IntoSmeltUnknown::into_smelt_unknown(opt.clone().clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }))), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_N.extend(_smelt_tmp_N.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_N.clone() };",
       "occurrences": 13,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5735"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5785"
     },
     {
       "category": "runtime-prelude",
@@ -6893,7 +6921,7 @@
       "shape": "fn smelt_json_parse(text: &(impl SmeltHostText + ?Sized)) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; match SmeltJsonReader::read(text) { Ok(value) => Ok(value), Err(fault) => { let message = smelt_json_fault_message(text, &fault); Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"S\".to_owned(), SmeltUnknown::String(\"S\".into())), (\"S\".to_owned(), SmeltUnknown::String(message)), (\"S\".to_owned(), SmeltUnknown::Undefined), (\"S\".to_owned(), SmeltUnknown::Undefined)]))))) } } }",
       "occurrences": 12,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4444"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4494"
     },
     {
       "category": "runtime-prelude",
@@ -6970,98 +6998,98 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().b = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6119"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6169"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().depth = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6040"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6090"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().height = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5769"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5819"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().id = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5962"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6012"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().left = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5847"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5897"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().q = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5584"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5634"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().top = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5846"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5896"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().width = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5768"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5818"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; self.N.borrow_mut().y = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:4990"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5040"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().a = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6120"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6170"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().first = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5083"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5133"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().last = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5084"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5134"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().name = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6041"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6091"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; self.N.borrow_mut().type_ = smelt_field_value; return Ok(()); }",
       "occurrences": 12,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5583"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5633"
     },
     {
       "category": "legitimate-boundary",
@@ -7180,21 +7208,21 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = { let smelt_src = value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id; let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_ch).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } }; (*self.N.tags_mut()) = smelt_field_value; return Ok(()); }",
       "occurrences": 11,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5449"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5499"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = { let smelt_src = value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id; let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_ch).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } }; self.N.borrow_mut().tags = smelt_field_value; return Ok(()); }",
       "occurrences": 11,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5275"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5325"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != N.N && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }; self.N.borrow_mut().enabled = smelt_field_value; return Ok(()); }",
       "occurrences": 11,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5963"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6013"
     },
     {
       "category": "legitimate-boundary",
@@ -7443,10 +7471,17 @@
     },
     {
       "category": "runtime-prelude",
+      "shape": "erase: ::std::rc::Rc<dyn Fn(&V) -> SmeltUnknown>,",
+      "occurrences": 8,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3322"
+    },
+    {
+      "category": "runtime-prelude",
       "shape": "extras: Vec<(JsString, SmeltUnknown)>,",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3142"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3147"
     },
     {
       "category": "runtime-prelude",
@@ -7474,7 +7509,7 @@
       "shape": "fn push(&mut self, entry: (&'C'",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3136"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3141"
     },
     {
       "category": "runtime-prelude",
@@ -7485,52 +7520,80 @@
     },
     {
       "category": "runtime-prelude",
-      "shape": "fn smelt_field_entries(&self) -> Vec<(&'C'",
+      "shape": "fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { None }",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3125"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3132"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix(\"S\")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }",
+      "occurrences": 8,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3337"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> { self.record.get(key).map(|value| (self.erase)(&value)) }",
+      "occurrences": 8,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3329"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown>;",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3123"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3125"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3272"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3282"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_live_deep_eq<T: SmeltLiveObject + IntoSmeltUnknown>(left: T, right: T) -> bool {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3184"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3189"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsString, SmeltUnknown)> {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3249"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3259"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) -> Option<SmeltUnknown> {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3199"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3208"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_live_object(self, erase: impl Fn(&V) -> SmeltUnknown + 'C'",
+      "occurrences": 8,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3347"
+    },
+    {
+      "category": "runtime-prelude",
+      "shape": "fn smelt_live_present(object: &dyn SmeltLiveObject) -> Vec<(JsString, SmeltUnknown)> {",
+      "occurrences": 8,
+      "files": 8,
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3193"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, value: SmeltUnknown) {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3210"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3219"
     },
     {
       "category": "runtime-prelude",
@@ -7565,7 +7628,7 @@
       "shape": "impl SmeltLiveLink<JsString, SmeltUnknown> {",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3290"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3300"
     },
     {
       "category": "runtime-prelude",
@@ -7628,7 +7691,7 @@
       "shape": "pub struct SmeltLiveSlot(Option<SmeltUnknown>);",
       "occurrences": 8,
       "files": 8,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3133"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:3138"
     },
     {
       "category": "runtime-prelude",
@@ -7656,7 +7719,7 @@
       "shape": "_smelt_tmp_N = matches!(err.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get(\"S\"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str(\"S\")));",
       "occurrences": 8,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5825"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5875"
     },
     {
       "category": "legitimate-boundary",
@@ -7740,7 +7803,7 @@
       "shape": "fn __smelt_own_into_smelt_unknown(self) -> SmeltUnknown {",
       "occurrences": 7,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5381"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5431"
     },
     {
       "category": "legitimate-boundary",
@@ -7957,7 +8020,7 @@
       "shape": "return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_N; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.N), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String((smelt_object_value.N.borrow().message.clone()).into()))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(\"S\".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));",
       "occurrences": 6,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5792"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5842"
     },
     {
       "category": "legitimate-boundary",
@@ -8006,7 +8069,7 @@
       "shape": "smelt_proto_entries.push((\"S\".to_owned(), { let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { let _ = &smelt_args; let smelt_result = smelt_receiver.lookup(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined))); Ok(SmeltUnknown::Array(smelt_result.into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect())) } }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity(\"S\")); SmeltUnknown::Function(smelt_method) }));",
       "occurrences": 6,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5370"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5420"
     },
     {
       "category": "legitimate-boundary",
@@ -8069,7 +8132,7 @@
       "shape": "if smelt_live_is_open(&self.N) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }",
       "occurrences": 5,
       "files": 2,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5728"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5778"
     },
     {
       "category": "runtime-prelude",
@@ -8454,7 +8517,7 @@
       "shape": "fn literal(&mut self, word: &[uN], value: SmeltUnknown) -> Result<SmeltUnknown, SmeltJsonFault> {",
       "occurrences": 4,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4530"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4580"
     },
     {
       "category": "runtime-prelude",
@@ -9189,14 +9252,14 @@
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&{ let smelt_object_value = person; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(smelt_object_value.name.into()))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::Number(smelt_object_value.age as fN))); smelt_object_entries.push((\"S\".to_owned(), SmeltList::clone(&smelt_object_value.tags).into_live_smelt_unknown())); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }).expect(\"S\"));",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6179"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6229"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&{ let smelt_object_value = swapped.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(smelt_object_value.a.into()))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::Number(smelt_object_value.b as fN))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }).expect(\"S\"));",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6172"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6222"
     },
     {
       "category": "legitimate-boundary",
@@ -9210,14 +9273,14 @@
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().b.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().a.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.N.borrow().inner.clone()))); }",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6114"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6164"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into()))); } else if *key == \"S\" { if let Some(smelt_value) = smelt_object_value.N.borrow().note.clone() { smelt_object_entries.push((\"S\", SmeltUnknown::String(smelt_value.into()))); } }",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5708"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5758"
     },
     {
       "category": "legitimate-boundary",
@@ -9301,14 +9364,14 @@
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().b.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().a.clone()).into()))); smelt_object_entries.push((\"S\", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.N.borrow().inner.clone())));",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6129"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6179"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into()))); if let Some(smelt_value) = smelt_object_value.N.borrow().note.clone() { smelt_object_entries.push((\"S\", SmeltUnknown::String(smelt_value.into()))); }",
       "occurrences": 3,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5723"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5773"
     },
     {
       "category": "legitimate-boundary",
@@ -9350,14 +9413,14 @@
       "shape": "Array(Vec<SmeltUnknown>),",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4511"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4561"
     },
     {
       "category": "runtime-prelude",
       "shape": "Ok(SmeltUnknown::Number(text.parse::<fN>().unwrap_or(fN::NAN)))",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4607"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4657"
     },
     {
       "category": "runtime-prelude",
@@ -9420,42 +9483,42 @@
       "shape": "b'C' => SmeltUnknown::String(self.string()?),",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4554"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4604"
     },
     {
       "category": "runtime-prelude",
       "shape": "b'C' => self.literal(b\"S\", SmeltUnknown::Bool(false))?,",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4556"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4606"
     },
     {
       "category": "runtime-prelude",
       "shape": "b'C' => self.literal(b\"S\", SmeltUnknown::Bool(true))?,",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4555"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4605"
     },
     {
       "category": "runtime-prelude",
       "shape": "b'C' => self.literal(b\"S\", SmeltUnknown::Null)?,",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4557"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4607"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn number(&mut self) -> Result<SmeltUnknown, SmeltJsonFault> {",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4591"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4641"
     },
     {
       "category": "runtime-prelude",
       "shape": "fn read(text: &str) -> Result<SmeltUnknown, SmeltJsonFault> {",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4517"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4567"
     },
     {
       "category": "runtime-prelude",
@@ -9504,21 +9567,21 @@
       "shape": "fn value(&mut self) -> Result<SmeltUnknown, SmeltJsonFault> {",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4537"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4587"
     },
     {
       "category": "runtime-prelude",
       "shape": "if self.eat(b\"S\") { SmeltUnknown::Array(Vec::new().into()) } else { stack.push(SmeltJsonFrame::Array(Vec::new())); continue; }",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4546"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4596"
     },
     {
       "category": "runtime-prelude",
       "shape": "if self.eat(b\"S\") { SmeltUnknown::Object(object) } else { let key = self.key(SmeltJsonFaultKind::PropertyNameOrBrace)?; stack.push(SmeltJsonFrame::Object(object, key)); continue; }",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4552"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4602"
     },
     {
       "category": "runtime-prelude",
@@ -9581,7 +9644,7 @@
       "shape": "let object = SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new());",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4551"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4601"
     },
     {
       "category": "runtime-prelude",
@@ -9630,14 +9693,14 @@
       "shape": "value = SmeltUnknown::Array(items.into());",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4570"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4620"
     },
     {
       "category": "runtime-prelude",
       "shape": "value = SmeltUnknown::Object(object);",
       "occurrences": 2,
       "files": 2,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4578"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:4628"
     },
     {
       "category": "legitimate-boundary",
@@ -9665,7 +9728,7 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::Array(__smelt_inner.methods.clone().into_iter().map(|smelt_value| SmeltUnknown::Object(SmeltObject::new(smelt_value.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, (smelt_value).into_smelt_unknown())).collect()))).collect())),",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5203"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5253"
     },
     {
       "category": "legitimate-boundary",
@@ -9679,7 +9742,7 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::Array(self.tags.into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect())),",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5886"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5936"
     },
     {
       "category": "legitimate-boundary",
@@ -9826,7 +9889,7 @@
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(draft.clone())).expect(\"S\"));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6048"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6098"
     },
     {
       "category": "legitimate-boundary",
@@ -9854,119 +9917,119 @@
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltList::clone(&((*smelt_object_value.N.tags())).clone()).into_live_smelt_unknown())); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.x())).clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5444"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5494"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.value())).clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.unit())).clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5535"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5585"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.x())).clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5354"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5404"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().depth.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().name.clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6035"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6085"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().id.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Bool(smelt_object_value.N.borrow().enabled.clone()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5957"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6007"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().top.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().left.clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5841"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5891"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().width.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().height.clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5763"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5813"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().y.clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:4984"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5034"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5273"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5323"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltList::clone(&smelt_object_value.N.borrow().tags.clone()).into_live_smelt_unknown())); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5268"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5318"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5792"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5842"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); } else if *key == \"S\" { if let Some(smelt_value) = ((*smelt_object_value.N.note())).clone() { smelt_object_entries.push((\"S\", SmeltUnknown::String(smelt_value.into()))); } }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5968"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6018"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.unit())).clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.value())).clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5624"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5674"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().first.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().last.clone()).into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5078"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5128"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().handler.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().score.clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5044"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5094"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().handler.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().score.clone() as fN))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", smelt_object_value.N.borrow().params.clone().into_smelt_unknown())); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5123"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5173"
     },
     {
       "category": "legitimate-boundary",
       "shape": "if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().type_.clone()).into()))); } else if *key == \"S\" { smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().q.clone() as fN))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5578"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5628"
     },
     {
       "category": "legitimate-boundary",
@@ -9987,7 +10050,7 @@
       "shape": "impl AnnotatedSmeltView for ::std::cell::RefCell<DraftInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn note(&self) -> ::std::cell::Ref<'C'_, Option<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.note) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5939"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5989"
     },
     {
       "category": "legitimate-boundary",
@@ -10050,14 +10113,14 @@
       "shape": "impl MarkerSmeltView for ::std::cell::RefCell<PointInner> { fn tags(&self) -> ::std::cell::Ref<'C'_, SmeltList<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.tags) } fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn x(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.x) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5415"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5465"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl NamedSmeltView for ::std::cell::RefCell<PointInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5763"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5813"
     },
     {
       "category": "legitimate-boundary",
@@ -10071,14 +10134,14 @@
       "shape": "impl SpotSmeltView for ::std::cell::RefCell<PointInner> { fn x(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.x) } fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5325"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5375"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl TitledSmeltView for ::std::cell::RefCell<PointInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5849"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5899"
     },
     {
       "category": "legitimate-boundary",
@@ -10134,7 +10197,7 @@
       "shape": "let _smelt_tmp_N: SmeltUnknown = smelt_json_parse(&JsString::from(\"S\"))?;",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5703"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5753"
     },
     {
       "category": "legitimate-boundary",
@@ -10183,119 +10246,119 @@
       "shape": "smelt_object_entries.push((\"S\", SmeltList::clone(&((*smelt_object_value.N.tags())).clone()).into_live_smelt_unknown())); smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.x())).clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5459"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5509"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.value())).clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.unit())).clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5549"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5599"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.x())).clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5368"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5418"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().depth.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().name.clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6049"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6099"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().id.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::Bool(smelt_object_value.N.borrow().enabled.clone())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5971"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6021"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().top.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().left.clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5855"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5905"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().width.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().height.clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5777"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5827"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().y.clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:4998"
+      "example": "examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/expected.rs:5048"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5287"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5337"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().x.clone() as fN))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().label.clone()).into()))); smelt_object_entries.push((\"S\", SmeltList::clone(&smelt_object_value.N.borrow().tags.clone()).into_live_smelt_unknown()));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5283"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5333"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5805"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5855"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.label())).clone()).into()))); if let Some(smelt_value) = ((*smelt_object_value.N.note())).clone() { smelt_object_entries.push((\"S\", SmeltUnknown::String(smelt_value.into()))); }",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5982"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6032"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((((*smelt_object_value.N.unit())).clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(((*smelt_object_value.N.value())).clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5638"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5688"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().first.clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().last.clone()).into())));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5092"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5142"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().handler.clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().score.clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5058"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5108"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().handler.clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().score.clone() as fN))); smelt_object_entries.push((\"S\", smelt_object_value.N.borrow().params.clone().into_smelt_unknown()));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5138"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5188"
     },
     {
       "category": "legitimate-boundary",
       "shape": "smelt_object_entries.push((\"S\", SmeltUnknown::String((smelt_object_value.N.borrow().type_.clone()).into()))); smelt_object_entries.push((\"S\", SmeltUnknown::Number(smelt_object_value.N.borrow().q.clone() as fN)));",
       "occurrences": 2,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5592"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5642"
     },
     {
       "category": "legitimate-boundary",
@@ -10498,7 +10561,7 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::Bool(self.verbose)),",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5802"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5852"
     },
     {
       "category": "legitimate-boundary",
@@ -10540,14 +10603,14 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::Number(self.age as fN)),",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5885"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5935"
     },
     {
       "category": "legitimate-boundary",
       "shape": "(\"S\".to_owned(), SmeltUnknown::Number(self.b as fN)),",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5846"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5896"
     },
     {
       "category": "legitimate-boundary",
@@ -10589,7 +10652,7 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::Number(self.times as fN)),",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5801"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5851"
     },
     {
       "category": "legitimate-boundary",
@@ -10631,7 +10694,7 @@
       "shape": "(\"S\".to_owned(), SmeltUnknown::String(self.a.into())),",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5845"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5895"
     },
     {
       "category": "legitimate-boundary",
@@ -10792,56 +10855,56 @@
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(alias)).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6272"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6322"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(marker)).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6248"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6298"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(named.clone())).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6217"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6267"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(own.clone())).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6286"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6336"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(point)).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5370"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5420"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(sample)).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6280"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6330"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(size.clone())).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5966"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:6016"
     },
     {
       "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(spot)).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6235"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6285"
     },
     {
       "category": "legitimate-boundary",
@@ -10953,7 +11016,7 @@
       "shape": "fn __smelt_from_unknown_record_N(smelt_value: SmeltUnknown) -> SmeltRecordaNcfNcN {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6188"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6238"
     },
     {
       "category": "legitimate-boundary",
@@ -11121,7 +11184,7 @@
       "shape": "if *key == \"S\" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = __smelt_from_unknown_record_N((value).into_smelt_unknown()); self.N.borrow_mut().inner = smelt_field_value; return Ok(()); }",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6121"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6171"
     },
     {
       "category": "legitimate-boundary",
@@ -11170,7 +11233,7 @@
       "shape": "impl AnnotatedSmeltView for ::std::cell::RefCell<AnnotatedInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn note(&self) -> ::std::cell::Ref<'C'_, Option<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.note) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5937"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5987"
     },
     {
       "category": "legitimate-boundary",
@@ -11205,7 +11268,7 @@
       "shape": "impl IntoSmeltUnknown for Accept {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5600"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5650"
     },
     {
       "category": "legitimate-boundary",
@@ -11219,7 +11282,7 @@
       "shape": "impl IntoSmeltUnknown for Annotated {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5989"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6039"
     },
     {
       "category": "legitimate-boundary",
@@ -11303,7 +11366,7 @@
       "shape": "impl IntoSmeltUnknown for Draft {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5730"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5780"
     },
     {
       "category": "legitimate-boundary",
@@ -11331,7 +11394,7 @@
       "shape": "impl IntoSmeltUnknown for Failure {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5647"
+      "example": "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/expected.rs:5697"
     },
     {
       "category": "legitimate-boundary",
@@ -11366,14 +11429,14 @@
       "shape": "impl IntoSmeltUnknown for HandlerParamsSet {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5146"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5196"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for HandlerSet {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5066"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5116"
     },
     {
       "category": "legitimate-boundary",
@@ -11422,14 +11485,14 @@
       "shape": "impl IntoSmeltUnknown for Margin {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5863"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5913"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for Marker {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5467"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5517"
     },
     {
       "category": "legitimate-boundary",
@@ -11443,14 +11506,14 @@
       "shape": "impl IntoSmeltUnknown for Named {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5813"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5863"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for Names {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5100"
+      "example": "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/expected.rs:5150"
     },
     {
       "category": "legitimate-boundary",
@@ -11499,7 +11562,7 @@
       "shape": "impl IntoSmeltUnknown for Reading {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5557"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5607"
     },
     {
       "category": "legitimate-boundary",
@@ -11527,7 +11590,7 @@
       "shape": "impl IntoSmeltUnknown for Sample {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5646"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5696"
     },
     {
       "category": "legitimate-boundary",
@@ -11569,7 +11632,7 @@
       "shape": "impl IntoSmeltUnknown for Size {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5785"
+      "example": "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/expected.rs:5835"
     },
     {
       "category": "legitimate-boundary",
@@ -11597,14 +11660,14 @@
       "shape": "impl IntoSmeltUnknown for SmeltRecordNdeNeeNcN {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5881"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5931"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNeNcbNbNaN {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6137"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6187"
     },
     {
       "category": "legitimate-boundary",
@@ -11618,35 +11681,35 @@
       "shape": "impl IntoSmeltUnknown for SmeltRecordNfffNcNeNda {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5979"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6029"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordaNcfNcN {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6057"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:6107"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordaeNfNbaNbNfdN {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5842"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5892"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecorddNeNdaNcNf {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5797"
+      "example": "examples/typescript/end-to-end/197_object_literal_takes_its_checker_record/expected.rs:5847"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for Spot {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5376"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5426"
     },
     {
       "category": "legitimate-boundary",
@@ -11660,7 +11723,7 @@
       "shape": "impl IntoSmeltUnknown for Table {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5194"
+      "example": "examples/typescript/end-to-end/126_optional_presence_through_assertion/expected.rs:5244"
     },
     {
       "category": "legitimate-boundary",
@@ -11688,7 +11751,7 @@
       "shape": "impl IntoSmeltUnknown for Titled {",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5901"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5951"
     },
     {
       "category": "legitimate-boundary",
@@ -11716,7 +11779,7 @@
       "shape": "impl MarkerSmeltView for ::std::cell::RefCell<MarkerInner> { fn tags(&self) -> ::std::cell::Ref<'C'_, SmeltList<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.tags) } fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn x(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.x) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5413"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5463"
     },
     {
       "category": "legitimate-boundary",
@@ -11730,7 +11793,7 @@
       "shape": "impl NamedSmeltView for ::std::cell::RefCell<NamedInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5761"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5811"
     },
     {
       "category": "legitimate-boundary",
@@ -11744,28 +11807,28 @@
       "shape": "impl ReadingSmeltView for ::std::cell::RefCell<ReadingInner> { fn value(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.value) } fn unit(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.unit) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5504"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5554"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl ReadingSmeltView for ::std::cell::RefCell<SampleInner> { fn value(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.value) } fn unit(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.unit) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5506"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5556"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl SampleSmeltView for ::std::cell::RefCell<ReadingInner> { fn unit(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.unit) } fn value(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.value) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5595"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5645"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl SampleSmeltView for ::std::cell::RefCell<SampleInner> { fn unit(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.unit) } fn value(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.value) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5593"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5643"
     },
     {
       "category": "legitimate-boundary",
@@ -11793,7 +11856,7 @@
       "shape": "impl SpotSmeltView for ::std::cell::RefCell<SpotInner> { fn x(&self) -> ::std::cell::Ref<'C'_, fN> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.x) } fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5323"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5373"
     },
     {
       "category": "legitimate-boundary",
@@ -11814,14 +11877,14 @@
       "shape": "impl TitledSmeltView for ::std::cell::RefCell<NamedInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5851"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5901"
     },
     {
       "category": "legitimate-boundary",
       "shape": "impl TitledSmeltView for ::std::cell::RefCell<TitledInner> { fn label(&self) -> ::std::cell::Ref<'C'_, JsString> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| &mut smelt_inner.label) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5847"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5897"
     },
     {
       "category": "legitimate-boundary",
@@ -11842,7 +11905,7 @@
       "shape": "let _smelt_tmp_N: JsString = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(target.clone())).expect(\"S\"));",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6144"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:6194"
     },
     {
       "category": "legitimate-boundary",
@@ -11996,7 +12059,7 @@
       "shape": "pub(crate) fn first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5335"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5385"
     },
     {
       "category": "legitimate-boundary",
@@ -12017,7 +12080,7 @@
       "shape": "pub(crate) fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5326"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5376"
     },
     {
       "category": "legitimate-boundary",
@@ -12080,7 +12143,7 @@
       "shape": "pub(crate) fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5330"
+      "example": "examples/typescript/end-to-end/200_record_shared_at_a_type_parameter/expected.rs:5380"
     },
     {
       "category": "legitimate-boundary",
@@ -12150,7 +12213,7 @@
       "shape": "trait AnnotatedSmeltView { fn label(&self) -> ::std::cell::Ref<'C'_, JsString>; fn note(&self) -> ::std::cell::Ref<'C'_, Option<JsString>>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5935"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5985"
     },
     {
       "category": "legitimate-boundary",
@@ -12171,7 +12234,7 @@
       "shape": "trait MarkerSmeltView { fn tags(&self) -> ::std::cell::Ref<'C'_, SmeltList<JsString>>; fn label(&self) -> ::std::cell::Ref<'C'_, JsString>; fn x(&self) -> ::std::cell::Ref<'C'_, fN>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5411"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5461"
     },
     {
       "category": "legitimate-boundary",
@@ -12185,21 +12248,21 @@
       "shape": "trait NamedSmeltView { fn label(&self) -> ::std::cell::Ref<'C'_, JsString>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5759"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5809"
     },
     {
       "category": "legitimate-boundary",
       "shape": "trait ReadingSmeltView { fn value(&self) -> ::std::cell::Ref<'C'_, fN>; fn unit(&self) -> ::std::cell::Ref<'C'_, JsString>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5502"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5552"
     },
     {
       "category": "legitimate-boundary",
       "shape": "trait SampleSmeltView { fn unit(&self) -> ::std::cell::Ref<'C'_, JsString>; fn value(&self) -> ::std::cell::Ref<'C'_, fN>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5591"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5641"
     },
     {
       "category": "legitimate-boundary",
@@ -12213,7 +12276,7 @@
       "shape": "trait SpotSmeltView { fn x(&self) -> ::std::cell::Ref<'C'_, fN>; fn label(&self) -> ::std::cell::Ref<'C'_, JsString>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5321"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5371"
     },
     {
       "category": "legitimate-boundary",
@@ -12227,7 +12290,7 @@
       "shape": "trait TitledSmeltView { fn label(&self) -> ::std::cell::Ref<'C'_, JsString>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'C'",
       "occurrences": 1,
       "files": 1,
-      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5845"
+      "example": "examples/typescript/end-to-end/203_record_viewed_as_another_record_type/expected.rs:5895"
     },
     {
       "category": "legitimate-boundary",
