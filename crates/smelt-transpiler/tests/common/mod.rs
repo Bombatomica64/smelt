@@ -343,31 +343,24 @@ impl BuildSlot {
                 .open(root.join(format!("slot{slot}.lock")))?;
             Ok((slot, lock))
         };
-        let mut free = None;
-        for slot in 0..count {
-            let (slot, lock) = open(slot)?;
-            if lock.try_lock().is_ok() {
-                free = Some((slot, lock));
-                break;
-            }
-        }
-        let (slot, lock) = match free {
-            Some(taken) => taken,
-            None => {
-                // All taken: wait on one, spreading waiters over the slots.
-                let spread = usize::try_from(std::process::id()).unwrap_or_default();
-                let (slot, lock) = open(spread.checked_rem(count).unwrap_or_default())?;
-                lock.lock()?;
-                (slot, lock)
-            }
-        };
-        Ok(Self {
+        let held = |slot: usize, lock: fs::File| Self {
             dir: root.join(format!("slot{slot}")),
             package: fs::read_to_string(manifest)
                 .ok()
                 .and_then(|text| package_name(&text)),
             _lock: lock,
-        })
+        };
+        for index in 0..count {
+            let (slot, lock) = open(index)?;
+            if lock.try_lock().is_ok() {
+                return Ok(held(slot, lock));
+            }
+        }
+        // All taken: wait on one, spreading waiters over the slots.
+        let spread = usize::try_from(std::process::id()).unwrap_or_default();
+        let (slot, lock) = open(spread.checked_rem(count).unwrap_or_default())?;
+        lock.lock()?;
+        Ok(held(slot, lock))
     }
 
     /// Points `command`'s Cargo at the slot, with the crate's final artifacts
@@ -426,8 +419,8 @@ impl Drop for BuildSlot {
 /// The `[package]` name of a generated `Cargo.toml`: its first `name = "..."`.
 fn package_name(manifest: &str) -> Option<String> {
     manifest.lines().find_map(|line| {
-        let value = line.trim().strip_prefix("name")?.trim_start();
-        let value = value.strip_prefix('=')?.trim();
+        let after_key = line.trim().strip_prefix("name")?.trim_start();
+        let value = after_key.strip_prefix('=')?.trim();
         Some(value.trim_matches('"').to_owned())
     })
 }

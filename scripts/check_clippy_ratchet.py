@@ -38,7 +38,10 @@ def collect(path):
     """Return (per-crate lint counts, rendered errors, compiled artifact count).
 
     A diagnostic reached from two targets of a crate (lib and lib test) is one
-    diagnostic, so sites are deduplicated by file, line, column and lint.
+    diagnostic, so sites are deduplicated by file, line, column and lint. The
+    file is normalized first: a module shared by test binaries through
+    `#[path = "../common/mod.rs"]` is reported as `tests/cli/../common/mod.rs`
+    from one and `tests/common/mod.rs` from another.
     """
     sites = set()
     errors = {}
@@ -56,7 +59,8 @@ def collect(path):
         elif code and spans:
             crate = os.path.basename(os.path.dirname(message["manifest_path"]))
             span = spans[0]
-            sites.add((crate, code, span["file_name"], span["line_start"], span["column_start"]))
+            file_name = os.path.normpath(span["file_name"])
+            sites.add((crate, code, file_name, span["line_start"], span["column_start"]))
     counts = Counter((crate, code) for crate, code, _, _, _ in sites)
     nested = {}
     for (crate, code), count in sorted(counts.items()):
