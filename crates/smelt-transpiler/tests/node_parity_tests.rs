@@ -3150,6 +3150,8 @@ fn callable_views() -> TestResult {
 #[test]
 fn symbol_member_literal_own_record() -> TestResult {
     verify_node_parity("symbol_member_literal_own_record")
+}
+
 /// One body per overload (`docs/design/variadic-callable-generics.md`,
 /// "Overload bodies"): a purry-style library whose implementations take
 /// `...args: unknown[]` and pick data-first or data-last from the argument

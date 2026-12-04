@@ -281,16 +281,16 @@ intersection or as the argument of another generic (`DebouncedFunction<F>`,
 
 Rules 1-3 above, against main's binary (same base commit, transpile only).
 remeda: 37 overload bodies of 27 functions kept (`add`, `clamp`, `dropWhile`,
-`take`, `sort`, `splitAt`, `startsWith`, `range`, ...), erased values -280, erased calls -43,
-erased reads -1, no program less typed; `SmeltUnknown` 60775 -> 56599,
-avoidable 14508 -> 13995; generated suite 1789/1789. es-toolkit, hono and
-ts-pattern change only where a pure helper's constant result folds (hono's
-`getPattern("*")`) or a union renumbers: typedness and `SmeltUnknown`
-unchanged, suites at their pins (es-toolkit 1054 / 5 pinned failures, hono
-451 / 3, ts-pattern 437 / 1). radash and date-fns byte-identical. Node-parity
-fixture `overload_bodies`; a planted defect per rule fails it (a reversed rest
-tuple, a wrong `-` fold, the implementation's return instead of the
-overload's, a kept body that still holds an erased value).
+`take`, `sort`, `splitAt`, `startsWith`, `range`, ...), erased values -234,
+erased reads -1, no program less typed; `SmeltUnknown` 60775 -> 56549,
+avoidable 14508 -> 14033; generated suite 1789/1789. hono, radash and date-fns
+are byte-identical; es-toolkit and ts-pattern differ only in generated type
+names (their suites stay at their pins: 1054 / 5 and 437 / 1). A folded call
+keeps its type unless it is a `return` value: its parent was lowered against
+that type (an `await` over `T | Promise<T>` unwraps the union it was given).
+Node-parity fixture `overload_bodies`; a planted defect per rule fails it (a
+reversed rest tuple, a wrong `-` fold, the implementation's return instead of
+the overload's, a kept body that still holds an erased value).
 
 Not kept yet: an overload whose type parameter Rust cannot infer from its
 arguments (most data-last overloads: `T` only in the callback), one whose
