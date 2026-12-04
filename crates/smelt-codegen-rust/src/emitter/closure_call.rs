@@ -768,6 +768,19 @@ impl FunctionEmitter<'_> {
         args: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // A callee whose whole argument list is a type parameter (`(...args:
+        // FArgs) => R`, a lifted argument list of
+        // `docs/design/variadic-callable-generics.md`) called with that list
+        // spread (`func(...args)`, `args: FArgs`) takes the list as written:
+        // its Rust signature is `Fn(FArgs) -> R`, with no runtime list to pack.
+        if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callee)?)
+            && function.rest == Some(0)
+            && let [list] = function.params.as_slice()
+            && matches!(self.mir.types.get(*list), Some(Type::TypeParam { .. }))
+            && self.operand_ty(args)? == *list
+        {
+            return self.closure_call_rvalue_expr(callee, std::slice::from_ref(args), dest_ty);
+        }
         let unknown_ty = self.type_id(Type::Unknown)?;
         let args_ty = self.type_id(Type::List(unknown_ty))?;
         let args_text = self

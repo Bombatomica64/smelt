@@ -537,6 +537,7 @@ impl ModuleBuilder<'_> {
                 default: None,
                 span,
                 implicit_param: None,
+                callable_view: None,
             })
             .collect()
     }

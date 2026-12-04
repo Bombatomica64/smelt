@@ -575,6 +575,18 @@ pub(crate) fn argument_list_slot(mir: &Mir, function: &FunctionType) -> Option<(
     }
 }
 
+/// Whether `ty` holds a function type whose rest slot is an argument list
+/// ([`argument_list_slot`]) anywhere.
+pub(crate) fn spells_argument_list(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(function)) if argument_list_slot(mir, function).is_some() => true,
+        Some(other) => other
+            .children()
+            .any(|child| spells_argument_list(mir, child)),
+        None => false,
+    }
+}
+
 /// Return whether `actual` is exactly `declared` with `bindings` applied.
 ///
 /// The unforgiving, total counterpart of the evidence-collecting
@@ -1071,6 +1083,7 @@ mod tests {
                     default: None,
                     span: span(),
                     implicit_param: None,
+                    callable_view: None,
                 })
                 .collect(),
             origin: HirOrigin::Body(smelt_hir::BodyId(id)),

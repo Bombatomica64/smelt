@@ -475,6 +475,20 @@ impl FunctionEmitter<'_> {
         let return_ty = match substituted_type_id(self.mir, declared_return, &bindings) {
             Some(return_ty) => return_ty,
             None if self.generic_union_return(declared_return) => declared_return,
+            // A return spelling an argument list (`(...args: FArgs) => FRet`,
+            // `docs/design/variadic-callable-generics.md`) is instantiated at a
+            // tuple only codegen binds: the parts of a lifted callable view
+            // are never bound by the frontend, so no earlier phase interned it.
+            None if crate::generic_bindings::spells_argument_list(self.mir, declared_return) => {
+                match crate::generic_bindings::substituted_type_id_interning(
+                    self.mir,
+                    declared_return,
+                    &bindings,
+                ) {
+                    Some(return_ty) => return_ty,
+                    None => return Ok(None),
+                }
+            }
             None => return Ok(None),
         };
         bindings.declare_erased(function.type_params.iter().map(|param| param.name));

@@ -61,6 +61,7 @@ use oxc::ast_visit::{Visit, walk};
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::ty::callable_params::OpaqueCallableUses;
 use crate::lowering::ty::generics::ScopeReadings;
 use smelt_hir::{ErasureReason, Type, TypeId, TypeParamDef};
 
@@ -161,6 +162,25 @@ impl<'s, 'a> FunctionSignature<'s, 'a> {
             !opaque.inspected.contains(name) && !opaque.bare_outside_rest.contains(name)
         });
         finder.names
+    }
+
+    /// The names this signature keeps from a callable reading (Rule B of
+    /// `docs/design/variadic-callable-generics.md`, `ty/callable_params.rs`):
+    /// every name when it has no body (an overload signature shares its
+    /// parameters with the implementation), else the ones it spells in an
+    /// intersection or as the argument of another generic type, and the ones
+    /// whose argument list is opaque. `None` means none is kept.
+    fn opaque_callable_names(self) -> Option<HashSet<String>> {
+        let body = self.body?;
+        let mut finder = OpaqueCallableUses::default();
+        finder.visit_formal_parameters(self.params);
+        if let Some(return_type) = self.return_type {
+            finder.visit_ts_type_annotation(return_type);
+        }
+        body.visit_with(&mut finder);
+        let mut opaque = finder.names;
+        opaque.extend(self.opaque_argument_lists().inspected);
+        Some(opaque)
     }
 
     /// The type parameters whose argument-list VALUES the body inspects: a closure in the body declares `...args: A` or `...args:
@@ -437,6 +457,7 @@ impl ModuleBuilder<'_> {
             params,
             &signature.rest_parameter_type_names(),
             &signature.argument_list_type_names(),
+            signature.opaque_callable_names().as_ref(),
         )
     }
 
@@ -460,6 +481,7 @@ impl ModuleBuilder<'_> {
             params,
             &signature.rest_parameter_type_names(),
             &HashSet::new(),
+            None,
         )
     }
 
@@ -479,7 +501,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
         let mut finder = RestParameterTypes::default();
         finder.visit_ts_type(body);
-        self.push_element_carrying_scope(params, &finder.names, &HashSet::new())
+        self.push_element_carrying_scope(params, &finder.names, &HashSet::new(), None)
     }
 
     /// Push `params`, carrying every array-constrained parameter not named in
@@ -487,11 +509,14 @@ impl ModuleBuilder<'_> {
     /// [`Self::push_function_type_parameter_scope`]), and reading each
     /// erased-element array parameter named in `callable_rests` as a whole
     /// argument list (Rule A of `docs/design/variadic-callable-generics.md`).
+    /// With `opaque_callables`, every callable-bounded parameter it does not
+    /// name is read as its function type (Rule B, `ty/callable_params.rs`).
     fn push_element_carrying_scope(
         &mut self,
         params: Option<&TSTypeParameterDeclaration<'_>>,
         argument_lists: &HashSet<String>,
         callable_rests: &HashSet<String>,
+        opaque_callables: Option<&HashSet<String>>,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
         let records_before = self.ctx.krate.erasures.len();
         let defs = self.push_type_parameter_scope(params)?;
@@ -525,7 +550,28 @@ impl ModuleBuilder<'_> {
             })
             .map(|(param, _)| param.name.name.to_string())
             .collect();
-        if carried.is_empty() && primitive.is_empty() && whole_lists.is_empty() {
+        let callables: HashSet<String> = opaque_callables
+            .map(|opaque| {
+                params
+                    .params
+                    .iter()
+                    .zip(&defs)
+                    .filter(|(param, def)| {
+                        !opaque.contains(param.name.name.as_str())
+                            && def.default.is_none()
+                            && def
+                                .constraint
+                                .is_some_and(|bound| self.is_callable_bound(bound))
+                    })
+                    .map(|(param, _)| param.name.name.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if carried.is_empty()
+            && primitive.is_empty()
+            && whole_lists.is_empty()
+            && callables.is_empty()
+        {
             return Ok(defs);
         }
         self.pop_type_parameter_scope();
@@ -534,6 +580,7 @@ impl ModuleBuilder<'_> {
             element_carried: carried.clone(),
             primitive,
             argument_lists: whole_lists.clone(),
+            callables,
         };
         let carrying_defs = self.push_type_parameter_scope_carrying(Some(params), &readings)?;
         for param in &params.params {

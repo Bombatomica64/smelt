@@ -3126,3 +3126,16 @@ fn argument_list_seams() -> TestResult {
 fn argument_list_unlifted() -> TestResult {
     verify_node_parity_with("argument_list_unlifted", &["lib.ts"])
 }
+
+/// A type parameter bounded by a callable that admits every argument list
+/// (`F extends (...args: any[]) => R`) is read as `(...args: FArgs) => FRet`
+/// and lifts as that function: `negate(isEven)` takes and returns
+/// `Rc<dyn Fn((f64,)) -> bool>`, `before(3, greet)` crosses into the
+/// caller's erased slot, a void bound discards the callback's return, an
+/// overload sharing `F` with the implementation reads the implementation's
+/// return, and an erased callback reaches the lifted function through the
+/// erased instantiation (`docs/design/variadic-callable-generics.md`, Rule B).
+#[test]
+fn callable_views() -> TestResult {
+    verify_node_parity("callable_views")
+}

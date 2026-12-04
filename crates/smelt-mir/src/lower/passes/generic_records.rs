@@ -224,6 +224,7 @@ mod tests {
                 default: None,
                 span: Span::new(smelt_hir::FileId(0), 0, 0),
                 implicit_param: None,
+                callable_view: None,
             }],
             extends: Vec::new(),
             fields: vec![MirField {

@@ -500,6 +500,7 @@ impl ModuleBuilder<'_> {
             // and it stopped the crate from being emitted at all.
             ("Parameters" | "ConstructorParameters", [function_arg]) => {
                 let function_ty = self.ts_type_to_hir(function_arg)?;
+                let function_ty = self.callable_view_or_self(function_ty);
                 if let Some(Type::Function(function_ty_data)) =
                     self.ctx.krate.types.get(function_ty).cloned()
                 {
@@ -527,6 +528,7 @@ impl ModuleBuilder<'_> {
             }
             ("ReturnType", [function_arg]) => {
                 let function_ty = self.ts_type_to_hir(function_arg)?;
+                let function_ty = self.callable_view_or_self(function_ty);
                 if let Some(Type::Function(function_ty_data)) =
                     self.ctx.krate.types.get(function_ty)
                 {
@@ -935,5 +937,22 @@ impl ModuleBuilder<'_> {
     /// so the interface registry is not yet populated when the question is asked.
     pub(in crate::lowering) fn source_declares_type(&self, name: &str) -> bool {
         self.source_facts.declares_type(name)
+    }
+}
+
+/// `Parameters<F>` and `ReturnType<F>` of a parameter with a callable view.
+impl ModuleBuilder<'_> {
+    /// The function type the values of `ty` are read as when `ty` is a
+    /// parameter with a callable view, else `ty`: what `Parameters<F>` and
+    /// `ReturnType<F>` read their function type off.
+    fn callable_view_or_self(&self, ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::TypeParam { name })
+                if self.ctx.callable_view_type_params.contains_key(name) =>
+            {
+                self.type_param_constraint_or_self(ty)
+            }
+            _ => ty,
+        }
     }
 }

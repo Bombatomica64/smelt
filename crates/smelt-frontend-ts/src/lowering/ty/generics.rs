@@ -11,6 +11,7 @@ use oxc::ast::ast::{Declaration, Program, Statement};
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::ty::callable_params::CallableParts;
 use smelt_hir::{ErasureReason, Field, FunctionType, MethodSig, Span, Type, TypeParamDef};
 
 /// How a generic declaration's parameters are read, beyond the plain
@@ -25,6 +26,9 @@ pub(in crate::lowering) struct ScopeReadings {
     pub(in crate::lowering) primitive: HashMap<String, smelt_hir::TypeId>,
     /// Parameters standing for a whole argument list, declaring no bound.
     pub(in crate::lowering) argument_lists: HashSet<String>,
+    /// Callable-bounded parameters read as their function type
+    /// (`ty/callable_params.rs`).
+    pub(in crate::lowering) callables: HashSet<String>,
 }
 
 impl ModuleBuilder<'_> {
@@ -55,6 +59,7 @@ impl ModuleBuilder<'_> {
             element_carried,
             primitive,
             argument_lists,
+            callables,
         } = readings;
         let Some(params) = params else {
             self.types.push_param_types(HashMap::new());
@@ -74,6 +79,21 @@ impl ModuleBuilder<'_> {
             }
             scope.insert(param.name.name.to_string(), ty);
         }
+        // The parts of each callable view are in scope under keys no source
+        // reference spells, so the view's types count as this declaration's.
+        let mut parts = HashMap::new();
+        for param in &params.params {
+            let spelling = param.name.name.as_str();
+            if !callables.contains(spelling) {
+                continue;
+            }
+            let declared = self.callable_parts(param);
+            for (suffix, part) in [("args", declared.arguments), ("ret", declared.returned)] {
+                let ty = self.ctx.krate.types.intern(Type::TypeParam { name: part });
+                scope.insert(Self::callable_part_scope_key(spelling, suffix), ty);
+            }
+            parts.insert(spelling.to_owned(), declared);
+        }
         self.types.push_param_types(scope);
 
         // The names are in scope while the constraints and defaults lower, so
@@ -92,6 +112,7 @@ impl ModuleBuilder<'_> {
                         default: None,
                         span: self.span(param.span.start, param.span.end),
                         implicit_param: None,
+                        callable_view: None,
                     });
                     continue;
                 }
@@ -106,8 +127,20 @@ impl ModuleBuilder<'_> {
                     .filter(|ty| {
                         !carried || !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown))
                     });
+                let view = parts.get(param.name.name.as_str()).and_then(|declared| {
+                    let bound = constraint?;
+                    let (view, uses_return) = self.callable_view(bound, *declared)?;
+                    let mut view_parts = vec![declared.arguments];
+                    if uses_return {
+                        view_parts.push(declared.returned);
+                    }
+                    self.ctx
+                        .callable_view_type_params
+                        .insert(name, (bound, view_parts));
+                    Some((view, uses_return, *declared))
+                });
                 if let Some(constraint) = constraint {
-                    constraints.insert(name, constraint);
+                    constraints.insert(name, view.map_or(constraint, |(view, ..)| view));
                 }
                 let default = param
                     .default
@@ -115,13 +148,32 @@ impl ModuleBuilder<'_> {
                     .map(|default| self.ts_type_to_hir(default))
                     .transpose()?
                     .map(|ty| self.carried_element_or_self(ty, carried));
+                let span = self.span(param.span.start, param.span.end);
                 lowered.push(TypeParamDef {
                     name,
                     constraint,
                     default,
-                    span: self.span(param.span.start, param.span.end),
+                    span,
                     implicit_param: None,
+                    callable_view: view.map(|(view, ..)| view),
                 });
+                if let Some((_, uses_return, declared)) = view {
+                    self.ctx
+                        .argument_list_type_params
+                        .insert(declared.arguments);
+                    let declare = |part| TypeParamDef {
+                        name: part,
+                        constraint: None,
+                        default: None,
+                        span,
+                        implicit_param: None,
+                        callable_view: None,
+                    };
+                    lowered.push(declare(declared.arguments));
+                    if uses_return {
+                        lowered.push(declare(declared.returned));
+                    }
+                }
             }
             Ok(())
         };
@@ -708,6 +760,7 @@ impl ModuleBuilder<'_> {
         type_params: &[TypeParamDef],
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) {
+        self.bind_unbound_view_parts(type_params, substitutions);
         if type_params
             .iter()
             .all(|param| substitutions.contains_key(&param.name))
@@ -725,6 +778,8 @@ impl ModuleBuilder<'_> {
     /// `docs/design/variadic-callable-generics.md`) that `substitutions`
     /// leaves unbound to its bound, the erased rest list (an erased value in
     /// a rest slot reads as that list, see [`Self::substitute_type_params`]).
+    /// The parts of a callable view are bound first
+    /// ([`Self::bind_unbound_view_parts`]).
     /// A type spelled with a callee's parameters is out of scope at the call;
     /// a leaked argument list in a rest slot would take no positional
     /// argument at all, where the bound packs every argument as the
@@ -734,6 +789,7 @@ impl ModuleBuilder<'_> {
         type_params: &[TypeParamDef],
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) {
+        self.bind_unbound_view_parts(type_params, substitutions);
         let unbound: Vec<smelt_hir::Symbol> = type_params
             .iter()
             .map(|param| param.name)
@@ -750,6 +806,48 @@ impl ModuleBuilder<'_> {
         for name in unbound {
             substitutions.insert(name, unknown);
         }
+    }
+
+    /// Bind the parts of each callable view of `type_params` (`FArgs`,
+    /// `FRet`: Rule B of `docs/design/variadic-callable-generics.md`,
+    /// `ty/callable_params.rs`) that `substitutions` leaves unbound to the
+    /// erased value. A call site never binds them, since whether they exist
+    /// is decided after lowering (codegen binds a lifted view's parts per
+    /// call); erased they read as the bound reads them, since a part reaches
+    /// a signature only as `Parameters<F>` (in a rest slot, where the erased
+    /// value reads as the erased rest list) or as `ReturnType<F>` of a bound
+    /// returning `any`.
+    pub(in crate::lowering) fn bind_unbound_view_parts(
+        &mut self,
+        type_params: &[TypeParamDef],
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let parts = self.callable_view_parts(type_params);
+        if parts.iter().all(|part| substitutions.contains_key(part)) {
+            return;
+        }
+        // The declaration's own erased bound; no new erasure at the call.
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        for part in parts {
+            substitutions.entry(part).or_insert(unknown);
+        }
+    }
+
+    /// `ty`, a callee type spelled with `type_params`, with the parts of
+    /// their callable views at the erased value
+    /// ([`Self::bind_unbound_view_parts`]): what a call reads off the declared
+    /// signature before, or instead of, binding the parameters themselves.
+    pub(in crate::lowering) fn view_parts_at_bound(
+        &mut self,
+        type_params: &[TypeParamDef],
+        ty: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let mut substitutions = HashMap::new();
+        self.bind_unbound_view_parts(type_params, &mut substitutions);
+        if substitutions.is_empty() {
+            return ty;
+        }
+        self.substitute_type_params(ty, &substitutions)
     }
 
     /// `ty`, a type a call keeps as DECLARED (it renders as the erased
@@ -1164,5 +1262,43 @@ impl ModuleBuilder<'_> {
                 method
             })
             .collect()
+    }
+}
+
+/// The fresh parameters of callable views (`callable_params.rs`), declared
+/// with the scope that pushes them.
+impl ModuleBuilder<'_> {
+    /// The fresh parameters of the view of the declared parameter `param`:
+    /// rendered `{F}Args` and `{F}Ret`, keyed by the parameter's own identity
+    /// so they are never shared with another declaration's, and spelled
+    /// `{F}$args` / `{F}$ret` in scope, which no source reference can name.
+    pub(in crate::lowering) fn callable_parts(
+        &mut self,
+        param: &oxc::ast::ast::TSTypeParameter<'_>,
+    ) -> CallableParts {
+        let declared = self.intern_declared_type_param(param);
+        let spelling = param.name.name.as_str();
+        let mut part = |suffix: &str, rendered: &str| {
+            let key = format!("{declared:?}\u{1f}{suffix}");
+            let name = self
+                .ctx
+                .krate
+                .symbols
+                .intern_rendered(&key, &format!("{spelling}{rendered}"));
+            self.ctx
+                .krate
+                .names
+                .record(name, Self::callable_part_scope_key(spelling, suffix));
+            name
+        };
+        CallableParts {
+            arguments: part("args", "Args"),
+            returned: part("ret", "Ret"),
+        }
+    }
+
+    /// The scope key of one part of a view of the parameter spelled `spelling`.
+    pub(in crate::lowering) fn callable_part_scope_key(spelling: &str, suffix: &str) -> String {
+        format!("{spelling}${suffix}")
     }
 }

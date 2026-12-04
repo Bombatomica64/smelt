@@ -428,6 +428,13 @@ pub struct HirCtx {
     /// parameter as its type, so the list lifts to a Rust tuple parameter
     /// (`docs/design/variadic-callable-generics.md`, Rule A).
     pub argument_list_type_params: HashSet<smelt_hir::Symbol>,
+    /// Callable-bounded type parameters read as their function type
+    /// (`lowering/ty/callable_params.rs`, Rule B of
+    /// `docs/design/variadic-callable-generics.md`), with the bound as written
+    /// and the parts (`FArgs`, `FRet`) of the view. Keyed by the parameter,
+    /// which the overload signatures of one function share with its
+    /// implementation (the only declaration that reads it as a view).
+    pub callable_view_type_params: HashMap<smelt_hir::Symbol, (TypeId, Vec<smelt_hir::Symbol>)>,
     /// Value types declared by class string index signatures (`[k: string]: T`).
     ///
     /// Populated when a class declaration carries a `TSIndexSignature`, and read
@@ -584,6 +591,7 @@ impl HirCtx {
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
             argument_list_type_params: HashSet::new(),
+            callable_view_type_params: HashMap::new(),
             interface_extends: Published::default(),
             interface_index_values: Published::default(),
             class_index_values: Published::default(),
