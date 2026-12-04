@@ -46,6 +46,7 @@ impl FunctionEmitter<'_> {
             // Its `Option` slot is `None` exactly when the property is absent
             // (an explicit `undefined` is the same slot; see
             // docs/design: `Option<T>` stands for `T | undefined`).
+            let live = self.live_record_presence(dict, dict_ty, &field)?;
             if let Some(symbol) = self.optional_data_field_symbol(dict_ty, &field) {
                 let receiver = self.operand_borrow_expr(dict)?;
                 // A field stored with its presence answers from the key, so
@@ -60,10 +61,16 @@ impl FunctionEmitter<'_> {
                         "{cell}.{}",
                         self.context.names().field_text(self.mir, symbol)
                     ));
-                    return Ok(crate::presence_storage::is_present_expr(&storage));
+                    return Ok(Self::and_live(
+                        crate::presence_storage::is_present_expr(&storage),
+                        live,
+                    ));
                 }
                 let read = self.field_access_expr(&receiver, dict_ty, symbol)?;
-                return Ok(read.postfix(".is_some()"));
+                return Ok(Self::and_live(read.postfix(".is_some()"), live));
+            }
+            if let Some(check) = live {
+                return Ok(check);
             }
             return Ok(RustExpr::path(
                 self.type_has_property_statically(dict_ty, &field)

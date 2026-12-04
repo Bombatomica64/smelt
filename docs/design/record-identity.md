@@ -226,6 +226,34 @@ fixture detects.
      their open shapes (pinned by `cycle_collection_runtime`).
    Pinned by `node-parity/erased_dict_identity.ts`.
 
+10. **Typed values at `any` slots, completed** (a parameter, a variable, a field or an `any[]` element typed
+    `any`). Records, classes, dictionaries and primitive lists were already the caller's object there (steps 1, 2
+    and 9, `emitter::live_view`, `emitter::view_write_through`). Three holes remained:
+    * **Containers of reference records** (`Point[]`, `Pt[]`, `Record<string, Point>`, `Record<string, Point[]>`,
+      a `Map`/`Set` of them) were copied at the slot: the live container views (`SmeltLiveList`, `SmeltLiveDict`,
+      `smelt_live_container`) are chosen per element type by `record::type_supports_from_unknown`, the
+      record-field whitelist, which leaves reference records out. A reference record does come back from its
+      erasure as the same cell (its `SmeltFromUnknown`, `reference_origin`, restores the cell an erasure keyed;
+      a plain object written through the view is rebuilt into a fresh cell, the different object JavaScript has
+      there), so the container question is now its own predicate, `record::type_round_trips_unknown`, which
+      admits them. `xs[0] = {..}` and `xs.push(p)` through the slot reach the typed list, and `xs[0] === p`.
+      A class element's erased view carries method hooks each erasure mints afresh, so the live list's
+      "can the typed side hold this value" test (`smelt_live_same_content`) compares content without them
+      (`__smelt_method:`, `__smelt_proto:` keys); before, pushing a class instance detached the view.
+    * **`key in record`** on a live record folded to the declaration. It now asks the record's cell
+      (`smelt_live_has`, `FunctionEmitter::live_record_presence`): a declared property a view deleted is absent,
+      an undeclared one a view added is present; an undeclared key an object answers from its prototype
+      (`toString`) keeps the static answer.
+    * **Key order of an optional property filled in through a view** (`{ b }` typed `{ a?, b }`, then
+      `(o as any).a = 5`): `b, a` in Node, declaration order before. `smelt_live_set` opens the shape with the
+      keys present before the write and appends the new one.
+   Requirements: behavior is Node's at every observation point `node-parity/any_slot_identity.ts` has (writes,
+   new keys, deletes, `in`, key order, JSON, push, holes, `length`, element replacement, nested writes, `===`);
+   type preservation: every typed list and dictionary keeps its element type and its typed access, the slot holds
+   a view of it, and no `SmeltUnknown` is added (avoidable erasure and typedness unchanged in all six corpora).
+   Planted defects caught: reference records left out of `type_round_trips_unknown` (the list and dictionary
+   lines fail), `smelt_live_has` answering the declaration (the `in` lines fail).
+
 ## 6. Requirements
 
 Behavior, for a value `s` of source type `S` and its view `t` at type `T`:
@@ -261,6 +289,16 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
 * **`unknown[]` export identity**: not attempted. The list link (step 2) keeps identity at no erased cost
   for conversions inside the program, but an export typed `unknown[]` is a different representation question.
 * **Finer per-item generic bounds**: not attempted.
+* **Generic shapes at `any` slots** (`Pair<number>`, `Gen<number>` handed to `any`): still a snapshot, a
+  write through the slot is lost and `===` is `false`. `classify::collect_view_flow_triggers` does not lift a
+  generic shape, because a value of it at other type arguments is converted field by field
+  (`Matcher<unknown, string>` into `Matcher<unknown, unknown>[]`, ts-pattern), which only the by-value struct
+  spells; the live impl would also need the type parameters' bounds. Needs a generic `SmeltLiveObject` impl and
+  the instantiation conversion as a view (as `crate::class_widening` does for classes).
+* **Tuples at `any` slots** are Rust tuples (values): a write through the slot is lost.
+* **A typed list aliased to `any` inside an erased generic** (`function f<T>(xs: T[]) { const a: any = xs;
+  a.push(..) }` with `T` not lifted): the call converts the list to `SmeltList<SmeltUnknown>` keeping its id;
+  a direct `xs.push` is written back (`&mut` argument), a write through the alias is not.
 
 
 * Generic classes and generic shapes keep the field-wise conversion (one cell type per instantiation).

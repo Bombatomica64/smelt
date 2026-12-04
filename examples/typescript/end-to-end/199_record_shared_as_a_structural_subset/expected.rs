@@ -3122,6 +3122,16 @@ fn smelt_live_is_open<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
     })
 }
 
+/// Whether the record cell `cell` has the own property `key`, which its type
+/// declares (`declared`) or not: `key in record` on a live record.
+#[allow(dead_code)]
+fn smelt_live_has<T: ?Sized>(cell: &::std::rc::Rc<T>, key: &str, declared: bool) -> bool {
+    smelt_open_shape_read(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, |shape| {
+        if declared { !shape.deleted.iter().any(|name| **name == *key) } else { shape.extras.iter().any(|(name, _)| **name == *key) }
+    })
+    .unwrap_or(declared)
+}
+
 /// Deep equality of two records of one type: what `toEqual` and a
 /// structural `==` ask of a record held inside a typed list, dictionary,
 /// tuple or optional.
@@ -3157,8 +3167,11 @@ fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) -> O
 /// Write the data key `key` of the record behind a view: into its field when
 /// the record type declares it, else as an undeclared property of the object.
 fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, value: SmeltUnknown) {
+    let filled = !object.smelt_fields_always_present() && object.smelt_field_names().iter().any(|name| *key == **name) && smelt_live_get(object, key).is_none();
+    if filled { smelt_open_shape_write(&**object, |_| ()); }
     match object.smelt_field_set(key, value) {
         Ok(()) => {
+            if filled { smelt_open_shape_write(&**object, |shape| if !shape.order.iter().any(|name| **name == *key) { shape.order.push(key.to_owned()); }); }
             let (revived, shadowed) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.deleted.iter().any(|name| **name == *key), shape.extras.iter().any(|(name, _)| **name == *key))).unwrap_or((false, false));
             if revived || shadowed {
                 let shadow = smelt_open_shape_write(&**object, |shape| {
