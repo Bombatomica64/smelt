@@ -361,10 +361,10 @@ the library gates run on it.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 81.08% |
-| Lines | 83.86% |
-| Regions | 77.35% |
-| Branches | 72.19% |
+| Functions | 81.12% |
+| Lines | 83.90% |
+| Regions | 77.43% |
+| Branches | 72.27% |
 
 ### Per Crate
 
@@ -377,13 +377,14 @@ the library gates run on it.
 | `smelt-mir` | 93.26% | 92.33% | 77.91% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
-| `smelt-runtime` | 35.06% | 42.14% | 41.02% |
-| `smelt-specialize` | 71.52% | 79.82% | 62.50% |
+| `smelt-runtime` | 35.39% | 43.14% | 42.25% |
+| `smelt-specialize` | 71.09% | 79.69% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.05% |
 | `smelt-transpiler` | 83.13% | 82.39% | 71.53% |
 | `smelt-ts-model` | 91.67% | 93.27% | 50.00% |
 | `smelt-ts-types` | 86.47% | 90.92% | 84.93% |
 <!-- COVERAGE:END -->
+
 
 
 
