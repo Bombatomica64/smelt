@@ -219,7 +219,8 @@ impl ModuleBuilder<'_> {
             entries.push((key, value));
         }
         let entries = Self::merge_accessor_pairs(entries, body);
-        let ty = self.object_literal_type(&entries, type_hint, body);
+        let own_record = self.symbol_member_own_record(object, type_hint, &entries, body);
+        let ty = own_record.unwrap_or_else(|| self.object_literal_type(&entries, type_hint, body));
         // A literal for a record type that declares a member under a
         // well-known symbol, built as a map because a value does not have its
         // field's type, would reach the record through a conversion that
@@ -938,6 +939,73 @@ impl ModuleBuilder<'_> {
                         if matches!(&member.object, Expression::Identifier(receiver) if self.names_host(receiver.name.as_str(), "Symbol"))
                             && smelt_stdlib::well_known_symbols::storage_key(member.property.name.as_str()).is_some()))
         })
+    }
+
+    /// The record an unhinted literal declaring a well-known-symbol member is
+    /// built as when the checker's own record type for it is not
+    /// representable (`checker_own_record_type` declined): one field per
+    /// member, each of the type its value lowered to.
+    ///
+    /// The checker spells a member returning a `function* g():
+    /// Generator<number>` as `() => Generator<number, any, any>`: the lib's
+    /// defaulted channels are `any`, which re-spelled is an erasure, so the
+    /// whole record is refused. The member's own value is typed already (the
+    /// annotation lowers `Generator<number>` itself), so its lowered type is
+    /// the field's, exactly as a hand port declares the struct field at the
+    /// type of what it stores. The `Dict` it replaces stored the member under
+    /// a string, and `for...of` iterated the map's entries instead of calling
+    /// it (or found no default for a generator read off the map).
+    ///
+    /// `None`, leaving the ordinary lowering in charge, for a literal with
+    /// any contextual type: under a map type its members were lowered at the
+    /// map's value type, so a record would only re-spell that type field by
+    /// field (remeda's `length({ *[Symbol.iterator]() {..} })` would hold an
+    /// erased member either way). Also `None` for an accessor, a key that is
+    /// not one fixed name, a repeated key, or a method reading its own `this` (bound to a record
+    /// only through a contextual type, `expr::bound_methods`).
+    fn symbol_member_own_record(
+        &mut self,
+        object: &oxc::ast::ast::ObjectExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        entries: &[(smelt_hir::ExprId, smelt_hir::ExprId)],
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        if type_hint.is_some()
+            || !self.declares_well_known_symbol_member(object)
+            || entries.len() != object.properties.len()
+        {
+            return None;
+        }
+        let plain = object.properties.iter().all(|property| {
+            matches!(property, ObjectPropertyKind::ObjectProperty(property)
+                if property.kind == PropertyKind::Init
+                    && !matches!(&property.value, Expression::FunctionExpression(function)
+                        if crate::lowering::own_this::function_reads_own_this(function)))
+        });
+        if !plain {
+            return None;
+        }
+        let mut fields: Vec<Field> = Vec::with_capacity(entries.len());
+        for (key, value) in entries {
+            let key_expr = body.expr_at(*key)?;
+            let ExprKind::Literal(Literal::String(name)) = &key_expr.kind else {
+                return None;
+            };
+            let span = key_expr.span;
+            let name = self.intern_source_name(name);
+            if fields.iter().any(|field| field.name == name) {
+                return None;
+            }
+            fields.push(Field {
+                name,
+                ty: Self::expr_ty(body, *value),
+                visibility: smelt_hir::Visibility::Public,
+                optional: false,
+                span,
+            });
+        }
+        let record = self.mint_anonymous_record(fields, Vec::new());
+        matches!(self.ctx.krate.types.get(record), Some(Type::Class { .. })).then_some(record)
     }
 
     /// Return true for a computed key that is a fresh `Symbol(...)` call, whose

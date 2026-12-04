@@ -198,3 +198,70 @@ fn a_heterogeneous_inline_object_type_naming_a_type_parameter_is_a_generic_recor
     );
     Ok(())
 }
+
+/// An UNHINTED literal declaring a `[Symbol.iterator]` member is a record
+/// whose fields are its members at the types their values lower to
+/// (`symbol_member_own_record`). The test lowers with no checker facts, so
+/// no record is spelled from the checker (as for a `Generator<number>`
+/// member, whose channels the checker spells `any`) and the members are
+/// annotated: without facts an arrow's return has no source of truth.
+///
+/// Corrected expectation. Old requirement: the literal was a
+/// `Dict<String, fn() -> Generator<..>>` (or an erased map beside another
+/// member), so `for...of` iterated its entries and `seq[Symbol.iterator]()`
+/// read a map value with no default for a generator. New requirement: the
+/// member is a field of the record, typed as its value; Node parity is
+/// checked by `node-parity/symbol_member_literal_own_record.ts`.
+#[test]
+fn unhinted_symbol_member_literal_is_its_own_record() -> Result<(), String> {
+    for (literal, field_ty) in [
+        (
+            "{ [Symbol.iterator]: (): Generator<number> => gen() }",
+            "fn() -> Generator<Float, None, Unknown>",
+        ),
+        (
+            "{ label: \"s\", [Symbol.iterator]: function* (): Generator<string, void> { yield \"a\"; } }",
+            "fn() -> Generator<String, None, Unknown>",
+        ),
+    ] {
+        let mut ctx = HirCtx::new();
+        let source = format!(
+            "function* gen(): Generator<number> {{ yield 1; }}\nfunction run(): void {{\n  const seq = {literal};\n  for (const v of seq) console.log(v);\n}}\nrun();\n"
+        );
+        lower_ok(&source, &mut ctx)?;
+        let seq_ty = ctx
+            .krate
+            .bodies
+            .iter()
+            .flat_map(|body| &body.locals)
+            .find(|local| local.name.is_some_and(|name| symbol_is(&ctx, name, "seq")))
+            .map(|local| local.ty)
+            .ok_or("no `seq` local")?;
+        let Some(Type::Class { name, .. }) = ctx.krate.types.get(seq_ty) else {
+            return Err(format!(
+                "`{literal}` is not a record: {}",
+                smelt_hir::type_display(&ctx.krate, seq_ty)
+            ));
+        };
+        let record = ctx
+            .krate
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Interface(interface) if interface.name == *name => Some(interface),
+                _ => None,
+            })
+            .ok_or("no interface for the record")?;
+        let member = record
+            .fields
+            .iter()
+            .find(|field| symbol_is(&ctx, field.name, "__smelt_symbol_iterator"))
+            .ok_or("no `[Symbol.iterator]` field")?;
+        let member_ty = smelt_hir::type_display(&ctx.krate, member.ty);
+        ensure!(
+            member_ty.starts_with(field_ty),
+            "`{literal}`'s member is `{member_ty}`, not `{field_ty}..`",
+        );
+    }
+    Ok(())
+}
