@@ -280,8 +280,8 @@ intersection or as the argument of another generic (`DebouncedFunction<F>`,
 ### Overload bodies (shipped)
 
 Rules 1-3 above, against main's binary (same base commit, transpile only).
-remeda: 37 overload bodies kept (`add`, `clamp`, `dropWhile`, `map`,
-`groupBy`, `sortBy`'s siblings, ...), erased values -280, erased calls -43,
+remeda: 37 overload bodies of 27 functions kept (`add`, `clamp`, `dropWhile`,
+`take`, `sort`, `splitAt`, `startsWith`, `range`, ...), erased values -280, erased calls -43,
 erased reads -1, no program less typed; `SmeltUnknown` 60775 -> 56599,
 avoidable 14508 -> 13995; generated suite 1789/1789. es-toolkit, hono and
 ts-pattern change only where a pure helper's constant result folds (hono's

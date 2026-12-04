@@ -338,20 +338,17 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = match overload {
-                        Some(overload) => {
-                            let ty = overload.params.get(index).copied().ok_or_else(|| {
-                                SmeltError::unsupported(
-                                    this.span(param.span.start, param.span.end),
-                                    "an overload body needs a parameter at every implementation position",
-                                )
-                            })?;
-                            (ty, None)
-                        }
-                        None => {
-                            let (ty, default_initializer) = this.function_parameter_abi(param)?;
-                            (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
-                        }
+                    let (ty, default_initializer) = if let Some(overload) = overload {
+                        let ty = overload.params.get(index).copied().ok_or_else(|| {
+                            SmeltError::unsupported(
+                                this.span(param.span.start, param.span.end),
+                                "an overload body needs a parameter at every implementation position",
+                            )
+                        })?;
+                        (ty, None)
+                    } else {
+                        let (ty, default_initializer) = this.function_parameter_abi(param)?;
+                        (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
                     };
                     let (param_name, span, source_name) =
                         if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
@@ -999,10 +996,6 @@ impl ModuleBuilder<'_> {
 
 /// The names of the overload parameters an implementation's rest parameter
 /// receives in the body lowered at `overload` (those from `fixed` on).
-fn overload_rest_names(overload: &crate::OverloadSignature, fixed: usize) -> Vec<Option<String>> {
-    overload
-        .param_names
-        .get(fixed..)
-        .unwrap_or_default()
-        .to_vec()
+fn overload_rest_names(overload: &crate::OverloadSignature, fixed: usize) -> &[Option<String>] {
+    overload.param_names.get(fixed..).unwrap_or_default()
 }

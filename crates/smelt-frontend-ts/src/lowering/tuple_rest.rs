@@ -137,7 +137,7 @@ impl ModuleBuilder<'_> {
         tuple_ty: TypeId,
         elements: &[TypeId],
         required: Option<usize>,
-        names: Option<Vec<Option<String>>>,
+        names: Option<&[Option<String>]>,
         span: smelt_hir::Span,
         body: &mut Body,
     ) -> Vec<TupleRestParam> {
@@ -150,7 +150,6 @@ impl ModuleBuilder<'_> {
             .collect();
         for (index, element) in elements.iter().enumerate() {
             let source_name = names
-                .as_ref()
                 .and_then(|names| names.get(index).cloned().flatten())
                 .filter(|source| source != name)
                 .map(|source| self.intern_source_name(&source))

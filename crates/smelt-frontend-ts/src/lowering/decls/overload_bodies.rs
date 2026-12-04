@@ -148,7 +148,10 @@ impl ModuleBuilder<'_> {
             || self.type_mentions_unknown(lowered.return_ty)
             || !self.type_params_inferable_from_values(&lowered);
         if erased {
-            if let Some(slot) = self.ctx.krate.bodies.get_mut(body.0 as usize) {
+            if let Some(slot) = usize::try_from(body.0)
+                .ok()
+                .and_then(|index| self.ctx.krate.bodies.get_mut(index))
+            {
                 let span = slot.blocks.first().map_or(lowered.span, |block| block.span);
                 *slot = smelt_hir::Body::new(None, span);
                 slot.id = body;

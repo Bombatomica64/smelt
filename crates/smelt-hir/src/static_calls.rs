@@ -64,6 +64,13 @@
 //! - **Types.** The result is typed by the items it calls, never wider than
 //!   the call it replaces was, and never erased where an argument was not.
 
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a partial evaluator: each catch-all is \"not modelled\", answered by bailing out \
+              (the call stays) or by the walk every other shape takes; listing the ~100 \
+              expression and statement kinds would not change a decision"
+)]
+
 use std::collections::HashMap;
 
 use crate::{
@@ -102,10 +109,11 @@ pub fn specialize_static_calls(krate: &mut Crate) -> usize {
     rewritten
 }
 
-/// Rewrite the settling calls of one function body, `return_ty` its declared
-/// return; `current` is the file of a TypeScript module still being lowered,
-/// whose functions count as TypeScript module functions too. Returns how many
-/// calls were rewritten.
+/// Rewrite the settling calls of one function body; returns how many.
+///
+/// `return_ty` is the body's declared return. `current` is the file of a
+/// TypeScript module still being lowered, whose functions count as TypeScript
+/// module functions too.
 pub fn specialize_calls_in(
     krate: &mut Crate,
     body: BodyId,
@@ -130,10 +138,11 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
     files
 }
 
-/// Whether a value of some type in `body` (an expression, a local, or the
-/// same in a closure it creates) is or holds an erased part, among the
-/// statements the body runs. Expressions no statement reaches any more (the
-/// arguments of a call this pass rewrote) are not counted.
+/// Whether a value in `body` is or holds an erased part.
+///
+/// Counted are the expressions and locals of the statements the body runs,
+/// and the same in a closure it creates. Expressions no statement reaches any
+/// more (the arguments of a call this pass rewrote) are not counted.
 #[must_use]
 pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
@@ -440,15 +449,15 @@ enum Value {
         ty: TypeId,
     },
     /// A list literal of known elements.
-    List(Vec<Value>, TypeId),
+    List(Vec<Self>, TypeId),
     /// One element of a fixed-width tuple value.
-    TupleField(Box<Value>, usize, TypeId),
+    TupleField(Box<Self>, usize, TypeId),
     /// A direct call of a module function item.
     Call {
         /// The called item.
         item: ItemId,
         /// The arguments, at the item's parameter types.
-        args: Vec<Value>,
+        args: Vec<Self>,
         /// The item's return type.
         ty: TypeId,
     },
@@ -469,7 +478,7 @@ struct PendingClosure {
 
 impl Value {
     /// The value's type.
-    fn ty(&self) -> Option<TypeId> {
+    const fn ty(&self) -> Option<TypeId> {
         match self {
             Self::Const(_, ty)
             | Self::CallerLocal(_, ty)
@@ -577,7 +586,7 @@ impl Evaluator<'_> {
     fn call(&mut self, item: ItemId, args: Vec<Value>, depth: usize) -> Option<Value> {
         if depth < MAX_DEPTH && self.is_evaluated_helper(item) {
             let decided = self.decided;
-            if let Some(value) = self.inline(item, args.clone(), depth) {
+            if let Some(value) = self.inline(item, &args, depth) {
                 return Some(value);
             }
             // A body the evaluator does not model stays a call.
@@ -608,7 +617,7 @@ impl Evaluator<'_> {
     }
 
     /// Evaluate `item`'s body over `args`.
-    fn inline(&mut self, item: ItemId, args: Vec<Value>, depth: usize) -> Option<Value> {
+    fn inline(&mut self, item: ItemId, args: &[Value], depth: usize) -> Option<Value> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
         };
@@ -618,11 +627,10 @@ impl Evaluator<'_> {
         }
         let mut env = HashMap::new();
         for (index, param) in function.params.iter().enumerate() {
-            let value = match args.get(index) {
-                Some(value) => value.clone(),
-                // An omitted argument is `undefined`.
-                None => Value::Const(Literal::Undefined, param.ty),
-            };
+            // An omitted argument is `undefined`.
+            let value = args
+                .get(index)
+                .map_or_else(|| Value::Const(Literal::Undefined, param.ty), Clone::clone);
             env.insert(param.local, value);
         }
         match self.block(body, body.root, &mut env, depth)? {
@@ -942,10 +950,14 @@ fn fold_binary(op: BinOp, lhs: &Value, rhs: &Value, ty: TypeId) -> Option<Value>
         return None;
     };
     let literal = match (op, lhs, rhs) {
-        (BinOp::Add, Literal::Float(a), Literal::Float(b)) => Literal::Float(a + b),
-        (BinOp::Sub, Literal::Float(a), Literal::Float(b)) => Literal::Float(a - b),
-        (BinOp::JsStrictEq | BinOp::StrictEq, a, b) => Literal::Bool(strict_equal(a, b)?),
-        (BinOp::JsStrictNotEq | BinOp::StrictNotEq, a, b) => Literal::Bool(!strict_equal(a, b)?),
+        (BinOp::Add, Literal::Float(left), Literal::Float(right)) => Literal::Float(left + right),
+        (BinOp::Sub, Literal::Float(left), Literal::Float(right)) => Literal::Float(left - right),
+        (BinOp::JsStrictEq | BinOp::StrictEq, left, right) => {
+            Literal::Bool(strict_equal(left, right)?)
+        }
+        (BinOp::JsStrictNotEq | BinOp::StrictNotEq, left, right) => {
+            Literal::Bool(!strict_equal(left, right)?)
+        }
         _ => return None,
     };
     Some(Value::Const(literal, ty))
@@ -955,14 +967,19 @@ fn fold_binary(op: BinOp, lhs: &Value, rhs: &Value, ty: TypeId) -> Option<Value>
 #[expect(clippy::float_cmp, reason = "`===` on numbers is IEEE equality")]
 fn strict_equal(lhs: &Literal, rhs: &Literal) -> Option<bool> {
     Some(match (lhs, rhs) {
-        (Literal::Float(a), Literal::Float(b)) => a == b,
-        (Literal::Bool(a), Literal::Bool(b)) => a == b,
-        (Literal::String(a), Literal::String(b)) => a == b,
+        (Literal::Float(left), Literal::Float(right)) => left == right,
+        (Literal::Bool(left), Literal::Bool(right)) => left == right,
+        (Literal::String(left), Literal::String(right)) => left == right,
         (Literal::Undefined, Literal::Undefined) | (Literal::None, Literal::None) => true,
-        (Literal::Undefined | Literal::None, Literal::Undefined | Literal::None) => false,
+        // `undefined` and `null` differ from each other and from every other
+        // primitive.
         (
             Literal::Undefined | Literal::None,
-            Literal::Float(_) | Literal::Bool(_) | Literal::String(_),
+            Literal::Undefined
+            | Literal::None
+            | Literal::Float(_)
+            | Literal::Bool(_)
+            | Literal::String(_),
         )
         | (
             Literal::Float(_) | Literal::Bool(_) | Literal::String(_),
@@ -988,11 +1005,18 @@ struct Builder<'a> {
 struct Target<'b> {
     /// The body.
     body: &'b mut Body,
-    /// For a closure body: its parameters' locals, and the caller locals it
-    /// captures with the local each is read through.
-    closure: Option<(Vec<LocalId>, Vec<ClosureCapture>)>,
+    /// For a closure body, its parameters and captures.
+    closure: Option<ClosureScope>,
     /// What the caller knows about its locals.
     caller: &'b CallerLocals,
+}
+
+/// The locals a re-lowered closure body reads its values through.
+struct ClosureScope {
+    /// The closure's parameters' locals.
+    params: Vec<LocalId>,
+    /// The caller locals it captures, each with the local it is read through.
+    captures: Vec<ClosureCapture>,
 }
 
 /// The caller's locals as a written value reads them.
@@ -1141,11 +1165,14 @@ impl Builder<'_> {
         }
         let mut target = Target {
             body: &mut body,
-            closure: Some((locals, Vec::new())),
+            closure: Some(ClosureScope {
+                params: locals,
+                captures: Vec::new(),
+            }),
             caller: &self.caller_locals,
         };
         let returned = write(&mut *self.krate, &mut target, &result)?;
-        let captures = target.closure.take().map(|(_, captures)| captures)?;
+        let captures = target.closure.take().map(|scope| scope.captures)?;
         let root = body.root;
         body.push_stmt_to_block(root, Stmt::Return(Some(returned)));
         let return_ty = result.ty()?;
@@ -1195,7 +1222,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
             *ty,
         ),
         Value::Param(index, ty) => {
-            let (params, _) = target.closure.as_ref()?;
+            let params = &target.closure.as_ref()?.params;
             (ExprKind::Local(*params.get(*index)?), *ty)
         }
         Value::TupleField(base, index, ty) => {
@@ -1252,7 +1279,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
 /// caller, a capture of it in a closure body.
 fn read_caller_local(target: &mut Target<'_>, local: LocalId, ty: TypeId) -> Option<LocalId> {
     let name = target.caller.names.get(&local).copied().flatten();
-    let Some((_, captures)) = target.closure.as_mut() else {
+    let Some(ClosureScope { captures, .. }) = target.closure.as_mut() else {
         return Some(local);
     };
     if let Some(capture) = captures

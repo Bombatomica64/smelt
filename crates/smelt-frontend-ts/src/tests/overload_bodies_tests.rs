@@ -39,6 +39,12 @@ fn function_named<'a>(ctx: &'a HirCtx, name: &str) -> Option<&'a Function> {
     })
 }
 
+/// An id's index into its arena (`usize::MAX`, so a lookup misses, when it
+/// does not fit).
+fn index(id: u32) -> usize {
+    usize::try_from(id).unwrap_or(usize::MAX)
+}
+
 /// The type behind `ty`.
 fn ty(ctx: &HirCtx, ty: smelt_hir::TypeId) -> Option<&Type> {
     ctx.krate.types.get(ty)
@@ -48,7 +54,7 @@ fn ty(ctx: &HirCtx, ty: smelt_hir::TypeId) -> Option<&Type> {
 /// implementation directly; the data-last one returns a typed closure.
 #[test]
 fn each_overload_gets_a_typed_body_with_the_dispatcher_folded() -> Result<(), String> {
-    let ctx = lower_with_purry(ts!(r#"
+    let ctx = lower_with_purry(ts!(r"
 export function add(value: number, addend: number): number;
 export function add(addend: number): (value: number) => number;
 export function add(...args: readonly unknown[]): unknown {
@@ -56,7 +62,7 @@ export function add(...args: readonly unknown[]): unknown {
 }
 const addImplementation = (value: number, addend: number): number => value + addend;
 console.log(add(1, 2), add(3)(4));
-"#))?;
+"))?;
     let first = function_named(&ctx, "add_overload_0").ok_or("no data-first body")?;
     ensure_eq!(first.params.len(), 2);
     for param in &first.params {
@@ -86,7 +92,7 @@ console.log(add(1, 2), add(3)(4));
 /// and keeps calling the implementation.
 #[test]
 fn a_generic_overload_body_needs_its_type_parameters_in_value_positions() -> Result<(), String> {
-    let ctx = lower_with_purry(ts!(r#"
+    let ctx = lower_with_purry(ts!(r"
 export function dropWhile<T>(data: readonly T[], predicate: (item: T) => boolean): T[];
 export function dropWhile<T>(predicate: (item: T) => boolean): (data: readonly T[]) => T[];
 export function dropWhile(...args: readonly unknown[]): unknown {
@@ -100,7 +106,7 @@ function dropWhileImplementation<T>(data: readonly T[], predicate: (item: T) => 
   return data.slice(index);
 }
 console.log(dropWhile([1, 2, 3], (item) => item < 2).length);
-"#))?;
+"))?;
     let first = function_named(&ctx, "drop_while_overload_0").ok_or("no data-first body")?;
     ensure_eq!(first.type_params.len(), 1);
     ensure!(
@@ -146,7 +152,7 @@ console.log(count([1, 2]));
     let body = ctx
         .krate
         .bodies
-        .get(count.body.ok_or("no body")?.0 as usize)
+        .get(index(count.body.ok_or("no body")?.0))
         .ok_or("missing body")?;
     ensure!(
         body.exprs

@@ -515,7 +515,10 @@ impl ModuleBuilder<'_> {
             Some(Type::List(_) | Type::Tuple(_))
         ) && matches!(&key_expr, Expression::StringLiteral(name) if name.value == "length")
             && matches!(
-                body.exprs.get(receiver.0 as usize).map(|node| &node.kind),
+                usize::try_from(receiver.0)
+                    .ok()
+                    .and_then(|index| body.exprs.get(index))
+                    .map(|node| &node.kind),
                 Some(ExprKind::Local(_))
             )
         {

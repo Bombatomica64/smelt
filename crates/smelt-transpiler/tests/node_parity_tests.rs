@@ -3201,23 +3201,23 @@ fn overload_bodies() -> TestResult {
         )?;
     }
     // The settled bodies hold no erased value and no dispatcher call.
-    for name in ["add_overload_0", "add_overload_1", "repeat_overload_1"] {
+    for settled in ["add_overload_0", "add_overload_1", "repeat_overload_1"] {
         let start = program
-            .find(&format!("fn {name}("))
-            .ok_or_else(|| format!("missing `{name}`"))?;
+            .find(&format!("fn {settled}("))
+            .ok_or_else(|| format!("missing `{settled}`"))?;
         let end = program[start..]
             .find("\n}\n")
             .map_or(program.len(), |end| start + end);
         let body = &program[start..end];
         ensure(
             !body.contains("SmeltUnknown") && !body.contains("purry"),
-            format!("`{name}` is not settled:\n{body}"),
+            format!("`{settled}` is not settled:\n{body}"),
         )?;
     }
-    for name in ["prop", "size"] {
+    for erased in ["prop", "size"] {
         ensure(
-            !program.contains(&format!("fn {name}_overload_")),
-            format!("the erased `{name}` must keep its implementation"),
+            !program.contains(&format!("fn {erased}_overload_")),
+            format!("the erased `{erased}` must keep its implementation"),
         )?;
     }
     Ok(())
