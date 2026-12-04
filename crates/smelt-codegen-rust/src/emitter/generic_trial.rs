@@ -183,7 +183,14 @@ impl<'mir> FunctionEmitter<'mir> {
     /// union return that collapses to `SmeltUnknown` would erase the `T` the
     /// caller expects back, so such a function stays erased whole.
     pub(crate) fn signature_spells_own_type_params(&self) -> Result<bool, EmitError> {
-        let params = self.param_decls_text(0)?;
+        // A borrowed callback parameter renders as `&F{n}`; the type
+        // parameters it carries are spelled by its `F{n}: Fn(..) -> R`
+        // bound, which a caller's closure pins just as an argument does.
+        let mut params = self.param_decls_text(0)?;
+        for bound in self.callback_generic_bounds_text()? {
+            params.push_str(", ");
+            params.push_str(&bound);
+        }
         let returned = self.return_type(self.function.return_ty)?.into_string();
         let words_of = |text: &str| -> HashSet<String> {
             text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
