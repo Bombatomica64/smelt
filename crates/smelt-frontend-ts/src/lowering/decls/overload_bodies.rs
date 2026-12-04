@@ -1,0 +1,300 @@
+//! One body per overload: an overloaded function's implementation lowered at
+//! each of its overload signatures (`docs/design/variadic-callable-generics.md`,
+//! "Overload bodies").
+//!
+//! TypeScript checks callers against the overload signatures and the body
+//! against the implementation's own, usually wider, signature:
+//!
+//! ```ts
+//! function add(value: number, addend: number): number;
+//! function add(addend: number): (value: number) => number;
+//! function add(...args: readonly unknown[]): unknown { return purry(addImplementation, args); }
+//! ```
+//!
+//! Lowered once, the implementation is what every call reaches, so its erased
+//! argument list and erased return are every caller's. A team porting it by
+//! hand writes one Rust function per overload instead, each typed as its
+//! overload says. That is this rule: for each overload the implementation can
+//! be lowered at, the frontend lowers the implementation's body a second time
+//! into its own function item, with
+//!
+//! - each fixed parameter at the overload's type at the same position;
+//! - a rest parameter at the TUPLE of the overload's remaining parameters,
+//!   bound through `lowering::tuple_rest` (so `args.length` is the overload's
+//!   arity and `args[1]` its second parameter), the fixed parameters named
+//!   after the overload's own;
+//! - the return at the overload's declared return. A body that produces a
+//!   wider value (`unknown`) is converted at its `return` by the same adapter
+//!   a call of the implementation converts its result with today.
+//!
+//! A call that selects the overload calls its body (`stdlib::item_call`). The
+//! implementation item stays: a reference to the function as a VALUE has no
+//! overload to select.
+//!
+//! # Requirements
+//!
+//! - **Behaviour.** The body is the implementation's own source; a call runs
+//!   it on the same arguments. The parameters keep their positions, and the
+//!   rest tuple holds exactly the arguments the call passed, because an
+//!   overload with an optional or rest parameter is not lowered (its argument
+//!   count is not fixed by the overload, so `args.length` would not be).
+//! - **Types.** Each parameter and the return are the overload's, so nothing
+//!   about them is erased that the overload states.
+//!
+//! An implementation qualifies when it is a plain synchronous function whose
+//! parameters are identifiers without defaults (a default or a destructuring
+//! pattern runs per call against the implementation's own types), that has no
+//! type parameters of its own and does not read `arguments`, and whose
+//! signature is WIDER than its overloads: some parameter or the return
+//! contains an erased type. An implementation already typed as narrowly as its
+//! overloads gains nothing from a second body.
+
+use crate::OverloadSignature;
+use crate::lowering::ModuleBuilder;
+use oxc::ast::ast::BindingPattern;
+use smelt_hir::{Function, Item};
+
+impl ModuleBuilder<'_> {
+    /// Lower the implementation `function` (`name_text`) once per overload it
+    /// can be lowered at, and record each body on its overload signature (see
+    /// the module docs).
+    pub(in crate::lowering) fn lower_overload_bodies(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name_text: &str,
+        implementation: &Function,
+    ) {
+        if !self.implementation_takes_overload_bodies(function, implementation) {
+            return;
+        }
+        let Some(overloads) = self.functions.overloads(name_text).cloned() else {
+            return;
+        };
+        let mut bodies = Vec::with_capacity(overloads.len());
+        for (index, overload) in overloads.iter().enumerate() {
+            let body = if overload_fits_implementation(overload, function) {
+                self.lower_overload_body(function, name_text, overload, index)
+            } else {
+                None
+            };
+            bodies.push(body);
+        }
+        if bodies.iter().all(Option::is_none) {
+            return;
+        }
+        let with_bodies = overloads
+            .into_iter()
+            .zip(&bodies)
+            .map(|(mut overload, body)| {
+                overload.body = *body;
+                overload
+            })
+            .collect::<Vec<_>>();
+        self.functions
+            .set_overloads(name_text.to_owned(), with_bodies.clone());
+        let key = self.export_key(name_text);
+        self.ctx.overloads.write().insert(key, with_bodies);
+    }
+
+    /// Lower the body of overload number `index` into a new function item.
+    ///
+    /// `None` when the implementation does not lower at this overload's types:
+    /// the overload's calls keep calling the implementation.
+    fn lower_overload_body(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name_text: &str,
+        overload: &OverloadSignature,
+        index: usize,
+    ) -> Option<smelt_hir::ItemId> {
+        let erasures = self.ctx.krate.erasures.len();
+        let lowered = self.lower_function_declaration(function, name_text, Some(overload));
+        let kept = lowered
+            .ok()
+            .and_then(|lowered| self.settled_overload_body(lowered.function));
+        // The body either holds no erased value (below) or is dropped, so
+        // what lowering it recorded erased is not in the program.
+        self.ctx.krate.erasures.truncate(erasures);
+        let mut kept = kept?;
+        kept.name = self.intern_source_name(&format!("{name_text}_overload_{index}"));
+        let item = self.ctx.krate.push_item(Item::Function(kept));
+        self.overload_body_items.push(item);
+        Some(item)
+    }
+
+    /// `lowered`, an overload body, with its statically settling calls
+    /// rewritten (`smelt_hir::static_calls`), when nothing in it is erased;
+    /// otherwise `None`, and its body is emptied.
+    ///
+    /// An overload body that still holds an erased value is the
+    /// implementation's erased computation over again: its calls would trade
+    /// the erasure at each call site for the same erasure in a second copy of
+    /// the implementation, and the module declaring it would be the less
+    /// typed for it. A body that settles completely is what a hand port
+    /// writes for the overload.
+    fn settled_overload_body(&mut self, lowered: Function) -> Option<Function> {
+        let body = lowered.body?;
+        smelt_hir::static_calls::specialize_calls_in(
+            &mut self.ctx.krate,
+            body,
+            lowered.return_ty,
+            Some(self.file_id),
+        );
+        let erased = smelt_hir::static_calls::body_mentions_erased(&self.ctx.krate, body)
+            || lowered
+                .params
+                .iter()
+                .any(|param| self.type_mentions_unknown(param.ty))
+            || self.type_mentions_unknown(lowered.return_ty)
+            || !self.type_params_inferable_from_values(&lowered);
+        if erased {
+            if let Some(slot) = usize::try_from(body.0)
+                .ok()
+                .and_then(|index| self.ctx.krate.bodies.get_mut(index))
+            {
+                let span = slot.blocks.first().map_or(lowered.span, |block| block.span);
+                *slot = smelt_hir::Body::new(None, span);
+                slot.id = body;
+            }
+            return None;
+        }
+        Some(lowered)
+    }
+
+    /// Whether each type parameter of the overload body `function` appears
+    /// in a plain value position of one of its parameters: the parameter's
+    /// type itself, or an element, entry or field type of it, not inside a
+    /// function type.
+    ///
+    /// That is where Rust infers a generic argument from at a call site. A
+    /// type parameter met only through a callback's parameters or the return
+    /// (the data-last `fn drop_while<T>(predicate) -> impl Fn(&[T])`) is not
+    /// inferable from the arguments, so the emitter erases it
+    /// (`smelt_codegen_rust::generic_lifting`), and the body would be the
+    /// implementation's erased computation over again. The emitter erases
+    /// one met in a callback below a container (`fns: ((data: T) => boolean)[]`)
+    /// as well: only a callback parameter itself carries a generic.
+    fn type_params_inferable_from_values(&self, function: &Function) -> bool {
+        function.type_params.iter().all(|type_param| {
+            let name = type_param.name;
+            function
+                .params
+                .iter()
+                .any(|param| self.type_param_in_value_position(param.ty, name))
+                && !function.params.iter().any(|param| {
+                    self.krate_type(param.ty).is_some_and(|ty| {
+                        !matches!(ty, smelt_hir::Type::Function(_))
+                            && ty
+                                .children()
+                                .any(|child| self.type_param_in_nested_callback(child, name))
+                    })
+                })
+        })
+    }
+
+    /// The type behind `ty`.
+    fn krate_type(&self, ty: smelt_hir::TypeId) -> Option<&smelt_hir::Type> {
+        self.ctx.krate.types.get(ty)
+    }
+
+    /// Whether `ty` holds a function type that mentions the type parameter
+    /// `name`: below a container, a callback Rust cannot name generically.
+    fn type_param_in_nested_callback(
+        &self,
+        ty: smelt_hir::TypeId,
+        name: smelt_hir::Symbol,
+    ) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::Function(_)) => self.mentions_type_param_named(ty, name),
+            Some(other) => other
+                .children()
+                .any(|child| self.type_param_in_nested_callback(child, name)),
+            None => false,
+        }
+    }
+
+    /// Whether `ty` mentions the type parameter `name` anywhere.
+    fn mentions_type_param_named(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
+            Some(other) => other
+                .children()
+                .any(|child| self.mentions_type_param_named(child, name)),
+            None => false,
+        }
+    }
+
+    /// Whether `ty` holds the type parameter `name` outside any function type.
+    fn type_param_in_value_position(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
+            Some(smelt_hir::Type::Function(_)) | None => false,
+            Some(other) => other
+                .children()
+                .any(|child| self.type_param_in_value_position(child, name)),
+        }
+    }
+
+    /// Whether `function`, lowered as `implementation`, takes one body per
+    /// overload (see the module docs for the conditions).
+    fn implementation_takes_overload_bodies(
+        &self,
+        function: &oxc::ast::ast::Function<'_>,
+        implementation: &Function,
+    ) -> bool {
+        let plain_params = function.params.items.iter().all(|param| {
+            matches!(param.pattern, BindingPattern::BindingIdentifier(_))
+                && param.initializer.is_none()
+                && !param.optional
+        });
+        let plain_rest =
+            function.params.rest.as_ref().is_none_or(|rest| {
+                matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
+            });
+        let wider = implementation
+            .params
+            .iter()
+            .map(|param| param.ty)
+            .chain(std::iter::once(implementation.return_ty))
+            .any(|ty| self.erases_an_overload_type(ty));
+        !function.r#async
+            && !function.generator
+            && function.type_parameters.is_none()
+            && plain_params
+            && plain_rest
+            && wider
+            && !Self::function_reads_arguments(function)
+    }
+
+    /// Whether an implementation parameter or return of type `ty` erases what
+    /// an overload may state: `unknown` (`any`) itself, or a list of it (the
+    /// `...args: unknown[]` rest list), possibly optional or in a union.
+    fn erases_an_overload_type(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(smelt_hir::Type::List(item)) => self.type_contains_unknown(*item),
+            _ => self.type_contains_unknown(ty),
+        }
+    }
+}
+
+/// Whether `overload` fixes every argument the implementation `function`
+/// receives: no optional or rest parameter of its own, one parameter per fixed
+/// implementation parameter, and any further ones only for an implementation
+/// rest parameter to take.
+fn overload_fits_implementation(
+    overload: &OverloadSignature,
+    function: &oxc::ast::ast::Function<'_>,
+) -> bool {
+    let fixed = function.params.items.len();
+    overload.rest.is_none()
+        && overload
+            .required_params
+            .is_none_or(|required| required == overload.params.len())
+        && overload.deferred_return.is_none()
+        && !overload.is_async
+        && if function.params.rest.is_some() {
+            overload.params.len() >= fixed
+        } else {
+            overload.params.len() == fixed
+        }
+}

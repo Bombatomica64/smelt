@@ -505,6 +505,29 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
+        // Every array owns `length`, so `"length" in list` is true whatever the
+        // elements are. Answering it here keeps the list typed: the dynamic
+        // test below erases the receiver, and with it a generic element type
+        // (`<T>(items: ArrayLike<T> | Iterable<T>) => "length" in items ? ..`).
+        // Only a local receiver is folded, so no evaluation is dropped.
+        if matches!(
+            self.ctx.krate.types.get(receiver_ty),
+            Some(Type::List(_) | Type::Tuple(_))
+        ) && matches!(&key_expr, Expression::StringLiteral(name) if name.value == "length")
+            && matches!(
+                usize::try_from(receiver.0)
+                    .ok()
+                    .and_then(|index| body.exprs.get(index))
+                    .map(|node| &node.kind),
+                Some(ExprKind::Local(_))
+            )
+        {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Bool(true)),
+                ty: bool_ty,
+                span,
+            }));
+        }
         // `"field" in unionLocal` over a union of concrete member shapes can be
         // answered by a static discriminant test in codegen rather than erasing
         // the value into a runtime object map. Keeping the receiver at its union

@@ -1248,6 +1248,10 @@ struct ModuleBuilder<'ctx> {
     /// module keeps the erased binding), which is not known until every import
     /// has been seen.
     pending_host_imports: Vec<PendingHostImport>,
+    /// The function items holding this module's overload bodies
+    /// (`decls/overload_bodies.rs`), joined to the module's items when it is
+    /// finished.
+    overload_body_items: Vec<smelt_hir::ItemId>,
     /// Import specifiers naming modules the manifest excluded from the crate.
     ///
     /// Consulted by `classify_pending_host_imports`; see

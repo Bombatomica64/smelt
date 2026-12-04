@@ -390,6 +390,7 @@ fn lower_run(
             None => modules,
         };
         let sources = LoweredSources::of(&ordered, &run.file_ids);
+        smelt_hir::static_calls::specialize_static_calls(lowering.krate_mut());
         lowering.krate_mut().drain_promises_at_exit();
         Ok(LoweredCrate {
             krate: lowering.into_crate(),

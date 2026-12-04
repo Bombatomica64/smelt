@@ -183,17 +183,57 @@ in the return type) returns the caller's function unchanged in type.
   `F` (`DebouncedFunction<F>` with `cancel`/`flush` members) need a callable
   record representation; they keep today's shape.
 
-## remeda's overload-plus-`purry` implementations
+## Overload bodies
 
-`function filter(...args: readonly unknown[]): unknown { return purry(filterImplementation, args, lazyImplementation) }`
-behind four typed overloads is the same "argument list" problem one level up:
-the implementation's own rest parameter is an untyped list, and `purry`
-dispatches on its length at run time. Specializing it per overload means
-giving each overload signature a body whose `args` is that overload's tuple,
-and partially evaluating `purry` (whose branch is decided by `fn.length -
-args.length`, both static once the overload is known). That is a separate
-rule (overload bodies, constant folding across a call) and is recorded as
-follow-up work in this document rather than folded into Rules A and B.
+`function add(...args: readonly unknown[]): unknown { return purry(addImplementation, args) }`
+behind typed overloads (`add(value: number, addend: number): number`,
+`add(addend: number): (value: number) => number`) is the same "argument list"
+problem one level up: the implementation's own rest parameter is an untyped
+list, and `purry` dispatches on its length at run time. A hand port writes one
+function per overload. Three general rules produce that; none of them names a
+library or a dispatcher.
+
+1. **One body per overload** (`smelt-frontend-ts`, `decls/overload_bodies.rs`).
+   An implementation that is wider than its overloads (an erased parameter or
+   return) and has plain identifier parameters, no type parameters of its own
+   and no `arguments` read is lowered once more per overload that fixes its
+   argument count: each fixed parameter at the overload's type, the rest
+   parameter at the TUPLE of the remaining overload parameters (Rule A's tuple
+   binding, the elements named after the overload's parameters), the overload's
+   own type parameters. A call that selects the overload calls its body
+   (`stdlib/item_call.rs`), unless TypeScript rejected the call (a
+   `@ts-expect-error` on it or on an argument): the implementation still takes
+   those.
+2. **Static calls** (`smelt-hir`, `static_calls.rs`). A partial evaluator over
+   HIR, run on each overload body before it is kept (and over every TypeScript
+   module body after lowering): a call whose arguments are constants, immutable
+   locals, function items or list literals evaluates a small helper's body
+   (at most 16 statements, synchronous, module level) symbolically, folding
+   `.length` of a function item (its declared arity), of a list literal and of a
+   fixed-arity tuple, `+ - === !==` over constants, and `if`/`?:` on a constant.
+   The result is written back when it is a direct call (`fn(...args)` spread
+   from the tuple: `addImplementation(value, addend)`), a closure literal of the
+   helper (re-lowered with its captures substituted), or a constant, and when at
+   least one length or branch was decided. A direct call binds the callee's
+   type parameters from the argument types; it is refused where the emitter
+   could not pin them (a caller type parameter, union or erased value at a bare
+   `T` position), since that would erase the callee's generics.
+3. **The overload's return.** The body returns the overload's declared return;
+   a value the body produces wider than it is converted at the `return` by the
+   adapter a call of the implementation used. A body is kept only when nothing
+   in it is erased and Rust can infer its type parameters from its arguments
+   (each appears in a value position of a parameter, and in no callback nested
+   in a container); otherwise it is dropped, and its calls keep calling the
+   implementation. A body still holding an erased value is the implementation's
+   erased computation over again: a genuinely dynamic implementation
+   (`(data: Record<string, unknown>, key) => data[key]`) keeps its one body.
+
+Requirements: the body is the implementation's own source run on the same
+arguments in the same positions (the overload fixes the count, so
+`args.length` is the overload's arity); folding reads only what is constant
+for that overload; each kept function's parameters and return are the
+overload's. `"length" in xs` on an array is folded to `true` in the frontend
+(every array owns `length`), so a generic list stays generic.
 
 ## Status
 
@@ -236,3 +276,28 @@ sibling, or a union, a parameter with a default, an opaque argument list
 (`Parameters<F>` outside a rest, a rest the body inspects), and `F` in an
 intersection or as the argument of another generic (`DebouncedFunction<F>`,
 `F & { cache }`): those need a callable record representation.
+
+### Overload bodies (shipped)
+
+Rules 1-3 above, against main's binary (same base commit, transpile only).
+remeda: 37 overload bodies of 27 functions kept (`add`, `clamp`, `dropWhile`,
+`take`, `sort`, `splitAt`, `startsWith`, `range`, ...), erased values -234,
+erased reads -1, no program less typed; `SmeltUnknown` 60775 -> 56549,
+avoidable 14508 -> 14033; generated suite 1789/1789. hono, radash and date-fns
+are byte-identical; es-toolkit and ts-pattern differ only in generated type
+names (their suites stay at their pins: 1054 / 5 and 437 / 1). A folded call
+keeps its type unless it is a `return` value: its parent was lowered against
+that type (an `await` over `T | Promise<T>` unwraps the union it was given).
+Node-parity fixture `overload_bodies`; a planted defect per rule fails it (a
+reversed rest tuple, a wrong `-` fold, the implementation's return instead of
+the overload's, a kept body that still holds an erased value).
+
+Not kept yet: an overload whose type parameter Rust cannot infer from its
+arguments (most data-last overloads: `T` only in the callback), one whose
+implementation the emitter erases (a `T` in a callback list, a body that
+inspects `T`), overloads with an optional or rest parameter, implementations
+with type parameters of their own or a default parameter, overloads whose
+declared return is a type-level computation (`Chunk<T, N>`), and an
+implementation branching on its own `args.length` keeps its dead branch
+lowered (it is constant only at run time), so its data-last overload, whose
+dead branch reads past the tuple, is not kept.

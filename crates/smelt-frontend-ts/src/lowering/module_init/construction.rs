@@ -97,6 +97,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             functions: FunctionRegistry::default(),
             specialization,
             pending_host_imports: Vec::new(),
+            overload_body_items: Vec::new(),
             excluded_modules,
             ts_facts: None,
             trust: SourceTrust::Unchecked,

@@ -392,6 +392,7 @@ mod lower_vitest_dates_tests;
 mod module_arrow_item_tests;
 mod module_globals_tests;
 mod namespace_value_tests;
+mod overload_bodies_tests;
 mod promise_resolution_tests;
 mod receiver_reuse_tests;
 mod source_facts_tests;

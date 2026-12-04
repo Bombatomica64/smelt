@@ -167,6 +167,14 @@ pub struct OverloadSignature {
     pub deferred_return: Option<TypeId>,
     /// Whether the signature describes an async function.
     pub is_async: bool,
+    /// The source names of [`Self::params`], `None` for a destructured one.
+    pub param_names: Vec<Option<String>>,
+    /// The function item holding this overload's own body: the
+    /// implementation lowered at this overload's parameter and return types
+    /// (`decls/overload_bodies.rs`). A call selecting the overload calls it.
+    /// `None` until the implementation is lowered, and for an overload the
+    /// implementation cannot be lowered at.
+    pub body: Option<ItemId>,
 }
 
 /// One source module's identity as a key of the crate-wide export tables.

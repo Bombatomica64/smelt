@@ -1,0 +1,1313 @@
+//! Calls whose callee decides a branch from what the call site already knows.
+//!
+//! A small helper that dispatches on the SHAPE of its arguments, written over
+//! erased types, is a run-time decision only because its parameters are
+//! erased:
+//!
+//! ```ts
+//! function purry(fn: StrictFunction, args: readonly unknown[]): unknown {
+//!   const diff = fn.length - args.length;
+//!   if (diff === 0) return fn(...args);
+//!   if (diff === 1) return lazyDataLastImpl(fn, args);
+//!   throw new Error("Wrong number of arguments");
+//! }
+//! ```
+//!
+//! At a call `purry(addImplementation, args)` whose `args` is a fixed-width
+//! tuple (an overload body's, see `decls/overload_bodies.rs` in the TypeScript
+//! frontend) both lengths are constants: a function's `length` is its count of
+//! required parameters, a tuple's is its arity. With them the branch is
+//! decided, and the call is the surviving branch's value: `fn(...args)` with
+//! `fn` the known item and `args` the tuple is the direct call
+//! `addImplementation(value, addend)`, typed as that item returns. A hand port
+//! writes exactly that, so this pass does the same, as a general partial
+//! evaluation of the callee at the call site:
+//!
+//! - **Constant folding.** `x.length` of a known function, a fixed tuple or a
+//!   list literal is a constant; `+`, `-` and the equality operators fold over
+//!   constants; an `if` or `?:` whose condition folds takes its branch.
+//! - **Inlining.** The callee body is evaluated over the call's arguments as
+//!   values, symbolically: a `const` binds its value, a `return` ends with its
+//!   value, a call of another such helper is evaluated the same way (up to
+//!   [`MAX_DEPTH`] deep), a call through a known function becomes a direct
+//!   call of its item with the spread list expanded element by element, and a
+//!   closure literal is re-lowered with its captures substituted.
+//! - **Return demand.** A closure the call returns, where the caller returns
+//!   the call's value from a function declaring a function type, takes that
+//!   type's parameter types for the parameters it declares `unknown`: the
+//!   closure is only ever called at the declared type, so a parameter accepting
+//!   anything receives exactly those values (contravariance), and its uses in
+//!   the body are typed. `(data: unknown) => fn(data, ...args)` returned as
+//!   `(value: number) => number` is `move |data: f64| add(data, addend)`.
+//!
+//! # When a call is rewritten
+//!
+//! Only when the whole evaluation succeeds AND decides something (a length
+//! or a branch); anything the evaluator does not model leaves the call as it
+//! is. The callee is a synchronous, non-generic module function of a
+//! TypeScript module with a short straight-line body (no loops, no statements
+//! for effect, no `throw` on the path taken); every argument is a value that
+//! can be read any number of times without effect (a literal, an immutable
+//! local, a function item, a list literal of such); and every direct call the
+//! result makes passes each argument at exactly its parameter's type (or to a
+//! parameter declared `unknown`). The result is built only from the call's own
+//! arguments, so no argument is evaluated at a different time than before
+//! except that the unread ones are not read, which a pure value cannot tell.
+//!
+//! # Requirements
+//!
+//! - **Behaviour.** The rewritten call computes what the callee computes on
+//!   these arguments: every fold is the JavaScript operation's value on the
+//!   constants, every decided branch is the one the run would take, and the
+//!   direct call runs the same function on the same arguments in the same
+//!   order.
+//! - **Types.** The result is typed by the items it calls, never wider than
+//!   the call it replaces was, and never erased where an argument was not.
+
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a partial evaluator: each catch-all is \"not modelled\", answered by bailing out \
+              (the call stays) or by the walk every other shape takes; listing the ~100 \
+              expression and statement kinds would not change a decision"
+)]
+
+use std::collections::HashMap;
+
+use crate::{
+    BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
+    ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
+    Param, Pattern, Span, Stmt, Symbol, Type, TypeId,
+};
+
+/// How many nested helper calls one rewritten call may evaluate through.
+pub const MAX_DEPTH: usize = 4;
+
+/// The most statements (in every block) a callee body may hold.
+const MAX_CALLEE_STMTS: usize = 16;
+
+/// Rewrite every call of a TypeScript module function whose callee settles
+/// statically at the call site (see the module docs). Returns how many calls
+/// were rewritten.
+pub fn specialize_static_calls(krate: &mut Crate) -> usize {
+    let files = typescript_files(krate, None);
+    let mut callers = krate
+        .modules
+        .iter()
+        .filter(|module| module.source.language == Language::TypeScript)
+        .flat_map(|module| module.items.iter())
+        .filter_map(|item| match krate.items.get(item.0 as usize) {
+            Some(Item::Function(function)) => function.body.map(|body| (body, function.return_ty)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    callers.sort_by_key(|(body, _)| body.0);
+    callers.dedup_by_key(|(body, _)| body.0);
+    let mut rewritten = 0;
+    for (body, return_ty) in callers {
+        rewritten += specialize_body(krate, &files, body, return_ty);
+    }
+    rewritten
+}
+
+/// Rewrite the settling calls of one function body; returns how many.
+///
+/// `return_ty` is the body's declared return. `current` is the file of a
+/// TypeScript module still being lowered, whose functions count as TypeScript
+/// module functions too.
+pub fn specialize_calls_in(
+    krate: &mut Crate,
+    body: BodyId,
+    return_ty: TypeId,
+    current: Option<FileId>,
+) -> usize {
+    let files = typescript_files(krate, current);
+    specialize_body(krate, &files, body, return_ty)
+}
+
+/// The files of the crate's TypeScript modules, with `current`.
+fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
+    let mut files = krate
+        .modules
+        .iter()
+        .filter(|module| module.source.language == Language::TypeScript)
+        .map(|module| module.source.file)
+        .chain(current)
+        .collect::<Vec<_>>();
+    files.sort_by_key(|file| file.0);
+    files.dedup_by_key(|file| file.0);
+    files
+}
+
+/// Whether a value in `body` is or holds an erased part.
+///
+/// Counted are the expressions and locals of the statements the body runs,
+/// and the same in a closure it creates. Expressions no statement reaches any
+/// more (the arguments of a call this pass rewrote) are not counted.
+#[must_use]
+pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return true;
+    };
+    if body
+        .locals
+        .iter()
+        .any(|local| mentions_unknown(krate, local.ty))
+    {
+        return true;
+    }
+    let Some(reached) = Reached::of(body) else {
+        return true;
+    };
+    if reached
+        .let_types
+        .iter()
+        .any(|ty| mentions_unknown(krate, *ty))
+    {
+        return true;
+    }
+    reached.exprs.iter().any(|expr| {
+        let Some(node) = body.exprs.get(expr.0 as usize) else {
+            return true;
+        };
+        mentions_unknown(krate, node.ty)
+            || match &node.kind {
+                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body),
+                ExprKind::Block(_) | ExprKind::Lambda { .. } => true,
+                _ => false,
+            }
+    })
+}
+
+/// What the statements of a body reach: the expressions they evaluate and
+/// the types their `let`s declare. An expression no statement reaches any more
+/// (an argument of a call this pass rewrote) is not among them.
+struct Reached {
+    /// The reachable expressions, each once.
+    exprs: Vec<ExprId>,
+    /// The declared types of the reachable `let`s.
+    let_types: Vec<TypeId>,
+}
+
+impl Reached {
+    /// Walk `body` from its root block; `None` when an id is dangling.
+    fn of(body: &Body) -> Option<Self> {
+        let mut stack = Vec::new();
+        let mut let_types = Vec::new();
+        let mut blocks = vec![body.root];
+        while let Some(block) = blocks.pop() {
+            let block = body.blocks.get(block.0 as usize)?;
+            stack.extend(block.tail);
+            for stmt in &block.stmts {
+                match body.stmts.get(stmt.0 as usize)? {
+                    Stmt::Let { value, ty, .. } => {
+                        let_types.push(*ty);
+                        stack.extend(*value);
+                    }
+                    Stmt::Assign { target, value } => stack.extend([*target, *value]),
+                    Stmt::Expr(expr) | Stmt::Throw(expr) => stack.push(*expr),
+                    Stmt::Return(value) => stack.extend(*value),
+                    Stmt::If {
+                        cond,
+                        then_block,
+                        else_block,
+                    } => {
+                        stack.push(*cond);
+                        blocks.push(*then_block);
+                        blocks.extend(*else_block);
+                    }
+                    Stmt::While { cond, body } => {
+                        stack.push(*cond);
+                        blocks.push(*body);
+                    }
+                    Stmt::WhileUpdate {
+                        cond,
+                        body,
+                        update_target,
+                        update_value,
+                    } => {
+                        stack.extend([*cond, *update_target, *update_value]);
+                        blocks.push(*body);
+                    }
+                    Stmt::WhileUpdateBlock { cond, body, update } => {
+                        stack.push(*cond);
+                        blocks.extend([*body, *update]);
+                    }
+                    Stmt::For { iter, body, .. } => {
+                        stack.push(*iter);
+                        blocks.push(*body);
+                    }
+                    Stmt::Match {
+                        scrutinee,
+                        arms,
+                        default,
+                    } => {
+                        stack.push(*scrutinee);
+                        blocks.extend(arms.iter().map(|arm| arm.body));
+                        blocks.extend(*default);
+                    }
+                    Stmt::TryCatch {
+                        body,
+                        catch_body,
+                        finally_body,
+                        ..
+                    } => {
+                        blocks.push(*body);
+                        blocks.extend(*catch_body);
+                        blocks.extend(*finally_body);
+                    }
+                    Stmt::Break
+                    | Stmt::Continue
+                    | Stmt::LabelStart { .. }
+                    | Stmt::LabelEnd(_)
+                    | Stmt::BreakLabel(_)
+                    | Stmt::ContinueLabel(_) => {}
+                }
+            }
+        }
+        let mut exprs = Vec::new();
+        while let Some(expr) = stack.pop() {
+            let node = body.exprs.get(expr.0 as usize)?;
+            exprs.push(expr);
+            // Mapped only to visit the children; the copy is dropped.
+            drop(node.kind.clone().try_map_child_exprs(&mut |child| {
+                stack.push(child);
+                Ok::<_, ()>(child)
+            }));
+        }
+        Some(Self { exprs, let_types })
+    }
+}
+
+/// Drop the root-block `let`s of `body` that bind a tuple literal of locals
+/// (the rest tuple `let args = (a, b)` of `lowering::tuple_rest`) which
+/// nothing reads once its calls were specialized. Building the tuple has no
+/// effect, so the body behaves the same without it.
+fn drop_unread_tuple_lets(body: &mut Body) {
+    let Some(reached) = Reached::of(body) else {
+        return;
+    };
+    let mut read = std::collections::HashSet::new();
+    for expr in &reached.exprs {
+        match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+            Some(ExprKind::Local(local)) => {
+                read.insert(*local);
+            }
+            Some(ExprKind::Closure(closure)) => {
+                read.extend(closure.captures.iter().map(|capture| capture.source_local));
+            }
+            _ => {}
+        }
+    }
+    let Some(root) = body.blocks.get(body.root.0 as usize) else {
+        return;
+    };
+    let kept = root
+        .stmts
+        .iter()
+        .copied()
+        .filter(|stmt| {
+            let Some(Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            }) = body.stmts.get(stmt.0 as usize)
+            else {
+                return true;
+            };
+            let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) else {
+                return true;
+            };
+            let Some(ExprKind::TupleLit(items)) =
+                body.exprs.get(value.0 as usize).map(|node| &node.kind)
+            else {
+                return true;
+            };
+            let pure = items.iter().all(|item| {
+                matches!(
+                    body.exprs.get(item.0 as usize).map(|node| &node.kind),
+                    Some(ExprKind::Local(_))
+                )
+            });
+            read.contains(local) || !pure
+        })
+        .collect::<Vec<_>>();
+    if let Some(root) = body.blocks.get_mut(body.root.0 as usize) {
+        root.stmts = kept;
+    }
+}
+
+/// Whether `ty` is or holds `unknown`.
+fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
+    match krate.types.get(ty) {
+        Some(Type::Unknown) | None => true,
+        Some(other) => other.children().any(|child| mentions_unknown(krate, child)),
+    }
+}
+
+/// Rewrite the settling calls of one caller body, returning how many.
+fn specialize_body(
+    krate: &mut Crate,
+    typescript_files: &[FileId],
+    body_id: BodyId,
+    return_ty: TypeId,
+) -> usize {
+    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
+        return 0;
+    };
+    let span = slot
+        .blocks
+        .first()
+        .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
+    let mut caller = std::mem::replace(slot, Body::new(None, span));
+    caller.id = body_id;
+    let returned = returned_exprs(&caller);
+    let mut rewritten = 0;
+    for index in 0..caller.exprs.len() {
+        let call = ExprId(u32::try_from(index).unwrap_or(u32::MAX));
+        let ExprKind::Call { callee, args } = caller.exprs[index].kind.clone() else {
+            continue;
+        };
+        let Some(ExprKind::Item(item)) =
+            caller.exprs.get(callee.0 as usize).map(|e| e.kind.clone())
+        else {
+            continue;
+        };
+        let demand = returned.contains(&call).then_some(return_ty);
+        let mut evaluator = Evaluator {
+            krate,
+            typescript_files,
+            caller: &caller,
+            decided: 0,
+        };
+        let Some(args) = args
+            .iter()
+            .map(|arg| evaluator.caller_value(*arg))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let Some(value) = evaluator.call(item, args, 0) else {
+            continue;
+        };
+        if evaluator.decided == 0 || !value.materializable(false) {
+            continue;
+        }
+        // The call's parent was lowered against the call's type (an `await`
+        // over `T | Promise<T>` unwraps the union it was given), so the value
+        // replaces the call only at that type; a `return` value is adapted to
+        // the declared return instead, which is how an overload body's erased
+        // dispatcher call takes the overload's type.
+        if demand.is_none() && value.ty() != Some(caller.exprs[index].ty) {
+            continue;
+        }
+        let caller_locals = CallerLocals::of(&caller);
+        let mut builder = Builder {
+            krate,
+            caller: &mut caller,
+            caller_locals,
+            new_bodies: Vec::new(),
+        };
+        let Some(replacement) = builder.materialize_in_caller(&value, demand) else {
+            continue;
+        };
+        let new_bodies = std::mem::take(&mut builder.new_bodies);
+        let replacement = caller.exprs[replacement.0 as usize].clone();
+        caller.exprs[index] = Expr {
+            span: caller.exprs[index].span,
+            ..replacement
+        };
+        for body in new_bodies {
+            krate.push_body(body);
+        }
+        rewritten += 1;
+    }
+    if rewritten > 0 {
+        drop_unread_tuple_lets(&mut caller);
+    }
+    krate.bodies[body_id.0 as usize] = caller;
+    rewritten
+}
+
+/// The expressions a body returns directly (`return <expr>`).
+fn returned_exprs(body: &Body) -> Vec<ExprId> {
+    body.stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Return(Some(value)) => Some(*value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A value the evaluator knows: built only from the call's arguments.
+#[derive(Debug, Clone)]
+enum Value {
+    /// A constant.
+    Const(Literal, TypeId),
+    /// An immutable local of the caller.
+    CallerLocal(LocalId, TypeId),
+    /// A module function item, as a value; `length` is its JavaScript
+    /// `Function.length`.
+    Function {
+        /// The item.
+        item: ItemId,
+        /// Its `length`.
+        length: usize,
+        /// Its function type.
+        ty: TypeId,
+    },
+    /// A list literal of known elements.
+    List(Vec<Self>, TypeId),
+    /// One element of a fixed-width tuple value.
+    TupleField(Box<Self>, usize, TypeId),
+    /// A direct call of a module function item.
+    Call {
+        /// The called item.
+        item: ItemId,
+        /// The arguments, at the item's parameter types.
+        args: Vec<Self>,
+        /// The item's return type.
+        ty: TypeId,
+    },
+    /// A closure literal of a callee, not yet re-lowered.
+    Closure(Box<PendingClosure>),
+    /// Parameter `index` of the closure being re-lowered.
+    Param(usize, TypeId),
+}
+
+/// A callee's closure literal with the values its captures stand for.
+#[derive(Debug, Clone)]
+struct PendingClosure {
+    /// The closure as the callee wrote it.
+    closure: ClosureExpr,
+    /// The callee's locals the closure may capture, by value.
+    env: HashMap<LocalId, Value>,
+}
+
+impl Value {
+    /// The value's type.
+    const fn ty(&self) -> Option<TypeId> {
+        match self {
+            Self::Const(_, ty)
+            | Self::CallerLocal(_, ty)
+            | Self::Function { ty, .. }
+            | Self::List(_, ty)
+            | Self::TupleField(_, _, ty)
+            | Self::Call { ty, .. }
+            | Self::Param(_, ty) => Some(*ty),
+            Self::Closure(_) => None,
+        }
+    }
+
+    /// Whether the value can be written as an expression of the caller (or, in
+    /// a re-lowered closure, of its body): a function item or a list literal
+    /// is only ever an intermediate, and a closure only the whole result.
+    fn materializable(&self, in_closure: bool) -> bool {
+        match self {
+            Self::Const(..) | Self::CallerLocal(..) => true,
+            Self::Param(..) => in_closure,
+            Self::TupleField(base, ..) => base.materializable(in_closure),
+            Self::Call { args, .. } => args.iter().all(|arg| arg.materializable(in_closure)),
+            Self::Closure(_) => !in_closure,
+            Self::Function { .. } | Self::List(..) => false,
+        }
+    }
+}
+
+/// Symbolic evaluation of callee bodies over argument values.
+struct Evaluator<'a> {
+    /// The crate (read only while evaluating).
+    krate: &'a Crate,
+    /// The files of the crate's TypeScript modules.
+    typescript_files: &'a [FileId],
+    /// The caller body the arguments come from.
+    caller: &'a Body,
+    /// How many lengths and branches the evaluation decided.
+    decided: usize,
+}
+
+/// How a block of a callee ends.
+enum Flow {
+    /// It falls through to the next statement.
+    Next,
+    /// It returns this value.
+    Return(Value),
+}
+
+impl Evaluator<'_> {
+    /// The value of a caller's argument expression, when it is pure.
+    fn caller_value(&self, expr: ExprId) -> Option<Value> {
+        let node = self.caller.exprs.get(expr.0 as usize)?;
+        match &node.kind {
+            ExprKind::Literal(literal) => Some(Value::Const(literal.clone(), node.ty)),
+            ExprKind::Local(local) => {
+                let decl = self.caller.locals.get(local.0 as usize)?;
+                (!decl.mutable).then_some(Value::CallerLocal(*local, decl.ty))
+            }
+            ExprKind::Item(item) => self.function_value(*item, None, node.ty),
+            ExprKind::Closure(closure) if closure.captures.is_empty() => {
+                let item = closure.function_item?;
+                self.function_value(item, Some(closure), node.ty)
+            }
+            ExprKind::ListLit(items) => Some(Value::List(
+                items
+                    .iter()
+                    .map(|item| self.caller_value(*item))
+                    .collect::<Option<Vec<_>>>()?,
+                node.ty,
+            )),
+            _ => None,
+        }
+    }
+
+    /// A function item as a value, its `length` read off the wrapper closure
+    /// when the call site holds one.
+    fn function_value(
+        &self,
+        item: ItemId,
+        wrapper: Option<&ClosureExpr>,
+        ty: TypeId,
+    ) -> Option<Value> {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return None;
+        };
+        let length = wrapper.map_or_else(
+            || {
+                function
+                    .required_params
+                    .or(function.rest)
+                    .unwrap_or(function.params.len())
+            },
+            |closure| {
+                closure
+                    .length
+                    .or(closure.required_params)
+                    .or(closure.rest)
+                    .unwrap_or(closure.params.len())
+            },
+        );
+        Some(Value::Function { item, length, ty })
+    }
+
+    /// Evaluate a call of `item` on `args`: through its body when it is a
+    /// helper this pass evaluates, else as a direct call.
+    fn call(&mut self, item: ItemId, args: Vec<Value>, depth: usize) -> Option<Value> {
+        if depth < MAX_DEPTH && self.is_evaluated_helper(item) {
+            let decided = self.decided;
+            if let Some(value) = self.inline(item, &args, depth) {
+                return Some(value);
+            }
+            // A body the evaluator does not model stays a call.
+            self.decided = decided;
+        }
+        self.direct_call(item, args)
+    }
+
+    /// Whether `item` is a helper whose body this pass evaluates.
+    fn is_evaluated_helper(&self, item: ItemId) -> bool {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return false;
+        };
+        let Some(body) = function
+            .body
+            .and_then(|body| self.krate.bodies.get(body.0 as usize))
+        else {
+            return false;
+        };
+        self.typescript_files.contains(&function.span.file)
+            && function.type_params.is_empty()
+            && !function.is_async
+            && matches!(function.owner, crate::FunctionOwner::Module)
+            && !body.is_generator()
+            && body.async_state_machine().is_none()
+            && body.unassigned_lets.is_empty()
+            && body.stmts.len() <= MAX_CALLEE_STMTS
+    }
+
+    /// Evaluate `item`'s body over `args`.
+    fn inline(&mut self, item: ItemId, args: &[Value], depth: usize) -> Option<Value> {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return None;
+        };
+        let body = self.krate.bodies.get(function.body?.0 as usize)?;
+        if args.len() > function.params.len() {
+            return None;
+        }
+        let mut env = HashMap::new();
+        for (index, param) in function.params.iter().enumerate() {
+            // An omitted argument is `undefined`.
+            let value = args
+                .get(index)
+                .map_or_else(|| Value::Const(Literal::Undefined, param.ty), Clone::clone);
+            env.insert(param.local, value);
+        }
+        match self.block(body, body.root, &mut env, depth)? {
+            Flow::Return(value) => Some(value),
+            Flow::Next => None,
+        }
+    }
+
+    /// Run the statements of `block`.
+    fn block(
+        &mut self,
+        body: &Body,
+        block: BlockId,
+        env: &mut HashMap<LocalId, Value>,
+        depth: usize,
+    ) -> Option<Flow> {
+        let Block { stmts, tail, .. } = body.blocks.get(block.0 as usize)?;
+        if tail.is_some() {
+            return None;
+        }
+        for stmt in stmts {
+            match body.stmts.get(stmt.0 as usize)? {
+                Stmt::Let {
+                    pat,
+                    value: Some(value),
+                    ..
+                } => {
+                    let Pattern::Binding(local) = body.patterns.get(pat.0 as usize)? else {
+                        return None;
+                    };
+                    let value = self.expr(body, *value, env, depth)?;
+                    env.insert(*local, value);
+                }
+                Stmt::Return(Some(value)) => {
+                    return Some(Flow::Return(self.expr(body, *value, env, depth)?));
+                }
+                Stmt::If {
+                    cond,
+                    then_block,
+                    else_block,
+                } => {
+                    let taken = match self.expr(body, *cond, env, depth)? {
+                        Value::Const(Literal::Bool(true), _) => Some(*then_block),
+                        Value::Const(Literal::Bool(false), _) => *else_block,
+                        _ => return None,
+                    };
+                    self.decided += 1;
+                    if let Some(taken) = taken
+                        && let Flow::Return(value) = self.block(body, taken, env, depth)?
+                    {
+                        return Some(Flow::Return(value));
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(Flow::Next)
+    }
+
+    /// The value of the callee expression `expr`.
+    fn expr(
+        &mut self,
+        body: &Body,
+        expr: ExprId,
+        env: &HashMap<LocalId, Value>,
+        depth: usize,
+    ) -> Option<Value> {
+        let node = body.exprs.get(expr.0 as usize)?;
+        match &node.kind {
+            ExprKind::Literal(literal) => Some(Value::Const(literal.clone(), node.ty)),
+            ExprKind::Local(local) => env.get(local).cloned(),
+            ExprKind::Item(item) => self.function_value(*item, None, node.ty),
+            ExprKind::Len { operand } => {
+                let operand = self.expr(body, *operand, env, depth)?;
+                let length = self.length(&operand)?;
+                self.decided += 1;
+                Some(Value::Const(
+                    Literal::Float(f64::from(u32::try_from(length).ok()?)),
+                    node.ty,
+                ))
+            }
+            ExprKind::BinOp { op, lhs, rhs } => {
+                let lhs = self.expr(body, *lhs, env, depth)?;
+                let rhs = self.expr(body, *rhs, env, depth)?;
+                fold_binary(*op, &lhs, &rhs, node.ty)
+            }
+            ExprKind::Conditional {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let taken = match self.expr(body, *cond, env, depth)? {
+                    Value::Const(Literal::Bool(true), _) => *then_expr,
+                    Value::Const(Literal::Bool(false), _) => *else_expr,
+                    _ => return None,
+                };
+                self.decided += 1;
+                self.expr(body, taken, env, depth)
+            }
+            ExprKind::Closure(closure) => match closure.function_item {
+                Some(item) if closure.captures.is_empty() => {
+                    self.function_value(item, Some(closure), node.ty)
+                }
+                Some(_) => None,
+                None => Some(Value::Closure(Box::new(PendingClosure {
+                    closure: closure.clone(),
+                    env: env.clone(),
+                }))),
+            },
+            ExprKind::Call { callee, args } => {
+                let ExprKind::Item(item) = body.exprs.get(callee.0 as usize)?.kind else {
+                    return None;
+                };
+                let args = args
+                    .iter()
+                    .map(|arg| self.expr(body, *arg, env, depth))
+                    .collect::<Option<Vec<_>>>()?;
+                self.call(item, args, depth + 1)
+            }
+            ExprKind::ClosureCall { callee, args } => {
+                let Value::Function { item, .. } = self.expr(body, *callee, env, depth)? else {
+                    return None;
+                };
+                let rest = match self.krate.types.get(body.exprs.get(callee.0 as usize)?.ty) {
+                    Some(Type::Function(function)) => function.rest,
+                    _ => return None,
+                };
+                let mut values = Vec::new();
+                for (index, arg) in args.iter().enumerate() {
+                    if Some(index) == rest {
+                        values.extend(self.spread(body, *arg, env, depth)?);
+                    } else {
+                        values.push(self.expr(body, *arg, env, depth)?);
+                    }
+                }
+                self.call(item, values, depth + 1)
+            }
+            _ => None,
+        }
+    }
+
+    /// The elements of a rest list argument, expanded one value each.
+    fn spread(
+        &mut self,
+        body: &Body,
+        expr: ExprId,
+        env: &HashMap<LocalId, Value>,
+        depth: usize,
+    ) -> Option<Vec<Value>> {
+        let node = body.exprs.get(expr.0 as usize)?;
+        match &node.kind {
+            ExprKind::ListLit(items) => items
+                .iter()
+                .map(|item| self.expr(body, *item, env, depth))
+                .collect(),
+            ExprKind::ListConcat { left, right } => {
+                let mut values = self.spread(body, *left, env, depth)?;
+                values.extend(self.spread(body, *right, env, depth)?);
+                Some(values)
+            }
+            // A type assertion does not change the list it reads.
+            ExprKind::TypeAssert { value } => self.spread(body, *value, env, depth),
+            _ => {
+                let value = self.expr(body, expr, env, depth)?;
+                self.elements(&value)
+            }
+        }
+    }
+
+    /// The elements of a list or fixed-width tuple value.
+    fn elements(&self, value: &Value) -> Option<Vec<Value>> {
+        if let Value::List(items, _) = value {
+            return Some(items.clone());
+        }
+        let items = self.fixed_tuple(value.ty()?)?;
+        Some(
+            items
+                .into_iter()
+                .enumerate()
+                .map(|(index, ty)| Value::TupleField(Box::new(value.clone()), index, ty))
+                .collect(),
+        )
+    }
+
+    /// The element types of a tuple type whose length is fixed: one with no
+    /// optional element (an optional one may be absent from the arguments).
+    fn fixed_tuple(&self, ty: TypeId) -> Option<Vec<TypeId>> {
+        let Some(Type::Tuple(items)) = self.krate.types.get(ty) else {
+            return None;
+        };
+        items
+            .iter()
+            .all(|item| !matches!(self.krate.types.get(*item), Some(Type::Optional(..))))
+            .then(|| items.clone())
+    }
+
+    /// The JavaScript `length` of a value, when it is static.
+    fn length(&self, value: &Value) -> Option<usize> {
+        match value {
+            Value::Function { length, .. } => Some(*length),
+            Value::List(items, _) => Some(items.len()),
+            other => self.fixed_tuple(other.ty()?).map(|items| items.len()),
+        }
+    }
+
+    /// A direct call of `item` with `args` at its parameters' types: exactly
+    /// (an erased argument only to an erased parameter), or with the callee's type parameters bound by the argument types, the
+    /// return type instantiated with the same binding.
+    fn direct_call(&self, item: ItemId, args: Vec<Value>) -> Option<Value> {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return None;
+        };
+        if function.rest.is_some() || args.len() != function.params.len() {
+            return None;
+        }
+        let type_params = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        let mut binding = HashMap::new();
+        for (arg, param) in args.iter().zip(&function.params) {
+            // An erased parameter would take a typed argument through its
+            // adapter: the erasure a specialized call exists to remove (and
+            // a type parameter passed there is erased with it).
+            let ty = arg.ty()?;
+            if !self.unify(param.ty, ty, &type_params, &mut binding)
+                || self.unpinned_at_bare_type_param(param.ty, ty, &type_params)
+            {
+                return None;
+            }
+        }
+        // Every type parameter is bound: a call leaves none to infer.
+        if type_params.iter().any(|name| !binding.contains_key(name)) {
+            return None;
+        }
+        let ty = self.instantiate(function.return_ty, &binding)?;
+        Some(Value::Call { item, args, ty })
+    }
+
+    /// Whether an argument of type `arg` at a parameter typed as the bare type
+    /// parameter `param` would not pin it in the emitted Rust: a type
+    /// parameter of the caller, a union or an erased value. The emitter
+    /// erases a function called that way (`smelt_codegen_rust`'s
+    /// `called_with_erased_type_param_argument`), so the call would cost the
+    /// callee the generic it has today.
+    fn unpinned_at_bare_type_param(
+        &self,
+        param: TypeId,
+        arg: TypeId,
+        type_params: &[Symbol],
+    ) -> bool {
+        matches!(self.krate.types.get(param), Some(Type::TypeParam { name }) if type_params.contains(name))
+            && matches!(
+                self.krate.types.get(arg),
+                Some(Type::Unknown | Type::Never | Type::Union(_) | Type::TypeParam { .. }) | None
+            )
+    }
+
+    /// Whether the parameter type `param` takes an argument of type `arg`,
+    /// binding the callee's `type_params` it mentions: the same type once the
+    /// binding is substituted.
+    fn unify(
+        &self,
+        param: TypeId,
+        arg: TypeId,
+        type_params: &[Symbol],
+        binding: &mut HashMap<Symbol, TypeId>,
+    ) -> bool {
+        let (Some(param_ty), Some(arg_ty)) =
+            (self.krate.types.get(param), self.krate.types.get(arg))
+        else {
+            return false;
+        };
+        if let Type::TypeParam { name } = param_ty
+            && type_params.contains(name)
+        {
+            return *binding.entry(*name).or_insert(arg) == arg;
+        }
+        if param == arg {
+            return true;
+        }
+        // The same constructor with the same non-type parts: compare the two
+        // with every child type blanked out.
+        let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
+        if blank(param_ty) != blank(arg_ty) {
+            return false;
+        }
+        let params = param_ty.children().collect::<Vec<_>>();
+        let args = arg_ty.children().collect::<Vec<_>>();
+        params.len() == args.len()
+            && params
+                .into_iter()
+                .zip(args)
+                .all(|(param, arg)| self.unify(param, arg, type_params, binding))
+    }
+
+    /// `ty` with the type parameters of `binding` replaced by their types.
+    fn instantiate(&self, ty: TypeId, binding: &HashMap<Symbol, TypeId>) -> Option<TypeId> {
+        if binding.is_empty() {
+            return Some(ty);
+        }
+        let shape = self.krate.types.get(ty)?;
+        if let Type::TypeParam { name } = shape
+            && let Some(bound) = binding.get(name)
+        {
+            return Some(*bound);
+        }
+        let rewritten = shape.try_map_children(|child| self.instantiate(child, binding))?;
+        Some(self.krate.types.intern_late(rewritten))
+    }
+}
+
+/// Fold `lhs op rhs` over constants.
+fn fold_binary(op: BinOp, lhs: &Value, rhs: &Value, ty: TypeId) -> Option<Value> {
+    let (Value::Const(lhs, _), Value::Const(rhs, _)) = (lhs, rhs) else {
+        return None;
+    };
+    let literal = match (op, lhs, rhs) {
+        (BinOp::Add, Literal::Float(left), Literal::Float(right)) => Literal::Float(left + right),
+        (BinOp::Sub, Literal::Float(left), Literal::Float(right)) => Literal::Float(left - right),
+        (BinOp::JsStrictEq | BinOp::StrictEq, left, right) => {
+            Literal::Bool(strict_equal(left, right)?)
+        }
+        (BinOp::JsStrictNotEq | BinOp::StrictNotEq, left, right) => {
+            Literal::Bool(!strict_equal(left, right)?)
+        }
+        _ => return None,
+    };
+    Some(Value::Const(literal, ty))
+}
+
+/// JavaScript `===` over two constants, when both are primitives it decides.
+#[expect(clippy::float_cmp, reason = "`===` on numbers is IEEE equality")]
+fn strict_equal(lhs: &Literal, rhs: &Literal) -> Option<bool> {
+    Some(match (lhs, rhs) {
+        (Literal::Float(left), Literal::Float(right)) => left == right,
+        (Literal::Bool(left), Literal::Bool(right)) => left == right,
+        (Literal::String(left), Literal::String(right)) => left == right,
+        (Literal::Undefined, Literal::Undefined) | (Literal::None, Literal::None) => true,
+        // `undefined` and `null` differ from each other and from every other
+        // primitive.
+        (
+            Literal::Undefined | Literal::None,
+            Literal::Undefined
+            | Literal::None
+            | Literal::Float(_)
+            | Literal::Bool(_)
+            | Literal::String(_),
+        )
+        | (
+            Literal::Float(_) | Literal::Bool(_) | Literal::String(_),
+            Literal::Undefined | Literal::None,
+        ) => false,
+        _ => return None,
+    })
+}
+
+/// Writes evaluated values back as HIR expressions.
+struct Builder<'a> {
+    /// The crate (types and items).
+    krate: &'a mut Crate,
+    /// The caller body the result replaces a call of.
+    caller: &'a mut Body,
+    /// What the caller binds.
+    caller_locals: CallerLocals,
+    /// Closure bodies the result creates, numbered after the crate's bodies.
+    new_bodies: Vec<Body>,
+}
+
+/// The body an expression is written into.
+struct Target<'b> {
+    /// The body.
+    body: &'b mut Body,
+    /// For a closure body, its parameters and captures.
+    closure: Option<ClosureScope>,
+    /// What the caller knows about its locals.
+    caller: &'b CallerLocals,
+}
+
+/// The locals a re-lowered closure body reads its values through.
+struct ClosureScope {
+    /// The closure's parameters' locals.
+    params: Vec<LocalId>,
+    /// The caller locals it captures, each with the local it is read through.
+    captures: Vec<ClosureCapture>,
+}
+
+/// The caller's locals as a written value reads them.
+#[derive(Default)]
+struct CallerLocals {
+    /// Each local's name.
+    names: HashMap<LocalId, Option<Symbol>>,
+    /// The immutable locals bound to a tuple literal of immutable locals
+    /// (`let args = (value, addend)`, an overload body's rest tuple): a read
+    /// of element `i` is a read of the `i`th of them.
+    tuples: HashMap<LocalId, Vec<LocalId>>,
+}
+
+impl CallerLocals {
+    /// Collect what `caller` binds.
+    fn of(caller: &Body) -> Self {
+        let mut locals = Self::default();
+        for (index, decl) in caller.locals.iter().enumerate() {
+            locals
+                .names
+                .insert(LocalId(u32::try_from(index).unwrap_or(u32::MAX)), decl.name);
+        }
+        let immutable = |local: LocalId| {
+            caller
+                .locals
+                .get(local.0 as usize)
+                .is_some_and(|decl| !decl.mutable)
+        };
+        for stmt in &caller.stmts {
+            let Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            } = stmt
+            else {
+                continue;
+            };
+            let Some(Pattern::Binding(local)) = caller.patterns.get(pat.0 as usize) else {
+                continue;
+            };
+            let Some(ExprKind::TupleLit(items)) =
+                caller.exprs.get(value.0 as usize).map(|expr| &expr.kind)
+            else {
+                continue;
+            };
+            let elements = items
+                .iter()
+                .map(
+                    |item| match caller.exprs.get(item.0 as usize).map(|expr| &expr.kind) {
+                        Some(ExprKind::Local(element)) if immutable(*element) => Some(*element),
+                        _ => None,
+                    },
+                )
+                .collect::<Option<Vec<_>>>();
+            if let Some(elements) = elements
+                && immutable(*local)
+            {
+                locals.tuples.insert(*local, elements);
+            }
+        }
+        locals
+    }
+}
+
+impl Builder<'_> {
+    /// Write `value`, the whole result of a call, into the caller; `demand`
+    /// is the type the caller returns it at, if it does.
+    fn materialize_in_caller(&mut self, value: &Value, demand: Option<TypeId>) -> Option<ExprId> {
+        if let Value::Closure(pending) = value {
+            return self.closure(pending, demand);
+        }
+        let caller = &mut *self.caller;
+        let mut target = Target {
+            body: caller,
+            closure: None,
+            caller: &self.caller_locals,
+        };
+        write(&mut *self.krate, &mut target, value)
+    }
+
+    /// Re-lower a callee's closure literal with its captures substituted, its
+    /// `unknown` parameters at `demand`'s parameter types.
+    fn closure(&mut self, pending: &PendingClosure, demand: Option<TypeId>) -> Option<ExprId> {
+        let closure = &pending.closure;
+        if closure.rest.is_some() {
+            return None;
+        }
+        let demanded = demand.and_then(|demand| match self.krate.types.get(demand) {
+            Some(Type::Function(function))
+                if function.rest.is_none() && function.params.len() == closure.params.len() =>
+            {
+                Some(function.params.clone())
+            }
+            _ => None,
+        });
+        let param_types = closure
+            .params
+            .iter()
+            .enumerate()
+            .map(
+                |(index, param)| match (self.krate.types.get(param.ty), demanded.as_ref()) {
+                    (Some(Type::Unknown), Some(demanded)) => demanded[index],
+                    _ => param.ty,
+                },
+            )
+            .collect::<Vec<_>>();
+        let mut env = HashMap::new();
+        for capture in &closure.captures {
+            let inner = capture.body_local?;
+            env.insert(inner, pending.env.get(&capture.source_local)?.clone());
+        }
+        for (index, param) in closure.params.iter().enumerate() {
+            env.insert(param.local, Value::Param(index, param_types[index]));
+        }
+        let source = self.krate.bodies.get(closure.body.0 as usize)?.clone();
+        let mut evaluator = Evaluator {
+            krate: &*self.krate,
+            typescript_files: &[],
+            caller: &*self.caller,
+            decided: 0,
+        };
+        let Flow::Return(result) = evaluator.block(&source, source.root, &mut env, 0)? else {
+            return None;
+        };
+        if !result.materializable(true) {
+            return None;
+        }
+        let mut body = Body::new(None, source.blocks.first()?.span);
+        let mut params = Vec::with_capacity(closure.params.len());
+        let mut locals = Vec::with_capacity(closure.params.len());
+        for (param, ty) in closure.params.iter().zip(&param_types) {
+            let local = body.push_local(LocalDecl {
+                name: Some(param.name),
+                ty: *ty,
+                mutable: false,
+                span: param.span,
+            });
+            body.params.push(local);
+            locals.push(local);
+            params.push(Param {
+                name: param.name,
+                local,
+                ty: *ty,
+                span: param.span,
+            });
+        }
+        let mut target = Target {
+            body: &mut body,
+            closure: Some(ClosureScope {
+                params: locals,
+                captures: Vec::new(),
+            }),
+            caller: &self.caller_locals,
+        };
+        let returned = write(&mut *self.krate, &mut target, &result)?;
+        let captures = target.closure.take().map(|scope| scope.captures)?;
+        let root = body.root;
+        body.push_stmt_to_block(root, Stmt::Return(Some(returned)));
+        let return_ty = result.ty()?;
+        let body_id = BodyId(u32::try_from(self.krate.bodies.len() + self.new_bodies.len()).ok()?);
+        body.id = body_id;
+        self.new_bodies.push(body);
+        let ty = self.krate.types.intern(Type::Function(FunctionType {
+            params: param_types,
+            rest: None,
+            required_params: closure.required_params,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: false,
+        }));
+        Some(self.caller.push_expr(Expr {
+            kind: ExprKind::Closure(ClosureExpr {
+                params,
+                rest: None,
+                required_params: closure.required_params,
+                return_ty,
+                captures,
+                body: body_id,
+                function_item: None,
+                name: closure.name,
+                length: closure.length,
+                this_binding: closure.this_binding,
+                span: closure.span,
+            }),
+            ty,
+            span: closure.span,
+        }))
+    }
+}
+
+/// Write `value` as an expression of `target`.
+fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<ExprId> {
+    let span = target
+        .body
+        .blocks
+        .first()
+        .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
+    let (kind, ty) = match value {
+        Value::Const(literal, ty) => (ExprKind::Literal(literal.clone()), *ty),
+        Value::CallerLocal(local, ty) => (
+            ExprKind::Local(read_caller_local(target, *local, *ty)?),
+            *ty,
+        ),
+        Value::Param(index, ty) => {
+            let params = &target.closure.as_ref()?.params;
+            (ExprKind::Local(*params.get(*index)?), *ty)
+        }
+        Value::TupleField(base, index, ty) => {
+            // An element of a tuple literal of locals is that local.
+            if let Value::CallerLocal(tuple, _) = base.as_ref()
+                && let Some(element) = target
+                    .caller
+                    .tuples
+                    .get(tuple)
+                    .and_then(|elements| elements.get(*index))
+            {
+                return write(krate, target, &Value::CallerLocal(*element, *ty));
+            }
+            let tuple = write(krate, target, base)?;
+            (
+                ExprKind::TupleIndex {
+                    tuple,
+                    index: *index,
+                },
+                *ty,
+            )
+        }
+        Value::Call { item, args, ty } => {
+            let Some(Item::Function(function)) = krate.items.get(item.0 as usize) else {
+                return None;
+            };
+            let function_ty = Type::Function(FunctionType {
+                params: function.params.iter().map(|param| param.ty).collect(),
+                rest: None,
+                required_params: function.required_params,
+                mutable_params: Vec::new(),
+                return_ty: function.return_ty,
+                is_async: function.is_async,
+                may_throw: false,
+            });
+            let function_ty = krate.types.intern(function_ty);
+            let args = args
+                .iter()
+                .map(|arg| write(krate, target, arg))
+                .collect::<Option<Vec<_>>>()?;
+            let callee = target.body.push_expr(Expr {
+                kind: ExprKind::Item(*item),
+                ty: function_ty,
+                span,
+            });
+            (ExprKind::Call { callee, args }, *ty)
+        }
+        Value::Function { .. } | Value::List(..) | Value::Closure(_) => return None,
+    };
+    Some(target.body.push_expr(Expr { kind, ty, span }))
+}
+
+/// The local a caller local is read through in `target`: itself in the
+/// caller, a capture of it in a closure body.
+fn read_caller_local(target: &mut Target<'_>, local: LocalId, ty: TypeId) -> Option<LocalId> {
+    let name = target.caller.names.get(&local).copied().flatten();
+    let Some(ClosureScope { captures, .. }) = target.closure.as_mut() else {
+        return Some(local);
+    };
+    if let Some(capture) = captures
+        .iter()
+        .find(|capture| capture.source_local == local)
+    {
+        return capture.body_local;
+    }
+    let inner = target.body.push_local(LocalDecl {
+        name,
+        ty,
+        mutable: false,
+        span: Span::new(FileId(0), 0, 0),
+    });
+    captures.push(ClosureCapture {
+        source_local: local,
+        body_local: Some(inner),
+        symbol: name?,
+        ty,
+        mode: CaptureMode::ByRef,
+    });
+    Some(inner)
+}

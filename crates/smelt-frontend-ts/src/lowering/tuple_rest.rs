@@ -123,10 +123,40 @@ impl ModuleBuilder<'_> {
         span: smelt_hir::Span,
         body: &mut Body,
     ) -> Vec<TupleRestParam> {
+        self.bind_named_tuple_rest_params(name, tuple_ty, elements, required, None, span, body)
+    }
+
+    /// [`Self::bind_tuple_rest_params`] naming each fixed parameter after the
+    /// signature that supplies the tuple, when `names` gives one (an overload
+    /// body names `add(value, addend)`'s parameters `value` and `addend`, not
+    /// `args__0` and `args__1`). A missing name, or one another parameter of
+    /// the body already uses, takes the synthetic `<rest>__<index>`.
+    pub(in crate::lowering) fn bind_named_tuple_rest_params(
+        &mut self,
+        name: &str,
+        tuple_ty: TypeId,
+        elements: &[TypeId],
+        required: Option<usize>,
+        names: Option<&[Option<String>]>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Vec<TupleRestParam> {
         let mut params = Vec::with_capacity(elements.len());
         let mut reads = Vec::with_capacity(elements.len());
+        let mut taken: Vec<smelt_hir::Symbol> = body
+            .params
+            .iter()
+            .filter_map(|local| body.local_at(*local).and_then(|decl| decl.name))
+            .collect();
         for (index, element) in elements.iter().enumerate() {
-            let param_name = self.intern_source_name(&format!("{name}__{index}"));
+            let source_name = names
+                .and_then(|names| names.get(index).cloned().flatten())
+                .filter(|source| source != name)
+                .map(|source| self.intern_source_name(&source))
+                .filter(|symbol| !taken.contains(symbol));
+            let param_name =
+                source_name.unwrap_or_else(|| self.intern_source_name(&format!("{name}__{index}")));
+            taken.push(param_name);
             let local = body.push_local(LocalDecl {
                 name: Some(param_name),
                 ty: *element,

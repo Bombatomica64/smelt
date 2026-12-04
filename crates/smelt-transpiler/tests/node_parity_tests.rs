@@ -3151,3 +3151,76 @@ fn callable_views() -> TestResult {
 fn symbol_member_literal_own_record() -> TestResult {
     verify_node_parity("symbol_member_literal_own_record")
 }
+
+/// One body per overload (`docs/design/variadic-callable-generics.md`,
+/// "Overload bodies"): a purry-style library whose implementations take
+/// `...args: unknown[]` and pick data-first or data-last from the argument
+/// count. Data-first calls, data-last calls (direct and through a pipe), a
+/// generic function, an implementation branching on `args.length` itself, one
+/// whose value is genuinely dynamic, and the function used as a value all
+/// behave as in Node.
+///
+/// Type preservation, on the same source: each overload the implementation
+/// settles at is its own typed Rust function, the dispatcher folded away
+/// (Rule 2: `fn.length - args.length` is constant once the overload fixes the
+/// arguments). Before, every call reached `add(args: SmeltList<SmeltUnknown>)
+/// -> Result<SmeltUnknown, ..>`. `prop` (a dynamic value) and `size` (typed
+/// overloads over an `unknown` implementation, reached only through the
+/// erased dispatcher) keep their implementation: a second copy of a body that
+/// holds an erased value would type nothing.
+#[test]
+fn overload_bodies() -> TestResult {
+    let name = "overload_bodies";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &["purry.ts", "math.ts", "lists.ts"])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n");
+    for signature in [
+        "fn add_overload_0(value: f64, addend: f64) -> f64 {",
+        "fn add_overload_1(addend: f64) -> ::std::rc::Rc<dyn Fn(f64) -> f64> {",
+        "fn repeat_overload_0(text: JsString, times: f64) -> JsString {",
+        "fn repeat_overload_1(times: f64) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {",
+        "fn scale_overload_0(value: f64, factor: f64) -> f64 {",
+        "(data: SmeltList<T>, predicate: &F0) -> SmeltList<T> {",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing typed overload body `{signature}`"),
+        )?;
+    }
+    // The settled bodies hold no erased value and no dispatcher call.
+    for settled in ["add_overload_0", "add_overload_1", "repeat_overload_1"] {
+        let start = program
+            .find(&format!("fn {settled}("))
+            .ok_or_else(|| format!("missing `{settled}`"))?;
+        let end = program[start..]
+            .find("\n}\n")
+            .map_or(program.len(), |end| start + end);
+        let body = &program[start..end];
+        ensure(
+            !body.contains("SmeltUnknown") && !body.contains("purry"),
+            format!("`{settled}` is not settled:\n{body}"),
+        )?;
+    }
+    for erased in ["prop", "size"] {
+        ensure(
+            !program.contains(&format!("fn {erased}_overload_")),
+            format!("the erased `{erased}` must keep its implementation"),
+        )?;
+    }
+    Ok(())
+}

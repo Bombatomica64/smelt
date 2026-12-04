@@ -1167,9 +1167,12 @@ impl FunctionEmitter<'_> {
                 let Some(arg) = args.get(rest_index) else {
                     return Err(EmitError::new("call is missing rest argument"));
                 };
+                // A fixed-width tuple is an array too (an overload body's
+                // `args` tuple handed to `readonly unknown[]`): it fills the
+                // slot element by element, not as one nested array.
                 matches!(
                     self.mir.types.get(self.operand_ty(arg)?),
-                    Some(Type::List(_))
+                    Some(Type::List(_) | Type::Tuple(_))
                 )
             })
         {

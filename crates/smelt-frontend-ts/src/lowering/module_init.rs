@@ -513,6 +513,7 @@ impl ModuleBuilder<'_> {
         if let Some(lowered) = previous.take() {
             self.note_lowered_function(lowered, &module.items);
         }
+        module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
         self.record_module_exports(&module, signatures);
 
