@@ -156,6 +156,38 @@ impl FunctionEmitter<'_> {
                 field_text.push(format!("{field_name}: {getter}", getter = getter.delimited()));
                 continue;
             }
+            // An accessor read into an accessor of the same type shares the
+            // getter, so the property stays live through the narrowing.
+            if let Some(source_field) = source_field_match.as_ref().filter(|source_field| {
+                source_field.ty == target_field.ty
+                    && crate::accessor_prelude::is_accessor_field_of_type(
+                        self.mir,
+                        source,
+                        source_field.name,
+                    )
+                    && crate::accessor_prelude::is_accessor_field(
+                        self.mir,
+                        *name,
+                        target_field.name,
+                    )
+            }) {
+                let accessor = if self.is_reference_class_type(source) {
+                    RustExpr::chain(self.reference_field_read_place(
+                        "smelt_struct_value",
+                        source,
+                        source_field.name,
+                    )?)
+                } else {
+                    let source_field_name =
+                        self.context.names().field_text(self.mir, source_field.name);
+                    RustExpr::path("smelt_struct_value").postfix(format!(".{source_field_name}"))
+                };
+                field_text.push(format!(
+                    "{field_name}: {value}",
+                    value = accessor.cloned_value().delimited()
+                ));
+                continue;
+            }
             let mut value_at_slot_abi = false;
             let value = if let Some(value) =
                 self.virtual_method_storage_field_expr(source, target, target_field.name)?
