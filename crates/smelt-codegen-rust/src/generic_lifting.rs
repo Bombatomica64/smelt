@@ -317,6 +317,17 @@ fn body_only_moves(
             if projected {
                 return false;
             }
+            // `x?.name` / `x?.[k]` with `x: T` or `x?: T` reads a member off
+            // the `T` as a projected place does; the optional chain only
+            // lowers to its own rvalue instead of a `Place::Field`.
+            if let Rvalue::OptionalField { receiver, .. } | Rvalue::OptionalIndex { receiver, .. } =
+                value
+                && crate::generic_inspection::operand_is_bare_type_param(
+                    mir, locals, receiver, name,
+                )
+            {
+                return false;
+            }
             // Filling a slot with the absent value carries no `T` at all.
             if let Rvalue::Use(operand) = value
                 && is_absent_constant(operand)

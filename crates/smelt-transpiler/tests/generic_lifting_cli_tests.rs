@@ -972,3 +972,49 @@ fn key_bound_alone_demands_its_trait() -> TestResult {
         "key_bound_alone_demands_its_trait",
     )
 }
+
+/// Rule (`generic_lifting::body_only_moves`): an optional-chain member read
+/// off a value typed as a bare type parameter (`key?.toString()` with
+/// `key?: K`, `args[0]?.toString()` with `args: [key?: K]`) inspects that
+/// `K`, as a projected place (`obj.name`) does; the optional chain lowers to
+/// its own `OptionalField` rvalue, which the rule did not look at.
+///
+/// Behaviour: both functions compile and print Node's output. Before, an
+/// unconstrained `describe2<K>` lifted `K` and its body read the member
+/// through `Borrow<SmeltUnknown>` on a `&K` (E0277, also on main); an open
+/// `K extends object` bound (now lifted like no bound) hit the same in
+/// ts-pattern's `P.map`. Type preservation: `K` erases in both, the only
+/// rendering that answers a member read.
+#[test]
+fn optional_chain_member_read_inspects_the_type_parameter() -> TestResult {
+    let source = r#"function describe<K extends object>(...args: [key?: K]): string {
+  if (args.length === 1) return "got " + args[0]?.toString();
+  return "none";
+}
+function describe2<K>(key?: K): string {
+  return "got " + key?.toString();
+}
+console.log(describe([1, 2]), describe(), describe2(5), describe2("s"));
+"#;
+    let expected = "got 1,2 none got 5 got s\n";
+    let (generated, stdout) = build_and_run(
+        "optional_chain_member_read_inspects_the_type_parameter",
+        source,
+    )?;
+    for line in [
+        "pub(crate) fn describe(args__0: Option<SmeltUnknown>) -> JsString {",
+        "pub(crate) fn describe2(key: Option<SmeltUnknown>) -> JsString {",
+    ] {
+        ensure(
+            generated.contains(line),
+            format!("missing `{line}` in:\n{generated}"),
+        )?;
+    }
+    ensure_eq(&stdout.as_str(), &expected, "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "optional_chain_member_read_inspects_the_type_parameter",
+    )
+}
