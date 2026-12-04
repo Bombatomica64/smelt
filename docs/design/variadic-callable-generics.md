@@ -276,3 +276,28 @@ sibling, or a union, a parameter with a default, an opaque argument list
 (`Parameters<F>` outside a rest, a rest the body inspects), and `F` in an
 intersection or as the argument of another generic (`DebouncedFunction<F>`,
 `F & { cache }`): those need a callable record representation.
+
+### Overload bodies (shipped)
+
+Rules 1-3 above, against main's binary (same base commit, transpile only).
+remeda: 37 overload bodies kept (`add`, `clamp`, `dropWhile`, `map`,
+`groupBy`, `sortBy`'s siblings, ...), erased values -280, erased calls -43,
+erased reads -1, no program less typed; `SmeltUnknown` 60775 -> 56599,
+avoidable 14508 -> 13995; generated suite 1789/1789. es-toolkit, hono and
+ts-pattern change only where a pure helper's constant result folds (hono's
+`getPattern("*")`) or a union renumbers: typedness and `SmeltUnknown`
+unchanged, suites at their pins (es-toolkit 1054 / 5 pinned failures, hono
+451 / 3, ts-pattern 437 / 1). radash and date-fns byte-identical. Node-parity
+fixture `overload_bodies`; a planted defect per rule fails it (a reversed rest
+tuple, a wrong `-` fold, the implementation's return instead of the
+overload's, a kept body that still holds an erased value).
+
+Not kept yet: an overload whose type parameter Rust cannot infer from its
+arguments (most data-last overloads: `T` only in the callback), one whose
+implementation the emitter erases (a `T` in a callback list, a body that
+inspects `T`), overloads with an optional or rest parameter, implementations
+with type parameters of their own or a default parameter, overloads whose
+declared return is a type-level computation (`Chunk<T, N>`), and an
+implementation branching on its own `args.length` keeps its dead branch
+lowered (it is constant only at run time), so its data-last overload, whose
+dead branch reads past the tuple, is not kept.
