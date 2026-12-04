@@ -196,6 +196,28 @@ fixture detects.
      records of one instance compare equal. Unlike a function's record, such a record may be generic.
    Pinned by `node-parity/class_instance_method_interface.ts`.
 
+9. **Typed dictionaries at erased slots** (es-toolkit's compat `zipObject`, which fills `{} as Record<K, V>`
+   through `assignValue(object: any, ..)`). A `Record<string, V>` (`SmeltRecord<JsString, V>`) or property-key
+   record (`SmeltPropKeyRecord<V>`) handed to `any`/`unknown`, or to an `unknown`-valued dictionary
+   (`Record<PropertyKey, unknown>`), was copied at the slot (`SmeltObject::with_id(id, entries)`,
+   `to_unknown_with`, an element-wise `collect`): every write through the slot was lost, and a held handle did
+   not see the caller's later writes. Now the slot holds a live view of the dictionary:
+   * the runtime adapter `SmeltLiveDict` (`smelt-runtime/src/runtime/live_view.rs`) implements the live-record
+     trait `SmeltLiveObject` over the dictionary's own store, with the trait's two dynamic-key hooks
+     (`smelt_dynamic_entries`, `smelt_field_remove`), so the erased object reads, writes, deletes and
+     enumerates the dictionary itself through the same `SmeltLiveLink` a record's views use, and keeps its id;
+   * the dictionary keeps its value type; a value converts at each access (the emitter's erasure of `V`, and
+     `SmeltFromUnknown` back). A written value of another kind (a string through `any` into a
+     `Record<string, number>`) is kept on the object beside the dictionary, as a record keeps one
+     (`SmeltOpenShape::extras`): the object's own reads and JSON see it; a typed read of the dictionary does not
+     (its value type cannot hold it, the subset's boundary);
+   * an erased view narrowed back to the dictionary's type hands out the dictionary (`smelt_typed_view`);
+   * the emitter chooses the view (`dict_erases_live`) where `V` converts back (`type_supports_from_unknown`);
+     the runtime is pulled in only by a program that hands such a dictionary to an erased slot
+     (`live_view::program_erases_dicts`, `Need::LiveDicts`), which also selects the linked store
+     (`reference_origins`).
+   Pinned by `node-parity/erased_dict_identity.ts`.
+
 ## 6. Requirements
 
 Behavior, for a value `s` of source type `S` and its view `t` at type `T`:

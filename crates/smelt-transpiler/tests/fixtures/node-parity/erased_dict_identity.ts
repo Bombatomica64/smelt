@@ -83,3 +83,18 @@ class Counter { count = 0; }
 const counter = new Counter();
 assignAny(counter, "count", 9);
 console.log(literal.n, counter.count);
+
+// Symbol keys are the dictionary's own properties through every view.
+const tag = Symbol("tag");
+const tagged: Record<PropertyKey, number> = { [tag]: 1, plain: 2 };
+assignAny(tagged, "more", 3);
+const seen = hold(tagged);
+function symbolCount(target: any): number {
+  return Object.getOwnPropertySymbols(target).length;
+}
+function readSymbol(target: any, key: symbol): unknown {
+  return target[key];
+}
+console.log(symbolCount(tagged), readSymbol(tagged, tag), Object.keys(tagged).join(","), seen());
+assignAny(tagged, tag, 5);
+console.log(tagged[tag], symbolCount(tagged));

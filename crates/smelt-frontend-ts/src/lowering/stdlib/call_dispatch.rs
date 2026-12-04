@@ -593,21 +593,89 @@ impl<'builder> ModuleBuilder<'builder> {
                     None => builder.expression(object, arena),
                 }
             };
+        // `o.f?.(args)` and `o?.f?.(args)` on an erased `o`: the callee is
+        // read ONCE, tested, and called with `o` as its `this`. A member read
+        // off a nullish erased value answers `undefined` (it never throws), so
+        // the read needs no test of its own: `o?.f?.()` on an absent `o` reads
+        // `undefined`, which ends the call as its `?.()` does. Re-lowering the
+        // whole call in the present arm would read the member a second time.
+        if tests_callee
+            && let Expression::StaticMemberExpression(member) = &call.callee
+            && !Self::call_has_spread_arguments(call)
+        {
+            let base = if reads_binding {
+                receiver
+            } else {
+                read_receiver(this, body)?
+            };
+            let field = this.intern_source_name(member.property.name.as_str());
+            let read = body.push_expr(Expr {
+                kind: ExprKind::Field {
+                    receiver: base,
+                    field,
+                },
+                ty: receiver_ty,
+                span,
+            });
+            let callee_temp = body.push_local(smelt_hir::LocalDecl {
+                name: Some(this.intern_synthesized_name("smelt_optional_callee")),
+                ty: receiver_ty,
+                mutable: false,
+                span,
+            });
+            let callee_pat = body.push_pattern(smelt_hir::Pattern::Binding(callee_temp));
+            this.push_stmt_to_sink(
+                body,
+                smelt_hir::Stmt::Let {
+                    pat: callee_pat,
+                    ty: receiver_ty,
+                    value: Some(read),
+                },
+            );
+            let callee_read = |arena: &mut Body| {
+                arena.push_expr(Expr {
+                    kind: ExprKind::Local(callee_temp),
+                    ty: receiver_ty,
+                    span,
+                })
+            };
+            let tested = TestedReads {
+                first: callee_read(body),
+                second: callee_read(body),
+            };
+            let op = this.lower_conditional_arm(body, span, |this, body| {
+                let callee = callee_read(body);
+                let this_value = read_receiver(this, body)?;
+                let bound = body.push_expr(Expr {
+                    kind: ExprKind::BindThis {
+                        callee,
+                        receiver: this_value,
+                    },
+                    ty: receiver_ty,
+                    span,
+                });
+                let args = call
+                    .arguments
+                    .iter()
+                    .map(|arg| this.argument(arg, body))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(body.push_expr(Expr {
+                    kind: ExprKind::ClosureCall {
+                        callee: bound,
+                        args,
+                    },
+                    ty: receiver_ty,
+                    span,
+                }))
+            })?;
+            return Ok(Some((tested, op)));
+        }
         let tested = if tests_callee {
             let value = this.expression(&call.callee, body)?;
-            // `o?.f?.()` reads the callee through an optional link, typed
-            // `Optional<unknown>`: an absent link is nullish too, so the
-            // temporary below holds it as the erased value, where the
-            // conversion makes an absent link a nullish tag the test sees.
-            let value_ty = match this.ctx.krate.types.get(Self::expr_ty(body, value)) {
-                Some(Type::Unknown) => Self::expr_ty(body, value),
-                Some(Type::Optional(inner, _))
-                    if matches!(this.ctx.krate.types.get(*inner), Some(Type::Unknown)) =>
-                {
-                    *inner
-                }
-                _ => return Ok(None),
-            };
+            let value_ty = Self::expr_ty(body, value);
+            if !matches!(this.ctx.krate.types.get(value_ty), Some(Type::Unknown)) {
+                return Ok(None);
+            }
             let callee_temp = body.push_local(smelt_hir::LocalDecl {
                 name: Some(this.intern_synthesized_name("smelt_optional_callee")),
                 ty: value_ty,

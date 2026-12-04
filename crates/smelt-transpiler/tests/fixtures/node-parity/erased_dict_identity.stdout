@@ -9,3 +9,5 @@ true true
 {"first":"Ada"} {"on":true} {"origin":{"x":0,"y":0}} 0
 {"a":1,"b":2,"c":3} 2
 7 9
+1 1 plain,more {"plain":2,"more":3}
+5 1
