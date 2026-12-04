@@ -2896,13 +2896,30 @@ impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.
 impl<T> PartialEq for SmeltFuture<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.state, &other.state) } }
 impl<T: Default> Default for SmeltFuture<T> { fn default() -> Self { Self::resolved(T::default()) } }
 impl<T> ::std::fmt::Debug for SmeltFuture<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltFuture") } }
+/// The body of a promise, every throw it makes (panic-routed ones included) settling it.
+fn smelt_promise_body<T: 'static>(body: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>> {
+    struct SmeltBodyCatch;
+    impl Drop for SmeltBodyCatch { fn drop(&mut self) { smelt_panic_catch_leave(); } }
+    let mut inner = body;
+    let body: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>> = Box::pin(::std::future::poll_fn(move |cx| {
+        smelt_panic_catch_enter();
+        let polled = { let _armed = SmeltBodyCatch; ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| inner.as_mut().poll(cx))) };
+        match polled {
+            Ok(poll) => poll,
+            Err(panic) if panic.downcast_ref::<SmeltPanic>().is_some() => ::std::task::Poll::Ready(Err(smelt_throw(smelt_panic_error_value(&*panic)))),
+            Err(panic) => ::std::panic::resume_unwind(panic),
+        }
+    }));
+    body
+}
 #[allow(dead_code)]
 impl<T> SmeltFuture<T> {
     fn with_state(state: SmeltFutureState<T>) -> Self { Self { state: ::std::rc::Rc::new(::std::cell::RefCell::new(state)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: ::std::rc::Rc::new(::std::cell::Cell::new(false)), notes_rejection: true, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
-    fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self { Self::with_state(SmeltFutureState::Pending(future)) }
+    fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static { Self::with_state(SmeltFutureState::Pending(smelt_promise_body(future))) }
     fn from_future_primed(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static {
         let promise = Self::with_state(SmeltFutureState::Running);
         let settle = promise.smelt_detached();
+        let future = smelt_promise_body(future);
         smelt_spawn_now(Box::pin(async move { let settled = future.await; settle.smelt_settle_result(settled); }));
         promise
     }
@@ -2981,6 +2998,7 @@ impl<T> SmeltFuture<T> {
         self.handled.set(true);
         let derived = SmeltFuture::with_state(SmeltFutureState::Running);
         let settle = derived.smelt_detached();
+        let body = smelt_promise_body(body);
         self.smelt_when_settled_run(Box::pin(async move { let settled = body.await; settle.smelt_settle_result(settled); }));
         derived
     }
