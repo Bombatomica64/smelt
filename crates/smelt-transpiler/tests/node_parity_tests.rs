@@ -3239,22 +3239,6 @@ fn overload_bodies() -> TestResult {
 #[test]
 fn typed_loose_equality_and_flat() -> TestResult {
     let name = "typed_loose_equality_and_flat";
-/// A JavaScript dictionary handed to an `any`, `unknown` or
-/// `Record<PropertyKey, unknown>` parameter is the caller's object
-/// (`docs/design/record-identity.md`, "Typed dictionaries at erased slots"):
-/// writes through the parameter, a held handle reading later writes and
-/// deletions, `===` between two erasures, narrowing back, dictionaries of
-/// strings, booleans and records, a generic `Record<K, V>` filled through an
-/// `any` helper (es-toolkit's compat `zipObject`), and a literal and a class
-/// instance at the same slot. Before, the dictionary was copied at the slot
-/// and every write through it was lost (`zipObject` returned `{}`).
-///
-/// Type preservation, on the same source: the dictionaries keep their value
-/// types (`SmeltRecord<JsString, f64>`), and the slot holds a live view of
-/// them, not a rebuilt copy.
-#[test]
-fn erased_dict_identity() -> TestResult {
-    let name = "erased_dict_identity";
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
     let (files, project) = build_fixture(name, &[])?;
@@ -3294,6 +3278,38 @@ fn erased_dict_identity() -> TestResult {
         "the loose comparison is not matched arm by arm",
     )?;
     Ok(())
+}
+
+/// A JavaScript dictionary handed to an `any`, `unknown` or
+/// `Record<PropertyKey, unknown>` parameter is the caller's object
+/// (`docs/design/record-identity.md`, "Typed dictionaries at erased slots"):
+/// writes through the parameter, a held handle reading later writes and
+/// deletions, `===` between two erasures, narrowing back, dictionaries of
+/// strings, booleans and records, a generic `Record<K, V>` filled through an
+/// `any` helper (es-toolkit's compat `zipObject`), and a literal and a class
+/// instance at the same slot. Before, the dictionary was copied at the slot
+/// and every write through it was lost (`zipObject` returned `{}`).
+///
+/// Type preservation, on the same source: the dictionaries keep their value
+/// types (`SmeltRecord<JsString, f64>`), and the slot holds a live view of
+/// them, not a rebuilt copy.
+#[test]
+fn erased_dict_identity() -> TestResult {
+    let name = "erased_dict_identity";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
     let program = fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
