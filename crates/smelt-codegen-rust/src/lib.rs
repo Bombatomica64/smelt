@@ -103,6 +103,7 @@ mod implicit_generics;
 pub(crate) mod json_extras;
 pub(crate) mod lazy_view;
 pub(crate) mod list_links;
+pub(crate) mod loose_equality;
 mod module_map;
 pub(crate) mod names;
 mod options;

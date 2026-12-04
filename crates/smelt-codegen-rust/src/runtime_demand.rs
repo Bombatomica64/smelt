@@ -1266,6 +1266,7 @@ impl RuntimeDemand {
             return;
         };
         self.scan_rvalue(value);
+        self.scan_loose_equality(mir, locals, value);
         if let Statement::Assign {
             dest,
             value: Rvalue::Use(operand),
@@ -1426,6 +1427,7 @@ impl RuntimeDemand {
         }
         if let Callee::Op(op, _) = callee {
             self.scan_rvalue(op);
+            self.scan_loose_equality(mir, locals, op);
         }
         if matches!(
             callee,
@@ -1761,6 +1763,36 @@ pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir
         items.iter().any(|item| py_order_is_partial(types, *item))
     } else {
         matches!(types.get(ty), Some(Type::Float))
+    }
+}
+
+impl RuntimeDemand {
+    /// A JavaScript `==`/`!=` demands the erased carrier unless both operands
+    /// are typed primitives the emitter compares arm by arm
+    /// ([`crate::loose_equality`]). An operand whose type this scan cannot
+    /// read (a field or an indexed place) counts as erased: demanding the
+    /// carrier for a comparison the emitter then types is harmless, the
+    /// converse would not compile.
+    fn scan_loose_equality(&mut self, mir: &Mir, locals: &[LocalDecl], rvalue: &Rvalue) {
+        let Rvalue::Binary {
+            op: smelt_hir::BinOp::JsLooseEq | smelt_hir::BinOp::JsLooseNotEq,
+            lhs,
+            rhs,
+        } = rvalue
+        else {
+            return;
+        };
+        let typed = |operand: &Operand| match operand {
+            Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+                    .is_some_and(|ty| crate::loose_equality::operand_kinds(mir, ty).is_some())
+            }
+            Operand::Copy(_) | Operand::Move(_) => false,
+        };
+        if !(typed(lhs) && typed(rhs)) {
+            self.add(Need::Unknown);
+        }
     }
 }
 

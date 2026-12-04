@@ -3224,3 +3224,58 @@ fn overload_bodies() -> TestResult {
     }
     Ok(())
 }
+
+/// JavaScript `==`/`!=` between typed primitive operands (`bigint` against
+/// `number | bigint`, `number | string` against `bigint | boolean`, ..) and
+/// `flat()` with no depth over a union element (`(number | number[])[]`)
+/// behave as in Node: every pair of kinds `IsLooselyEqual` compares, `NaN`,
+/// infinities, hexadecimal and padded strings included.
+///
+/// Type preservation, on the same source: neither lowering reaches the erased
+/// carrier. The comparison is a `match` over both operands' arms
+/// (`crate::loose_equality` in `smelt-codegen-rust`), not `smelt_js_loose_eq`
+/// over two `SmeltUnknown`s, and the flat walks the union's arms
+/// (`typed_nested_flat_expr`), not `smelt_flat_values` over `Vec<SmeltUnknown>`.
+#[test]
+fn typed_loose_equality_and_flat() -> TestResult {
+    let name = "typed_loose_equality_and_flat";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    // The program text only: the runtime prelude above the end marker keeps
+    // `smelt_js_loose_eq` for the erased comparisons other code may make.
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(
+            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+                Some((_, program)) => program.to_owned(),
+                None => text,
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("\n");
+    for erased in ["smelt_js_loose_eq(&", "fn smelt_flat_values("] {
+        ensure(
+            !program.contains(erased),
+            format!("a typed operand reached the erased `{erased}`"),
+        )?;
+    }
+    ensure(
+        program.contains("match (&smelt_loose_left, &smelt_loose_right)"),
+        "the loose comparison is not matched arm by arm",
+    )?;
+    Ok(())
+}

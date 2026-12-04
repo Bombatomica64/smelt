@@ -1722,6 +1722,13 @@ impl FunctionEmitter<'_> {
             smelt_hir::BinOp::JsLooseNotEq => true,
             _ => return Ok(None),
         };
+        if let Some(typed) = self.typed_loose_equality_expr(lhs, rhs)? {
+            return Ok(Some(if negated {
+                RustExpr::loose(format!("!({typed})", typed = typed.delimited()))
+            } else {
+                typed
+            }));
+        }
         self.context.note_carrier_use();
         let call = format!(
             "smelt_js_loose_eq(&{}, &{})",
@@ -1733,6 +1740,108 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::atom(call)
         }))
+    }
+
+    /// The kinds `operand` can hold for a typed loose comparison
+    /// ([`crate::loose_equality::operand_kinds`]), with the generated union
+    /// it is matched through when it has several.
+    fn loose_operand_kinds(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<(Vec<crate::loose_equality::LooseKind>, Option<String>)>, EmitError> {
+        if let Operand::Const(constant) = operand {
+            return Ok(
+                crate::loose_equality::constant_kind(constant).map(|kind| (vec![kind], None))
+            );
+        }
+        let ty = self.operand_ty(operand)?;
+        let Some(kinds) = crate::loose_equality::operand_kinds(self.mir, ty) else {
+            return Ok(None);
+        };
+        if kinds.len() == 1 {
+            return Ok(Some((kinds, None)));
+        }
+        Ok(self
+            .concrete_union_members(ty)
+            .map(|_| (kinds, Some(union::union_name(ty)))))
+    }
+
+    /// JavaScript `==` between two operands whose every value is a `number`,
+    /// `bigint`, `string` or `boolean`: a `match` over both operands' arms,
+    /// each pair compared by its own `IsLooselyEqual` rule
+    /// ([`crate::loose_equality`]), with nothing erased.
+    ///
+    /// Requirements. Behaviour: the answer is `IsLooselyEqual`'s for every
+    /// pair of values (Node-parity fixture `loose_equality_typed_arms`). Type
+    /// preservation: neither operand reaches `SmeltUnknown`, and the runtime
+    /// demand scan asks the same classifier, so the carrier is not demanded.
+    fn typed_loose_equality_expr(
+        &self,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (Some((left_kinds, left_union)), Some((right_kinds, right_union))) = (
+            self.loose_operand_kinds(lhs)?,
+            self.loose_operand_kinds(rhs)?,
+        ) else {
+            return Ok(None);
+        };
+        // Two scalars: one rule, no `match`. A number or boolean is compared
+        // by value, a bigint or string through a reference to it.
+        if let ([left_kind], None, [right_kind], None) = (
+            left_kinds.as_slice(),
+            &left_union,
+            right_kinds.as_slice(),
+            &right_union,
+        ) {
+            let left = self.operand_expr(lhs)?;
+            let right = self.operand_expr(rhs)?;
+            if left_kind == right_kind {
+                return Ok(Some(RustExpr::loose(format!(
+                    "{left} == {right}",
+                    left = left.as_binary_operand(),
+                    right = right.as_binary_operand()
+                ))));
+            }
+            let value = |kind: crate::loose_equality::LooseKind, text: &RustExpr| match kind {
+                crate::loose_equality::LooseKind::Number
+                | crate::loose_equality::LooseKind::Bool => text.as_binary_operand(),
+                crate::loose_equality::LooseKind::BigInt
+                | crate::loose_equality::LooseKind::String => format!("&{}", text.tight()),
+            };
+            return Ok(Some(RustExpr::loose(crate::loose_equality::pair_equality(
+                *left_kind,
+                &value(*left_kind, &left),
+                *right_kind,
+                &value(*right_kind, &right),
+            ))));
+        }
+        let pattern = |union: &Option<String>, index: usize, binding: &str| match union {
+            Some(name) => format!("{name}::M{index}({binding})"),
+            None => binding.to_owned(),
+        };
+        let mut arms = Vec::new();
+        for (left_index, left_kind) in left_kinds.iter().enumerate() {
+            for (right_index, right_kind) in right_kinds.iter().enumerate() {
+                let equal = crate::loose_equality::pair_equality(
+                    *left_kind,
+                    &crate::loose_equality::arm_value(*left_kind, "smelt_loose_l"),
+                    *right_kind,
+                    &crate::loose_equality::arm_value(*right_kind, "smelt_loose_r"),
+                );
+                arms.push(format!(
+                    "({left}, {right}) => {equal}",
+                    left = pattern(&left_union, left_index, "smelt_loose_l"),
+                    right = pattern(&right_union, right_index, "smelt_loose_r"),
+                ));
+            }
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_loose_left = {left}; let smelt_loose_right = {right}; match (&smelt_loose_left, &smelt_loose_right) {{ {arms} }} }}",
+            left = self.operand_expr(lhs)?.delimited(),
+            right = self.operand_expr(rhs)?.delimited(),
+            arms = arms.join(", "),
+        ))))
     }
 
     /// Emits equality for structurally compatible values with erased members.

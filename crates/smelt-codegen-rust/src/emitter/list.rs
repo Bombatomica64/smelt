@@ -1197,6 +1197,17 @@ impl FunctionEmitter<'_> {
                 )
             });
         }
+        // `flat()` with no depth is `flat(1)` (ECMA-262 `Array.prototype.flat`:
+        // an undefined depth is 1), so a union with concrete arms flattens by
+        // its static shape like an explicit depth does, erasing nothing.
+        if depth.is_none() && self.concrete_union_members(*nested_ty).is_some() {
+            return self.typed_nested_flat_expr(
+                list,
+                *nested_ty,
+                &Operand::Const(Constant::Float(1.0)),
+                dest_ty,
+            );
+        }
         if matches!(self.mir.types.get(*nested_ty), Some(Type::Union(_))) {
             return self.union_list_flat_expr(list, *nested_ty, depth, dest_ty);
         }
