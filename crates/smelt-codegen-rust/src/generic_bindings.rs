@@ -611,6 +611,87 @@ pub(crate) fn substitution_matches(
         && substituted_type_id(mir, slot.return_ty, bindings) == Some(callback.return_ty)
 }
 
+/// Whether `actual`, a callback for the callback slot `declared`, is exact
+/// under `bindings` everywhere the slot spells a type parameter, and differs
+/// elsewhere only inside a returned synchronous generator, whose values the
+/// call site's adapter converts slot by slot (`SmeltGenerator::adapt`).
+///
+/// `stepIt<T>(mk: () => Iterator<T>, n)` fed `() => nat()` (`nat():
+/// Generator<number>`) returns `SmeltGenerator<f64, (), SmeltUnknown>` where
+/// the slot reads `SmeltGenerator<T, (), ()>`: `T = f64` is pinned by the
+/// yield, the one position that spells it, and the resume type mentions no
+/// parameter, so it is no candidate for `T` and the adapter converts it. A
+/// position that spells a parameter must still match exactly, so a callback
+/// returning `unknown` (which TypeScript widens `T` to) is never carried
+/// into a pinned `T` through a conversion.
+pub(crate) fn callback_matches_where_bound(
+    mir: &Mir,
+    declared: TypeId,
+    actual: TypeId,
+    bindings: &CalleeTypeParamBindings,
+) -> bool {
+    let (Some(Type::Function(slot)), Some(Type::Function(callback))) =
+        (mir.types.get(declared), mir.types.get(actual))
+    else {
+        return false;
+    };
+    slot.params.len() == callback.params.len()
+        && slot.rest == callback.rest
+        && slot.is_async == callback.is_async
+        && slot.may_throw == callback.may_throw
+        && slot.mutable_params == callback.mutable_params
+        && slot
+            .params
+            .iter()
+            .zip(&callback.params)
+            .all(|(slot_param, param)| {
+                substituted_type_id(mir, *slot_param, bindings) == Some(*param)
+            })
+        && adapted_generator_matches_where_bound(mir, slot.return_ty, callback.return_ty, bindings)
+}
+
+/// [`callback_matches_where_bound`] for one returned value: exact under
+/// `bindings`, or two synchronous generators each of whose slots is exact
+/// where it spells a type parameter (recursively) and free where it spells
+/// none.
+fn adapted_generator_matches_where_bound(
+    mir: &Mir,
+    declared: TypeId,
+    actual: TypeId,
+    bindings: &CalleeTypeParamBindings,
+) -> bool {
+    if substituted_type_id(mir, declared, bindings) == Some(actual) {
+        return true;
+    }
+    let (
+        Some(&Type::Generator {
+            is_async: false,
+            yield_ty: declared_yield,
+            return_ty: declared_return,
+            next_ty: declared_next,
+        }),
+        Some(&Type::Generator {
+            is_async: false,
+            yield_ty: actual_yield,
+            return_ty: actual_return,
+            next_ty: actual_next,
+        }),
+    ) = (mir.types.get(declared), mir.types.get(actual))
+    else {
+        return false;
+    };
+    [
+        (declared_yield, actual_yield),
+        (declared_return, actual_return),
+        (declared_next, actual_next),
+    ]
+    .into_iter()
+    .all(|(declared_slot, actual_slot)| {
+        !visit_type_params(mir, declared_slot, &mut |_| true)
+            || adapted_generator_matches_where_bound(mir, declared_slot, actual_slot, bindings)
+    })
+}
+
 /// Whether `actual` is a callback declaring a strict prefix of `declared`'s
 /// parameters with the same calling convention.
 ///

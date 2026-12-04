@@ -164,6 +164,58 @@ impl ModuleBuilder<'_> {
             && self.type_assignable_to(actual_fn.return_ty, expected_fn.return_ty)
     }
 
+    /// Return whether a function VALUE of `actual` reaches `expected` through
+    /// a view of the generator it returns: the same parameters and async bit,
+    /// and two synchronous generators whose channels are assignable in the
+    /// direction each value travels (yield and return out of the callee, the
+    /// resumed value in).
+    ///
+    /// `function* g(): Generator<number>` at a `() => Iterator<number>` slot
+    /// differs only in the resume channel (TypeScript's `unknown` against the
+    /// iterator's own), which TypeScript accepts. The representations differ
+    /// (`SmeltGenerator<f64, (), SmeltUnknown>` vs `SmeltGenerator<f64, (),
+    /// ()>`), so the value is not usable as is: the Rust backend wraps it in
+    /// its function-shape adapter, which views the returned generator through
+    /// `SmeltGenerator::adapt`.
+    pub(in crate::lowering) fn function_value_adapts_generator_to(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+    ) -> bool {
+        let (Some(Type::Function(actual_fn)), Some(Type::Function(expected_fn))) = (
+            self.ctx.krate.types.get(actual).cloned(),
+            self.ctx.krate.types.get(expected).cloned(),
+        ) else {
+            return false;
+        };
+        let (
+            Some(Type::Generator {
+                is_async: false,
+                yield_ty: actual_yield,
+                return_ty: actual_return,
+                next_ty: actual_next,
+            }),
+            Some(Type::Generator {
+                is_async: false,
+                yield_ty: expected_yield,
+                return_ty: expected_return,
+                next_ty: expected_next,
+            }),
+        ) = (
+            self.ctx.krate.types.get(actual_fn.return_ty).cloned(),
+            self.ctx.krate.types.get(expected_fn.return_ty).cloned(),
+        )
+        else {
+            return false;
+        };
+        actual_fn.params == expected_fn.params
+            && actual_fn.rest == expected_fn.rest
+            && actual_fn.is_async == expected_fn.is_async
+            && self.type_assignable_to(actual_yield, expected_yield)
+            && self.type_assignable_to(actual_return, expected_return)
+            && self.type_assignable_to(expected_next, actual_next)
+    }
+
     /// Return whether a source function's arity can satisfy an expected function type.
     ///
     /// TypeScript permits assigning a function to a target type that calls it with
