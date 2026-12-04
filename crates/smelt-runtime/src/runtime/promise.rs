@@ -378,13 +378,43 @@ impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.
 impl<T> PartialEq for SmeltFuture<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.state, &other.state) } }
 impl<T: Default> Default for SmeltFuture<T> { fn default() -> Self { Self::resolved(T::default()) } }
 impl<T> ::std::fmt::Debug for SmeltFuture<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltFuture") } }
+//~ The body of a promise (an async function's, a reaction's, an adapter's),
+//~ with every throw it makes settling that promise. A throw normally travels
+//~ the body's `Result`, but one that crossed an infallible callable ABI took
+//~ the panic route (`smelt_panic_throw`, `thrown.rs`): a callback adapted to a
+//~ `Fn(..) -> T` slot, such as `promise.then((text) => JSON.parse(text))`
+//~ handed to a typed `then`. JavaScript never lets a throw escape a promise
+//~ job: it rejects the promise the job settles. So each poll of the body is a
+//~ `catch` for that route (armed, as the emitted `try` arms it, so the panic
+//~ hook does not report it as uncaught), and a caught Smelt throw becomes the
+//~ body's `Err` with the thrown value it parked. Any other panic is a runtime
+//~ fault, not a JavaScript throw, and keeps unwinding.
+/// The body of a promise, every throw it makes (panic-routed ones included) settling it.
+fn smelt_promise_body<T: 'static>(body: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>> {
+// @smelt:if panic_route
+    //~ Disarms the `catch` on every exit from the poll, the unwinding one included.
+    struct SmeltBodyCatch;
+    impl Drop for SmeltBodyCatch { fn drop(&mut self) { smelt_panic_catch_leave(); } }
+    let mut inner = body;
+    let body: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>> = Box::pin(::std::future::poll_fn(move |cx| {
+        smelt_panic_catch_enter();
+        let polled = { let _armed = SmeltBodyCatch; ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| inner.as_mut().poll(cx))) };
+        match polled {
+            Ok(poll) => poll,
+            Err(panic) if panic.downcast_ref::<SmeltPanic>().is_some() => ::std::task::Poll::Ready(Err(smelt_throw(smelt_panic_error_value(&*panic)))),
+            Err(panic) => ::std::panic::resume_unwind(panic),
+        }
+    }));
+// @smelt:end
+    body
+}
 #[allow(dead_code)]
 impl<T> SmeltFuture<T> {
     //~ A handle over `state` with no waiter.
     fn with_state(state: SmeltFutureState<T>) -> Self { Self { state: ::std::rc::Rc::new(::std::cell::RefCell::new(state)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: ::std::rc::Rc::new(::std::cell::Cell::new(false)), notes_rejection: true, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
     //~ An adapter promise (an `await` flattening, a coercion, `Promise.all`):
     //~ its body starts when something first awaits or reacts to it.
-    fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self { Self::with_state(SmeltFutureState::Pending(future)) }
+    fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static { Self::with_state(SmeltFutureState::Pending(smelt_promise_body(future))) }
     //~ The promise of an async function, method or closure call, or of an
     //~ executor's async body: its body becomes a job and runs at once up to its
     //~ first suspension, as JavaScript runs an async function synchronously to
@@ -393,6 +423,7 @@ impl<T> SmeltFuture<T> {
     fn from_future_primed(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static {
         let promise = Self::with_state(SmeltFutureState::Running);
         let settle = promise.smelt_detached();
+        let future = smelt_promise_body(future);
         smelt_spawn_now(Box::pin(async move { let settled = future.await; settle.smelt_settle_result(settled); }));
         promise
     }
@@ -506,6 +537,7 @@ impl<T> SmeltFuture<T> {
         self.handled.set(true);
         let derived = SmeltFuture::with_state(SmeltFutureState::Running);
         let settle = derived.smelt_detached();
+        let body = smelt_promise_body(body);
         self.smelt_when_settled_run(Box::pin(async move { let settled = body.await; settle.smelt_settle_result(settled); }));
         derived
     }
