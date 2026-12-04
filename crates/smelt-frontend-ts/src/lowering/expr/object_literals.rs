@@ -11,7 +11,6 @@ use crate::lowering::{
 };
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
