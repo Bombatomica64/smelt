@@ -45,7 +45,7 @@ impl ModuleBuilder<'_> {
         self.complete_callee_type_substitution(type_params, &mut substitutions);
         let substituted = self.substitute_type_params(return_ty, &substitutions);
         if self.renders_as_erased_function(substituted) {
-            return_ty
+            self.argument_lists_at_bound(type_params, return_ty)
         } else {
             substituted
         }
@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
         self.complete_callee_type_substitution(type_params, &mut substitutions);
         let substituted = self.substitute_type_params(return_ty, &substitutions);
         if self.renders_as_erased_function(substituted) {
-            return Ok(return_ty);
+            return Ok(self.argument_lists_at_bound(type_params, return_ty));
         }
         let result = self.widened_call_type(resolved, substituted);
         let span = self.span(call.span.start, call.span.end);
@@ -615,6 +615,47 @@ impl ModuleBuilder<'_> {
             if !self.future_shaped_return(sync_return) {
                 return false;
             }
+        }
+        // An argument list (`(...args: A) => R`, Rule A of
+        // `docs/design/variadic-callable-generics.md`) takes a callback of any
+        // fixed arity and binds `A` to the tuple of its trailing parameters, as
+        // TypeScript does. A callback whose own rest list covers the whole
+        // argument list (`(...xs: number[]) => R`) binds `A` to that list
+        // (`A = number[]`, packed as for any rest). The return is then
+        // compared as for any callback.
+        if let Some(index) = expected
+            .rest
+            .filter(|index| index + 1 == expected.params.len())
+            && let Some((expected_fixed, [list_param])) = expected.params.split_at_checked(index)
+            && let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(*list_param).cloned()
+            && self.ctx.argument_list_type_params.contains(&name)
+            && !substitutions.contains_key(&name)
+            && let Some((actual_fixed, actual_tail)) = actual.params.split_at_checked(index)
+            && (actual.rest.is_none() || actual.rest == Some(index) && actual_tail.len() == 1)
+        {
+            let mut actual_substitutions = HashMap::new();
+            for (expected_param, actual_param) in expected_fixed.iter().zip(actual_fixed) {
+                let expected_param = self.substitute_type_params(*expected_param, substitutions);
+                if !self.infer_callable_parameter_type(
+                    expected_param,
+                    *actual_param,
+                    &mut actual_substitutions,
+                ) {
+                    return false;
+                }
+            }
+            let list = match (actual.rest, actual_tail) {
+                (Some(_), [own_rest]) => *own_rest,
+                _ => self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Tuple(actual_tail.to_vec())),
+            };
+            substitutions.insert(name, list);
+            let actual_return_ty =
+                self.substitute_type_params(actual.return_ty, &actual_substitutions);
+            return self.infer_overload_type(expected.return_ty, actual_return_ty, substitutions);
         }
         // A generic or erased rest (`(...args: A) => R` with `A extends
         // any[]`, which lowers to its erased constraint, or `(...args: any[])

@@ -144,13 +144,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
 
-        // Note this adapter disagrees with the other three shape adapters: it
-        // renders the target's parameters in an explicitly empty environment
-        // while its own binding type (below) uses the caller's lexical scope.
-        // Preserved rather than reconciled — reconciling it moves bytes.
+        // The target's parameters are declared in the caller's lexical scope,
+        // the scope its binding type (below) is rendered in: a target over the
+        // caller's own type parameter (`Fn(&T) -> R`, a call result typed at
+        // the caller's `T`) takes `&T`, not the erased `&SmeltUnknown`.
+        let caller_scope = self.current_function_type_params();
         let arg_decls = self.callback_arg_decls(
             target_function,
-            &TypeSubstitution::erased(),
+            &TypeSubstitution::lexical(&caller_scope),
             MutablePrefix::Apply,
         )?;
         // Forward one argument per *source* parameter. Where the target supplies a

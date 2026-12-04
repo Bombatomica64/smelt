@@ -68,6 +68,7 @@
 use smelt_mir::Mir;
 
 mod accessor_prelude;
+mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
@@ -124,6 +125,7 @@ pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
 
+pub use argument_lists::settle_argument_lists;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
     PRELUDE_END_MARKER, RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX,
@@ -151,7 +153,8 @@ pub use options::{
 /// per source file. Uses the emitter's own type rendering so it matches the
 /// generated crate; see `emitter::typedness`.
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    emitter::typedness::measure(&implicit_generics::settled(mir))
+    let settled = implicit_generics::settled(mir)?;
+    emitter::typedness::measure(&settled)
 }
 
 /// Tests for the code generator.

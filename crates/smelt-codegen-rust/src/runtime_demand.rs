@@ -1140,6 +1140,13 @@ impl RuntimeDemand {
                     if function_is_erased_shape(mir, function) {
                         self.add(Need::ErasedFunction);
                     }
+                    // An argument list in the rest slot (`(...args: A) => R`,
+                    // Rule A of `docs/design/variadic-callable-generics.md`)
+                    // is instantiated at the caller's argument tuple, of any
+                    // arity, which no type of the program spells.
+                    if crate::generic_bindings::argument_list_slot(mir, function).is_some() {
+                        self.add(Need::WideTuple);
+                    }
                 }
                 // Nothing beyond the always-emitted core: a scalar, a type
                 // parameter, the unit, a dict that is no record, a tuple

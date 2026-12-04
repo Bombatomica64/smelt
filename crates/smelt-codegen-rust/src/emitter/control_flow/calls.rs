@@ -270,9 +270,14 @@ impl FunctionEmitter<'_> {
             // the call's actual emitted type to the destination so a later
             // `await` yields `T` directly; when they already match,
             // `rendered_at_type` returns the value unchanged. A function-typed
-            // destination is left untouched (function handles are not coerced
-            // through this path).
-            let value_text = if matches!(self.mir.types.get(local.ty), Some(Type::Function(_))) {
+            // destination is moved as it is unless the call emits another
+            // callable shape: an erased callee returns `SmeltErasedFunction`
+            // where the call site holds a typed callable (radash
+            // `tryit(func)(cb)` inside a `try`), which is adapted.
+            let function_kept = matches!(self.mir.types.get(local.ty), Some(Type::Function(_)))
+                && self.rendered_type(self.call_emitted_source_ty(callee, args, local.ty)?)?
+                    == self.rendered_type(local.ty)?;
+            let value_text = if function_kept {
                 RustExpr::path("__smelt_value")
             } else {
                 self.call_result_at(&RustExpr::path("__smelt_value"), callee, args, local.ty)?

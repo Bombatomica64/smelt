@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14331,
+      "concrete": 14338,
       "generic": 398,
-      "erased": 6805
+      "erased": 6798
     },
     "reads": {
       "concrete": 368,
@@ -12,9 +12,9 @@
       "erased": 971
     },
     "calls": {
-      "concrete": 2231,
+      "concrete": 2237,
       "generic": 64,
-      "erased": 1158
+      "erased": 1152
     }
   },
   "programs": {
@@ -8860,9 +8860,9 @@
     },
     "src/function/flow.spec.ts": {
       "values": {
-        "concrete": 95,
+        "concrete": 100,
         "generic": 4,
-        "erased": 55
+        "erased": 50
       },
       "reads": {
         "concrete": 2,
@@ -8870,9 +8870,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 2,
+        "concrete": 6,
         "generic": 2,
-        "erased": 15
+        "erased": 11
       }
     },
     "src/function/flow.ts": {
@@ -8894,9 +8894,9 @@
     },
     "src/function/flowRight.spec.ts": {
       "values": {
-        "concrete": 64,
+        "concrete": 66,
         "generic": 4,
-        "erased": 42
+        "erased": 40
       },
       "reads": {
         "concrete": 0,
@@ -8904,9 +8904,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 1,
+        "concrete": 3,
         "generic": 2,
-        "erased": 11
+        "erased": 9
       }
     },
     "src/function/flowRight.ts": {

@@ -24,7 +24,7 @@ pub fn emit_crate(
     let src_dir = output_dir.join("src");
     fs::create_dir_all(&src_dir)?;
     let allocator = options.effective_allocator();
-    let settled_mir = crate::implicit_generics::settled(mir);
+    let settled_mir = crate::implicit_generics::settled(mir)?;
     let root = emit_root(
         &settled_mir,
         allocator,
@@ -75,7 +75,7 @@ pub fn emit_crate_with_modules_reporting(
     let src_dir = output_dir.join("src");
     fs::create_dir_all(&src_dir)?;
     let allocator = options.effective_allocator();
-    let settled_mir = crate::implicit_generics::settled(mir);
+    let settled_mir = crate::implicit_generics::settled(mir)?;
     let mapped = emit_mapped_sources(&settled_mir, krate, modules, allocator)?;
     assert_runtime_symbols_defined(
         std::iter::once(mapped.root.as_str())

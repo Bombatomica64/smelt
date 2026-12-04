@@ -446,8 +446,10 @@ pub(crate) fn substituted_type_id_interning(
             _ => None,
         };
     }
-    let rewritten =
-        kind.try_map_children(|child| substituted_type_id_interning(mir, child, bindings))?;
+    let rewritten = flatten_packed_rest(
+        mir,
+        kind.try_map_children(|child| substituted_type_id_interning(mir, child, bindings))?,
+    );
     if rewritten == *kind {
         return Some(declared);
     }
@@ -514,12 +516,63 @@ fn substitute_type(
         Type::Union(_) if unrewritable == Unrewritable::FailClosed => return None,
         _ => {}
     }
-    let rewritten =
-        kind.try_map_children(|child| substitute_type(mir, child, resolve, unrewritable))?;
+    let rewritten = flatten_packed_rest(
+        mir,
+        kind.try_map_children(|child| substitute_type(mir, child, resolve, unrewritable))?,
+    );
     if rewritten == *kind {
         return Some(declared);
     }
     mir.types.lookup_like(declared, &rewritten).or(keep)
+}
+
+/// A function type whose argument list was bound to a tuple (`(...args: A)
+/// => R` at `A := (X, Y)`) read as the caller sees it: the positional `(x: X,
+/// y: Y) => R`, as TypeScript instantiates it and as the frontend lowers a
+/// tuple rest annotation (`docs/design/variadic-callable-generics.md`, Rule
+/// A). The callee's own Rust slot keeps the packed `Fn((X, Y))` ABI; the
+/// emitter bridges the two (`record_slot_abi::slot_abi_bridge`). Any other
+/// type is returned unchanged.
+pub(crate) fn flatten_packed_rest(mir: &Mir, kind: Type) -> Type {
+    let Type::Function(mut function) = kind else {
+        return kind;
+    };
+    let Some(index) = function
+        .rest
+        .filter(|index| index.checked_add(1) == Some(function.params.len()))
+    else {
+        return Type::Function(function);
+    };
+    let Some(Type::Tuple(tuple_elements)) = function
+        .params
+        .get(index)
+        .and_then(|rest| mir.types.get(*rest))
+    else {
+        return Type::Function(function);
+    };
+    let elements = tuple_elements.clone();
+    function.params.truncate(index);
+    let required = elements
+        .iter()
+        .take_while(|element| !matches!(mir.types.get(**element), Some(Type::Optional(..))))
+        .count();
+    function.params.extend(elements);
+    function.required_params = Some(index.saturating_add(required));
+    function.rest = None;
+    Type::Function(function)
+}
+
+/// The argument-list parameter a function type's rest slot holds, with its
+/// index: `(.., ...args: A) => R` answers `(last, A)` (Rule A of
+/// `docs/design/variadic-callable-generics.md`).
+pub(crate) fn argument_list_slot(mir: &Mir, function: &FunctionType) -> Option<(usize, Symbol)> {
+    let index = function
+        .rest
+        .filter(|index| index.checked_add(1) == Some(function.params.len()))?;
+    match mir.types.get(*function.params.get(index)?) {
+        Some(Type::TypeParam { name }) => Some((index, *name)),
+        _ => None,
+    }
 }
 
 /// Return whether `actual` is exactly `declared` with `bindings` applied.
@@ -820,6 +873,31 @@ fn match_function_types(
     scope: &MatchScope<'_>,
     bindings: &mut CalleeTypeParamBindings,
 ) {
+    // An argument list (`(...args: A) => R` with `A` the callee's own) takes a
+    // callback of any fixed arity: `A` binds to the tuple of its trailing
+    // parameters, which the callee's packed `Fn(A)` slot receives.
+    if let Some((index, name)) = argument_list_slot(mir, declared)
+        && scope.own_params.contains(&name)
+        && actual.rest.is_none()
+        && let Some((declared_fixed, _)) = declared.params.split_at_checked(index)
+        && let Some((actual_fixed, actual_tail)) = actual.params.split_at_checked(index)
+        && declared.is_async == actual.is_async
+        && actual.mutable_params.is_empty()
+    {
+        match_type_slices(mir, declared_fixed, actual_fixed, scope, bindings);
+        let tuple_kind = Type::Tuple(actual_tail.to_vec());
+        let tuple = mir
+            .types
+            .lookup(&tuple_kind)
+            .unwrap_or_else(|| mir.types.intern_late(tuple_kind));
+        // The tuple is exact evidence even where an element is erased: it
+        // fixes the callback's arity, `(SmeltUnknown,)` for one erased
+        // parameter. Erasing the whole binding instead rendered the list as
+        // ONE erased value, which reads as a single argument, not a list.
+        bindings.observe(name, TypeParamBinding::Concrete(tuple));
+        match_types_in(mir, declared.return_ty, actual.return_ty, scope, bindings);
+        return;
+    }
     if callback_accepts_fewer_params(declared, actual) {
         let used = declared
             .params

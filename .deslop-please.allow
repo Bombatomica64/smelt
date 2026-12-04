@@ -52,6 +52,14 @@ field-leak smelt_mir::types::Mir::names
 field-leak smelt_mir::types::Mir::symbols
 field-leak smelt_mir::types::Mir::types
 
+# A pipeline-stage marker, written and read only by the pass it marks
+# (`smelt_codegen_rust::argument_lists`). Whether a program's argument lists
+# are settled cannot be read off the program: the interner keeps every
+# pre-rewrite type, and a settled program still holds the lists that lift. The
+# only derivation is the crate's lifting decision itself, which every emit
+# entry point (`implicit_generics::settled`) would then re-run.
+field-leak smelt_mir::types::Mir::argument_lists_settled
+
 # Data crossing a process or crate boundary. `TsTypeFacts` is the checker's
 # output handed to the compiler; `CallableProvenance` is a serialized
 # specialization-manifest record. Their fields are the wire format.
