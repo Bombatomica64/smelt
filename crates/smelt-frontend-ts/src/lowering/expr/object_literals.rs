@@ -221,6 +221,21 @@ impl ModuleBuilder<'_> {
         }
         let entries = Self::merge_accessor_pairs(entries, body);
         let ty = self.object_literal_type(&entries, type_hint, body);
+        // A literal for a record type that declares a member under a
+        // well-known symbol, built as a map because a value does not have its
+        // field's type, would reach the record through a conversion that
+        // cannot read that member back (its key is no string) and would hold
+        // a placeholder there: refused, as no general rule types it yet.
+        if let Some(hint) = type_hint
+            && hint != ty
+            && matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. }))
+            && self.declares_well_known_symbol_member(object)
+        {
+            return Err(SmeltError::unsupported(
+                self.span(object.span.start, object.span.end),
+                "an object literal whose `[Symbol.*]` member's value does not have the type its record declares (a `Generator<T>` for `() => Iterator<T>`) is not lowered yet; annotate the value with the member's type",
+            ));
+        }
         let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
         let mut entries = self.record_literal_accessor_entries(ty, entries, body);
         let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))

@@ -200,3 +200,12 @@ const listed = [pair];
 for (const x of listed[0]) console.log("listed", x);
 const aliased = upTo;
 console.log(sumOf(aliased), Object.keys(pair).length, Object.keys(upTo).join(","));
+// A declared type with one member under `[Symbol.iterator]` is a record of it.
+type Steps = { [Symbol.iterator]: () => Iterator<number> };
+function* fourFive(): Iterator<number> {
+  yield 4;
+  yield 5;
+}
+const steps: Steps = { [Symbol.iterator]: fourFive };
+console.log(sumOf(steps), firstK(steps, 1).join(","));
+for (const x of steps) console.log("steps", x);

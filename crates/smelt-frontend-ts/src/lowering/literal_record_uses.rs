@@ -452,29 +452,13 @@ fn literal_shape(
                 let ObjectPropertyKind::ObjectProperty(property) = property else {
                     return Err(Disqualifier::Shape);
                 };
-                if property.kind != PropertyKind::Init {
+                if property.kind != PropertyKind::Init || property.computed {
                     return Err(Disqualifier::Shape);
                 }
-                let symbol_key;
                 let name = match &property.key {
-                    PropertyKey::StaticIdentifier(name) if !property.computed => name.name.as_str(),
-                    PropertyKey::StringLiteral(name) if !property.computed => {
+                    PropertyKey::StaticIdentifier(name) => name.name.as_str(),
+                    PropertyKey::StringLiteral(name) => {
                         name.value.as_str().ok_or(Disqualifier::Shape)?
-                    }
-                    // A well-known symbol key (`[Symbol.iterator]`) is a
-                    // constant of the language: it names one fixed member,
-                    // the one the record declares under the symbol's storage
-                    // key (`ty::computed_key_symbols`). It is no string key,
-                    // so no key-set use sees it.
-                    PropertyKey::StaticMemberExpression(member)
-                        if property.computed
-                            && matches!(&member.object, Expression::Identifier(object) if object.name == "Symbol") =>
-                    {
-                        symbol_key = smelt_stdlib::well_known_symbols::storage_key(
-                            member.property.name.as_str(),
-                        )
-                        .ok_or(Disqualifier::Shape)?;
-                        symbol_key.as_str()
                     }
                     _ => return Err(Disqualifier::Shape),
                 };
@@ -836,15 +820,6 @@ impl<'ast> Analysis<'_, 'ast> {
                 self.symbol_flows(alias, shape, visiting)
             }
             AstKind::ForOfStatement(statement) if statement.right.span() == span => {
-                // A record iterates through the `[Symbol.iterator]` method it
-                // declares: the loop calls that member, which a struct field
-                // holds as the map's entry did, and reads nothing else of it.
-                if let Some(Shape::Function) =
-                    smelt_stdlib::well_known_symbols::storage_key("iterator")
-                        .and_then(|key| shape.property(&key))
-                {
-                    return Ok(());
-                }
                 let Shape::Array(element) = shape else {
                     return Err(Disqualifier::Other);
                 };

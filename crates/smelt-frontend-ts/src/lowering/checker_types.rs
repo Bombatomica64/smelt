@@ -747,13 +747,6 @@ impl ModuleBuilder<'_> {
     /// drives the record's own `next`/`return` and keeps the record as the
     /// carrier's identity (`stmt::iterator_protocol`), so the slot shares the
     /// object. A record the adapter cannot drive is refused there.
-    ///
-    /// So is an iterable (`Iterable<T>`, lowered to the thunk answering a
-    /// fresh iterator, `stmt::iterable_values`): the thunk captures the
-    /// record and calls its own `[Symbol.iterator]` member at each
-    /// iteration, reading no other part of it. A generic one
-    /// (`Iterable<T>` of a generic callee) is built at the value's own
-    /// element type, as the call specializes `T` (`iterable_at_slot`).
     fn checker_slot_is_iterator(
         &mut self,
         facts: &TsTypeFacts,
@@ -761,31 +754,11 @@ impl ModuleBuilder<'_> {
         start: u32,
         end: u32,
     ) -> bool {
-        let Some(TsTypeKind::Named {
-            symbol,
-            type_arguments,
-            call_signatures,
-        }) = facts.types.get(id).map(|ty| &ty.kind)
-        else {
+        if !matches!(
+            facts.types.get(id).map(|ty| &ty.kind),
+            Some(TsTypeKind::Named { call_signatures, .. }) if call_signatures.is_empty()
+        ) {
             return false;
-        };
-        if !call_signatures.is_empty() {
-            return false;
-        }
-        if symbol.name == "Iterable"
-            && symbol
-                .declaration
-                .as_ref()
-                .is_some_and(|declaration| is_lib_file(&declaration.file))
-            && matches!(
-                type_arguments
-                    .first()
-                    .and_then(|element| facts.types.get(*element))
-                    .map(|ty| &ty.kind),
-                Some(TsTypeKind::TypeParameter { is_this: false, .. })
-            )
-        {
-            return true;
         }
         // The lib leaves `TReturn`/`TNext` at `any`, which the spelling
         // carries; the slot is judged on its yield type, as the annotation
@@ -794,9 +767,8 @@ impl ModuleBuilder<'_> {
         let lowered = self.respell_and_lower_spelling(facts, id, start, end, false);
         self.ctx.krate.erasures.truncate(records_before);
         lowered.is_some_and(|ty| {
-            let iterator = self.iterable_thunk_iterator(ty).unwrap_or(ty);
             matches!(
-                self.ctx.krate.types.get(iterator).cloned(),
+                self.ctx.krate.types.get(ty).cloned(),
                 Some(Type::Generator { is_async: false, yield_ty, .. })
                     if !self.type_mentions_unknown(yield_ty)
             )
@@ -2111,9 +2083,9 @@ fn is_node_timer_handle(symbol: &TsSymbolRef) -> bool {
 /// The type arguments a re-spelling of the lib iterator type `symbol` states:
 /// `type_arguments` without the trailing `any`s.
 ///
-/// The lib declares `TReturn` and `TNext` of `Iterator`, `Iterable`,
-/// `IterableIterator`, `IteratorObject` and `IteratorResult` with the default
-/// `any`, so the checker's `IteratorResult<number, any>` is the source's
+/// The lib declares `TReturn` and `TNext` of `Iterator`, `IterableIterator`,
+/// `IteratorObject` and `IteratorResult` with the default `any`, so the
+/// checker's `IteratorResult<number, any>` is the source's
 /// `IteratorResult<number>`. Spelled with its `any`, the annotation would
 /// erase where the source's spelling reads the open default as `undefined`
 /// (`ty/annotations/type_references.rs`, `docs/design/iterator-protocol.md`).
@@ -2124,7 +2096,7 @@ fn lib_iterator_arguments<'a>(
 ) -> &'a [TsTypeId] {
     let lib_iterator = matches!(
         symbol.name.as_str(),
-        "Iterator" | "Iterable" | "IterableIterator" | "IteratorObject" | "IteratorResult"
+        "Iterator" | "IterableIterator" | "IteratorObject" | "IteratorResult"
     ) && symbol
         .declaration
         .as_ref()

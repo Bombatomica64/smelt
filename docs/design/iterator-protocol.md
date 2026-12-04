@@ -152,10 +152,46 @@ effects all ran before the consumer's.
   concrete representation and would erase; a narrowing names a view of the value it tests, never a conversion. A
   value converted for such a slot is drained into the array there, as every `Iterable<T>` was before.
 
+An object literal that declares `[Symbol.iterator]` is an iterable too, annotated or not
+(`{ [Symbol.iterator]() { return { next: .. } } }`, `{ *[Symbol.iterator]() { yield 1; } }`, one whose generator reads
+`this`). It is a record whose member is a field named by the symbol's storage key, never a `Dict`: a map's keys are
+strings, so the member would be an entry and `for...of` would iterate the map's `[key, value]` pairs (what `main`
+did, silently). The rules that make it so, each general:
+
+* The checker names a symbol-keyed property with its internal prefix (`\u{7f}@iterator@54`); the model spells it as
+  TypeScript's checker does, `__@iterator@54` (`smelt-ts-types/src/convert.rs`), and the re-spelling writes a
+  well-known one back as the source key, `[Symbol.iterator]` (`checker_types.rs`, `plain_record`).
+* A type literal with a member under a symbol is its own struct whatever its value types
+  (`decls/anonymous_record.rs`): the one-value-type `Dict` fallback does not apply to it. A literal in expression
+  position (returned, stored in an array) with such a member and no record type from its context takes the record
+  the checker types it as (`expr/object_literals.rs`).
+* The re-spelled `[Symbol.iterator]` member takes the protocol type section 4 reads off its structure,
+  `() => Iterator<T, R>`, and a generator member `() => Generator<Y, R, undefined>` when the checker leaves `TNext` at
+  `unknown`: that `unknown` means no `yield` result is read, so no value crosses it
+  (`checker_types/iterator_shape.rs`, `symbol_iterator_member`).
+* A binding's `for...of`, and an `Iterable<T>` argument (a generic one included), read the record only through that
+  member, so they keep the struct (`literal_record_uses.rs`, `checker_slot_is_iterator`).
+
 The thunk is precise: no erasure, `T` as declared. Like every interface-typed value it is not the object it was made
 from: `Array.isArray(xs)` of an `Iterable<number>` parameter given an array is `false`, and `===` compares thunks.
 A function value of type `() => Iterator<T>` is never an iterable in TypeScript (iterating one, or passing one where
 an iterable is expected, is a type error), so the representations share it.
+
+### The thrown-value slot of a streaming consumer
+
+Old requirement (the draft of this change): `firstK<T>(xs: Iterable<T>, k: number): T[]` keeps `T` generic with 0
+erased values in `smelt typedness-report`. New requirement: `T` generic, and exactly 1 erased value, the
+`smelt_pending_thrown` local. Evidence (typedness report of `firstK`): `main` with `Iterable<T>` drained to a list, 0
+erased (no iterator, nothing to close); `main` given a `Generator<T>` parameter, 3; this lowering, 1.
+
+Why: a consumer that leaves a loop over a live iterator (`break`, `return`, a throw) must close it, so the loop
+lowers to a `try`/`finally` whose `finally` holds a thrown value while it runs (`PENDING_THROWN_LOCAL`,
+`smelt-mir/src/lower/mod.rs`). A JavaScript `throw` may throw any value, so that slot is the genuine dynamic
+boundary `SmeltUnknown` exists for, and the `SmeltUnknown` report already recognizes it by name. A `catch` binding
+gives it no typed alternative: an unannotated one is erased (`ErasureReason::ExternalType`). The typedness report's
+classification is unchanged, so the slot counts as erased there. The guarantee for `T` holds because nothing of `T`
+crosses that slot: the elements travel through the thunk's `SmeltGenerator<T, (), ()>` and the result's
+`SmeltList<T>`, both generic in `T`; the slot only carries an exception in flight across the iterator's `return()`.
 
 ## 3. Why it is typed
 
