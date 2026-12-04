@@ -348,12 +348,18 @@ impl SmeltJsonReader<'_> {
                     }
                 }
                 0x00..=0x1F => return None,
+                0x20..=0x7F => { units.push(u16::from(byte)); self.at += 1; }
+                //~ One multi-byte character, decoded from its own bytes only: the
+                //~ text came from a `&str`, so `at` is on a character boundary and
+                //~ the lead byte gives the width. Validating the whole rest of the
+                //~ text per character made reading a string quadratic in the
+                //~ input's length (a 400 KB request body took 20 s).
                 _ => {
-                    let rest = ::std::str::from_utf8(self.text.get(self.at..)?).ok()?;
-                    let ch = rest.chars().next()?;
+                    let width = match byte { 0xC0..=0xDF => 2, 0xE0..=0xEF => 3, _ => 4 };
+                    let ch = ::std::str::from_utf8(self.text.get(self.at..self.at + width)?).ok()?.chars().next()?;
                     let mut buffer = [0_u16; 2];
                     units.extend_from_slice(ch.encode_utf16(&mut buffer));
-                    self.at += ch.len_utf8();
+                    self.at += width;
                 }
             }
         }

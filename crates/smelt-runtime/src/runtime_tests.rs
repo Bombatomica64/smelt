@@ -389,6 +389,27 @@ mod unknown_family {
         assert!(matches!(Option::<f64>::None.into_smelt_unknown(), SmeltUnknown::Undefined | SmeltUnknown::Null), "an absent optional");
     }
 
+    /// `JSON.parse` reads every width of UTF-8 character in a string, and
+    /// reading a string is linear in its length: each character is decoded
+    /// from its own bytes. The reader used to validate the whole rest of the
+    /// text per character, so a 400 KB request body took 20 s to parse.
+    #[test]
+    fn json_parse_reads_strings_in_linear_time() {
+        let text = "{\"t\":\"a\u{e9}\u{2615}\u{1f600}\\n\\u0041\"}";
+        let SmeltUnknown::Object(parsed) = smelt_json_parse(text).expect("valid JSON") else { panic!("an object") };
+        let Some(SmeltUnknown::String(title)) = parsed.get("t") else { panic!("a string member") };
+        assert_eq!(title.to_string(), "a\u{e9}\u{2615}\u{1f600}\nA", "each width decodes to its character");
+        assert_eq!(title.units().len(), 7, "the astral character is two code units");
+        for filler in ["a", "\u{e9}", "\u{1f600}"] {
+            let long = format!("\"{}\"", filler.repeat(300_000));
+            let started = ::std::time::Instant::now();
+            let SmeltUnknown::String(read) = smelt_json_parse(&long).expect("valid JSON") else { panic!("a string") };
+            assert_eq!(read.to_string(), filler.repeat(300_000), "the long string reads back");
+            // Quadratic reading of 300 k characters scans ~45 GB; linear is milliseconds.
+            assert!(started.elapsed() < ::std::time::Duration::from_secs(5), "reading {filler:?} x 300k took {:?}", started.elapsed());
+        }
+    }
+
     /// `JSON.stringify` follows ECMA-262 through the carrier's `Serialize`.
     #[test]
     fn json_serialization_follows_ecma() {
