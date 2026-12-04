@@ -114,7 +114,7 @@ impl FunctionEmitter<'_> {
         let Some(found) = crate::classes::find_class(self.mir, class) else {
             return Vec::new();
         };
-        crate::classes::effective_class_fields(self.mir, found)
+        self.class_fields(found)
             .iter()
             .filter(|field| {
                 matches!(

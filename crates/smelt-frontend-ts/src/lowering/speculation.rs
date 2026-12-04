@@ -104,6 +104,7 @@ impl ModuleBuilder<'_> {
             self.ctx.identity_slots.remove(&key);
         }
         self.ctx.krate.items.truncate(mark.items);
+        self.ctx.items_truncated_to(mark.items);
     }
 
     /// Run `probe` and keep what it lowered only when it returns `Ok(Some(_))`.

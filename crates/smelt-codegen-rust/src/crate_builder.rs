@@ -427,7 +427,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
             // this class's methods of those names override them. A call in an
             // ancestor counts too, since that ancestor's methods are copied here.
             let mut copied = Vec::new();
-            for (owner, method) in classes::super_calls(mir) {
+            for &(owner, method) in context.super_calls(mir) {
                 if !classes::is_self_or_ancestor(mir, owner, class.name) || copied.contains(&method)
                 {
                     continue;

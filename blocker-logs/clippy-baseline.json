@@ -24,7 +24,7 @@
     "smelt-frontend-ts": {
       "clippy::as_conversions": 184,
       "clippy::chunks_exact_to_as_chunks": 1,
-      "clippy::collapsible_if": 9,
+      "clippy::collapsible_if": 7,
       "clippy::if_then_some_else_none": 1,
       "clippy::indexing_slicing": 142,
       "clippy::missing_docs_in_private_items": 11,

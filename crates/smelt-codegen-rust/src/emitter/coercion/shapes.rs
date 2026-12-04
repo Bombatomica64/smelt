@@ -216,6 +216,28 @@ impl FunctionEmitter<'_> {
             || self.is_erased_class_type(target)
     }
 
+    /// The generated field `field` of a concrete class/interface storage type:
+    /// [`Self::structural_record_fields`]' entry of that name, with only that
+    /// field substituted (a class's layout is indexed by name).
+    pub(in crate::emitter) fn structural_record_field(
+        &self,
+        ty: TypeId,
+        field: Symbol,
+    ) -> Option<MirField> {
+        let Some(Type::Class { name, args }) = self.mir.types.get(ty) else {
+            return None;
+        };
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            let declared = self.class_layout(class).field(field)?.clone();
+            return self
+                .substitute_record_field_type_params(&class.type_params, args, vec![declared])
+                .pop();
+        }
+        self.structural_record_fields(ty)?
+            .into_iter()
+            .find(|candidate| candidate.name == field)
+    }
+
     /// Returns the generated fields for a concrete class/interface storage type.
     pub(in crate::emitter) fn structural_record_fields(&self, ty: TypeId) -> Option<Vec<MirField>> {
         let Some(Type::Class { name, args }) = self.mir.types.get(ty) else {
@@ -227,7 +249,7 @@ impl FunctionEmitter<'_> {
             return Some(self.substitute_record_field_type_params(
                 &class.type_params,
                 args,
-                crate::classes::effective_class_fields(self.mir, class),
+                self.class_fields(class),
             ));
         }
         let interface = self

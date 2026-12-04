@@ -92,3 +92,9 @@ field-leak smelt_codegen_rust::emitter::EmitContext::weak_receivers
 # demand, the record emitter and the closure emitter. Five forwarding methods on
 # `EmitContext` would hide nothing and widen the context instead.
 field-leak smelt_codegen_rust::emitter::EmitContext::cycle_plan
+
+# A class's flattened layout IS its ordered field list: storage order is what
+# every caller reads (struct emission, index-store types), and the name index
+# beside it answers single lookups. Hiding the slice behind a per-field
+# getter would only re-expose it as an iterator.
+field-leak smelt_codegen_rust::classes::ClassLayout::fields

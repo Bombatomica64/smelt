@@ -494,7 +494,7 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("struct rvalue references an unknown class"))?;
         let effective_fields = self
             .structural_record_fields(dest_ty)
-            .unwrap_or_else(|| crate::classes::effective_class_fields(self.mir, mir_class));
+            .unwrap_or_else(|| self.class_fields(mir_class));
         let scoped_type_params = mir_class
             .type_params
             .iter()

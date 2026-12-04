@@ -402,7 +402,7 @@ impl FunctionEmitter<'_> {
         let storing_class = self.nested_slot_level(*name, *field).unwrap_or(*name);
         let declared_ty = crate::classes::find_class(self.mir, storing_class)
             .and_then(|class| {
-                crate::classes::effective_class_fields(self.mir, class)
+                self.class_fields(class)
                     .into_iter()
                     .find(|candidate| candidate.name == *field)
                     .map(|candidate| candidate.ty)
@@ -682,13 +682,21 @@ impl FunctionEmitter<'_> {
         &self,
         local: LocalId,
     ) -> Result<bool, EmitError> {
+        if let Some(found) = self.caches.use_before_assignment.borrow().get(&local) {
+            return Ok(*found);
+        }
         let assigned = self.function.params.contains(&local);
-        self.block_may_use_local_before_assignment(
+        let found = self.block_may_use_local_before_assignment(
             self.function.entry,
             local,
             assigned,
             &mut HashSet::new(),
-        )
+        )?;
+        self.caches
+            .use_before_assignment
+            .borrow_mut()
+            .insert(local, found);
+        Ok(found)
     }
 
     /// Walk one control-flow path while tracking definite assignment for `local`.

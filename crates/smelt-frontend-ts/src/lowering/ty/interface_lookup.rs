@@ -449,14 +449,7 @@ impl ModuleBuilder<'_> {
         &self,
         name: smelt_hir::Symbol,
     ) -> Option<&Interface> {
-        self.ctx.krate.items.iter().rev().find_map(|item| {
-            if let Item::Interface(interface) = item {
-                if interface.name == name {
-                    return Some(interface);
-                }
-            }
-            None
-        })
+        self.ctx.latest_interface(name)
     }
 
     /// Whether the latest type declaration named `name` is a type alias visible
@@ -469,17 +462,7 @@ impl ModuleBuilder<'_> {
         name: smelt_hir::Symbol,
         source_name: &str,
     ) -> bool {
-        let latest_is_alias = self
-            .ctx
-            .krate
-            .items
-            .iter()
-            .rev()
-            .find_map(|item| match item {
-                Item::Interface(interface) if interface.name == name => Some(false),
-                Item::TypeAlias(alias) if alias.name == name => Some(true),
-                _ => None,
-            });
+        let latest_is_alias = self.ctx.latest_declaration_is_alias(name);
         latest_is_alias == Some(true) && self.visible_type_alias(name, source_name).is_some()
     }
 
@@ -491,14 +474,7 @@ impl ModuleBuilder<'_> {
         &self,
         name: smelt_hir::Symbol,
     ) -> Option<&smelt_hir::TypeAlias> {
-        self.ctx.krate.items.iter().rev().find_map(|item| {
-            if let Item::TypeAlias(alias) = item
-                && alias.name == name
-            {
-                return Some(alias);
-            }
-            None
-        })
+        self.ctx.latest_type_alias(name)
     }
 
     /// [`Self::find_type_alias`] for a reference spelled `source_name` in this
@@ -533,14 +509,7 @@ impl ModuleBuilder<'_> {
         &self,
         name: smelt_hir::Symbol,
     ) -> Option<&smelt_hir::Class> {
-        self.ctx.krate.items.iter().rev().find_map(|item| {
-            if let Item::Class(class) = item
-                && class.name == name
-            {
-                return Some(class);
-            }
-            None
-        })
+        self.ctx.latest_class(name)
     }
 
     /// Whether `ty` names a non-generic record this crate declares: an
@@ -728,10 +697,7 @@ impl ModuleBuilder<'_> {
         let mut inherited = InheritedMembers::default();
         let mut next = class.base;
         while let Some(base) = next {
-            let found = self.ctx.krate.items.iter().find_map(|item| match item {
-                Item::Class(candidate) if candidate.name == base => Some(candidate),
-                _ => None,
-            });
+            let found = self.ctx.first_class(base);
             let Some(found) = found.filter(|found| found.type_params.is_empty()) else {
                 inherited.open = true;
                 break;

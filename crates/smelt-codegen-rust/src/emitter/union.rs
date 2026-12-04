@@ -1614,10 +1614,12 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name: owner, .. }) = self.mir.types.get(ty) else {
             return false;
         };
+        // The declared fields, not `effective_interface_fields`: that only
+        // de-duplicates them by name, so the same names answer, without
+        // building the list for every (arm, sibling, field) a union guard asks
+        // about (#571).
         if let Some(interface) = self.mir.interface_named(*owner) {
-            return crate::classes::effective_interface_fields(self.mir, interface)
-                .iter()
-                .any(|field| field.name == name);
+            return interface.fields.iter().any(|field| field.name == name);
         }
         self.symbol_name(name)
             .is_ok_and(|field| self.union_member_has_field(ty, field))
@@ -2415,7 +2417,7 @@ impl FunctionEmitter<'_> {
             return None;
         };
         let fields = crate::classes::find_class(self.mir, *name)
-            .map(|class| crate::classes::effective_class_fields(self.mir, class))
+            .map(|class| self.class_fields(class))
             .or_else(|| {
                 self.mir
                     .interfaces

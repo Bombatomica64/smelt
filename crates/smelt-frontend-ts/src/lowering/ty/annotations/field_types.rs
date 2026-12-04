@@ -6,7 +6,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::support::source_spelling;
-use smelt_hir::{Class, ErasureReason, FunctionType, Item, Type};
+use smelt_hir::{Class, ErasureReason, FunctionType, Type};
 use std::collections::{HashMap, HashSet};
 
 impl ModuleBuilder<'_> {
@@ -340,7 +340,13 @@ impl ModuleBuilder<'_> {
                         may_throw: false,
                     })))
                 });
-                let alias_fields = self.types.alias_fields(name).cloned().unwrap_or_default();
+                // The one field read, not a copy of every field: this runs
+                // for each member a literal or read names (#571).
+                let field_data = self
+                    .types
+                    .alias_fields(name)
+                    .and_then(|fields| fields.iter().find(|item| item.name == field))
+                    .map(|item| (item.ty, item.optional));
                 let spelling = source_spelling(&self.ctx.krate, name)
                     .unwrap_or_default()
                     .to_owned();
@@ -351,20 +357,12 @@ impl ModuleBuilder<'_> {
                             &args,
                             self.span(0, 0),
                         )?;
-                        let field_data = alias_fields
-                            .iter()
-                            .find(|item| item.name == field)
-                            .map(|item| (item.ty, item.optional));
                         field_data.map(|(ty, optional)| {
                             self.instantiate_field_type(ty, optional, &substitutions)
                         })
                     } else {
                         // A class's predeclared member surface, spelled in its
                         // own scope like the sidecar members above.
-                        let field_data = alias_fields
-                            .iter()
-                            .find(|item| item.name == field)
-                            .map(|item| (item.ty, item.optional));
                         field_data.map(|(ty, optional)| {
                             self.instantiate_field_type(ty, optional, &class_substitutions)
                         })
@@ -651,14 +649,7 @@ impl ModuleBuilder<'_> {
 
     /// Look up a class by its symbol.
     pub(in crate::lowering) fn class_by_symbol(&self, name: smelt_hir::Symbol) -> Option<&Class> {
-        self.ctx.krate.items.iter().find_map(|item| {
-            if let Item::Class(class) = item {
-                if class.name == name {
-                    return Some(class);
-                }
-            }
-            None
-        })
+        self.ctx.first_class(name)
     }
 
     /// The user class or interface that bounds a type parameter, when members

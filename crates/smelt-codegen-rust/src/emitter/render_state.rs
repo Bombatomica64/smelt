@@ -237,6 +237,11 @@ pub(super) struct AnalysisCaches {
     /// Immediate post-dominator of every block of this function CFG over the
     /// paths that do not `throw`, computed on first use (see `post_dominance`).
     pub(super) post_dominators_past_throws: RefCell<Option<Vec<Option<smelt_mir::BlockId>>>>,
+    /// Whether each local asked about so far may be read before it is
+    /// assigned (`FunctionEmitter::local_may_be_used_before_assignment`): the
+    /// answer walks the CFG from the entry, and several emission decisions ask
+    /// it of the same local.
+    pub(super) use_before_assignment: RefCell<HashMap<smelt_mir::LocalId, bool>>,
     /// Cached loop-exit shape queries keyed by block, continue target, and break target.
     pub(super) loop_exit_cache:
         RefCell<HashMap<(smelt_mir::BlockId, smelt_mir::BlockId, smelt_mir::BlockId), bool>>,

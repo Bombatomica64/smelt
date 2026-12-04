@@ -265,26 +265,50 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
     .then_some(class)
 }
 
-/// Every class below `class` (its subclasses, theirs, ...), in declaration
-/// order. Empty for a shape or a class nothing extends.
-fn class_descendants(mir: &Mir, class: Symbol) -> Vec<Symbol> {
-    mir.classes
-        .iter()
-        .filter(|candidate| {
-            let mut current = candidate.base;
-            let mut seen = HashSet::new();
-            while let Some(base) = current
-                && seen.insert(base)
-            {
-                if base == class {
-                    return true;
-                }
-                current = crate::classes::find_class(mir, base).and_then(|found| found.base);
+/// The subclass relation of a program's classes, indexed once so the
+/// descendants of a class are found by walking down from it rather than up
+/// from every class.
+struct Subclasses<'mir> {
+    /// The program, for declaration order.
+    mir: &'mir Mir,
+    /// Each base class name with the classes that name it as their base.
+    direct: HashMap<Symbol, Vec<Symbol>>,
+}
+
+impl<'mir> Subclasses<'mir> {
+    /// Index the `base` links of `mir`'s classes.
+    fn of(mir: &'mir Mir) -> Self {
+        let mut direct: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+        for class in &mir.classes {
+            if let Some(base) = class.base {
+                direct.entry(base).or_default().push(class.name);
             }
-            false
-        })
-        .map(|candidate| candidate.name)
-        .collect()
+        }
+        Self { mir, direct }
+    }
+
+    /// Every class below `class` (its subclasses, theirs, ...), in
+    /// declaration order. Empty for a shape or a class nothing extends.
+    fn descendants(&self, class: Symbol) -> Vec<Symbol> {
+        let mut below: HashSet<Symbol> = HashSet::new();
+        let mut pending = vec![class];
+        while let Some(current) = pending.pop() {
+            for sub in self.direct.get(&current).into_iter().flatten() {
+                if below.insert(*sub) {
+                    pending.push(*sub);
+                }
+            }
+        }
+        if below.is_empty() {
+            return Vec::new();
+        }
+        self.mir
+            .classes
+            .iter()
+            .map(|candidate| candidate.name)
+            .filter(|name| below.contains(name))
+            .collect()
+    }
 }
 
 /// Whether an instance of the subclass `cell` of `base` lends the view
@@ -463,11 +487,18 @@ impl StructuralViews {
             .enumerate()
             .map(|(index, name)| (*name, index))
             .collect();
+        // The edges a pair adds depend on the pair alone: each is judged once,
+        // however many value flows carry it.
+        let mut judged: HashSet<(Symbol, Symbol)> = HashSet::new();
+        let subclasses = Subclasses::of(mir);
         crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
             for_each_record_pair(mir, source, slot, 0, &mut |from, to| {
+                if !judged.insert((from, to)) {
+                    return;
+                }
                 // A value of a class with subclasses may be an instance of
                 // any of them: each one's cell is viewed as `to` too.
-                let cells = class_descendants(mir, from);
+                let cells = subclasses.descendants(from);
                 if shares(mir, from, to)
                     && cells.iter().all(|cell| lends_as_base(mir, *cell, from, to))
                 {

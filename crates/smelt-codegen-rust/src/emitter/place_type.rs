@@ -262,14 +262,17 @@ impl FunctionEmitter<'_> {
             // was.
             Some(Type::Class { name, args }) => {
                 let field_ty = if let Some(class) = crate::classes::find_class(self.mir, *name) {
-                    self.substitute_record_field_type_params(
-                        &class.type_params,
-                        args,
-                        crate::classes::effective_class_fields(self.mir, class),
-                    )
-                    .into_iter()
-                    .find(|class_field| class_field.name == field)
-                    .map(|class_field| class_field.ty)
+                    // Only the read field is substituted: the layout is
+                    // indexed by name, and substitution is per field.
+                    self.class_layout(class).field(field).and_then(|declared| {
+                        self.substitute_record_field_type_params(
+                            &class.type_params,
+                            args,
+                            vec![declared.clone()],
+                        )
+                        .pop()
+                        .map(|class_field| class_field.ty)
+                    })
                 } else if let Some(interface) = self
                     .mir
                     .interfaces

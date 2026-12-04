@@ -83,12 +83,7 @@ impl ModuleBuilder<'_> {
     /// `name_text`.
     pub(super) fn declared_type_name_exists(&mut self, name_text: &str) -> bool {
         let symbol = self.intern_type_name(name_text);
-        self.ctx.krate.items.iter().any(|item| match item {
-            Item::Class(class) => class.name == symbol,
-            Item::Interface(interface) => interface.name == symbol,
-            Item::TypeAlias(alias) => alias.name == symbol,
-            _ => false,
-        })
+        self.ctx.declares_type_named(symbol)
     }
 
     /// Convert type reference to HIR type.

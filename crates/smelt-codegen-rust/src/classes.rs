@@ -406,6 +406,121 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
     fields
 }
 
+/// A class's flattened layout -- its fields ([`effective_class_fields`]) and
+/// methods ([`effective_class_methods`]) indexed by name -- computed once per
+/// class by [`ClassLayouts`].
+///
+/// Emission asks for the layout of a field's class on every field access,
+/// write and record adapter, and for the receiver's methods on every method
+/// call (is it a `super` call?). Re-deriving them each time walks the
+/// inheritance chain and clones every inherited member, so a long `extends`
+/// chain (whose flattened output is already O(n^2)) cost a further O(n) per
+/// access and O(n^2) per call (#571, `tests/compile_scaling.rs`).
+#[derive(Debug)]
+pub(crate) struct ClassLayout {
+    /// [`effective_class_fields`] of the class, in storage order.
+    fields: Vec<MirField>,
+    /// Position of each field in `fields`, by name.
+    slots: HashMap<Symbol, usize>,
+    /// The method each source method name resolves to on the class
+    /// ([`effective_class_methods`], which keeps one method per name).
+    methods: HashMap<Symbol, FuncId>,
+}
+
+impl ClassLayout {
+    /// Derive the layout of `class`.
+    fn of(mir: &Mir, class: &MirClass) -> Self {
+        let fields = effective_class_fields(mir, class);
+        let slots = fields
+            .iter()
+            .enumerate()
+            .map(|(slot, field)| (field.name, slot))
+            .collect();
+        let methods = effective_class_methods(mir, class)
+            .into_iter()
+            .filter_map(|method| {
+                let function = mir.functions.get(usize::try_from(method.0).ok()?)?;
+                Some((class_method_name(function)?, method))
+            })
+            .collect();
+        Self {
+            fields,
+            slots,
+            methods,
+        }
+    }
+
+    /// The fields, in storage order.
+    pub(crate) fn fields(&self) -> &[MirField] {
+        &self.fields
+    }
+
+    /// The field named `name`.
+    pub(crate) fn field(&self, name: Symbol) -> Option<&MirField> {
+        self.fields.get(*self.slots.get(&name)?)
+    }
+
+    /// The method the source method name `name` resolves to on the class.
+    fn method(&self, name: Symbol) -> Option<FuncId> {
+        self.methods.get(&name).copied()
+    }
+}
+
+/// Memo of each class's [`ClassLayout`], keyed by class name; one per emitted
+/// crate (`EmitContext`), whose MIR no longer changes.
+#[derive(Debug, Default)]
+pub(crate) struct ClassLayouts {
+    /// The layouts derived so far.
+    memo: std::cell::RefCell<HashMap<Symbol, std::rc::Rc<ClassLayout>>>,
+}
+
+impl ClassLayouts {
+    /// The layout of `class`, derived on first ask.
+    pub(crate) fn of(&self, mir: &Mir, class: &MirClass) -> std::rc::Rc<ClassLayout> {
+        if let Some(layout) = self.memo.borrow().get(&class.name) {
+            return std::rc::Rc::clone(layout);
+        }
+        let layout = std::rc::Rc::new(ClassLayout::of(mir, class));
+        self.memo
+            .borrow_mut()
+            .insert(class.name, std::rc::Rc::clone(&layout));
+        layout
+    }
+}
+
+/// A per-crate memo of a pure function of the MIR keyed by a class and one
+/// of its member names (which descriptor a field resolves to, which nested
+/// level stores it): emission asks on every member access, and the answer
+/// walks the class's whole base chain.
+#[derive(Debug)]
+pub(crate) struct ClassMemberMemo<V: Copy> {
+    /// The answers so far, by (class, member).
+    memo: std::cell::RefCell<HashMap<(Symbol, Symbol), V>>,
+}
+
+impl<V: Copy> Default for ClassMemberMemo<V> {
+    fn default() -> Self {
+        Self {
+            memo: std::cell::RefCell::default(),
+        }
+    }
+}
+
+impl<V: Copy> ClassMemberMemo<V> {
+    /// The answer for `member` of `class`, from `compute` on first ask.
+    ///
+    /// `compute` may ask this memo about other classes (a base level); no
+    /// borrow is held while it runs.
+    pub(crate) fn get_or(&self, class: Symbol, member: Symbol, compute: impl FnOnce() -> V) -> V {
+        if let Some(found) = self.memo.borrow().get(&(class, member)) {
+            return *found;
+        }
+        let found = compute();
+        self.memo.borrow_mut().insert((class, member), found);
+        found
+    }
+}
+
 /// The method names `class` answers, its own and inherited.
 fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
     effective_class_methods(mir, class)
@@ -465,6 +580,13 @@ pub(crate) fn inherited_type_substitution(
     owner: Symbol,
     declaring: Symbol,
 ) -> HashMap<Symbol, TypeId> {
+    // Only `declaring`'s own parameters are substituted: a declaring class
+    // with none (or no class at all) maps nothing, whatever the chain, and
+    // answering that without walking the chain keeps a long non-generic
+    // `extends` chain linear (#571).
+    if find_class(mir, declaring).is_none_or(|found| found.type_params.is_empty()) {
+        return HashMap::new();
+    }
     let Some(owner_class) = find_class(mir, owner) else {
         return HashMap::new();
     };
@@ -695,36 +817,49 @@ pub(crate) fn class_name_renders_erased(mir: &Mir, name: Symbol) -> bool {
 /// base body touches exists on the subclass, and any sibling method it calls is
 /// itself inherited by the same rule.
 pub(crate) fn effective_class_methods(mir: &Mir, class: &MirClass) -> Vec<FuncId> {
-    // Several bases: the methods the MRO resolves, collected from its root
-    // towards the class so the order stays base-first.
-    if mir.in_multiple_inheritance_hierarchy(class.name) {
-        let mut methods: Vec<FuncId> = Vec::new();
-        for owner_name in mir.class_mro(class.name).into_iter().rev() {
-            let Some(owner) = find_class(mir, owner_name) else {
-                continue;
-            };
-            for method in &owner.methods {
-                match methods
-                    .iter_mut()
-                    .find(|candidate| method_names_match(mir, **candidate, *method))
-                {
-                    Some(existing) => *existing = *method,
-                    None => methods.push(*method),
-                }
+    // The declaring classes from the root towards `class`, so a base's methods
+    // come first and an override replaces the inherited one in place: the
+    // MRO's under multiple inheritance, else the single-inheritance chain.
+    let owners: Vec<&MirClass> = if mir.in_multiple_inheritance_hierarchy(class.name) {
+        mir.class_mro(class.name)
+            .into_iter()
+            .rev()
+            .filter_map(|owner_name| find_class(mir, owner_name))
+            .collect()
+    } else {
+        let mut chain = vec![class];
+        let mut seen = HashSet::from([class.name]);
+        while let Some(base) = chain.last().and_then(|last| base_class(mir, last)) {
+            if !seen.insert(base.name) {
+                break;
             }
+            chain.push(base);
         }
-        return methods;
-    }
-    let mut methods = base_class(mir, class)
-        .map(|base| effective_class_methods(mir, base))
-        .unwrap_or_default();
-    for method in &class.methods {
-        match methods
-            .iter_mut()
-            .find(|candidate| method_names_match(mir, **candidate, *method))
-        {
-            Some(existing) => *existing = *method,
-            None => methods.push(*method),
+        chain.reverse();
+        chain
+    };
+    // An override is found by source method name in a map: a linear `find`
+    // per method, re-run for every level of the chain, made a long `extends`
+    // chain cubic (#571). A function that is not a class method has no name,
+    // overrides nothing and is always appended.
+    let mut methods: Vec<FuncId> = Vec::new();
+    let mut slots: HashMap<Symbol, usize> = HashMap::new();
+    for owner in owners {
+        for method in &owner.methods {
+            let name = usize::try_from(method.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))
+                .and_then(class_method_name);
+            if let Some(slot) = name.and_then(|named| slots.get(&named).copied()) {
+                if let Some(existing) = methods.get_mut(slot) {
+                    *existing = *method;
+                }
+            } else {
+                if let Some(named) = name {
+                    slots.insert(named, methods.len());
+                }
+                methods.push(*method);
+            }
         }
     }
     methods
@@ -734,17 +869,6 @@ pub(crate) fn effective_class_methods(mir: &Mir, class: &MirClass) -> Vec<FuncId
 fn base_class<'mir>(mir: &'mir Mir, class: &MirClass) -> Option<&'mir MirClass> {
     let base = class.base?;
     find_class(mir, base)
-}
-
-/// Whether two method functions declare the same method name, i.e. one
-/// overrides the other.
-fn method_names_match(mir: &Mir, left: FuncId, right: FuncId) -> bool {
-    let method_name =
-        |id: FuncId| class_method_name(mir.functions.get(usize::try_from(id.0).ok()?)?);
-    match (method_name(left), method_name(right)) {
-        (Some(left_name), Some(right_name)) => left_name == right_name,
-        _ => false,
-    }
 }
 
 /// Render a primitive class-level value captured by specialization.
@@ -839,28 +963,36 @@ pub(crate) fn super_copy_name(context: &EmitContext, function: &MirFunction) -> 
 /// Whether calling the method `function` on a receiver of class `receiver` is
 /// a `super` call: `function` is declared on a strict ancestor, and the method
 /// of that name `receiver` has is another one.
-pub(crate) fn is_super_call(mir: &Mir, receiver: Symbol, function: FuncId) -> bool {
+pub(crate) fn is_super_call(
+    mir: &Mir,
+    layouts: &ClassLayouts,
+    receiver: Symbol,
+    function: FuncId,
+) -> bool {
     let Some(declared) = usize::try_from(function.0)
         .ok()
         .and_then(|index| mir.functions.get(index))
     else {
         return false;
     };
-    if !matches!(declared.origin, smelt_mir::HirOrigin::ClassMethod { class, .. } if class != receiver)
-    {
-        return false;
-    }
-    let Some(class) = find_class(mir, receiver) else {
+    let smelt_mir::HirOrigin::ClassMethod { class, method, .. } = declared.origin else {
         return false;
     };
-    effective_class_methods(mir, class)
-        .iter()
-        .any(|method| *method != function && method_names_match(mir, *method, function))
+    if class == receiver {
+        return false;
+    }
+    let Some(receiver_class) = find_class(mir, receiver) else {
+        return false;
+    };
+    layouts
+        .of(mir, receiver_class)
+        .method(method)
+        .is_some_and(|resolved| resolved != function)
 }
 
 /// Every (subclass, ancestor method) pair a `super` call in `mir` reaches, so
 /// the subclass can carry a copy of that method under [`super_copy_name`].
-pub(crate) fn super_calls(mir: &Mir) -> Vec<(Symbol, FuncId)> {
+pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, FuncId)> {
     let mut found = Vec::new();
     let bodies = mir
         .functions
@@ -891,7 +1023,8 @@ pub(crate) fn super_calls(mir: &Mir) -> Vec<(Symbol, FuncId)> {
             else {
                 continue;
             };
-            if is_super_call(mir, *name, *function) && !found.contains(&(*name, *function)) {
+            if is_super_call(mir, layouts, *name, *function) && !found.contains(&(*name, *function))
+            {
                 found.push((*name, *function));
             }
         }

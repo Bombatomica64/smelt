@@ -511,8 +511,9 @@ impl ModuleBuilder<'_> {
         ty: TypeId,
         keep_top: bool,
     ) -> TypeId {
+        // The interner's index, not a scan of every type per annotation (#571).
         let int32 = Type::FixedInt(IntWidth::I32);
-        if !self.ctx.krate.types.all().contains(&int32) {
+        if self.ctx.krate.types.lookup(&int32).is_none() {
             return ty;
         }
         self.strip_nested_int32(ty, keep_top, 0)
