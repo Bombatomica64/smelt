@@ -85,6 +85,13 @@ return SmeltUnknown::Object(SmeltObject::from_unknown_record(holder.clone()));
 }
 
 /// The other direction of the same recovery: a `null` literal keeps its tag.
+///
+/// Expectation corrected 2026-12 (old: the typed record was erased by an
+/// inline `{ let smelt_record = ..; SmeltUnknown::Object(SmeltObject::with_id(..)) }`
+/// rebuild; new: it crosses through its explicit adapter, `.into_smelt_unknown_with(..)` handed the `null` erasure). The
+/// guarantee pinned here is unchanged: the held `null` erases to `SmeltUnknown::Null`. The adapter body is the inline
+/// rebuild (same id, same per-element erasure); Node parity in
+/// `typed_container_erasure_adapter`.
 #[test]
 fn an_object_literal_holding_null_still_erases_as_null() {
     let source = source_for(
@@ -99,7 +106,7 @@ export function erase(): unknown {
         rust_fn(&source, "erase"),
         r#"fn erase() -> SmeltUnknown {
 let holder: SmeltRecord<JsString, ()> = SmeltRecord::from([(JsString::from("a"), ())]);
-return { let smelt_record = holder.clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, { let _ = smelt_value; SmeltUnknown::Null })).collect())) };
+return holder.clone().into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Null });
 }"#
     );
 }

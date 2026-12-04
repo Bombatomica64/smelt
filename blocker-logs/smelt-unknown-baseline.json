@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 186,
-  "total": 156451,
+  "total": 156549,
   "category_totals": {
     "legitimate-boundary": 7488,
-    "runtime-prelude": 148963
+    "runtime-prelude": 149061
   },
   "shapes": [
     {
@@ -72,6 +72,13 @@
     },
     {
       "category": "runtime-prelude",
+      "shape": "SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))",
+      "occurrences": 1140,
+      "files": 95,
+      "example": "examples/typescript/end-to-end/100_elided_type_parameters/expected.rs:4242"
+    },
+    {
+      "category": "runtime-prelude",
       "shape": "fn smelt_abort_signal_fire(signal: &SmeltObject, reason: SmeltUnknown) { if matches!(signal.get(\"S\"), Some(SmeltUnknown::Bool(true))) { return; } signal.insert(\"S\".to_owned(), SmeltUnknown::Bool(true)); signal.insert(\"S\".to_owned(), reason.clone()); smelt_abort_signal_pin(signal, vec![SmeltUnknown::Bool(false)]); let listeners = match signal.get(\"S\") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; signal.insert(\"S\".to_owned(), SmeltUnknown::Array(Vec::new().into())); for listener in listeners { if let SmeltUnknown::Function(callback) = listener { let event = SmeltObject::new(Vec::from([(\"S\".to_owned(), SmeltUnknown::String(\"S\".into()))])); let _ = callback(vec![SmeltUnknown::Object(event)]); } } let follows = match signal.get(\"S\") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; for follower in follows { if let SmeltUnknown::Function(follower) = follower { let _ = follower(vec![reason.clone()]); } } }",
       "occurrences": 1078,
       "files": 98,
@@ -90,13 +97,6 @@
       "occurrences": 1045,
       "files": 95,
       "example": "examples/typescript/end-to-end/100_elided_type_parameters/expected.rs:4236"
-    },
-    {
-      "category": "runtime-prelude",
-      "shape": "SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))",
-      "occurrences": 1045,
-      "files": 95,
-      "example": "examples/typescript/end-to-end/100_elided_type_parameters/expected.rs:4242"
     },
     {
       "category": "runtime-prelude",
@@ -5448,6 +5448,13 @@
     },
     {
       "category": "runtime-prelude",
+      "shape": "SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))",
+      "occurrences": 39,
+      "files": 3,
+      "example": "examples/typescript/end-to-end/170_bigint_arbitrary_precision/expected.rs:4409"
+    },
+    {
+      "category": "runtime-prelude",
       "shape": "smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(self.id, Vec::from([(\"S\".to_owned(), SmeltUnknown::Bool(true)), (\"S\".to_owned(), SmeltUnknown::String(self.href().into())), (\"S\".to_owned(), SmeltUnknown::String(self.origin().into())), (\"S\".to_owned(), SmeltUnknown::String(self.protocol().into())), (\"S\".to_owned(), SmeltUnknown::String(self.username().into())), (\"S\".to_owned(), SmeltUnknown::String(self.password().into())), (\"S\".to_owned(), SmeltUnknown::String(self.host().into())), (\"S\".to_owned(), SmeltUnknown::String(self.hostname().into())), (\"S\".to_owned(), SmeltUnknown::String(self.port().into())), (\"S\".to_owned(), SmeltUnknown::String(self.pathname().into())), (\"S\".to_owned(), SmeltUnknown::String(self.search().into())), (\"S\".to_owned(), SmeltUnknown::String(self.hash().into()))]))), smelt_host_origin)",
       "occurrences": 39,
       "files": 3,
@@ -5529,13 +5536,6 @@
       "occurrences": 36,
       "files": 3,
       "example": "examples/typescript/end-to-end/170_bigint_arbitrary_precision/expected.rs:4403"
-    },
-    {
-      "category": "runtime-prelude",
-      "shape": "SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))",
-      "occurrences": 36,
-      "files": 3,
-      "example": "examples/typescript/end-to-end/170_bigint_arbitrary_precision/expected.rs:4409"
     },
     {
       "category": "runtime-prelude",
