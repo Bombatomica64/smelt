@@ -230,6 +230,8 @@ enum SmeltJsonFaultKind { Token, Number, PropertyNameOrBrace, Colon, CommaOrBrac
 /// positional message ends with its line and column (`\r\n`, `\r` and `\n`
 /// each end a line).
 fn smelt_json_fault_message(text: &str, fault: &SmeltJsonFault) -> JsString {
+    //~ The code units V8 quotes on each side of an unexpected token.
+    const CONTEXT: usize = 10;
     let units: Vec<u16> = text.encode_utf16().collect();
     let before = &text[..fault.at.min(text.len())];
     let position = before.encode_utf16().count();
@@ -267,7 +269,6 @@ fn smelt_json_fault_message(text: &str, fault: &SmeltJsonFault) -> JsString {
     //~ V8 quotes the whole text when it is shorter than 21 code units, and
     //~ otherwise the 10 units on each side of the token, marking a cut end with
     //~ `...`.
-    const CONTEXT: usize = 10;
     let (start, end, lead, tail) = if units.len() < CONTEXT * 2 + 1 { (0, units.len(), "", "") } else if position < CONTEXT { (0, position + CONTEXT, "", "...") } else if position < units.len() - CONTEXT { (position - CONTEXT, position + CONTEXT, "...", "...") } else { (position - CONTEXT, units.len(), "...", "") };
     let mut message: Vec<u16> = "Unexpected token '".encode_utf16().collect();
     message.push(units[position]);
@@ -300,7 +301,7 @@ impl SmeltJsonReader<'_> {
         if reader.at == reader.text.len() { Ok(value) } else { Err(reader.fault(SmeltJsonFaultKind::Trailing)) }
     }
     //~ A fault of `kind` at the current position.
-    fn fault(&self, kind: SmeltJsonFaultKind) -> SmeltJsonFault { SmeltJsonFault { at: self.at, kind } }
+    const fn fault(&self, kind: SmeltJsonFaultKind) -> SmeltJsonFault { SmeltJsonFault { at: self.at, kind } }
     //~ Skips JSON white space.
     fn skip_space(&mut self) {
         while matches!(self.text.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) { self.at += 1; }
