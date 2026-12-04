@@ -735,3 +735,87 @@ fn async_callback_return_binds_type_parameter() -> TestResult {
         "async_callback_return_binds_type_parameter",
     )
 }
+
+/// The program of [`throwing_callbacks_bind_non_throwing_slots`].
+const THROWING_CALLBACKS_SOURCE: &str = r#"function callIt<T>(mk: () => T): T { return mk(); }
+function guarded<T>(mk: () => T, fallback: T): T {
+  try { return mk(); } catch (e) { console.log("inner", (e as Error).message); return fallback; }
+}
+function mapAll<T>(xs: string[], f: (s: string, i: number) => T): T[] { return xs.map((s, i) => f(s, i)); }
+function stepIt<T>(mk: () => Iterator<T>, n: number): T[] {
+  const it = mk();
+  const out: T[] = [];
+  for (let i = 0; i < n; i++) { const r = it.next(); if (r.done) break; out.push(r.value); }
+  return out;
+}
+function boom(x: number): number { if (x > 5) throw new Error("too big " + x); return x * 2; }
+class Parser {
+  static parse(s: string): number { const n = Number(s); if (Number.isNaN(n)) throw new RangeError("bad " + s); return n; }
+}
+function* nat(): Generator<number> { let i = 0; while (true) { yield i++; } }
+type Seq = { [Symbol.iterator]: () => Iterator<number> };
+const seq: Seq = { [Symbol.iterator]: () => nat() };
+try { console.log(callIt(() => boom(9))); } catch (e) { console.log("outer", (e as Error).message); }
+console.log(callIt(() => boom(2)) + 0.5);
+console.log(guarded(() => boom(9), -1), guarded(() => Parser.parse("x"), -2), guarded(() => boom(3), -1));
+try { console.log(mapAll(["1", "x"], Parser.parse)); } catch (e) { console.log("outer", (e as Error).name, (e as Error).message); }
+console.log(mapAll(["2", "3"], Parser.parse).join(","));
+const steps = stepIt(() => seq[Symbol.iterator](), 3);
+console.log(steps.join(","), steps[2] + 0.5);
+"#;
+
+/// Rule (#616's last leftover): a callback that may throw, at a callback slot
+/// that does not, binds the slot's type parameters
+/// (`generic_bindings::callback_has_slot_convention`). The throw channel is no
+/// type position: the call-site adapter routes the error through the panic
+/// channel a non-throwing callee reports throws on (`smelt_panic_throw`).
+///
+/// Behaviour: Node's output for a throwing arrow, named function, static
+/// method reference and record-member call, each with the throw caught by the
+/// callee's caller, caught by the callee's own `try` (with the thrown value's
+/// message), and not thrown at all; a shorter callback too. Type
+/// preservation: every call binds `T` concretely. Before the rule each was
+/// instantiated at `T = SmeltUnknown`, its callback's return erased
+/// (`SmeltUnknown::Number(..)`) and the result converted back.
+#[test]
+fn throwing_callbacks_bind_non_throwing_slots() -> TestResult {
+    let source = THROWING_CALLBACKS_SOURCE;
+    let expected = "outer too big 9\n4.5\ninner too big 9\ninner bad x\n-1 -2 6\nouter RangeError bad x\n2,3\n0,1,2 2.5\n";
+    let (generated, stdout) = build_and_run("throwing_callbacks_bind_non_throwing_slots", source)?;
+    let main_body = generated
+        .split("fn main()")
+        .nth(1)
+        .ok_or_else(|| format!("no `fn main()` in:\n{generated}"))?;
+    let calls: Vec<&str> = main_body
+        .lines()
+        .filter(|line| {
+            ["call_it(", "guarded(", "map_all(", "step_it("]
+                .iter()
+                .any(|callee| line.contains(callee))
+        })
+        .collect();
+    ensure_eq(&calls.len(), &8, "one line per generic call")?;
+    for line in calls {
+        ensure(
+            line.contains("smelt_panic_throw") && !line.contains("SmeltUnknown"),
+            format!("a throwing callback's call is not bound concretely:\n{line}"),
+        )?;
+    }
+    for needle in [
+        ": SmeltList<f64> = step_it(",
+        "move || -> SmeltGenerator<f64, (), ()> {",
+        "move |smelt_arg0: JsString, smelt_arg1: f64| -> f64 {",
+    ] {
+        ensure(
+            main_body.contains(needle),
+            format!("missing `{needle}` in:\n{main_body}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "throwing_callbacks_bind_non_throwing_slots",
+    )
+}

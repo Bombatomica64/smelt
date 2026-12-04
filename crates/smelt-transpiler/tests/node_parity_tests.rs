@@ -3139,3 +3139,15 @@ fn argument_list_unlifted() -> TestResult {
 fn callable_views() -> TestResult {
     verify_node_parity("callable_views")
 }
+
+/// An object literal with no declared type whose `[Symbol.iterator]` member
+/// returns a `Generator<number>` is its own record (`symbol_member_own_record`
+/// in `smelt-frontend-ts`), the member a field typed as its value: `for...of`
+/// with an early `break` (closing the generator), spread, `Array.from` and a
+/// hand-stepped `[Symbol.iterator]()` match Node. Before, the literal was a
+/// `Dict` whose entries `for...of` iterated (E0369), or whose generator read
+/// found no default (an emitter blocker).
+#[test]
+fn symbol_member_literal_own_record() -> TestResult {
+    verify_node_parity("symbol_member_literal_own_record")
+}
