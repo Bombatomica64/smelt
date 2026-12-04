@@ -239,6 +239,216 @@ impl Drop for SharedDepsCrate {
     }
 }
 
+/// How many pooled build directories ([`BuildSlot`]) generated crates build in:
+/// the most generated builds that run at once, across every test process.
+///
+/// `SMELT_GENERATED_TARGETS` overrides the default of three, the same knob and
+/// default as the runtime tiers of `smelt-codegen-rust`.
+fn build_slot_count() -> usize {
+    std::env::var("SMELT_GENERATED_TARGETS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|count| *count > 0)
+        .unwrap_or(3)
+}
+
+/// The `rustc` pooled builds use: `RUSTC` when set, else the `rustc` beside
+/// the `cargo` that built this test.
+///
+/// Left to itself, a nested `cargo` finds `rustc` through the rustup proxy,
+/// which picks the toolchain by `RUSTUP_TOOLCHAIN` or by the working
+/// directory (a generated crate in the temp directory: the default
+/// toolchain), so one slot could receive artifacts of two compilers.
+fn nested_rustc() -> std::ffi::OsString {
+    std::env::var_os("RUSTC").unwrap_or_else(|| {
+        let beside = Path::new(env!("CARGO")).with_file_name("rustc");
+        if beside.exists() {
+            beside.into_os_string()
+        } else {
+            "rustc".into()
+        }
+    })
+}
+
+/// A short stable name of [`nested_rustc`] (a hash of its `rustc -vV`),
+/// computed once per process.
+///
+/// Artifacts of two compilers in one build directory fail with E0514
+/// ("compiled by an incompatible version of rustc"), so the pool is kept per
+/// compiler.
+fn rustc_identity() -> String {
+    static IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| {
+            let version = Command::new(nested_rustc())
+                .arg("-vV")
+                .output()
+                .map(|output| output.stdout)
+                .unwrap_or_default();
+            // FNV-1a: stable across processes, unlike `DefaultHasher`.
+            let hash = version
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                    (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+                });
+            format!("rustc-{hash:016x}")
+        })
+        .clone()
+}
+
+/// One of the [`build_slot_count`] pooled Cargo build directories, held
+/// exclusively (a file lock, so other test processes wait too) until dropped.
+///
+/// Every generated crate is its own workspace in a throwaway directory, so by
+/// default each one compiled its dependencies (`tokio`, `chrono`, `regress`,
+/// ...) from scratch: most of the CPU time of the parity suites. In a pooled
+/// `build.build-dir` each dependency set compiles once per slot and is reused
+/// by every later crate.
+///
+/// Generated crates of different tests share package names (`node_parity`),
+/// and Cargo does not hash a workspace-root package's path into its unit
+/// metadata, so a unit left behind could be judged fresh for the next crate of
+/// that name and hand back the previous program. The slot is therefore held
+/// for the whole build AND run, and dropping it removes the crate's own units
+/// (also while unwinding from a failed assertion): the next crate in the slot
+/// always compiles its own sources. Final binaries land in the crate's own
+/// target directory.
+pub(crate) struct BuildSlot {
+    /// The build directory.
+    dir: PathBuf,
+    /// The generated crate's `[package]` name, whose units drop removes.
+    package: Option<String>,
+    /// The held lock; released when the slot drops.
+    _lock: fs::File,
+}
+
+impl BuildSlot {
+    /// Takes a free pooled build directory for the crate of `manifest`,
+    /// waiting for one when all are taken.
+    pub(crate) fn acquire(manifest: &Path) -> TestResult<Self> {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("generated-build-slots")
+            .join(rustc_identity());
+        Self::acquire_from(&root, build_slot_count(), manifest)
+    }
+
+    /// [`Self::acquire`] from a pool of `count` slots under `root`.
+    pub(crate) fn acquire_from(root: &Path, count: usize, manifest: &Path) -> TestResult<Self> {
+        fs::create_dir_all(root)?;
+        let open = |slot: usize| -> io::Result<(usize, fs::File)> {
+            let lock = fs::File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(root.join(format!("slot{slot}.lock")))?;
+            Ok((slot, lock))
+        };
+        let mut free = None;
+        for slot in 0..count {
+            let (slot, lock) = open(slot)?;
+            if lock.try_lock().is_ok() {
+                free = Some((slot, lock));
+                break;
+            }
+        }
+        let (slot, lock) = match free {
+            Some(taken) => taken,
+            None => {
+                // All taken: wait on one, spreading waiters over the slots.
+                let spread = usize::try_from(std::process::id()).unwrap_or_default();
+                let (slot, lock) = open(spread.checked_rem(count).unwrap_or_default())?;
+                lock.lock()?;
+                (slot, lock)
+            }
+        };
+        Ok(Self {
+            dir: root.join(format!("slot{slot}")),
+            package: fs::read_to_string(manifest)
+                .ok()
+                .and_then(|text| package_name(&text)),
+            _lock: lock,
+        })
+    }
+
+    /// Points `command`'s Cargo at the slot, with the crate's final artifacts
+    /// in its own `target/` beside `manifest`.
+    ///
+    /// The target directory is set rather than inherited: an exported
+    /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
+    /// where parallel tests overwrite each other's program.
+    pub(crate) fn apply(&self, command: &mut Command, manifest: &Path) {
+        let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+        // Incremental state is useless for a crate built once.
+        command
+            .env("CARGO_BUILD_BUILD_DIR", &self.dir)
+            .env("CARGO_TARGET_DIR", crate_dir.join("target"))
+            .env("CARGO_INCREMENTAL", "0")
+            .env("RUSTC", nested_rustc());
+    }
+}
+
+impl Drop for BuildSlot {
+    /// Removes the crate's own units from the slot, keeping the dependencies.
+    fn drop(&mut self) {
+        let Some(package) = &self.package else {
+            return;
+        };
+        let lib = package.replace('-', "_");
+        let prefixes = [
+            format!("{package}-"),
+            format!("{lib}-"),
+            format!("lib{lib}-"),
+        ];
+        for profile in ["debug", "release"] {
+            for kind in ["deps", ".fingerprint", "incremental", "build"] {
+                let Ok(entries) = fs::read_dir(self.dir.join(profile).join(kind)) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if prefixes
+                        .iter()
+                        .any(|prefix| name.starts_with(prefix.as_str()))
+                    {
+                        let path = entry.path();
+                        drop(if path.is_dir() {
+                            fs::remove_dir_all(&path)
+                        } else {
+                            fs::remove_file(&path)
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The `[package]` name of a generated `Cargo.toml`: its first `name = "..."`.
+fn package_name(manifest: &str) -> Option<String> {
+    manifest.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("name")?.trim_start();
+        let value = value.strip_prefix('=')?.trim();
+        Some(value.trim_matches('"').to_owned())
+    })
+}
+
+/// The executables of one generated build, with the [`BuildSlot`] they were
+/// built in: the slot stays held, so no other crate's build can replace them,
+/// until this is dropped.
+pub(crate) struct GeneratedBuild {
+    /// Every executable the build reported, in build order.
+    executables: Vec<PathBuf>,
+    /// The pooled slot, `None` for a crate that brought its own build directory.
+    _slot: Option<BuildSlot>,
+}
+
+impl GeneratedBuild {
+    /// Every executable the build reported, in build order.
+    pub(crate) fn executables(&self) -> &[PathBuf] {
+        &self.executables
+    }
+}
+
 /// Runs `smelt` from the workspace root like [`smelt`], with a manifest whose
 /// `build = true` builds the generated crate in the shared build directory.
 pub(crate) fn smelt_shared(args: &[&str], shared: &SharedDepsCrate) -> TestResult<String> {
@@ -287,12 +497,11 @@ pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
 /// pins, which an unoptimized build would measure instead of the generated
 /// code's algorithm.
 pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
-    let binary = build_generated_artifacts(
+    let mut build = build_generated_artifacts(
         Command::new("cargo").arg("build").arg("--release"),
         manifest,
-    )?
-    .pop()
-    .ok_or_else(|| {
+    )?;
+    let binary = build.executables.pop().ok_or_else(|| {
         io::Error::other(format!(
             "cargo built {} but reported no binary",
             manifest.display()
@@ -402,24 +611,29 @@ pub(crate) fn output_within(
 ///
 /// The build itself is not bounded: compile time depends on the machine and the
 /// cache, and rustc does not loop on generated code. Only the run is.
-fn build_generated_crate(command: &mut Command, manifest: &Path) -> TestResult<PathBuf> {
-    build_generated_artifacts(command.arg("build"), manifest)?
-        .pop()
-        .ok_or_else(|| {
-            io::Error::other(format!(
-                "cargo built {} but reported no binary",
-                manifest.display()
-            ))
-            .into()
-        })
+fn build_generated_crate(
+    command: &mut Command,
+    manifest: &Path,
+) -> TestResult<(PathBuf, GeneratedBuild)> {
+    let mut build = build_generated_artifacts(command.arg("build"), manifest)?;
+    let binary = build.executables.pop().ok_or_else(|| {
+        io::Error::other(format!(
+            "cargo built {} but reported no binary",
+            manifest.display()
+        ))
+    })?;
+    Ok((binary, build))
 }
 
 /// Compiles a generated crate's test harness with `command` (a `cargo`
 /// command) and returns the paths of its test binaries, unrun.
+///
+/// The returned [`GeneratedBuild`] holds the build's [`BuildSlot`]: run the
+/// binaries before dropping it.
 pub(crate) fn build_generated_tests(
     command: &mut Command,
     manifest: &Path,
-) -> TestResult<Vec<PathBuf>> {
+) -> TestResult<GeneratedBuild> {
     build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)
 }
 
@@ -454,7 +668,19 @@ pub(crate) fn run_generated_tests(
 /// Runs `command` (a `cargo build` or `cargo test --no-run` already carrying
 /// its subcommand) for `manifest` and returns every executable it reports, in
 /// build order.
-fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<Vec<PathBuf>> {
+fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+    // A command already pointed at a build directory (a [`SharedDepsCrate`])
+    // keeps it; every other generated crate takes a pooled one.
+    let slot = if command
+        .get_envs()
+        .any(|(key, _)| key == "CARGO_BUILD_BUILD_DIR")
+    {
+        None
+    } else {
+        let slot = BuildSlot::acquire(manifest)?;
+        slot.apply(command, manifest);
+        Some(slot)
+    };
     let output = command
         .arg("--quiet")
         .arg("--message-format=json-render-diagnostics")
@@ -481,7 +707,10 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
             executables.push(PathBuf::from(path));
         }
     }
-    Ok(executables)
+    Ok(GeneratedBuild {
+        executables,
+        _slot: slot,
+    })
 }
 
 /// Builds the generated crate through `command`, then runs its binary under
@@ -491,7 +720,8 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
-    let binary = build_generated_crate(command, manifest)?;
+    // `_build` holds the build slot until the run is over.
+    let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
     configure(&mut run);
     let output = output_within(&mut run, program_run_limit(), "the generated program")?;
@@ -767,8 +997,8 @@ pub(crate) fn cargo_run_manifest_with_env(
 /// Builds a generated crate's tests, runs them under [`program_run_limit`],
 /// and returns stdout.
 pub(crate) fn cargo_test_manifest(manifest: &Path) -> TestResult<String> {
-    let binaries = build_generated_tests(&mut Command::new("cargo"), manifest)?;
-    let output = run_generated_tests(&binaries, |_| {})?;
+    let build = build_generated_tests(&mut Command::new("cargo"), manifest)?;
+    let output = run_generated_tests(build.executables(), |_| {})?;
 
     if !output.status.success() {
         return Err(io::Error::other(format!(

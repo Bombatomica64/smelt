@@ -58,13 +58,13 @@ build = false
     )?;
     // `@fast-check/vitest` has no installed types here.
     smelt_in(root, &["build", "--allow-type-errors"])?;
-    let binaries = common::build_generated_tests(
+    let build = common::build_generated_tests(
         Command::new("cargo")
             .current_dir(root)
             .env("RUSTFLAGS", "-Awarnings"),
         &root.join("dist/Cargo.toml"),
     )?;
-    let output = common::run_generated_tests(&binaries, |run| {
+    let output = common::run_generated_tests(build.executables(), |run| {
         run.current_dir(root);
     })?;
     let stdout = String::from_utf8(output.stdout)?;

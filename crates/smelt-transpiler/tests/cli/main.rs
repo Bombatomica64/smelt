@@ -25,6 +25,7 @@ mod class_members_cli_tests;
 mod deferred_index_cli_tests;
 mod dynamic_semantics_cli_tests;
 mod erasure_cli_tests;
+mod generated_build_slot_tests;
 mod generic_lifting_cli_tests;
 mod hir_cli_core_tests;
 mod hir_cli_typescript_tests;
