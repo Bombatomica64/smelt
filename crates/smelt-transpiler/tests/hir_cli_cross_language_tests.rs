@@ -1517,6 +1517,7 @@ const RUNTIME_FIXTURES: &[&str] = &[
     "erased_reference_view_reads_live_fields",
     "request_url_serialization",
     "union_element_reads_per_arm",
+    "panic_routed_throw_rejects_its_promise",
 ];
 
 #[test]
