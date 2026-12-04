@@ -4300,6 +4300,24 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     SmeltUnknown::Array(array)
 } }
 
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+
+pub trait SmeltIntoUnknownWith<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown;
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for &SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: Clone> SmeltIntoUnknownWith<V> for SmeltRecord<K, V> {
+    fn into_smelt_unknown_with(self, mut erase: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().map(|(key, value)| (key, erase(value))).collect::<Vec<_>>())) }
+}
+
 pub trait SmeltFromUnknown {
     const HOLDS_RECORD: bool = false;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
@@ -6342,7 +6360,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_17 = (closure_arg_1.clone().get_header(&JsString::from("x-set-first"))).map(JsString::from);
     _smelt_tmp_18 = _smelt_tmp_17.clone().unwrap_or(JsString::new());
     _smelt_tmp_19 = SmeltRecord::from([(JsString::from("method"), _smelt_tmp_10.clone()), (JsString::from("url"), _smelt_tmp_11.clone()), (JsString::from("body"), ((*smelt_capture_received.borrow())).clone()), (JsString::from("status"), _smelt_tmp_14.clone()), (JsString::from("sentType"), _smelt_tmp_16.clone()), (JsString::from("kept"), _smelt_tmp_18.clone())]);
-    _smelt_tmp_20 = JsString::from(smelt_json_stringify(&{ let smelt_record = _smelt_tmp_19.clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::String(smelt_value.into()))).collect())) }).expect("JSON serialization failed"));
+    _smelt_tmp_20 = JsString::from(smelt_json_stringify(&_smelt_tmp_19.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     _smelt_tmp_21 = closure_arg_1.clone().end(Some((_smelt_tmp_20.clone()).to_string()));
     ()
     }

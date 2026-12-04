@@ -4553,6 +4553,24 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     SmeltUnknown::Array(array)
 } }
 
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+
+pub trait SmeltIntoUnknownWith<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown;
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for &SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: Clone> SmeltIntoUnknownWith<V> for SmeltRecord<K, V> {
+    fn into_smelt_unknown_with(self, mut erase: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().map(|(key, value)| (key, erase(value))).collect::<Vec<_>>())) }
+}
+
 pub trait SmeltFromUnknown {
     const HOLDS_RECORD: bool = false;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
@@ -5997,7 +6015,7 @@ pub(crate) fn main__4() -> () {
     let _ = reshape(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });
     _smelt_tmp_16 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(size.clone())).expect("JSON serialization failed"));
     _smelt_tmp_17 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_18 = JsString::from(smelt_json_stringify(&{ let smelt_record = _smelt_tmp_17.clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Number(smelt_value as f64))).collect())) }).expect("JSON serialization failed"));
+    _smelt_tmp_18 = JsString::from(smelt_json_stringify(&_smelt_tmp_17.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(size.0.borrow().width.clone()), _smelt_tmp_16, _smelt_tmp_18); };
     let _ = { println!("{}", SmeltInspect::smelt_console_text(&size.clone())); };
     margin = Margin(::std::rc::Rc::new(::std::cell::RefCell::new(MarginInner { top: 1.0, left: 2.0 })));

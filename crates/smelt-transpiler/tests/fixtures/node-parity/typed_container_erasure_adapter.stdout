@@ -1,0 +1,9 @@
+array(3):number,number,number array(2):boolean,boolean array(2):string,string
+object:a,b:number,number object:first:string
+array(1):object object:p:object
+array(2):number,null object:a,b:number,undef object:a,b:null,number
+true true false
+true false true
+[[1,2,3],[true,false],["a","b"],{"a":1,"b":2},{"first":"x"},[{"x":1,"y":2}],{"p":{"x":3,"y":4}},[1,null],{"a":1}]
+array(4):number,undef,undef,number [1,null,null,4]
+array(2):number,number true
