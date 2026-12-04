@@ -85,7 +85,7 @@ closure ClosureId(0) -> String
     %1 temp: String
   bb0:
     %1 = "fast:" + copy %0
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> String
   locals
@@ -93,5 +93,5 @@ closure ClosureId(1) -> String
     %1 temp: String
   bb0:
     %1 = "slow:" + copy %0
-    return copy %1
+    return move %1
 

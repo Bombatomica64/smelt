@@ -4841,7 +4841,7 @@ pub(crate) fn head(is_head: bool) -> SmeltUnion3 {
     _smelt_tmp_1 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_0: Reply = Reply::new(204.0);
-    _smelt_tmp_0.clone()
+    _smelt_tmp_0
         };
         Ok::<Reply, Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<Reply, Box<dyn std::error::Error>>>>>) });
@@ -4857,7 +4857,7 @@ pub(crate) fn plain() -> SmeltFuture<Reply> {
     let _smelt_tmp_0 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_0: Reply = Reply::new(201.0);
-    _smelt_tmp_0.clone()
+    _smelt_tmp_0
         };
         Ok::<Reply, Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<Reply, Box<dyn std::error::Error>>>>>) });

@@ -155,11 +155,11 @@ closure ClosureId(0) -> Float
     %5 temp: Float
   bb0:
     %2 = copy %1.field16 + 1.0
-    %1.field16 = copy %2
+    %1.field16 = move %2
     %3 = dict_get copy %1.field2, copy %0, _
-    %4 = copy %3 ?? ""
-    %5 = len copy %4
-    return copy %5
+    %4 = move %3 ?? ""
+    %5 = len move %4
+    return move %5
 
 closure ClosureId(1) -> None
   locals
@@ -170,7 +170,7 @@ closure ClosureId(1) -> None
     %4 temp: Map<String, String>
   bb0:
     %3 = primitive_cast_string copy %1
-    %4 = dict_set copy %2.field2, copy %0, copy %3
+    %4 = dict_set copy %2.field2, copy %0, move %3
     return none
 
 closure ClosureId(2) -> None
@@ -196,15 +196,15 @@ closure ClosureId(2) -> None
     %18 temp: Map<String, String>
   bb0:
     %5 = copy %1 == undefined
-    switch copy %5 ? bb1 : bb2
+    switch move %5 ? bb1 : bb2
   bb1:
     %6 = dict_remove_key copy %3.field3, copy %0
     return none
   bb2:
     %4 = dict_get copy %3.field3, copy %0, _
     %8 = copy %2?.field15
-    %9 = primitive_cast_bool copy %8
-    switch copy %9 ? bb3 : bb4
+    %9 = primitive_cast_bool move %8
+    switch move %9 ? bb3 : bb4
   bb3:
     %10 = copy %4 != undefined
     goto bb5
@@ -212,17 +212,17 @@ closure ClosureId(2) -> None
     %10 = false
     goto bb5
   bb5:
-    switch copy %10 ? bb6 : bb7
+    switch move %10 ? bb6 : bb7
   bb6:
-    %12 = copy %4
-    %13 = copy %12 + ", "
+    %12 = move %4
+    %13 = move %12 + ", "
     %14 = copy %1
-    %15 = copy %13 + copy %14
-    %16 = dict_set copy %3.field3, copy %0, copy %15
+    %15 = move %13 + move %14
+    %16 = dict_set copy %3.field3, copy %0, move %15
     return none
   bb7:
     %17 = copy %1
-    %18 = dict_set copy %3.field3, copy %0, copy %17
+    %18 = dict_set copy %3.field3, copy %0, move %17
     return none
 
 closure ClosureId(3) -> String

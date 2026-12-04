@@ -593,6 +593,94 @@ async function run(): Promise<number> {
         );
     }
 
+    /// The body of the closure section of `output` (everything after its
+    /// `closure ClosureId(0)` header).
+    fn closure_section(output: &str) -> &str {
+        output
+            .split_once("closure ClosureId(0)")
+            .map_or_else(|| panic!("no closure in:\n{output}"), |(_, body)| body)
+    }
+
+    #[test]
+    fn move_on_last_use_moves_a_closure_body_temporary() {
+        // A closure body is an ordinary CFG: a temporary read once at its end
+        // moves, exactly as it would in a function.
+        let output = optimized_mir(
+            "const f = (a: string): string => {\n  const b = a + \"x\";\n  return b + \"y\";\n};\nconsole.log(f(\"p\"));\n",
+        );
+        let body = closure_section(&output);
+        assert!(
+            body.contains("move %"),
+            "a closure temporary's last read moves:\n{output}"
+        );
+    }
+
+    #[test]
+    fn move_on_last_use_never_moves_a_closure_capture() {
+        // `s` is the closure's environment: the next call reads it again, so no
+        // read inside one call is its last.
+        let output = optimized_mir(
+            "let s = \"a\";\nconst f = (): string => s + \"!\";\nconsole.log(f());\nconsole.log(f());\n",
+        );
+        let body = closure_section(&output);
+        let capture_reads = body
+            .lines()
+            .filter(|line| line.contains(" + "))
+            .collect::<Vec<_>>();
+        assert!(
+            !capture_reads.is_empty() && capture_reads.iter().all(|line| line.contains("copy %")),
+            "the captured `s` stays a copy inside the closure:\n{output}"
+        );
+    }
+
+    #[test]
+    fn move_on_last_use_keeps_a_call_argument_its_catch_block_reads() {
+        // `xs = grow(xs)`: on the normal edge the call redefines `xs`, but when
+        // `grow` throws, `catch` reads the OLD `xs`, so the argument is a copy.
+        let output = optimized_mir(concat!(
+            "function grow(a: number[]): number[] {\n",
+            "  if (a.length > 1) { throw new Error(\"big\"); }\n",
+            "  return [...a, 1];\n",
+            "}\n",
+            "let xs: number[] = [1];\n",
+            "try {\n  xs = grow(xs);\n  xs = grow(xs);\n} catch (e) {\n  console.log(xs.length);\n}\n",
+        ));
+        let calls = output
+            .lines()
+            .filter(|line| line.contains("call fn0("))
+            .collect::<Vec<_>>();
+        assert!(
+            calls.len() == 2 && calls.iter().all(|line| line.contains("call fn0(copy %")),
+            "both calls keep `xs` for the catch block:\n{output}"
+        );
+    }
+
+    #[test]
+    fn move_on_last_use_keeps_a_value_a_yields_catch_block_reads() {
+        // After `s.length` the normal path never reads `s` again, but
+        // `gen.throw()` at the `yield` resumes in `catch`, which does. No call
+        // sits between the read and the yield, so only the yield's own catch
+        // edge keeps `s` live.
+        let output = optimized_mir(concat!(
+            "function* gen(): Generator<number> {\n",
+            "  const s: string[] = [\"a\"];\n",
+            "  try {\n    yield s.length;\n  } catch (e) {\n    console.log(s.length);\n  }\n",
+            "}\n",
+            "for (const n of gen()) { console.log(n); }\n",
+        ));
+        let lengths = output
+            .lines()
+            .filter(|line| line.contains("len "))
+            .collect::<Vec<_>>();
+        assert!(
+            lengths.len() == 2
+                && lengths
+                    .first()
+                    .is_some_and(|line| line.contains("len copy %")),
+            "the read before the yield stays a copy:\n{output}"
+        );
+    }
+
     #[test]
     fn propagates_generic_class_type_params_into_mir() {
         // HIR generic class type parameters survive into `MirClass`

@@ -5186,17 +5186,17 @@ fn main() {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(closure_arg_0.clone(), SmeltUnion6::M0(_));
+    let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnion6::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_3 = match closure_arg_0.clone() { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
     _smelt_tmp_2 = SmeltUnion6::M0(_smelt_tmp_4);
     } else {
     _smelt_tmp_5 = match closure_arg_0.clone() { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
-    _smelt_tmp_6 = _smelt_tmp_5.clone() + &JsString::from("!");
-    _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6.clone());
+    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("!");
+    _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6);
     }
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     });
     bumped = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion6, _arg0: i64, _arg1: &SmeltList<SmeltUnion6>| {
     let mut _smelt_tmp_2: SmeltUnion6;
@@ -5204,17 +5204,17 @@ fn main() {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(closure_arg_0.clone(), SmeltUnion6::M0(_));
+    let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnion6::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_3 = match closure_arg_0.clone() { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
     _smelt_tmp_2 = SmeltUnion6::M0(_smelt_tmp_4);
     } else {
     _smelt_tmp_5 = match closure_arg_0.clone() { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
-    _smelt_tmp_6 = _smelt_tmp_5.clone() + &JsString::from("!");
-    _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6.clone());
+    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("!");
+    _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6);
     }
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }); let smelt_array = _smelt_tmp_37; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_40 = JsString::join(bumped.borrow().iter().map(|smelt_item| JsString::from({ match (smelt_item.clone().into_smelt_unknown()) { SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values.clone())).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } })), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_40); };

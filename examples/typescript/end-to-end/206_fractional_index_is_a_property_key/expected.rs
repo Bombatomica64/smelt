@@ -4762,9 +4762,9 @@ fn main() {
     if !(_smelt_tmp_55) { break; }
     k_1 = keys.borrow().get(_smelt_tmp_53).cloned().unwrap_or_else(|| smelt_number_hole());
     value = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = k_1; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
-    _smelt_tmp_56 = !(value.clone().is_none());
+    _smelt_tmp_56 = !(value.is_none());
     if _smelt_tmp_56 {
-    _smelt_tmp_57 = value.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_57 = value.expect("optional value was absent after narrowing");
     total = total + _smelt_tmp_57;
     } else {
     }
@@ -4799,7 +4799,7 @@ pub(crate) fn read_optional(xs: Option<SmeltList<f64>>, i: f64) -> Option<f64> {
 pub(crate) fn describe(value: Option<SmeltUnion10>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_3: SmeltUnion10;
-    let _smelt_tmp_1: bool = value.clone().is_none();
+    let _smelt_tmp_1: bool = value.is_none();
     let mut _smelt_tmp_2: JsString = JsString::new();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("undefined");

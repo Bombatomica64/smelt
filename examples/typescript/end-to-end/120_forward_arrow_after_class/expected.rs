@@ -4887,7 +4887,7 @@ pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box
     _smelt_tmp_4 = (headers).remove(&JsString::from("content-length")).is_some();
     }
     let _smelt_tmp_5: Option<JsString> = req.header(JsString::from("accept"));
-    _smelt_tmp_6 = _smelt_tmp_5.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_6 = _smelt_tmp_5.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_6); };
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(headers.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&headers, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_9 = _smelt_tmp_8.len() as f64;

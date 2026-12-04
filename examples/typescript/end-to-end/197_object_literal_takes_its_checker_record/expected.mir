@@ -176,11 +176,11 @@ closure ClosureId(0) -> None
     %4 temp: Float
   bb0:
     %1 = copy %0.field5 + 1.0
-    %0.field5 = copy %1
+    %0.field5 = move %1
     %2 = copy %0.field23
     %3 = copy %0.field23
     %4 = copy %3.field21 + 1.0
-    %2.field21 = copy %4
-    %0.field23 = copy %2
+    %2.field21 = move %4
+    %0.field23 = move %2
     return none
 

@@ -367,11 +367,11 @@ _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
 if !(_smelt_tmp_7) { break; }
 value = values.borrow().get(_smelt_tmp_5).cloned().unwrap_or_else(|| JsString::new());
 count = out.get(&value);
-_smelt_tmp_9 = count.clone().is_none();
+_smelt_tmp_9 = count.is_none();
 if _smelt_tmp_9 {
 _smelt_tmp_10 = { (out).insert(value, 1.0); (out).clone() };
 } else {
-_smelt_tmp_11 = count.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_11 = count.expect("optional value was absent after narrowing");
 _smelt_tmp_12 = _smelt_tmp_11 + 1.0;
 _smelt_tmp_13 = { (out).insert(value, _smelt_tmp_12); (out).clone() };
 }
@@ -1233,9 +1233,9 @@ export function lastMinusRest(values: number[]): number {
         rust_items(&source, &["fn order", "fn last_minus_rest"]),
         r#"fn order(values: SmeltList<JsString>) -> JsString {
 let _smelt_tmp_2: JsString = values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
-let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1.clone();
-let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
-_smelt_tmp_4.clone()
+let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1;
+let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
+_smelt_tmp_4
 }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
 return _smelt_tmp_2;
 }
@@ -1321,7 +1321,7 @@ if !(_smelt_tmp_5) { break; }
 part = parts.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| None::<JsString>);
 _smelt_tmp_6 = part.clone().clone().is_some_and(|value| !value.is_empty());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = part.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_7 = part.expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
 } else {
 }

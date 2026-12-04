@@ -799,7 +799,7 @@ impl Base {
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label.clone();
+    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(")");
     return _smelt_tmp_2;
     }
@@ -819,7 +819,7 @@ impl Derived {
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label.clone();
+    let _smelt_tmp_1: JsString = JsString::from("Base(") + &self.label;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(")");
     return _smelt_tmp_2;
     }

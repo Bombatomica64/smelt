@@ -5140,10 +5140,10 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     } else {
     pattern = None::<SmeltList<JsString>>;
     }
-    _smelt_tmp_12 = !(pattern.clone().is_none());
+    _smelt_tmp_12 = !(pattern.is_none());
     let mut _smelt_tmp_13: JsString = JsString::new();
     if _smelt_tmp_12 {
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(pattern.clone().expect("optional value was absent after narrowing"));
+    _smelt_tmp_14 = Into::<SmeltList<_>>::into(pattern.expect("optional value was absent after narrowing"));
     _smelt_tmp_13 = _smelt_tmp_14.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
     } else {
     _smelt_tmp_13 = JsString::from("none");
@@ -5190,7 +5190,7 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_7: Option<JsString> = maybe.clone().as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
     let _smelt_tmp_8: Option<f64> = missing.as_ref().map(|_smelt_value| _smelt_value.status());
     let _ = { println!("{} {} {} {}", match &status { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_10 = !(maybe.clone().is_none());
+    _smelt_tmp_10 = !(maybe.is_none());
     if _smelt_tmp_10 {
     _smelt_tmp_11 = maybe.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_12 = { let smelt_body = _smelt_tmp_11.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
@@ -5204,7 +5204,7 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_20 = maybe.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_21 = { let smelt_body = _smelt_tmp_20.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_22 = _smelt_tmp_21.as_ref().map(|_smelt_value| _smelt_value.locked());
-    _smelt_tmp_23 = maybe.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_23 = maybe.expect("optional value was absent after narrowing");
     _smelt_tmp_24 = _smelt_tmp_23.body_used();
     let _ = { println!("{} {} {}", JsString::from("locked after"), match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_24); };
     }

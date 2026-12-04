@@ -5286,7 +5286,7 @@ impl TrieNode {
     next = Some(_smelt_tmp_23);
     } else {
     }
-    node = next.clone().expect("optional value was absent after narrowing");
+    node = next.expect("optional value was absent after narrowing");
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     continue;
     }
@@ -5331,9 +5331,9 @@ impl Router {
     let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
     let _smelt_tmp_12: bool;
     _smelt_tmp_4 = self.0.borrow().tries.clone().get(&method.clone());
-    _smelt_tmp_5 = !(_smelt_tmp_4.clone().is_none());
+    _smelt_tmp_5 = !(_smelt_tmp_4.is_none());
     if _smelt_tmp_5 {
-    _smelt_tmp_7 = _smelt_tmp_4.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_7 = _smelt_tmp_4.expect("optional value was absent after narrowing");
     _smelt_tmp_8 = Into::<SmeltList<_>>::into({ let smelt_haystack = path.clone(); let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     _smelt_tmp_9 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
@@ -5481,7 +5481,7 @@ impl Router {
     _smelt_tmp_34.insert(path.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_35));
     _smelt_tmp_37 = Into::<SmeltList<_>>::into(self.0.borrow().log.clone());
     _smelt_tmp_38 = method.clone() + &JsString::from(" ");
-    _smelt_tmp_39 = _smelt_tmp_38 + &path.clone();
+    _smelt_tmp_39 = _smelt_tmp_38 + &path;
     _smelt_tmp_40 = { let smelt_push_item = _smelt_tmp_39; _smelt_tmp_37.borrow_mut().push(smelt_push_item); _smelt_tmp_37.len() as f64 };
     self.0.borrow_mut().log = Into::<SmeltList<_>>::into(_smelt_tmp_37);
     return Ok(());
@@ -5510,7 +5510,7 @@ pub(crate) fn try_add(router: Router, method: JsString, path: JsString) -> () {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
-    _smelt_tmp_4 = JsString::from("h:") + &path.clone();
+    _smelt_tmp_4 = JsString::from("h:") + &path;
     match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| router.add(method.clone(), path.clone(), _smelt_tmp_4))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_5: () = __smelt_value;

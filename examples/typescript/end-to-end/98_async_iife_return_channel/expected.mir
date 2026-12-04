@@ -86,7 +86,7 @@ closure ClosureId(0) -> Future<Reply>
   bb0:
     %0 = call fn3(204.0) -> bb1
   bb1:
-    return copy %0
+    return move %0
 
 closure ClosureId(1) -> Future<Reply>
   locals
@@ -94,5 +94,5 @@ closure ClosureId(1) -> Future<Reply>
   bb0:
     %0 = call fn3(201.0) -> bb1
   bb1:
-    return copy %0
+    return move %0
 

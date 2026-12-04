@@ -27,16 +27,23 @@
 //! * `x` is convertible: not a parameter (their ABI is handled by a later
 //!   borrow pass and receivers may be references), and not captured by any
 //!   closure (a by-reference capture keeps the local live past its textual use).
+//!   In a closure body, a capture target is not convertible either: it is the
+//!   closure's environment, which outlives one call (the next call reads it
+//!   again), so no read of it inside one call is ever its last.
+//!
+//! Function bodies and closure bodies run the same analysis: a closure body is
+//! an ordinary CFG whose locals are fresh per call, except its captures.
 //!
 //! These guards are intentionally conservative; later passes relax them.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    BasicBlock, LocalId, LocalKind, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, LocalDecl, LocalId, LocalKind, Mir, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::Pass;
+use super::shared_locals::SharedLocals;
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`.
 #[derive(Debug, Default)]
@@ -45,59 +52,199 @@ pub struct MoveOnLastUse;
 impl Pass for MoveOnLastUse {
     /// Applies the pass to `mir`, returning true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
+        let facts = SharedLocals::of(mir);
+        let empty = HashSet::new();
         let mut changed = false;
         for function in &mut mir.functions {
-            changed |= run_function(function);
+            changed |= run_body(&function.locals, &mut function.blocks, &empty);
+        }
+        for (index, closure) in mir.closures.iter_mut().enumerate() {
+            let shared = facts.of_closure(index).unwrap_or(&empty);
+            changed |= run_body(&closure.locals, &mut closure.blocks, shared);
         }
         changed
     }
 }
 
-/// Apply move-on-last-use to a single function. Returns true if modified.
-fn run_function(function: &mut MirFunction) -> bool {
-    let convertible = convertible_locals(function);
+/// Apply move-on-last-use to one function or closure body. `shared` are the
+/// body's locals whose storage outlives the body (a closure's captures): they
+/// never move. Returns true if modified.
+fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], shared: &HashSet<LocalId>) -> bool {
+    let convertible = convertible_locals(locals, blocks, shared);
     if convertible.is_empty() {
         return false;
     }
 
-    let live_out = compute_block_live_out(function);
+    let index_of = block_positions(blocks);
+    let live_in = compute_block_live_in(blocks, &index_of);
+    let lookup = LiveIn {
+        index_of: &index_of,
+        sets: &live_in,
+    };
 
     let mut changed = false;
-    for (block, block_live_out) in function.blocks.iter_mut().zip(&live_out) {
-        let live_after = block_program_point_liveness(block, block_live_out);
+    for block in blocks.iter_mut() {
+        let live_after = block_program_point_liveness(block, &lookup, true);
         changed |= rewrite_block(block, &live_after, &convertible);
     }
     changed
 }
 
+/// Live-after sets of a block's statements, recorded in reverse order.
+type ProgramPoints = Vec<HashSet<LocalId>>;
+
 /// Per-program-point live-after sets within a single block.
 struct BlockLiveness {
-    /// Live locals immediately after statement `i` executes.
+    /// Live locals immediately after statement `i` executes, on every path
+    /// that leaves it (a `yield`'s catch and finally continuations included).
     after_statement: Vec<HashSet<LocalId>>,
-    /// Live locals immediately after the terminator (the block live-out set).
+    /// Live locals immediately after the terminator, on every edge out of it.
     after_terminator: HashSet<LocalId>,
+    /// Live locals on entry to the block.
+    entry: HashSet<LocalId>,
 }
 
-/// Compute live-after sets for every statement and the terminator of a block.
-fn block_program_point_liveness(block: &BasicBlock, live_out: &HashSet<LocalId>) -> BlockLiveness {
-    let after_terminator = live_out.clone();
+/// The live-in set of every block of a body, by [`crate::BlockId`].
+struct LiveIn<'a> {
+    /// Position of each block in `sets`.
+    index_of: &'a HashMap<crate::BlockId, usize>,
+    /// Live-in set by block position.
+    sets: &'a [HashSet<LocalId>],
+}
 
-    let mut live = live_out.clone();
+/// Each block's position in `blocks`, by id.
+fn block_positions(blocks: &[BasicBlock]) -> HashMap<crate::BlockId, usize> {
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(index, block)| (block.id, index))
+        .collect()
+}
+
+impl LiveIn<'_> {
+    /// Add the live-in set of `block` to `live`, less `defined` (what the edge
+    /// into it writes before the block runs).
+    fn add(&self, block: crate::BlockId, defined: Option<LocalId>, live: &mut HashSet<LocalId>) {
+        if let Some(set) = self
+            .index_of
+            .get(&block)
+            .and_then(|&index| self.sets.get(index))
+        {
+            live.extend(set.iter().copied().filter(|local| Some(*local) != defined));
+        }
+    }
+}
+
+/// Compute the block's live-in set and, when `record`, the live-after sets of
+/// every statement and of the terminator.
+fn block_program_point_liveness(
+    block: &BasicBlock,
+    live_in: &LiveIn<'_>,
+    record: bool,
+) -> BlockLiveness {
+    let mut after_terminator = HashSet::new();
     if let Some(terminator) = &block.terminator {
-        apply_terminator_transfer(terminator, &mut live);
+        // Per edge: a call's `dest` is written only on its normal edge, so the
+        // unwind edge keeps the OLD value of `dest` live (`x = f(x)` in a `try`
+        // whose `catch` reads `x` must not move `x` into the call).
+        for edge in terminator.edges() {
+            live_in.add(edge.target, edge.defines, &mut after_terminator);
+        }
+    }
+
+    let mut live = after_terminator.clone();
+    if let Some(terminator) = &block.terminator {
+        terminator.read_locals(|local| {
+            live.insert(local);
+        });
     }
 
     let mut after_statement = Vec::with_capacity(block.statements.len());
     for stmt in block.statements.iter().rev() {
-        after_statement.push(live.clone());
-        apply_statement_transfer(stmt, &mut live);
+        apply_statement_transfer(
+            stmt,
+            live_in,
+            &mut live,
+            record.then_some(&mut after_statement),
+        );
     }
     after_statement.reverse();
 
     BlockLiveness {
         after_statement,
         after_terminator,
+        entry: live,
     }
+}
+
+/// Transfer `live` backward across one statement and record the statement's
+/// live-after set in `after`.
+///
+/// A generator `yield` can also leave through its catch or finally
+/// continuation (`gen.throw()`, `gen.return()`), edges no terminator spells:
+/// whatever those blocks read is live after the yield too, and the yield's
+/// destination is not written on them.
+fn apply_statement_transfer(
+    stmt: &Statement,
+    live_in: &LiveIn<'_>,
+    live: &mut HashSet<LocalId>,
+    record: Option<&mut ProgramPoints>,
+) {
+    let mut exceptional = HashSet::new();
+    if let Some(Rvalue::GeneratorYield {
+        unwind, cleanup, ..
+    }) = stmt.value()
+    {
+        if let Some(handler) = unwind {
+            live_in.add(
+                handler.catch_block,
+                handler.exception_local,
+                &mut exceptional,
+            );
+        }
+        if let Some(finally) = cleanup {
+            live_in.add(finally.block, None, &mut exceptional);
+            live_in.add(finally.after, None, &mut exceptional);
+        }
+    }
+    live.extend(exceptional.iter().copied());
+    if let Some(points) = record {
+        points.push(live.clone());
+    }
+    if let Some(def) = stmt.defs()
+        && !exceptional.contains(&def)
+    {
+        live.remove(&def);
+    }
+    stmt.read_locals(|local| {
+        live.insert(local);
+    });
+}
+
+/// Whole-body backward liveness producing a live-in set per block.
+fn compute_block_live_in(
+    blocks: &[BasicBlock],
+    index_of: &HashMap<crate::BlockId, usize>,
+) -> Vec<HashSet<LocalId>> {
+    let mut live_in = vec![HashSet::new(); blocks.len()];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (index, block) in blocks.iter().enumerate().rev() {
+            let lookup = LiveIn {
+                index_of,
+                sets: &live_in,
+            };
+            let entry = block_program_point_liveness(block, &lookup, false).entry;
+            if live_in.get(index) != Some(&entry) {
+                if let Some(slot) = live_in.get_mut(index) {
+                    *slot = entry;
+                }
+                changed = true;
+            }
+        }
+    }
+    live_in
 }
 
 /// Rewrite convertible operands of a block in place. Returns true if modified.
@@ -167,17 +314,22 @@ fn rewrite_terminator(
 
 /// Locals eligible for move conversion in this function.
 ///
-/// Excludes parameters and any closure capture source — see the module docs for why each guard is required.
-fn convertible_locals(function: &MirFunction) -> HashSet<LocalId> {
-    let mut excluded = HashSet::new();
+/// Excludes parameters, the body's `shared` locals and any closure capture
+/// source — see the module docs for why each guard is required.
+fn convertible_locals(
+    locals: &[LocalDecl],
+    blocks: &[BasicBlock],
+    shared: &HashSet<LocalId>,
+) -> HashSet<LocalId> {
+    let mut excluded = shared.clone();
 
-    for (index, decl) in function.locals.iter().enumerate() {
+    for (index, decl) in locals.iter().enumerate() {
         if matches!(decl.kind, LocalKind::Param { .. }) {
             excluded.insert(local_id(index));
         }
     }
 
-    for block in &function.blocks {
+    for block in blocks {
         for stmt in &block.statements {
             if let Some(Rvalue::Closure { captures, .. }) = stmt.value() {
                 for capture in captures {
@@ -189,87 +341,10 @@ fn convertible_locals(function: &MirFunction) -> HashSet<LocalId> {
         }
     }
 
-    (0..function.locals.len())
+    (0..locals.len())
         .map(local_id)
         .filter(|id| !excluded.contains(id))
         .collect()
-}
-
-/// Whole-function backward liveness producing a live-out set per block.
-fn compute_block_live_out(function: &MirFunction) -> Vec<HashSet<LocalId>> {
-    let block_count = function.blocks.len();
-    let mut index_of = HashMap::with_capacity(block_count);
-    for (index, block) in function.blocks.iter().enumerate() {
-        index_of.insert(block.id, index);
-    }
-
-    let mut live_in = vec![HashSet::new(); block_count];
-    let mut live_out = vec![HashSet::new(); block_count];
-
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (index, block) in function.blocks.iter().enumerate().rev() {
-            let mut out = HashSet::new();
-            if let Some(terminator) = &block.terminator {
-                for successor in terminator.successors() {
-                    if let Some(&successor_index) = index_of.get(&successor)
-                        && let Some(successor_live_in) = live_in.get(successor_index)
-                    {
-                        out.extend(successor_live_in.iter().copied());
-                    }
-                }
-            }
-
-            let mut entry = out.clone();
-            transfer_block_backward(block, &mut entry);
-
-            if live_out.get(index) != Some(&out) {
-                if let Some(slot) = live_out.get_mut(index) {
-                    *slot = out;
-                }
-                changed = true;
-            }
-            if live_in.get(index) != Some(&entry) {
-                if let Some(slot) = live_in.get_mut(index) {
-                    *slot = entry;
-                }
-                changed = true;
-            }
-        }
-    }
-
-    live_out
-}
-
-/// Transfer a live set backward across an entire block (live-out -> live-in).
-fn transfer_block_backward(block: &BasicBlock, live: &mut HashSet<LocalId>) {
-    if let Some(terminator) = &block.terminator {
-        apply_terminator_transfer(terminator, live);
-    }
-    for stmt in block.statements.iter().rev() {
-        apply_statement_transfer(stmt, live);
-    }
-}
-
-/// Transfer a live set backward across one statement: `live = (live - def) + uses`.
-fn apply_statement_transfer(stmt: &Statement, live: &mut HashSet<LocalId>) {
-    if let Some(def) = stmt.defs() {
-        live.remove(&def);
-    }
-    stmt.read_locals(|local| {
-        live.insert(local);
-    });
-}
-
-/// Transfer a live set backward across the terminator: `live = (live - def) + uses`.
-fn apply_terminator_transfer(terminator: &Terminator, live: &mut HashSet<LocalId>) {
-    if let Some(def) = terminator.defs() {
-        live.remove(&def);
-    }
-    terminator.read_locals(|local| {
-        live.insert(local);
-    });
 }
 
 /// Count reads of each local within a statement.

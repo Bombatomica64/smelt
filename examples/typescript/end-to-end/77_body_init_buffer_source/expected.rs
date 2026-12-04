@@ -6083,7 +6083,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_50 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(params.to_text().into_bytes(), "application/x-www-form-urlencoded;charset=UTF-8".to_owned()));
     _smelt_tmp_51 = _smelt_tmp_50.headers();
     _smelt_tmp_52 = (_smelt_tmp_51.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_53 = _smelt_tmp_52.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_53 = _smelt_tmp_52.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_53); };
     form = SmeltFormData::new();
     _smelt_tmp_56 = form.clone().append(&JsString::from("name"), SmeltFormDataValue::Text((JsString::from("smelt")).to_string()));
@@ -6097,7 +6097,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_64 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), { let smelt_boundary = smelt_multipart_boundary(); SmeltBody::from_blob(form.to_multipart(&smelt_boundary), format!("multipart/form-data; boundary={smelt_boundary}")) }, { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     _smelt_tmp_65 = _smelt_tmp_64.headers();
     _smelt_tmp_66 = (_smelt_tmp_65.get(&JsString::from("content-type"))).map(JsString::from);
-    form_type = _smelt_tmp_66.clone().unwrap_or(JsString::new());
+    form_type = _smelt_tmp_66.unwrap_or(JsString::new());
     _smelt_tmp_68 = form_type.clone();
     _smelt_tmp_69 = JsString::from("multipart/form-data; boundary=");
     _smelt_tmp_70 = form_type.starts_with(&_smelt_tmp_69);
@@ -6107,7 +6107,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_74 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.clone().to_bytes(), blob.clone().blob_type()));
     _smelt_tmp_75 = _smelt_tmp_74.headers();
     _smelt_tmp_76 = (_smelt_tmp_75.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_77 = _smelt_tmp_76.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_77 = _smelt_tmp_76.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_77); };
     _smelt_tmp_79 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.to_bytes(), blob.blob_type()));
     let _smelt_tmp_80: SmeltFuture<SmeltTypedArray> = { let smelt_response = _smelt_tmp_79.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) })) };

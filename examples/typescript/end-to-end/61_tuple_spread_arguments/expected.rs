@@ -813,8 +813,8 @@ fn main() {
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_3: JsString = record(closure_arg_0.clone(), closure_arg_1.clone(), closure_arg_2);
-    _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3.clone();
-    _smelt_tmp_4.clone()
+    _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3;
+    _smelt_tmp_4
     });
     via_closure = _smelt_tmp_23.clone();
     __smelt_spread_2 = routes.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
@@ -862,7 +862,7 @@ use super::*;
 
 pub(crate) fn record(method: JsString, path: JsString, weight: f64) -> JsString {
     let _smelt_tmp_3: JsString = method.clone() + &JsString::from(" ");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &path.clone();
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &path;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" @");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(weight));
     return _smelt_tmp_6;

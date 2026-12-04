@@ -5798,11 +5798,11 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_50 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 255.0]; smelt_list_items }));
     _smelt_tmp_51 = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string_radix(closure_arg_0, 16.0 as u32));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
     _smelt_tmp_52 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string_radix(closure_arg_0, 16.0 as u32));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_50; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_53 = JsString::join(_smelt_tmp_52.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_53); };
@@ -5810,10 +5810,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_56 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
     queue = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_55.clone(), _smelt_tmp_56.clone()]; smelt_list_items }));
     head = if queue.is_empty() { None } else { Some(queue.borrow_mut().remove(0)) };
-    _smelt_tmp_59 = !(head.clone().is_none());
+    _smelt_tmp_59 = !(head.is_none());
     let mut _smelt_tmp_60: JsString = JsString::new();
     if _smelt_tmp_59 {
-    _smelt_tmp_61 = Into::<SmeltList<_>>::into(head.clone().expect("optional value was absent after narrowing"));
+    _smelt_tmp_61 = Into::<SmeltList<_>>::into(head.expect("optional value was absent after narrowing"));
     _smelt_tmp_60 = JsString::join(_smelt_tmp_61.borrow().iter(), &JsString::from(","));
     } else {
     _smelt_tmp_60 = JsString::from("none");
@@ -5864,7 +5864,7 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
     let _smelt_tmp_6: SmeltTypedArray;
     let _smelt_tmp_10: SmeltTypedArray;
     let mut source: SmeltUnion40 = SmeltUnion40::M0(SmeltTypedArray::new());
-    let _smelt_tmp_3: bool = matches!(data.clone(), SmeltUnion30::M0(_));
+    let _smelt_tmp_3: bool = matches!(data, SmeltUnion30::M0(_));
     if _smelt_tmp_3 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
     _smelt_tmp_5 = match data.clone() { SmeltUnion30::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };

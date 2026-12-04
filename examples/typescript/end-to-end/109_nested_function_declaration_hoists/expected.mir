@@ -98,7 +98,7 @@ closure ClosureId(0) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 * copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> Float
   locals
@@ -110,13 +110,13 @@ closure ClosureId(1) -> Float
     %5 temp: Float
   bb0:
     %3 = copy %0 >= copy %1
-    switch copy %3 ? bb1 : bb2
+    switch move %3 ? bb1 : bb2
   bb1:
     return copy %0
   bb2:
     %4 = copy %0 + 1.0
-    %5 = closure_call copy %2(copy %4)
-    return copy %5
+    %5 = closure_call copy %2(move %4)
+    return move %5
 
 closure ClosureId(2) -> Float
   locals
@@ -128,13 +128,13 @@ closure ClosureId(2) -> Float
     %5 temp: Float
   bb0:
     %3 = copy %0 >= copy %2
-    switch copy %3 ? bb1 : bb2
+    switch move %3 ? bb1 : bb2
   bb1:
     return copy %0
   bb2:
     %4 = copy %0 + 1.0
-    %5 = closure_call copy %1(copy %4)
-    return copy %5
+    %5 = closure_call copy %1(move %4)
+    return move %5
 
 closure ClosureId(3) -> String
   locals
@@ -143,6 +143,6 @@ closure ClosureId(3) -> String
     %2 temp: String
   bb0:
     %1 = "[" + copy %0
-    %2 = copy %1 + "]"
-    return copy %2
+    %2 = move %1 + "]"
+    return move %2
 

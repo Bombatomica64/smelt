@@ -5161,8 +5161,8 @@ pub(crate) async fn with_deadline(ms: f64) -> Result<JsString, Box<dyn std::erro
     let ms = ms.clone();
     move || {
     let _smelt_tmp_1: JsString = JsString::from("deadline ") + &JsString::from(smelt_number_to_string(ms));
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone() + &JsString::from(" won");
-    _smelt_tmp_2.clone()
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(" won");
+    _smelt_tmp_2
     }
 });
     let deadline: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_3).clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = ({ let _ = smelt_value; (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };

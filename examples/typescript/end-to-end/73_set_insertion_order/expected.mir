@@ -170,5 +170,5 @@ closure ClosureId(0) -> String
     %1 = "f"
     goto bb3
   bb3:
-    return copy %1
+    return move %1
 

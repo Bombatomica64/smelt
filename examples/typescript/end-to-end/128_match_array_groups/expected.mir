@@ -318,7 +318,7 @@ closure ClosureId(0) -> String
     %1 temp: String
   bb0:
     %1 = copy %0 ?? "U"
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> String
   locals
@@ -327,8 +327,8 @@ closure ClosureId(1) -> String
     %2 temp: String
   bb0:
     %1 = "<" + copy %0
-    %2 = copy %1 + ">"
-    return copy %2
+    %2 = move %1 + ">"
+    return move %2
 
 closure ClosureId(2) -> String
   locals
@@ -336,5 +336,5 @@ closure ClosureId(2) -> String
     %1 temp: String
   bb0:
     %1 = copy %0 ?? "-"
-    return copy %1
+    return move %1
 

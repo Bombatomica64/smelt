@@ -37,8 +37,8 @@ let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(en_number));
 let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, true, |smelt_match: &SmeltMatch| ({
 let suffix = suffix.clone();
 move |closure_arg_0: JsString| {
-let _smelt_tmp_2: JsString = closure_arg_0.clone() + &suffix.clone();
-_smelt_tmp_2.clone()
+let _smelt_tmp_2: JsString = closure_arg_0.clone() + &suffix;
+_smelt_tmp_2
 }
 })(smelt_match.group_owned(0).unwrap_or_default()));
 return _smelt_tmp_5;
@@ -143,17 +143,17 @@ let _smelt_tmp_7: f64;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_1: SmeltRegExp = SmeltRegExp::new(JsString::from("[a-z]+"), JsString::from("g"));
 let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text.clone()).map(SmeltList::from);
-let _smelt_tmp_3: bool = _smelt_tmp_2.clone().is_none();
+let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 let mut _smelt_tmp_5: Option<f64> = None::<f64>;
 if _smelt_tmp_4 {
-_smelt_tmp_6 = Into::<SmeltList<_>>::into(_smelt_tmp_2.clone().expect("optional value was absent after narrowing"));
+_smelt_tmp_6 = Into::<SmeltList<_>>::into(_smelt_tmp_2.expect("optional value was absent after narrowing"));
 _smelt_tmp_7 = _smelt_tmp_6.len() as f64;
 _smelt_tmp_5 = Some(_smelt_tmp_7);
 } else {
 _smelt_tmp_5 = None::<f64>;
 }
-_smelt_tmp_8 = _smelt_tmp_5.clone().unwrap_or(0.0);
+_smelt_tmp_8 = _smelt_tmp_5.unwrap_or(0.0);
 return _smelt_tmp_8;
 }"#
     );
@@ -436,12 +436,12 @@ let _smelt_tmp_8: SmeltMatch;
 let _smelt_tmp_9: SmeltMatch;
 let re: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<letter>[a-z])"), JsString::new());
 let m: Option<SmeltMatch> = re.exec(&JsString::from("a"));
-let _smelt_tmp_6: bool = !(m.clone().is_none());
+let _smelt_tmp_6: bool = !(m.is_none());
 if _smelt_tmp_6 {
 _smelt_tmp_7 = m.clone().expect("optional value was absent after narrowing");
 _smelt_tmp_8 = _smelt_tmp_7.clone();
 letter = _smelt_tmp_8.named_group_owned("letter").clone();
-_smelt_tmp_9 = m.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_9 = m.expect("optional value was absent after narrowing");
 boxed = _smelt_tmp_9.clone().into_smelt_unknown();
 let _ = { println!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
 let _ = { println!("{}", SmeltInspect::smelt_console_text(&boxed)); };

@@ -1,0 +1,75 @@
+# Move on last use
+
+A hand port of TypeScript to Rust passes a value on by moving it at its last read and
+borrows it wherever it is only inspected. Smelt's source languages have reference
+semantics and a collector, so HIR→MIR lowering reads every value as `copy`, and a `copy`
+of a place renders as `.clone()`. This page states the rule that turns those copies into
+moves and borrows, where each half lives, and what guarantees it.
+
+## The rule, in two layers
+
+**MIR decides ownership** (`crates/smelt-mir/src/opt/move_on_last_use.rs`). A read
+`copy %x` becomes `move %x` when `%x` is dead on every path out of that program point.
+Liveness is a backward dataflow over the CFG of every function **and every closure body**:
+
+* every terminator edge, per edge: a call's or await's destination is written only on its
+  normal edge, so its unwind edge keeps the *old* value live (`xs = grow(xs)` in a `try`
+  whose `catch` reads `xs` keeps the argument a copy);
+* a generator `yield` statement's catch and finally continuations, which no terminator
+  spells (`gen.throw()` resumes in `catch`, `gen.return()` runs `finally`);
+* loop back-edges (a value read by the next iteration stays live).
+
+A local is never moved when it is a parameter (its Rust ABI may be a borrow, see below),
+a closure capture source in the creating body, or a capture of a closure body (the
+environment outlives one call: the next call reads it again). The operand must be a bare
+local read exactly once in its statement.
+
+**The emitter honours it** (`crates/smelt-codegen-rust/src/emitter`):
+
+* an owned use takes the owned read `operand_expr`: a `move` is the place itself, a `copy`
+  one `.clone()` and never two (`RustExpr::cloned_value` collapses a second copy). The
+  optional unwrap after narrowing (`x.expect(..)`), `??` (`x.unwrap_or(..)`, `x.or(..)`) go
+  through it, so a narrowed optional's last read is unwrapped in place;
+* a read-only use reads the place without copying: type-tag and presence tests
+  (`x.is_none()`, `matches!(x, ..)`), `== Some(..)`, the borrowed right side of a string
+  `+` (`a + &b`);
+* a `move` Rust cannot take still copies: a place behind a shared capture cell, a
+  possibly-unbound binding, a parameter spelled `name: &T`.
+
+## Requirements
+
+*Behaviour.* JavaScript values are either immutable (strings, numbers) or shared handles
+(`Rc` lists, maps, records, promises, class instances). Moving a handle instead of cloning
+it hands over the same object, so the program cannot observe the difference — **provided
+no later read of the moved binding exists**. Rust's borrow checker rejects any such read
+(use after move), so an unsound move is a compile error, never a changed value; a move
+of a value type that is later read cannot compile either. The liveness above exists so
+that valid source never produces that compile error.
+
+*Type preservation.* The rule changes no type: `move` and `copy` of a place have the
+place's type; a borrow is used only where the consumer takes `&T` (methods on `&self`,
+`==`, `matches!`). A by-reference parameter is dereferenced (`(*name)`) where a `T` is
+compared, never borrowed twice.
+
+## Evidence
+
+* `smelt-mir` unit tests (`move_on_last_use_*` in `crates/smelt-mir/src/lib.rs`): earlier
+  reads stay copies, loop-carried values stay copies, a closure temporary moves, a closure
+  capture never moves, a call argument its `catch` reads stays a copy, a value a `yield`'s
+  `catch` reads stays a copy.
+* Planted defect (2026-12-04): dropping the `yield` catch/finally edges from liveness makes
+  `move_on_last_use_keeps_a_value_a_yields_catch_block_reads` fail (`len move %0` before
+  the yield); restored, it passes.
+* Node parity fixture `move_on_last_use` (`crates/smelt-transpiler/tests/fixtures/node-parity`):
+  loop back-edges, captures read across calls, `finally`, a throwing call redefining its
+  own argument inside `try`, a generator resumed into `catch`, `await`, short-circuit,
+  switch fallthrough, aliasing through a field and an element, `this`, narrowed
+  optionals — compiled and diffed line by line against Node.
+
+## Not covered yet
+
+Parameters are never moved (a `&self` receiver, a `&T` closure parameter or a `&mut`
+collection parameter cannot be moved out of; owned parameters could). A narrowed
+optional read several times is copied at every read but the last; a hand port binds it
+once (`if let Some(current) = current`). Field and element projections are never moved
+(Rust cannot move out of a borrowed place).

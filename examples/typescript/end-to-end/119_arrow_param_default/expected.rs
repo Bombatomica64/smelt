@@ -776,10 +776,10 @@ fn main() {
     let _smelt_tmp_18: f64;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let greeting_1: JsString = closure_arg_1.clone().unwrap_or(JsString::from("hello"));
-    let _smelt_tmp_4: JsString = JsString::new() + &greeting_1.clone();
-    let _smelt_tmp_5: JsString = _smelt_tmp_4.clone() + &JsString::from(", ");
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone() + &closure_arg_0.clone();
-    _smelt_tmp_6.clone()
+    let _smelt_tmp_4: JsString = JsString::new() + &greeting_1;
+    let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(", ");
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &closure_arg_0;
+    _smelt_tmp_6
     });
     let greet = _smelt_tmp_2.clone();
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: Option<f64>| {

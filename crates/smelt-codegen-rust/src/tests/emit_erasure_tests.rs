@@ -103,9 +103,9 @@ function isArray(value: unknown): boolean {
     );
 
     assert!(source.contains("SmeltUnknown::String"));
-    assert!(source.contains("matches!(value.clone(), SmeltUnknown::String(_))"));
+    assert!(source.contains("matches!(value, SmeltUnknown::String(_))"));
     assert!(source.contains("SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value)"));
-    assert!(source.contains("matches!(value.clone(), SmeltUnknown::Array(_))"));
+    assert!(source.contains("matches!(value, SmeltUnknown::Array(_))"));
 }
 
 #[test]
@@ -472,7 +472,7 @@ function latest(flag: boolean): number | undefined {
 ",
     );
 
-    assert!(source.contains("matches!(found.clone(), SmeltUnknown::Undefined)"));
+    assert!(source.contains("matches!(found, SmeltUnknown::Undefined)"));
     assert!(!source.contains("!(false)"));
 }
 

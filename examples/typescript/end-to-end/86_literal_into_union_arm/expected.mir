@@ -179,9 +179,9 @@ closure ClosureId(0) -> String
     %5 temp: String
   bb0:
     %1 = tuple_index copy %0, 0
-    %2 = copy %1 + "="
+    %2 = move %1 + "="
     %3 = tuple_index copy %0, 1
-    %4 = primitive_cast_string copy %3
-    %5 = copy %2 + copy %4
-    return copy %5
+    %4 = primitive_cast_string move %3
+    %5 = move %2 + move %4
+    return move %5
 

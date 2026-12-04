@@ -506,7 +506,8 @@ impl FunctionEmitter<'_> {
         let text = if let Some(inner) = lhs_inner
             && self.operand_ty(rhs)? == self.none_ty
         {
-            let lhs_text = self.operand_expr(lhs)?;
+            // Every presence test below only inspects the optional.
+            let lhs_text = self.operand_borrow_expr(lhs)?;
             if let Some(text) =
                 self.null_or_undefined_equality_expr(&lhs_text, inner, rhs, strict_nullish)
             {
@@ -523,7 +524,7 @@ impl FunctionEmitter<'_> {
         } else if let Some(inner) = rhs_inner
             && self.operand_ty(lhs)? == self.none_ty
         {
-            let rhs_text = self.operand_expr(rhs)?;
+            let rhs_text = self.operand_borrow_expr(rhs)?;
             if let Some(text) =
                 self.null_or_undefined_equality_expr(&rhs_text, inner, lhs, strict_nullish)
             {
@@ -542,7 +543,7 @@ impl FunctionEmitter<'_> {
         {
             RustExpr::loose(format!(
                 "{} == Some({})",
-                self.operand_expr(lhs)?.as_binary_operand(),
+                self.operand_value_place_expr(lhs)?.as_binary_operand(),
                 self.value_at_type(rhs, inner)?.delimited()
             ))
         } else if let Some(inner) = rhs_inner
@@ -551,7 +552,7 @@ impl FunctionEmitter<'_> {
             RustExpr::loose(format!(
                 "Some({}) == {}",
                 self.value_at_type(lhs, inner)?.delimited(),
-                self.operand_expr(rhs)?.as_binary_operand()
+                self.operand_value_place_expr(rhs)?.as_binary_operand()
             ))
         } else {
             return Ok(None);
@@ -2075,10 +2076,19 @@ impl FunctionEmitter<'_> {
         }
         let lhs_text = self.string_like_operand_expr(lhs, "string addition")?;
         let rhs_text = self.string_like_operand_expr(rhs, "string addition")?;
+        // The right side is only borrowed, so a copied place (`&s.clone()`)
+        // borrows the place itself. A `name: &T` parameter's copy keeps its
+        // `.clone()`: dropping it would borrow the reference (`&&T`).
+        let rhs_borrow =
+            if rhs_text.has_clone_tail() && !self.operand_renders_as_shared_reference(rhs) {
+                rhs_text.borrowed_value()
+            } else {
+                RustExpr::loose(format!("&{}", rhs_text.tight()))
+            };
         let text = RustExpr::loose(format!(
-            "{lhs_text} + &{rhs_text}",
+            "{lhs_text} + {rhs_borrow}",
             lhs_text = lhs_text.as_binary_operand(),
-            rhs_text = rhs_text.tight()
+            rhs_borrow = rhs_borrow.as_str()
         ));
         if dest_is_string {
             return Ok(Some(text));

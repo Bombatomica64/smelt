@@ -5850,12 +5850,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_26 = JsString::from(url.search());
     _smelt_tmp_27 = url.search_params();
     _smelt_tmp_28 = (_smelt_tmp_27.get(&JsString::from("y"))).map(JsString::from);
-    _smelt_tmp_29 = _smelt_tmp_28.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_29 = _smelt_tmp_28.unwrap_or(JsString::from("null"));
     let _ = { println!("{} {}", _smelt_tmp_26, _smelt_tmp_29); };
     _smelt_tmp_31 = JsString::from({ let smelt_url_value: JsString = JsString::from("?q=hello+world"); url.set_search(&smelt_url_value); smelt_url_value });
     _smelt_tmp_32 = url.search_params();
     _smelt_tmp_33 = (_smelt_tmp_32.get(&JsString::from("q"))).map(JsString::from);
-    _smelt_tmp_34 = _smelt_tmp_33.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(JsString::from("null"));
     _smelt_tmp_35 = url.search_params();
     _smelt_tmp_36 = _smelt_tmp_35.has(&JsString::from("y"));
     let _ = { println!("{} {}", _smelt_tmp_34, _smelt_tmp_36); };

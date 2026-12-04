@@ -810,9 +810,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_10: App = App::new();
     b = _smelt_tmp_10;
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
-    let _smelt_tmp_2: JsString = JsString::from("custom ") + &closure_arg_1.clone();
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &closure_arg_0.clone();
-    _smelt_tmp_3.clone()
+    let _smelt_tmp_2: JsString = JsString::from("custom ") + &closure_arg_1;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &closure_arg_0;
+    _smelt_tmp_3
     });
     b.0.borrow_mut().error_handler = _smelt_tmp_11.clone();
     _smelt_tmp_12 = __smelt_fn_typed_5_0();
@@ -839,7 +839,7 @@ fn __smelt_fn_typed_4_0() -> SmeltFnTyped4_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped4_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped4_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
     let _smelt_tmp_2: JsString = named_handler(closure_arg_0.clone(), closure_arg_1.clone());
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }); smelt_function }).clone())
 }
 
@@ -848,7 +848,7 @@ fn __smelt_fn_typed_5_0() -> SmeltFnTyped5_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped5_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped5_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
     let _smelt_tmp_2: JsString = default_handler__module_main(closure_arg_0.clone(), closure_arg_1.clone());
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }); smelt_function }).clone())
 }
 
@@ -861,12 +861,12 @@ use super::*;
 
 pub(crate) fn named_handler(err: JsString, tag: JsString) -> JsString {
     let _smelt_tmp_2: JsString = tag.clone() + &JsString::from("!");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &err.clone();
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &err;
     return _smelt_tmp_3;
 }
 
 pub(crate) fn default_handler__module_main(err: JsString, tag: JsString) -> JsString {
     let _smelt_tmp_2: JsString = tag.clone() + &JsString::from(":");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &err.clone();
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &err;
     return _smelt_tmp_3;
 }

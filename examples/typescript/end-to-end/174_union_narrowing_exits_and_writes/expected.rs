@@ -5171,7 +5171,7 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     _smelt_tmp_7 = _smelt_tmp_4 * _smelt_tmp_6.radius;
     return _smelt_tmp_7;
     } else {
-    _smelt_tmp_8 = shape.clone().is_none();
+    _smelt_tmp_8 = shape.is_none();
     let mut _smelt_tmp_9: f64 = 0.0;
     if _smelt_tmp_8 {
     _smelt_tmp_9 = 0.0;
@@ -5220,7 +5220,7 @@ pub(crate) fn widen(flag: bool) -> JsString {
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
     }
-    _smelt_tmp_5 = matches!(value.clone(), SmeltUnion17::M1(_));
+    _smelt_tmp_5 = matches!(value, SmeltUnion17::M1(_));
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = match value { SmeltUnion17::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };

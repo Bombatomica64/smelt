@@ -159,6 +159,6 @@ closure ClosureId(0) -> Float
     %1 temp: Float
   bb0:
     %0 = global_get #0
-    %1 = len copy %0
-    return copy %1
+    %1 = len move %0
+    return move %1
 

@@ -4846,8 +4846,8 @@ fn main() {
     let _smelt_tmp_7: Session = Session::new(JsString::from("s1"));
     session = _smelt_tmp_7;
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: Session| {
-    let _smelt_tmp_1: JsString = JsString::from("renewed ") + &closure_arg_0.0.borrow().name.clone();
-    _smelt_tmp_1.clone()
+    let _smelt_tmp_1: JsString = JsString::from("renewed ") + &closure_arg_0.0.borrow().name;
+    _smelt_tmp_1
     });
     session.0.borrow_mut().renew = Some(_smelt_tmp_8.clone());
     let _smelt_tmp_9: JsString = session.label();
@@ -4877,7 +4877,7 @@ impl Route {
     return this;
     }
     fn describe(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("route ") + &self.path.clone();
+    let _smelt_tmp_1: JsString = JsString::from("route ") + &self.path;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -4897,7 +4897,7 @@ impl Session {
     return this;
     }
     fn label(&self) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from("session ") + &self.0.borrow().name.clone();
+    let _smelt_tmp_1: JsString = JsString::from("session ") + &self.0.borrow().name;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

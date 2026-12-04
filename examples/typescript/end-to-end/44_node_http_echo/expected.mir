@@ -115,9 +115,9 @@ closure ClosureId(0) -> None
   bb0:
     %2 = ""
     %3 = closure ClosureId(1) [copy %2]
-    %4 = emitter_on copy %0 "data" copy %3
+    %4 = emitter_on copy %0 "data" move %3
     %5 = closure ClosureId(2) [copy %2, copy %0, copy %1]
-    %6 = emitter_on copy %0 "end" copy %5
+    %6 = emitter_on copy %0 "end" move %5
     return none
 
 closure ClosureId(1) -> None
@@ -128,7 +128,7 @@ closure ClosureId(1) -> None
     %3 temp: String
   bb0:
     %3 = copy %1 + copy %0
-    %1 = copy %3
+    %1 = move %3
     return none
 
 closure ClosureId(2) -> None
@@ -157,8 +157,8 @@ closure ClosureId(2) -> None
     %21 temp: ServerResponse
   bb0:
     %3 = incoming_message_method copy %1
-    %4 = copy %3 == "POST"
-    switch copy %4 ? bb1 : bb2
+    %4 = move %3 == "POST"
+    switch move %4 ? bb1 : bb2
   bb1:
     %5 = server_response_set_status_code copy %2 201.0
     %6 = server_response_set_header copy %2 "content-type" "application/json"
@@ -166,20 +166,20 @@ closure ClosureId(2) -> None
   bb2:
     %7 = server_response_set_header copy %2 "x-set-first" "kept"
     %8 = {"content-type": "application/json"}
-    %9 = server_response_write_head copy %2 200.0 copy %8
+    %9 = server_response_write_head copy %2 200.0 move %8
     goto bb3
   bb3:
     %10 = incoming_message_method copy %1
     %11 = incoming_message_url copy %1
     %13 = server_response_status_code copy %2
-    %14 = "" + copy %13
+    %14 = "" + move %13
     %15 = server_response_get_header copy %2 "content-type"
-    %16 = copy %15 ?? ""
+    %16 = move %15 ?? ""
     %17 = server_response_get_header copy %2 "x-set-first"
-    %18 = copy %17 ?? ""
-    %19 = {"method": copy %10, "url": copy %11, "body": copy %0, "status": copy %14, "sentType": copy %16, "kept": copy %18}
-    %20 = json_stringify copy %19
-    %21 = server_response_end copy %2 copy %20
+    %18 = move %17 ?? ""
+    %19 = {"method": move %10, "url": move %11, "body": copy %0, "status": move %14, "sentType": move %16, "kept": move %18}
+    %20 = json_stringify move %19
+    %21 = server_response_end copy %2 move %20
     return none
 
 closure ClosureId(3) -> None

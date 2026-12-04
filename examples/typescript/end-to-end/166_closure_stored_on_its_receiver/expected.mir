@@ -157,9 +157,9 @@ closure ClosureId(0) -> String
     %4 temp: String
   bb0:
     %2 = "" + copy %1.field7
-    %3 = copy %2 + ":"
-    %4 = copy %3 + copy %0
-    return copy %4
+    %3 = move %2 + ":"
+    %4 = move %3 + copy %0
+    return move %4
 
 closure ClosureId(1) -> fn() -> String
   locals
@@ -167,7 +167,7 @@ closure ClosureId(1) -> fn() -> String
     %1 temp: fn() -> String
   bb0:
     %1 = closure ClosureId(2) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(2) -> String
   locals
@@ -175,5 +175,5 @@ closure ClosureId(2) -> String
     %1 temp: String
   bb0:
     %1 = "later " + copy %0.field7
-    return copy %1
+    return move %1
 

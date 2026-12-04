@@ -121,7 +121,7 @@ if _smelt_tmp_5 {
 return None::<JsString>;
 } else {
 _smelt_tmp_7 = match result { SmeltGeneratorResult::Yielded(smelt_value) => Some(smelt_value), SmeltGeneratorResult::Complete(smelt_value) => None::<(i64, JsString)> };
-_smelt_tmp_8 = _smelt_tmp_7.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_8 = _smelt_tmp_7.expect("optional value was absent after narrowing");
 _smelt_tmp_9 = _smelt_tmp_8.1.clone();
 return Some(_smelt_tmp_9);
 }
@@ -566,7 +566,7 @@ if _smelt_tmp_4 {
 _smelt_tmp_5 = -1.0;
 return _smelt_tmp_5;
 } else {
-_smelt_tmp_6 = m.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_6 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6).to_array_view());
 _smelt_tmp_8 = { let smelt_needle = Some(JsString::new()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
 return _smelt_tmp_8;
@@ -595,9 +595,9 @@ let mut _smelt_tmp_5: f64;
 let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(a)(b)?"), JsString::new());
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text.clone());
-let _smelt_tmp_4: bool = !(m.clone().is_none());
+let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {
-_smelt_tmp_6 = m.clone().expect("optional value was absent after narrowing");
+_smelt_tmp_6 = m.expect("optional value was absent after narrowing");
 let _smelt_tmp_7: f64 = takes(SmeltList::new((_smelt_tmp_6).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
 _smelt_tmp_5 = _smelt_tmp_7;
 } else {
@@ -873,15 +873,15 @@ export function pickList(xs: unknown[]): unknown[] {
         rust_items(&source, &["fn pick_list"]),
         r"fn pick_list(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| {
-let _smelt_tmp_1: bool = matches!(closure_arg_0.clone(), SmeltUnknown::Null);
-let _smelt_tmp_2: bool = matches!(closure_arg_0.clone(), SmeltUnknown::Undefined);
+let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnknown::Null);
+let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
 let _smelt_tmp_3: bool = _smelt_tmp_1 || _smelt_tmp_2;
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 _smelt_tmp_4
 });
 let ys: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| {
-let _smelt_tmp_1: bool = matches!(closure_arg_0.clone(), SmeltUnknown::Null);
-let _smelt_tmp_2: bool = matches!(closure_arg_0.clone(), SmeltUnknown::Undefined);
+let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnknown::Null);
+let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
 let _smelt_tmp_3: bool = _smelt_tmp_1 || _smelt_tmp_2;
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 _smelt_tmp_4

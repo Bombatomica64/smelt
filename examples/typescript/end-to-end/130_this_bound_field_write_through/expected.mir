@@ -103,9 +103,9 @@ closure ClosureId(0) -> String
     %4 temp: String
   bb0:
     %2 = copy %0 + " "
-    %3 = copy %2 + copy %1
-    %4 = copy %3 + " (cached)"
-    return copy %4
+    %3 = move %2 + copy %1
+    %4 = move %3 + " (cached)"
+    return move %4
 
 closure ClosureId(1) -> String
   locals
@@ -114,5 +114,5 @@ closure ClosureId(1) -> String
   bb0:
     %1 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %1
+    return move %1
 

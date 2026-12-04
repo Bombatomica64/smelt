@@ -5582,13 +5582,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left)); };
     _smelt_tmp_37 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.clone().borrow().iter(), &JsString::from("-"));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
     let _smelt_tmp_38: JsString = apply(&*_smelt_tmp_37);
     let _smelt_tmp_39: Lists = Lists::new();
     _smelt_tmp_40 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.clone().borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
     let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
     _smelt_tmp_42 = JsString::join(_smelt_tmp_41.borrow().iter(), &JsString::from(","));
@@ -5954,11 +5954,11 @@ impl Lists {
     fn map(&self, fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: i64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: i64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }); let smelt_array = self.items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
     }
@@ -5984,7 +5984,7 @@ pub(crate) fn make_pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
     let right = right.clone();
     move || {
     let _smelt_tmp_2: Pair<T> = make_pair(right.clone(), left.clone());
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }
 }); smelt_mark_constructor(&smelt_value); smelt_value };
     let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2.clone(), _smelt_phantom: ::std::marker::PhantomData };

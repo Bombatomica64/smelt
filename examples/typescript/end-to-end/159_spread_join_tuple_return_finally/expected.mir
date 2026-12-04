@@ -219,8 +219,8 @@ closure ClosureId(0) -> None
     %2 temp: Float
   bb0:
     %0 = global_get #0
-    %1 = copy %0 + 1.0
-    %2 = global_set #0 = copy %1
+    %1 = move %0 + 1.0
+    %2 = global_set #0 = move %1
     return none
 
 closure ClosureId(1) -> Future<String>
@@ -231,11 +231,11 @@ closure ClosureId(1) -> Future<String>
     %3 temp: Future<String>
   bb0:
     %1 = global_get #0
-    %2 = call @console_log("finally kept", copy %0, copy %1) -> bb1
+    %2 = call @console_log("finally kept", copy %0, move %1) -> bb1
   bb1:
     %3 = call fn6() -> bb2
   bb2:
-    return copy %3
+    return move %3
 
 closure ClosureId(2) -> None
   locals
@@ -244,5 +244,5 @@ closure ClosureId(2) -> None
   bb0:
     %1 = call @console_log(copy %0) -> bb1
   bb1:
-    return copy %1
+    return move %1
 

@@ -4910,10 +4910,10 @@ fn main() {
     copy = SmeltHeaders::from_pairs(source.clone().entries_sorted());
     _smelt_tmp_36 = copy.clone().set(&JsString::from("x-shared"), &JsString::from("changed"));
     _smelt_tmp_37 = (source.get(&JsString::from("x-shared"))).map(JsString::from);
-    _smelt_tmp_38 = _smelt_tmp_37.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_38); };
     _smelt_tmp_40 = (copy.get(&JsString::from("x-shared"))).map(JsString::from);
-    _smelt_tmp_41 = _smelt_tmp_40.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_41 = _smelt_tmp_40.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_41); };
     _smelt_tmp_43 = (JsString::from("content-type"), JsString::from("text/plain"));
     _smelt_tmp_44 = (JsString::from("content-type"), JsString::from("text/css"));
@@ -4933,13 +4933,13 @@ use super::*;
 pub(crate) fn content_type_of(init: SmeltUnion5) -> JsString {
     let _smelt_tmp_1: SmeltHeaders = match init.clone() { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
     let _smelt_tmp_2: Option<JsString> = (_smelt_tmp_1.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_3: JsString = _smelt_tmp_2.unwrap_or(JsString::from("none"));
     return _smelt_tmp_3;
 }
 
 pub(crate) fn first_header(init: InitLike) -> JsString {
     let copied: SmeltHeaders = match init.headers.clone() { Some(smelt_headers_init) => match smelt_headers_init { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() };
     let _smelt_tmp_3: Option<JsString> = (copied.get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::from("none"));
     return _smelt_tmp_4;
 }

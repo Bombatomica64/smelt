@@ -800,14 +800,14 @@ impl Router {
     let mut this: Self = Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner { log: JsString::new(), pick: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
     this.0.borrow_mut().log = JsString::new();
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("slow:") + &closure_arg_0.clone();
-    _smelt_tmp_1.clone()
+    let _smelt_tmp_1: JsString = JsString::from("slow:") + &closure_arg_0;
+    _smelt_tmp_1
     });
     this.0.borrow_mut().pick = _smelt_tmp_1.clone();
     return this;
     }
     fn describe(&self, path: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("[") + &path.clone();
+    let _smelt_tmp_2: JsString = JsString::from("[") + &path;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("]");
     return _smelt_tmp_3;
     }
@@ -817,8 +817,8 @@ impl Router {
     let _smelt_tmp_11: JsString;
     let before: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("fast:") + &closure_arg_0.clone();
-    _smelt_tmp_1.clone()
+    let _smelt_tmp_1: JsString = JsString::from("fast:") + &closure_arg_0;
+    _smelt_tmp_1
     });
     self.0.borrow_mut().pick = _smelt_tmp_5.clone();
     let after: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };

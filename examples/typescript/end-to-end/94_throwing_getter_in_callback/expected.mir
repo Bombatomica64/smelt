@@ -154,6 +154,6 @@ closure ClosureId(0) -> String
     %3 temp: String
   bb0:
     %2 = copy %0 + ":"
-    %3 = copy %2 + copy %1.field8
-    return copy %3
+    %3 = move %2 + copy %1.field8
+    return move %3
 

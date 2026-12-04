@@ -948,7 +948,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
     (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().value = closure_arg_0.clone();
     let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().seen).clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = closure_arg_0.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().seen = Into::<SmeltList<_>>::into(_smelt_tmp_2.clone());
+    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().seen = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     ((*smelt_capture_this.smelt_receiver_cell().borrow())).clone()
     }
 });

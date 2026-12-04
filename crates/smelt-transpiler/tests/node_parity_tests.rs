@@ -3413,4 +3413,14 @@ fn any_slot_identity() -> TestResult {
         !program.contains(".clone().into_smelt_unknown_with("),
         "a typed container is copied at an erased slot",
     )
+/// A value's last read moves it instead of copying it, and no read that only
+/// looks final moves: a loop back-edge, a closure capture read by later calls,
+/// a `finally` block, a `catch` reached when a call that redefines its own
+/// argument throws (`xs = grow(xs)`), a generator resumed by `throw()` into a
+/// `catch`, reads around `await`, short-circuit operands, switch fallthrough,
+/// aliases through a field and an element, `this`, and narrowed optionals.
+/// A wrong move is a use-after-move compile error or a changed line here.
+#[test]
+fn move_on_last_use() -> TestResult {
+    verify_node_parity("move_on_last_use")
 }

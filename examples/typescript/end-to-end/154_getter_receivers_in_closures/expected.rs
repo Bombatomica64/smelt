@@ -4888,12 +4888,12 @@ fn main() {
     let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
     _smelt_tmp_4 = _smelt_tmp_3.clone().clone().is_some_and(|value| !value.is_empty());
     if _smelt_tmp_4 {
-    accept = _smelt_tmp_3.clone().expect("optional value was absent after narrowing");
+    accept = _smelt_tmp_3.expect("optional value was absent after narrowing");
     } else {
     accept = JsString::new();
     }
-    let _smelt_tmp_7: JsString = closure_arg_0.text(accept.clone());
-    _smelt_tmp_7.clone()
+    let _smelt_tmp_7: JsString = closure_arg_0.text(accept);
+    _smelt_tmp_7
     });
     let handler = _smelt_tmp_2.clone();
     let _smelt_tmp_3: SmeltJsMap<JsString, JsString> = SmeltJsMap::from([(JsString::from("content-type"), JsString::from("text/plain")), (JsString::from("accept"), JsString::from("*/*"))]);
@@ -4967,7 +4967,7 @@ impl Context {
     return self.0.borrow()._req.clone().clone().unwrap_or_else(|| Default::default());
     }
     fn text(&self, body: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("text:") + &body.clone();
+    let _smelt_tmp_2: JsString = JsString::from("text:") + &body;
     return _smelt_tmp_2;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -4993,7 +4993,7 @@ pub(crate) fn content_type(c: Context) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: Request = c.__smelt_get_req().clone();
     let _smelt_tmp_2: Option<JsString> = _smelt_tmp_1.header(JsString::from("content-type"));
-    _smelt_tmp_3 = _smelt_tmp_2.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_3 = _smelt_tmp_2.unwrap_or(JsString::from("none"));
     return _smelt_tmp_3;
 }
 

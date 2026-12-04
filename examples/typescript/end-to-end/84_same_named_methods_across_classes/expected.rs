@@ -809,7 +809,7 @@ impl Labeller {
     return this;
     }
     fn bump(&self, key: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = self.label.clone() + &key.clone();
+    let _smelt_tmp_2: JsString = self.label.clone() + &key;
     return _smelt_tmp_2;
     }
     fn describe(&self, size: f64) -> JsString {

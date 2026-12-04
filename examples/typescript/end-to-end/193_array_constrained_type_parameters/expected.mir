@@ -140,7 +140,7 @@ closure ClosureId(0) -> Bool
     %1 temp: Bool
   bb0:
     %1 = copy %0 < 10.0
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> Bool
   locals
@@ -151,9 +151,9 @@ closure ClosureId(1) -> Bool
     %4 temp: Bool
   bb0:
     %2 = len copy %0
-    %3 = copy %2 + copy %1
-    %4 = copy %3 < 3.0
-    return copy %4
+    %3 = move %2 + copy %1
+    %4 = move %3 < 3.0
+    return move %4
 
 closure ClosureId(2) -> String
   locals
@@ -161,7 +161,7 @@ closure ClosureId(2) -> String
     %1 temp: String
   bb0:
     %1 = string_upper copy %0
-    return copy %1
+    return move %1
 
 closure ClosureId(3) -> Bool
   locals
@@ -169,5 +169,5 @@ closure ClosureId(3) -> Bool
     %1 temp: Bool
   bb0:
     %1 = copy %0 > 3.0
-    return copy %1
+    return move %1
 

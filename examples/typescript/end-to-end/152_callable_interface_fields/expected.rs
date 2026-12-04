@@ -5194,7 +5194,7 @@ impl Context {
     let _smelt_tmp_2: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().reads).clone() + 1.0;
     (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().reads = _smelt_tmp_2;
     let _smelt_tmp_3: Option<JsString> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().store).clone().get(&closure_arg_0);
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone().unwrap_or(JsString::new());
+    let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
     let _smelt_tmp_5: f64 = _smelt_tmp_4.len() as f64;
     _smelt_tmp_5
     }
@@ -5204,7 +5204,7 @@ impl Context {
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move |closure_arg_0: JsString, closure_arg_1: SmeltUnion15| {
     let _smelt_tmp_3: JsString = match &closure_arg_1 { SmeltUnion15::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion15::M1(smelt_union_arm) => smelt_union_arm.clone() };
-    let _smelt_tmp_4: SmeltJsMap<JsString, JsString> = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).insert(closure_arg_0.clone(), _smelt_tmp_3.clone()); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).clone() };
+    let _smelt_tmp_4: SmeltJsMap<JsString, JsString> = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).insert(closure_arg_0.clone(), _smelt_tmp_3); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).clone() };
     ()
     }
 });
@@ -5224,29 +5224,29 @@ impl Context {
     let _smelt_tmp_16: SmeltJsMap<JsString, JsString>;
     let _smelt_tmp_17: JsString;
     let _smelt_tmp_18: SmeltJsMap<JsString, JsString>;
-    let _smelt_tmp_5: bool = closure_arg_1.clone().is_none();
+    let _smelt_tmp_5: bool = closure_arg_1.is_none();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).remove(&closure_arg_0).is_some();
     ()
     } else {
     previous = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().headers).clone().get(&closure_arg_0);
     _smelt_tmp_8 = closure_arg_2.clone().as_ref().and_then(|_smelt_value| _smelt_value.append.clone());
-    _smelt_tmp_9 = _smelt_tmp_8.clone().clone().unwrap_or(false);
+    _smelt_tmp_9 = _smelt_tmp_8.clone().unwrap_or(false);
     if _smelt_tmp_9 {
-    _smelt_tmp_10 = !(previous.clone().is_none());
+    _smelt_tmp_10 = !(previous.is_none());
     } else {
     _smelt_tmp_10 = false;
     }
     if _smelt_tmp_10 {
-    _smelt_tmp_12 = previous.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_13 = _smelt_tmp_12.clone() + &JsString::from(", ");
+    _smelt_tmp_12 = previous.expect("optional value was absent after narrowing");
+    _smelt_tmp_13 = _smelt_tmp_12 + &JsString::from(", ");
     _smelt_tmp_14 = closure_arg_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_15 = _smelt_tmp_13.clone() + &_smelt_tmp_14.clone();
-    _smelt_tmp_16 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_15.clone()); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
+    _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_14;
+    _smelt_tmp_16 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_15); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
     ()
     } else {
     _smelt_tmp_17 = closure_arg_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_18 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_17.clone()); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
+    _smelt_tmp_18 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_17); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
     ()
     }
     }

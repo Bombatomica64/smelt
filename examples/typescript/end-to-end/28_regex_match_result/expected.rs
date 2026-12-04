@@ -1088,7 +1088,7 @@ fn main() {
     }
     single = SmeltRegExp::new(JsString::from("(?<year>\\d{4})-(\\d{2})"), JsString::new());
     found_1 = single.exec(&JsString::from("2024-07"));
-    _smelt_tmp_32 = !(found_1.clone().is_none());
+    _smelt_tmp_32 = !(found_1.is_none());
     if _smelt_tmp_32 {
     _smelt_tmp_33 = found_1.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_34 = _smelt_tmp_33.group_owned(0.0 as usize);
@@ -1102,7 +1102,7 @@ fn main() {
     _smelt_tmp_42 = found_1.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_43 = _smelt_tmp_42.group_owned(2.0 as usize);
     let _ = { println!("{}", match &_smelt_tmp_43 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_45 = found_1.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_45 = found_1.expect("optional value was absent after narrowing");
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_45.index())); };
     }
     return;

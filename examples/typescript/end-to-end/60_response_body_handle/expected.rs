@@ -5093,7 +5093,7 @@ impl Boom {
     let mut this: Self = Boom { res: None::<SmeltResponse>, status: 0.0, message: JsString::new() };
     let status_1: f64 = status.clone().unwrap_or(500.0);
     let _smelt_tmp_5: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone().unwrap_or(JsString::new());
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::new());
     this.message = _smelt_tmp_6;
     let _smelt_tmp_7: Option<SmeltResponse> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.res.clone());
     this.res = _smelt_tmp_7;
@@ -5107,7 +5107,7 @@ impl Boom {
     let _smelt_tmp_5: SmeltResponse;
     let _smelt_tmp_6: SmeltHeaders;
     let _smelt_tmp_8: SmeltResponse;
-    let _smelt_tmp_2: bool = !(self.res.clone().is_none());
+    let _smelt_tmp_2: bool = !(self.res.is_none());
     if _smelt_tmp_2 {
     _smelt_tmp_3 = self.res.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_4 = { let smelt_body = _smelt_tmp_3.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
@@ -5166,7 +5166,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
     _smelt_tmp_11 = rewrapped.clone().headers();
     _smelt_tmp_12 = (_smelt_tmp_11.get(&JsString::from("x-a"))).map(JsString::from);
-    _smelt_tmp_13 = _smelt_tmp_12.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_13 = _smelt_tmp_12.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_13); };
     let _smelt_tmp_15: SmeltFuture<JsString> = { let smelt_response = rewrapped.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_16 = _smelt_tmp_15.await?;

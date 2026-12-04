@@ -6324,7 +6324,7 @@ pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_3: SmeltRecorda086cf5c99222122 = ((*smelt_capture_point.borrow()).0.borrow().inner).clone();
     let _smelt_tmp_4: f64 = _smelt_tmp_3.0.borrow().depth.clone() + 1.0;
     _smelt_tmp_2.0.borrow_mut().depth = _smelt_tmp_4;
-    (*smelt_capture_point.borrow()).0.borrow_mut().inner = _smelt_tmp_2.clone();
+    (*smelt_capture_point.borrow()).0.borrow_mut().inner = _smelt_tmp_2;
     ()
     }
 });

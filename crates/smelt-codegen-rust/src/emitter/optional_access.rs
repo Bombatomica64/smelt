@@ -620,23 +620,20 @@ impl FunctionEmitter<'_> {
                     && fallback_inner == inner
                     && matches!(self.mir.types.get(dest_ty), Some(Type::Optional(dest_inner, _)) if dest_inner == inner)
                 {
-                    return Ok({
-                        let receiver = self.operand_borrow_expr(optional)?;
-                        receiver.postfix(format!(
-                            ".clone().or({})",
-                            self.operand_expr(fallback)?.delimited()
-                        ))
-                    });
+                    // The owned read of the optional (one copy for a `copy`
+                    // place, none for its last use), as below.
+                    return Ok(self
+                        .operand_expr(optional)?
+                        .postfix(format!(".or({})", self.operand_expr(fallback)?.delimited())));
                 }
-                // One clone of the optional: `operand_expr` of a place already
-                // ends in `.clone()`, and the coalescing read only borrows.
-                let coalesced = {
-                    let receiver = self.operand_borrow_expr(optional)?;
-                    receiver.postfix(format!(
-                        ".clone().unwrap_or({})",
-                        self.value_at_type(fallback, *inner)?.delimited()
-                    ))
-                };
+                // The owned read of the optional: ONE copy for a `copy` place
+                // (`operand_expr` never clones what is already owned, such as
+                // a field read out of its cell), none for a `move` — the
+                // optional's last use, unwrapped in place.
+                let coalesced = self.operand_expr(optional)?.postfix(format!(
+                    ".unwrap_or({})",
+                    self.value_at_type(fallback, *inner)?.delimited()
+                ));
                 if dest_ty == *inner {
                     Ok(coalesced)
                 } else {

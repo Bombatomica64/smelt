@@ -120,8 +120,8 @@ closure ClosureId(0) -> String
     %6 temp: String
   bb0:
     %2 = (copy %0, copy %1)
-    %4 = copy %2
+    %4 = move %2
     %6 = call fn0(copy %3, copy %4[0], copy %4[1]) -> bb1
   bb1:
-    return copy %6
+    return move %6
 

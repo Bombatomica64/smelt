@@ -20,10 +20,7 @@ function resolvePath(path: string | (() => string)): string {
 
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
-    assert!(
-        source.contains("matches!(path.clone(), SmeltUnion"),
-        "{source}"
-    );
+    assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
     assert!(
         source.contains("union guard selected an excluded member"),
         "{source}"
@@ -291,7 +288,7 @@ export function fromErased(u: unknown): Map<string, number> | number[] | boolean
         .and_then(|rest| rest.split("\n}").next())
         .unwrap_or_default();
     assert!(
-        is_obj.contains("matches!(v.clone(), SmeltUnion") && !is_obj.contains("false"),
+        is_obj.contains("matches!(v, SmeltUnion") && !is_obj.contains("false"),
         "{source}"
     );
     // The union `typeof` string names the Map arm "object", not "undefined".

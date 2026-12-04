@@ -128,9 +128,9 @@ closure ClosureId(0) -> None
     %4 temp: Float
   bb0:
     %1 = copy %0.field9 + 1.0
-    %0.field9 = copy %1
+    %0.field9 = move %1
     %2 = global_get #0
-    %3 = copy %2 + 1.0
-    %4 = global_set #0 = copy %3
+    %3 = move %2 + 1.0
+    %4 = global_set #0 = move %3
     return none
 

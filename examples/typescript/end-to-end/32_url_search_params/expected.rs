@@ -851,13 +851,13 @@ fn main() {
     let _smelt_tmp_5: () = query.clone().append(&JsString::from("greeting"), &JsString::from("hello world"));
     let _smelt_tmp_6: () = query.clone().set(&JsString::from("b"), &JsString::from("TWO"));
     let _smelt_tmp_7: Option<JsString> = (query.clone().get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_8: JsString = _smelt_tmp_7.clone().unwrap_or(JsString::from("null"));
+    let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_8); };
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::new(query.clone().get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>()));
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_11); };
     _smelt_tmp_13 = (query.clone().get(&JsString::from("A"))).map(JsString::from);
-    _smelt_tmp_14 = _smelt_tmp_13.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_14 = _smelt_tmp_13.unwrap_or(JsString::from("null"));
     let _ = { println!("{}", _smelt_tmp_14); };
     _smelt_tmp_16 = query.clone().has(&JsString::from("greeting"));
     _smelt_tmp_17 = query.clone().has(&JsString::from("missing"));

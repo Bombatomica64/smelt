@@ -454,6 +454,6 @@ closure ClosureId(0) -> Bool
     %2 temp: Bool
   bb0:
     %1 = none
-    %2 = copy %0 != copy %1
-    return copy %2
+    %2 = copy %0 != move %1
+    return move %2
 

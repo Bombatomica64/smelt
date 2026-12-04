@@ -5318,7 +5318,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_13: JsString = JsString::from(copied.clone().method());
     let _smelt_tmp_14: SmeltHeaders = copied.clone().headers();
     let _smelt_tmp_15: Option<JsString> = (_smelt_tmp_14.get(&JsString::from("x-tag"))).map(JsString::from);
-    let _smelt_tmp_16: JsString = _smelt_tmp_15.clone().unwrap_or(JsString::from("null"));
+    let _smelt_tmp_16: JsString = _smelt_tmp_15.unwrap_or(JsString::from("null"));
     let _ = { println!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_16); };
     _smelt_tmp_18 = source.clone().body_used();
     _smelt_tmp_19 = copied.clone().body_used();
@@ -5336,7 +5336,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_31 = JsString::from(overridden.clone().method());
     _smelt_tmp_32 = overridden.headers();
     _smelt_tmp_33 = (_smelt_tmp_32.get(&JsString::from("x-tag"))).map(JsString::from);
-    _smelt_tmp_34 = _smelt_tmp_33.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(JsString::from("null"));
     let _ = { println!("{} {} {}", _smelt_tmp_30, _smelt_tmp_31, _smelt_tmp_34); };
     _smelt_tmp_36 = SmeltRecord::from([(JsString::from("a"), JsString::from("1"))]);
     template = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/three"), (JsString::from("PATCH")).to_string(), SmeltHeaders::from_pairs(_smelt_tmp_36.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
@@ -5347,7 +5347,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_42 = JsString::from(both.clone().method());
     _smelt_tmp_43 = both.headers();
     _smelt_tmp_44 = (_smelt_tmp_43.get(&JsString::from("a"))).map(JsString::from);
-    _smelt_tmp_45 = _smelt_tmp_44.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_45 = _smelt_tmp_44.unwrap_or(JsString::from("null"));
     let _ = { println!("{} {} {}", _smelt_tmp_41, _smelt_tmp_42, _smelt_tmp_45); };
     bare = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/four"), (JsString::from("HEAD")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     bare_copy = SmeltRequest::from_parts_with_init(&bare.clone().url(), (JsString::from(bare.clone().method())).to_string(), bare.clone().headers(), SmeltBody::take_from_source(&bare.clone().body()), { let mut smelt_request_init = bare.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
