@@ -246,7 +246,14 @@ pub(crate) fn flag_for(
 ) -> Option<bool> {
     match name {
         // A generated object keeps its origin slot for two different reasons.
-        "reference_origins" => Some(facts.reference_classes || demand.has(Need::HostOrigins)),
+        // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
+        "reference_origins" => Some(
+            facts.reference_classes
+                || demand.has(Need::HostOrigins)
+                || (demand.has(Need::LiveDicts)
+                    && demand.has(Need::Unknown)
+                    && demand.has(Need::JsString)),
+        ),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -275,9 +282,12 @@ pub(crate) fn flag_for(
         "write_through" => Some(facts.erased_view_write_through && facts.reference_classes),
         // A live record's map-shaped views read and write the record itself
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
-        "live_views" => {
-            Some(facts.live_records && demand.has(Need::Unknown) && demand.has(Need::JsString))
-        }
+        // A typed dictionary's erased views use the same link (`SmeltLiveDict`).
+        "live_views" => Some(
+            (facts.live_records || demand.has(Need::LiveDicts))
+                && demand.has(Need::Unknown)
+                && demand.has(Need::JsString),
+        ),
         "reads_this" => Some(facts.reads_this),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),

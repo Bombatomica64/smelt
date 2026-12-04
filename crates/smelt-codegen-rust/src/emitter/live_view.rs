@@ -92,6 +92,42 @@ pub(crate) fn live_records(
         .collect()
 }
 
+/// Whether some body hands a typed JavaScript dictionary (`Record<string, V>`
+/// or a property-key record, `V` not `unknown`) to an erased slot: `unknown`
+/// (`any`), or an `unknown`-valued dictionary (`Record<PropertyKey, unknown>`).
+///
+/// Such a dictionary erases to a live view of itself (`SmeltLiveDict` in the
+/// runtime, `FunctionEmitter::dict_erases_live`), which needs the live-view
+/// link on erased stores; a program without such a flow keeps its runtime.
+/// A flow this scan does not see (`classify::for_each_value_flow_into_parts`
+/// reads values straight from locals) erases by copy, as before.
+pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
+    let strip = |mut ty: TypeId| {
+        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+            ty = *inner;
+        }
+        ty
+    };
+    let typed_dict = |ty: TypeId| {
+        matches!(
+            mir.types.get(strip(ty)),
+            Some(Type::Dict(key, value))
+                if matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
+                    && mir.types.get(*value) != Some(&Type::Unknown)
+        )
+    };
+    let erased_slot = |ty: TypeId| match mir.types.get(strip(ty)) {
+        Some(Type::Unknown) => true,
+        Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
+        _ => false,
+    };
+    let mut found = false;
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        found |= typed_dict(source) && erased_slot(slot);
+    });
+    found
+}
+
 /// Whether the record named `name` is a live record (see the module docs).
 pub(crate) fn is_live_record(_mir: &Mir, context: &EmitContext, name: Symbol) -> bool {
     context.is_live_record(name)

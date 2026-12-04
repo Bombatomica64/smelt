@@ -230,7 +230,7 @@ impl<'builder> ModuleBuilder<'builder> {
         let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return Ok(None);
         };
-        if !self.builtin_keyed_receiver_type(inner) {
+        if !self.optional_receiver_rule_applies(inner, call) {
             return Ok(None);
         }
         let receiver = self.expression(&member.object, body)?;
@@ -240,6 +240,35 @@ impl<'builder> ModuleBuilder<'builder> {
         Ok(Some(self.wrap_optional_receiver_method(
             receiver, op, call.span, body,
         )))
+    }
+
+    /// Whether a call through `?.` on a receiver whose present type is `ty`
+    /// is lowered by narrowing the receiver to `ty` and wrapping the call
+    /// (`optional_builtin_receiver_call`): the builtin method handlers keyed
+    /// on `ty` ([`Self::builtin_keyed_receiver_type`]), and a record's
+    /// `Object.prototype` call (`maybe?.toString()`, see
+    /// `record_object_prototype_call`), which names no own property of the
+    /// record and so has no field to read off it.
+    fn optional_receiver_rule_applies(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> bool {
+        if self.builtin_keyed_receiver_type(ty) {
+            return true;
+        }
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return false;
+        };
+        let property = member.property.name.as_str();
+        if !call.arguments.is_empty()
+            || !matches!(property, "toString" | "toLocaleString" | "valueOf")
+            || !matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)))
+        {
+            return false;
+        }
+        let method = self.intern_source_name(property);
+        !self.receiver_owns_member(ty, method)
     }
 
     /// Whether the builtin method handlers are keyed on a receiver of type
@@ -289,7 +318,7 @@ impl<'builder> ModuleBuilder<'builder> {
                     let Some(present_ty) = this.optional_present_type(receiver_ty) else {
                         return Ok(None);
                     };
-                    if !this.builtin_keyed_receiver_type(present_ty) {
+                    if !this.optional_receiver_rule_applies(present_ty, call) {
                         return Ok(None);
                     }
                     let temp = body.push_local(smelt_hir::LocalDecl {
@@ -566,10 +595,19 @@ impl<'builder> ModuleBuilder<'builder> {
             };
         let tested = if tests_callee {
             let value = this.expression(&call.callee, body)?;
-            let value_ty = Self::expr_ty(body, value);
-            if !matches!(this.ctx.krate.types.get(value_ty), Some(Type::Unknown)) {
-                return Ok(None);
-            }
+            // `o?.f?.()` reads the callee through an optional link, typed
+            // `Optional<unknown>`: an absent link is nullish too, so the
+            // temporary below holds it as the erased value, where the
+            // conversion makes an absent link a nullish tag the test sees.
+            let value_ty = match this.ctx.krate.types.get(Self::expr_ty(body, value)) {
+                Some(Type::Unknown) => Self::expr_ty(body, value),
+                Some(Type::Optional(inner, _))
+                    if matches!(this.ctx.krate.types.get(*inner), Some(Type::Unknown)) =>
+                {
+                    *inner
+                }
+                _ => return Ok(None),
+            };
             let callee_temp = body.push_local(smelt_hir::LocalDecl {
                 name: Some(this.intern_synthesized_name("smelt_optional_callee")),
                 ty: value_ty,

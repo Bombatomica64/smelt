@@ -255,6 +255,21 @@ mod smelt_prop_key {
         pub fn from_shared_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => Self::of(object.smelt_shared_record()), other => Self::from_unknown_with(other, |value| value) } }
     }
 
+// @smelt:if live_views
+    impl<V: SmeltFromUnknown + Clone + 'static> SmeltPropKeyRecord<V> {
+        //~ The record as an erased object that IS it: a live view of its
+        //~ store (`SmeltLiveDict`), each value erased by `erase` as it is read.
+        pub fn into_live_smelt_unknown_with(&self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltUnknown { self.record.clone().into_live_smelt_unknown_with(erase) }
+        //~ The record at an `unknown`-valued property-key record slot: the
+        //~ store of its live erased view, so the two records are one object.
+        pub fn smelt_live_unknown(&self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltPropKeyRecord<SmeltUnknown> { SmeltPropKeyRecord::of(self.record.clone().smelt_live_unknown_record(erase)) }
+    }
+    impl SmeltPropKeyRecord<SmeltUnknown> {
+        //~ A string-keyed dictionary at an `unknown`-valued property-key
+        //~ record slot, through the store of its live erased view.
+        pub fn smelt_live_from<V: SmeltFromUnknown + Clone + 'static>(record: SmeltRecord<JsString, V>, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> Self { Self::of(record.smelt_live_unknown_record(erase)) }
+    }
+// @smelt:end
     impl<V> FromIterator<(SmeltPropKey, V)> for SmeltPropKeyRecord<V> { fn from_iter<I: IntoIterator<Item = (SmeltPropKey, V)>>(entries: I) -> Self { let mut record = Self::new(); record.extend(entries); record } }
     impl<V, const N: usize> From<[(SmeltPropKey, V); N]> for SmeltPropKeyRecord<V> { fn from(entries: [(SmeltPropKey, V); N]) -> Self { entries.into_iter().collect() } }
     impl<V: Clone> IntoIterator for SmeltPropKeyRecord<V> { type Item = (SmeltPropKey, V); type IntoIter = ::std::vec::IntoIter<(SmeltPropKey, V)>; fn into_iter(self) -> Self::IntoIter { self.iter() } }

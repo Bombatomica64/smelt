@@ -647,6 +647,21 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_l = {text}; let smelt_id = smelt_l.id(); let smelt_values: Vec<_> = smelt_l.into(); SmeltUnknown::Array(SmeltArray::with_id(smelt_id, smelt_values.into_iter().map(|smelt_value| {value_wrap}).collect::<Vec<_>>())) }}", text = text.delimited(), value_wrap = value_wrap.delimited()
                 ))))
             }
+            // A dictionary is one object: its erasure is a live view of it
+            // (`dict_erases_live`), where the value type converts back.
+            Some(Type::Dict(key, item))
+                if self.mir.types.get(*key) == Some(&Type::String)
+                    && self.dict_erases_live(*item) =>
+            {
+                let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                Ok(smelt_owned_text.postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        ".into_live_smelt_unknown_with({})",
+                        Self::dict_live_erase_closure(&value_wrap)
+                    ),
+                )))
+            }
             Some(Type::Dict(key, item))
                 if self.mir.types.get(*key).is_some_and(Type::is_text)
                     && self.mir.types.get(*item) != Some(&Type::Unknown) =>
@@ -665,6 +680,15 @@ impl FunctionEmitter<'_> {
                     return Ok(text.postfix(".share_unknown()"));
                 }
                 let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                if self.dict_erases_live(*item) {
+                    return Ok(text.postfix(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(
+                            ".into_live_smelt_unknown_with({})",
+                            Self::dict_live_erase_closure(&value_wrap)
+                        ),
+                    )));
+                }
                 Ok(text.postfix(format!(
                     ".to_unknown_with(|smelt_value| {value_wrap})",
                     value_wrap = value_wrap.delimited()

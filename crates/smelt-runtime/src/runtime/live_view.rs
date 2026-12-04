@@ -55,6 +55,14 @@ pub trait SmeltLiveObject {
     //~ view can list them without reading a value (`smelt_live_keys`).
     //~ Generated `true` where it holds; the default asks the values.
     fn smelt_fields_always_present(&self) -> bool { false }
+    //~ The present properties of an object whose keys are not declared by its
+    //~ type (a typed dictionary, `SmeltLiveDict`), in own-key order. `None`
+    //~ for a record, whose properties are `smelt_field_entries`.
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { None }
+    //~ Delete the property `key` from an object that can lose one (a typed
+    //~ dictionary). `false` for a record: a typed field cannot be absent, so
+    //~ a view hides a deleted one instead (`smelt_live_remove`).
+    fn smelt_field_remove(&self, _key: &JsStr) -> bool { false }
 }
 
 /// Where a live record's `smelt_field_get` leaves the one value it reads.
@@ -143,12 +151,18 @@ fn smelt_live_deep_eq<T: SmeltLiveObject + IntoSmeltUnknown>(left: T, right: T) 
     left.smelt_live_address() == right.smelt_live_address() || left.into_smelt_unknown() == right.into_smelt_unknown()
 }
 
+//~ The properties `object`'s typed storage holds, in its own order: the
+//~ present declared fields of a record, every entry of a dictionary.
+fn smelt_live_present(object: &dyn SmeltLiveObject) -> Vec<(JsString, SmeltUnknown)> {
+    object.smelt_dynamic_entries().unwrap_or_else(|| object.smelt_field_entries().into_iter().map(|(key, value)| (smelt_live_field_name(key), value)).collect())
+}
+
 //~ Change the open shape of `object`'s cell, creating it on first use with
 //~ the record's present declared keys as the order so far.
 fn smelt_open_shape_write<R>(object: &dyn SmeltLiveObject, write: impl FnOnce(&mut SmeltOpenShape) -> R) -> R {
     let cell = object.smelt_live_cell();
     let exists = smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_some();
-    let order = if exists { Vec::new() } else { object.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect() };
+    let order = if exists { Vec::new() } else { smelt_live_present(object).into_iter().map(|(key, _)| key).collect() };
     SMELT_OPEN_SHAPES.with(|shapes| {
         if shapes.borrow().wants_sweep(&cell) { smelt_sweep_address_table(shapes); }
         write(shapes.borrow_mut().slot(&cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }))
@@ -203,6 +217,9 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, valu
 //~ last value in the record and is hidden from every view instead.
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) {
     if smelt_live_get(object, key).is_none() { return; }
+    //~ A dictionary loses the key itself; only an open shape (a value of
+    //~ another type written through a view) has more to forget.
+    if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
     let declared = object.smelt_field_names().iter().any(|name| *key == **name);
     //~ As in `smelt_live_set`, the removed value outlives the table borrow.
     let removed = smelt_open_shape_write(&**object, |shape| {
@@ -216,7 +233,7 @@ fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) {
 
 /// Every data property of the record behind a view, in the object's own-key order.
 fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsString, SmeltUnknown)> {
-    let fields = object.smelt_field_entries().into_iter().map(|(key, value)| (smelt_live_field_name(key), value)).collect::<Vec<_>>();
+    let fields = smelt_live_present(&**object);
     let Some((order, extras, deleted)) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return fields };
     //~ A field shadowed by a value of another type is listed as that value.
     let mut fields = fields.into_iter().filter(|(key, _)| !deleted.contains(key) && !extras.iter().any(|(name, _)| name == key)).map(Some).collect::<Vec<_>>();
@@ -281,11 +298,75 @@ impl SmeltObject {
     #[allow(dead_code)]
     fn smelt_typed_view<V: 'static>(&self, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) -> Option<SmeltRecord<JsString, V>> {
         let object = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object))?;
+        //~ A view of a dictionary of this value type narrows back to that
+        //~ dictionary itself: the one object, not a second view of it.
+        if let Some(dictionary) = object.smelt_live_handle().downcast_ref::<SmeltRecord<JsString, V>>() { return Some(dictionary.clone()); }
         let record = SmeltRecord { id: self.id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
         *record.store.live.borrow_mut() = Some(SmeltLiveLink { object, key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false });
         smelt_object_prototype_adopt(self.id, || record.store.borrow_mut().smelt_liveness());
         Some(record)
     }
+}
+
+/// A typed dictionary (`Record<string, V>`) as its views read and write it.
+//~
+//~ A JavaScript object used as a dictionary is ONE object: a function that
+//~ takes it as `any`, `unknown` or `Record<PropertyKey, unknown>` writes the
+//~ caller's object, and reads what the caller writes later. The dictionary
+//~ keeps its value type and stays the single store; an erased view
+//~ (`SmeltRecord::into_live_smelt_unknown_with`) converts at each access:
+//~ `erase` turns a stored value into the erased carrier, `SmeltFromUnknown`
+//~ the other way. A written value of another kind than the dictionary stores
+//~ (a string through an `any` view of a `Record<string, number>`, which
+//~ JavaScript does not check) is handed back, and kept on the object beside
+//~ the dictionary as a record keeps one (`SmeltOpenShape::extras`).
+//~ Keys in the runtime's own `__smelt` namespace (a symbol key's storage
+//~ spelling, a marker) stay each view's own (`live_target`).
+struct SmeltLiveDict<V> {
+    record: SmeltRecord<JsString, V>,
+    erase: ::std::rc::Rc<dyn Fn(&V) -> SmeltUnknown>,
+}
+
+impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: self.record.clone(), erase: ::std::rc::Rc::clone(&self.erase) } } }
+
+impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
+    fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
+    fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> { self.record.get(key).map(|value| (self.erase)(&value)) }
+    fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+        //~ The value fits when the dictionary's own erasure of its
+        //~ conversion is of the written value's kind: a number stays a
+        //~ number, an absent value stays absent.
+        let typed = V::smelt_from_unknown(value.clone());
+        if ::std::mem::discriminant(&(self.erase)(&typed)) != ::std::mem::discriminant(&value) { return Err(value); }
+        drop(self.record.insert(key.to_owned(), typed));
+        Ok(())
+    }
+    fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key()).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
+    fn smelt_field_remove(&self, key: &JsStr) -> bool { drop(self.record.remove(key)); true }
+    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.record.store.clone() }
+    fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
+    fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }
+}
+
+impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
+    //~ This dictionary as an erased object that IS it (see `SmeltLiveDict`),
+    //~ with its identity. A dictionary that is itself a view of a typed
+    //~ record erases to a view of that record.
+    #[allow(dead_code)]
+    fn smelt_live_object(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltObject {
+        let id = self.id;
+        if let Some(object) = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) { return SmeltObject::smelt_live_view_of(id, object); }
+        SmeltObject::smelt_live_view_of(id, ::std::rc::Rc::new(SmeltLiveDict { record: self, erase: ::std::rc::Rc::new(erase) }))
+    }
+    //~ The erased value of this dictionary: a live view, not a copy.
+    #[allow(dead_code)]
+    fn into_live_smelt_unknown_with(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltUnknown { SmeltUnknown::Object(self.smelt_live_object(erase)) }
+    //~ This dictionary at an `unknown`-valued dictionary slot
+    //~ (`Record<PropertyKey, unknown>`): the store of its live erased view,
+    //~ so the two dictionaries are one object.
+    #[allow(dead_code)]
+    fn smelt_live_unknown_record(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, SmeltUnknown> { self.smelt_live_object(erase).smelt_shared_record() }
 }
 
 // @smelt:item-end

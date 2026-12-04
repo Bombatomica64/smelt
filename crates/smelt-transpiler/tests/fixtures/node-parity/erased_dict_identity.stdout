@@ -1,0 +1,11 @@
+{"ann":1,"bob":2,"cy":3} ann,bob,cy
+5
+{"bob":2,"cy":3,"dee":4}
+{"cy":3,"dee":4} false
+true
+true true
+5 true
+{"a":1,"label":"text","b":2} 3
+{"first":"Ada"} {"on":true} {"origin":{"x":0,"y":0}} 0
+{"a":1,"b":2,"c":3} 2
+7 9
