@@ -49,7 +49,6 @@
 //! contains an erased type. An implementation already typed as narrowly as its
 //! overloads gains nothing from a second body.
 
-use super::functions::LoweredDeclaration;
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::BindingPattern;
@@ -108,16 +107,123 @@ impl ModuleBuilder<'_> {
         overload: &OverloadSignature,
         index: usize,
     ) -> Option<smelt_hir::ItemId> {
-        let LoweredDeclaration {
-            function: mut lowered,
-            ..
-        } = self
-            .lower_function_declaration(function, name_text, Some(overload))
-            .ok()?;
-        lowered.name = self.intern_source_name(&format!("{name_text}_overload_{index}"));
-        let item = self.ctx.krate.push_item(Item::Function(lowered));
+        let erasures = self.ctx.krate.erasures.len();
+        let lowered = self.lower_function_declaration(function, name_text, Some(overload));
+        let kept = lowered.ok().and_then(|lowered| self.settled_overload_body(lowered.function));
+        // The body either holds no erased value (below) or is dropped, so
+        // what lowering it recorded erased is not in the program.
+        self.ctx.krate.erasures.truncate(erasures);
+        let mut kept = kept?;
+        kept.name = self.intern_source_name(&format!("{name_text}_overload_{index}"));
+        let item = self.ctx.krate.push_item(Item::Function(kept));
         self.overload_body_items.push(item);
         Some(item)
+    }
+
+    /// `lowered`, an overload body, with its statically settling calls
+    /// rewritten (`smelt_hir::static_calls`), when nothing in it is erased;
+    /// otherwise `None`, and its body is emptied.
+    ///
+    /// An overload body that still holds an erased value is the
+    /// implementation's erased computation over again: its calls would trade
+    /// the erasure at each call site for the same erasure in a second copy of
+    /// the implementation, and the module declaring it would be the less
+    /// typed for it. A body that settles completely is what a hand port
+    /// writes for the overload.
+    fn settled_overload_body(&mut self, lowered: Function) -> Option<Function> {
+        let body = lowered.body?;
+        smelt_hir::static_calls::specialize_calls_in(
+            &mut self.ctx.krate,
+            body,
+            lowered.return_ty,
+            Some(self.file_id),
+        );
+        let erased = smelt_hir::static_calls::body_mentions_erased(&self.ctx.krate, body)
+            || lowered
+                .params
+                .iter()
+                .any(|param| self.type_mentions_unknown(param.ty))
+            || self.type_mentions_unknown(lowered.return_ty)
+            || !self.type_params_inferable_from_values(&lowered);
+        if erased {
+            if let Some(slot) = self.ctx.krate.bodies.get_mut(body.0 as usize) {
+                let span = slot.blocks.first().map_or(lowered.span, |block| block.span);
+                *slot = smelt_hir::Body::new(None, span);
+                slot.id = body;
+            }
+            return None;
+        }
+        Some(lowered)
+    }
+
+    /// Whether each type parameter of the overload body `function` appears
+    /// in a plain value position of one of its parameters: the parameter's
+    /// type itself, or an element, entry or field type of it, not inside a
+    /// function type.
+    ///
+    /// That is where Rust infers a generic argument from at a call site. A
+    /// type parameter met only through a callback's parameters or the return
+    /// (the data-last `fn drop_while<T>(predicate) -> impl Fn(&[T])`) is not
+    /// inferable from the arguments, so the emitter erases it
+    /// (`smelt_codegen_rust::generic_lifting`), and the body would be the
+    /// implementation's erased computation over again. The emitter erases
+    /// one met in a callback below a container (`fns: ((data: T) => boolean)[]`)
+    /// as well: only a callback parameter itself carries a generic.
+    fn type_params_inferable_from_values(&self, function: &Function) -> bool {
+        function.type_params.iter().all(|type_param| {
+            let name = type_param.name;
+            function
+                .params
+                .iter()
+                .any(|param| self.type_param_in_value_position(param.ty, name))
+                && !function.params.iter().any(|param| {
+                    self.krate_type(param.ty).is_some_and(|ty| {
+                        !matches!(ty, smelt_hir::Type::Function(_))
+                            && ty
+                                .children()
+                                .any(|child| self.type_param_in_nested_callback(child, name))
+                    })
+                })
+        })
+    }
+
+    /// The type behind `ty`.
+    fn krate_type(&self, ty: smelt_hir::TypeId) -> Option<&smelt_hir::Type> {
+        self.ctx.krate.types.get(ty)
+    }
+
+    /// Whether `ty` holds a function type that mentions the type parameter
+    /// `name`: below a container, a callback Rust cannot name generically.
+    fn type_param_in_nested_callback(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::Function(_)) => self.mentions_type_param_named(ty, name),
+            Some(other) => other
+                .children()
+                .any(|child| self.type_param_in_nested_callback(child, name)),
+            None => false,
+        }
+    }
+
+    /// Whether `ty` mentions the type parameter `name` anywhere.
+    fn mentions_type_param_named(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
+            Some(other) => other
+                .children()
+                .any(|child| self.mentions_type_param_named(child, name)),
+            None => false,
+        }
+    }
+
+    /// Whether `ty` holds the type parameter `name` outside any function type.
+    fn type_param_in_value_position(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
+            Some(smelt_hir::Type::Function(_)) | None => false,
+            Some(other) => other
+                .children()
+                .any(|child| self.type_param_in_value_position(child, name)),
+        }
     }
 
     /// Whether `function`, lowered as `implementation`, takes one body per

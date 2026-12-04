@@ -67,7 +67,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
+    FileId, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
     ExprId, ExprKind, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId, Param,
     Pattern, Span, Stmt, Symbol, Type, TypeId,
 };
@@ -82,9 +82,12 @@ const MAX_CALLEE_STMTS: usize = 16;
 /// statically at the call site (see the module docs). Returns how many calls
 /// were rewritten.
 pub fn specialize_static_calls(krate: &mut Crate) -> usize {
-    let typescript_items = typescript_module_items(krate);
-    let mut callers = typescript_items
+    let files = typescript_files(krate, None);
+    let mut callers = krate
+        .modules
         .iter()
+        .filter(|module| module.source.language == Language::TypeScript)
+        .flat_map(|module| module.items.iter())
         .filter_map(|item| match krate.items.get(item.0 as usize) {
             Some(Item::Function(function)) => function
                 .body
@@ -93,35 +96,245 @@ pub fn specialize_static_calls(krate: &mut Crate) -> usize {
         })
         .collect::<Vec<_>>();
     callers.sort_by_key(|(body, _)| body.0);
+    callers.dedup_by_key(|(body, _)| body.0);
     let mut rewritten = 0;
     for (body, return_ty) in callers {
-        rewritten += specialize_body(krate, &typescript_items, body, return_ty);
+        rewritten += specialize_body(krate, &files, body, return_ty);
     }
     rewritten
 }
 
-/// The function items declared by TypeScript modules.
-fn typescript_module_items(krate: &Crate) -> Vec<ItemId> {
-    let mut items = krate
+/// Rewrite the settling calls of one function body, `return_ty` its declared
+/// return; `current` is the file of a TypeScript module still being lowered,
+/// whose functions count as TypeScript module functions too. Returns how many
+/// calls were rewritten.
+pub fn specialize_calls_in(
+    krate: &mut Crate,
+    body: BodyId,
+    return_ty: TypeId,
+    current: Option<FileId>,
+) -> usize {
+    let files = typescript_files(krate, current);
+    specialize_body(krate, &files, body, return_ty)
+}
+
+/// The files of the crate's TypeScript modules, with `current`.
+fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
+    let mut files = krate
         .modules
         .iter()
         .filter(|module| module.source.language == Language::TypeScript)
-        .flat_map(|module| module.items.iter().copied())
-        .filter(|item| matches!(krate.items.get(item.0 as usize), Some(Item::Function(_))))
+        .map(|module| module.source.file)
+        .chain(current)
         .collect::<Vec<_>>();
-    items.sort_by_key(|item| item.0);
-    items.dedup_by_key(|item| item.0);
-    items
+    files.sort_by_key(|file| file.0);
+    files.dedup_by_key(|file| file.0);
+    files
+}
+
+/// Whether a value of some type in `body` (an expression, a local, or the
+/// same in a closure it creates) is or holds an erased part, among the
+/// statements the body runs. Expressions no statement reaches any more (the
+/// arguments of a call this pass rewrote) are not counted.
+#[must_use]
+pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return true;
+    };
+    if body
+        .locals
+        .iter()
+        .any(|local| mentions_unknown(krate, local.ty))
+    {
+        return true;
+    }
+    let Some(reached) = Reached::of(body) else {
+        return true;
+    };
+    if reached.let_types.iter().any(|ty| mentions_unknown(krate, *ty)) {
+        return true;
+    }
+    reached.exprs.iter().any(|expr| {
+        let Some(node) = body.exprs.get(expr.0 as usize) else {
+            return true;
+        };
+        mentions_unknown(krate, node.ty)
+            || match &node.kind {
+                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body),
+                ExprKind::Block(_) | ExprKind::Lambda { .. } => true,
+                _ => false,
+            }
+    })
+}
+
+/// What the statements of a body reach: the expressions they evaluate and
+/// the types their `let`s declare. An expression no statement reaches any more
+/// (an argument of a call this pass rewrote) is not among them.
+struct Reached {
+    /// The reachable expressions, each once.
+    exprs: Vec<ExprId>,
+    /// The declared types of the reachable `let`s.
+    let_types: Vec<TypeId>,
+}
+
+impl Reached {
+    /// Walk `body` from its root block; `None` when an id is dangling.
+    fn of(body: &Body) -> Option<Self> {
+        let mut stack = Vec::new();
+        let mut let_types = Vec::new();
+        let mut blocks = vec![body.root];
+        while let Some(block) = blocks.pop() {
+            let block = body.blocks.get(block.0 as usize)?;
+            stack.extend(block.tail);
+            for stmt in &block.stmts {
+                match body.stmts.get(stmt.0 as usize)? {
+                    Stmt::Let { value, ty, .. } => {
+                        let_types.push(*ty);
+                        stack.extend(*value);
+                    }
+                    Stmt::Assign { target, value } => stack.extend([*target, *value]),
+                    Stmt::Expr(expr) | Stmt::Throw(expr) => stack.push(*expr),
+                    Stmt::Return(value) => stack.extend(*value),
+                    Stmt::If {
+                        cond,
+                        then_block,
+                        else_block,
+                    } => {
+                        stack.push(*cond);
+                        blocks.push(*then_block);
+                        blocks.extend(*else_block);
+                    }
+                    Stmt::While { cond, body } => {
+                        stack.push(*cond);
+                        blocks.push(*body);
+                    }
+                    Stmt::WhileUpdate {
+                        cond,
+                        body,
+                        update_target,
+                        update_value,
+                    } => {
+                        stack.extend([*cond, *update_target, *update_value]);
+                        blocks.push(*body);
+                    }
+                    Stmt::WhileUpdateBlock { cond, body, update } => {
+                        stack.push(*cond);
+                        blocks.extend([*body, *update]);
+                    }
+                    Stmt::For { iter, body, .. } => {
+                        stack.push(*iter);
+                        blocks.push(*body);
+                    }
+                    Stmt::Match {
+                        scrutinee,
+                        arms,
+                        default,
+                    } => {
+                        stack.push(*scrutinee);
+                        blocks.extend(arms.iter().map(|arm| arm.body));
+                        blocks.extend(*default);
+                    }
+                    Stmt::TryCatch {
+                        body,
+                        catch_body,
+                        finally_body,
+                        ..
+                    } => {
+                        blocks.push(*body);
+                        blocks.extend(*catch_body);
+                        blocks.extend(*finally_body);
+                    }
+                    Stmt::Break
+                    | Stmt::Continue
+                    | Stmt::LabelStart { .. }
+                    | Stmt::LabelEnd(_)
+                    | Stmt::BreakLabel(_)
+                    | Stmt::ContinueLabel(_) => {}
+                }
+            }
+        }
+        let mut exprs = Vec::new();
+        while let Some(expr) = stack.pop() {
+            let node = body.exprs.get(expr.0 as usize)?;
+            exprs.push(expr);
+            let _ = node.kind.clone().try_map_child_exprs(&mut |child| {
+                stack.push(child);
+                Ok::<_, ()>(child)
+            });
+        }
+        Some(Self { exprs, let_types })
+    }
+}
+
+/// Drop the root-block `let`s of `body` that bind a tuple literal of locals
+/// (the rest tuple `let args = (a, b)` of `lowering::tuple_rest`) which
+/// nothing reads once its calls were specialized. Building the tuple has no
+/// effect, so the body behaves the same without it.
+fn drop_unread_tuple_lets(body: &mut Body) {
+    let Some(reached) = Reached::of(body) else {
+        return;
+    };
+    let mut read = std::collections::HashSet::new();
+    for expr in &reached.exprs {
+        match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+            Some(ExprKind::Local(local)) => {
+                read.insert(*local);
+            }
+            Some(ExprKind::Closure(closure)) => {
+                read.extend(closure.captures.iter().map(|capture| capture.source_local));
+            }
+            _ => {}
+        }
+    }
+    let Some(root) = body.blocks.get(body.root.0 as usize) else {
+        return;
+    };
+    let kept = root
+        .stmts
+        .iter()
+        .copied()
+        .filter(|stmt| {
+            let Some(Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            }) = body.stmts.get(stmt.0 as usize)
+            else {
+                return true;
+            };
+            let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) else {
+                return true;
+            };
+            let Some(ExprKind::TupleLit(items)) = body.exprs.get(value.0 as usize).map(|node| &node.kind)
+            else {
+                return true;
+            };
+            let pure = items.iter().all(|item| {
+                matches!(body.exprs.get(item.0 as usize).map(|node| &node.kind), Some(ExprKind::Local(_)))
+            });
+            read.contains(local) || !pure
+        })
+        .collect::<Vec<_>>();
+    if let Some(root) = body.blocks.get_mut(body.root.0 as usize) {
+        root.stmts = kept;
+    }
+}
+
+/// Whether `ty` is or holds `unknown`.
+fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
+    match krate.types.get(ty) {
+        Some(Type::Unknown) | None => true,
+        Some(other) => other.children().any(|child| mentions_unknown(krate, child)),
+    }
 }
 
 /// Rewrite the settling calls of one caller body, returning how many.
 fn specialize_body(
     krate: &mut Crate,
-    typescript_items: &[ItemId],
+    typescript_files: &[FileId],
     body_id: BodyId,
     return_ty: TypeId,
-) -> usize {
-    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
+) -> usize {    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
         return 0;
     };
     let span = slot.blocks.first().map_or(Span::new(crate::FileId(0), 0, 0), |block| block.span);
@@ -141,7 +354,7 @@ fn specialize_body(
         let demand = returned.contains(&call).then_some(return_ty);
         let mut evaluator = Evaluator {
             krate,
-            typescript_items,
+            typescript_files,
             caller: &caller,
             decided: 0,
         };
@@ -178,6 +391,9 @@ fn specialize_body(
             krate.push_body(body);
         }
         rewritten += 1;
+    }
+    if rewritten > 0 {
+        drop_unread_tuple_lets(&mut caller);
     }
     krate.bodies[body_id.0 as usize] = caller;
     rewritten
@@ -273,8 +489,8 @@ impl Value {
 struct Evaluator<'a> {
     /// The crate (read only while evaluating).
     krate: &'a Crate,
-    /// The function items of TypeScript modules.
-    typescript_items: &'a [ItemId],
+    /// The files of the crate's TypeScript modules.
+    typescript_files: &'a [FileId],
     /// The caller body the arguments come from.
     caller: &'a Body,
     /// How many lengths and branches the evaluation decided.
@@ -367,7 +583,7 @@ impl Evaluator<'_> {
         else {
             return false;
         };
-        self.typescript_items.contains(&item)
+        self.typescript_files.contains(&function.span.file)
             && function.type_params.is_empty()
             && !function.is_async
             && matches!(function.owner, crate::FunctionOwner::Module)
@@ -597,28 +813,105 @@ impl Evaluator<'_> {
         }
     }
 
-    /// A direct call of `item` with `args` at its parameters' exact types.
+    /// A direct call of `item` with `args` at its parameters' types: exactly
+    /// (an erased argument only to an erased parameter), or with the callee's type parameters bound by the argument types, the
+    /// return type instantiated with the same binding.
     fn direct_call(&self, item: ItemId, args: Vec<Value>) -> Option<Value> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
         };
-        if function.rest.is_some()
-            || !function.type_params.is_empty()
-            || args.len() != function.params.len()
-        {
+        if function.rest.is_some() || args.len() != function.params.len() {
             return None;
         }
+        let type_params = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        let mut binding = HashMap::new();
         for (arg, param) in args.iter().zip(&function.params) {
+            // An erased parameter would take a typed argument through its
+            // adapter: the erasure a specialized call exists to remove (and
+            // a type parameter passed there is erased with it).
             let ty = arg.ty()?;
-            if ty != param.ty && !matches!(self.krate.types.get(param.ty), Some(Type::Unknown)) {
+            if !self.unify(param.ty, ty, &type_params, &mut binding)
+                || self.unpinned_at_bare_type_param(param.ty, ty, &type_params)
+            {
                 return None;
             }
         }
-        Some(Value::Call {
-            item,
-            args,
-            ty: function.return_ty,
-        })
+        // Every type parameter is bound: a call leaves none to infer.
+        if type_params.iter().any(|name| !binding.contains_key(name)) {
+            return None;
+        }
+        let ty = self.instantiate(function.return_ty, &binding)?;
+        Some(Value::Call { item, args, ty })
+    }
+
+    /// Whether an argument of type `arg` at a parameter typed as the bare type
+    /// parameter `param` would not pin it in the emitted Rust: a type
+    /// parameter of the caller, a union or an erased value. The emitter
+    /// erases a function called that way (`smelt_codegen_rust`'s
+    /// `called_with_erased_type_param_argument`), so the call would cost the
+    /// callee the generic it has today.
+    fn unpinned_at_bare_type_param(&self, param: TypeId, arg: TypeId, type_params: &[Symbol]) -> bool {
+        matches!(self.krate.types.get(param), Some(Type::TypeParam { name }) if type_params.contains(name))
+            && matches!(
+                self.krate.types.get(arg),
+                Some(Type::Unknown | Type::Never | Type::Union(_) | Type::TypeParam { .. }) | None
+            )
+    }
+
+    /// Whether the parameter type `param` takes an argument of type `arg`,
+    /// binding the callee's `type_params` it mentions: the same type once the
+    /// binding is substituted.
+    fn unify(
+        &self,
+        param: TypeId,
+        arg: TypeId,
+        type_params: &[Symbol],
+        binding: &mut HashMap<Symbol, TypeId>,
+    ) -> bool {
+        let (Some(param_ty), Some(arg_ty)) = (self.krate.types.get(param), self.krate.types.get(arg))
+        else {
+            return false;
+        };
+        if let Type::TypeParam { name } = param_ty
+            && type_params.contains(name)
+        {
+            return *binding.entry(*name).or_insert(arg) == arg;
+        }
+        if param == arg {
+            return true;
+        }
+        // The same constructor with the same non-type parts: compare the two
+        // with every child type blanked out.
+        let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
+        if blank(param_ty) != blank(arg_ty) {
+            return false;
+        }
+        let params = param_ty.children().collect::<Vec<_>>();
+        let args = arg_ty.children().collect::<Vec<_>>();
+        params.len() == args.len()
+            && params
+                .into_iter()
+                .zip(args)
+                .all(|(param, arg)| self.unify(param, arg, type_params, binding))
+    }
+
+    /// `ty` with the type parameters of `binding` replaced by their types.
+    fn instantiate(&self, ty: TypeId, binding: &HashMap<Symbol, TypeId>) -> Option<TypeId> {
+        if binding.is_empty() {
+            return Some(ty);
+        }
+        let shape = self.krate.types.get(ty)?;
+        if let Type::TypeParam { name } = shape
+            && let Some(bound) = binding.get(name)
+        {
+            return Some(*bound);
+        }
+        let rewritten = shape.try_map_children(|child| self.instantiate(child, binding))?;
+        Some(self.krate.types.intern_late(rewritten))
     }
 }
 
@@ -788,7 +1081,7 @@ impl Builder<'_> {
         let source = self.krate.bodies.get(closure.body.0 as usize)?.clone();
         let mut evaluator = Evaluator {
             krate: &*self.krate,
-            typescript_items: &[],
+            typescript_files: &[],
             caller: &*self.caller,
             decided: 0,
         };
