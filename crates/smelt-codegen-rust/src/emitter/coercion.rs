@@ -632,20 +632,14 @@ impl FunctionEmitter<'_> {
                 // what preserves `===`/`.toBe` identity across an erase/extract
                 // round-trip (e.g. `tap`/`forEach` returning their input).
                 //
-                // The elements are taken through `Into<Vec<_>>` rather than
-                // `into_iter()` because `{text}` is an owned list at most sites but a
-                // `&SmeltList<_>` wherever the erased value is a by-reference callback
-                // parameter (see `callback_param_is_shared_reference`), and
-                // `(&SmeltList<T>).into_iter()` yields `&T` — which `{value_wrap}`
-                // cannot consume (a primitive `value as f64` is not fixable by any
-                // trait impl). `From<SmeltList<T>> for Vec<T>` MOVES the backing
-                // storage and `From<&SmeltList<T>> for Vec<T>` clones it, so Rust's own
-                // impl selection does the narrowing: the owned path stays copy-free and
-                // only the borrowed path pays a clone — which erasing to an owned
-                // `SmeltArray` requires anyway.
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_l = {text}; let smelt_id = smelt_l.id(); let smelt_values: Vec<_> = smelt_l.into(); SmeltUnknown::Array(SmeltArray::with_id(smelt_id, smelt_values.into_iter().map(|smelt_value| {value_wrap}).collect::<Vec<_>>())) }}", text = text.delimited(), value_wrap = value_wrap.delimited()
-                ))))
+                // The adapter (`IntoSmeltUnknown`, or `SmeltIntoUnknownWith`
+                // handed `{value_wrap}`) is implemented for the owned list and
+                // for a `&SmeltList<_>`, which is what a by-reference callback
+                // parameter renders as (see `callback_param_is_shared_reference`):
+                // the owned list moves its backing storage out, the borrowed one
+                // clones it, which erasing to an owned `SmeltArray` requires anyway.
+                let adapter = self.typed_container_adapter(*item, &value_wrap);
+                Ok(text.postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
             // A dictionary is one object: its erasure is a live view of it
             // (`dict_erases_live`), where the value type converts back.
@@ -667,9 +661,9 @@ impl FunctionEmitter<'_> {
                     && self.mir.types.get(*item) != Some(&Type::Unknown) =>
             {
                 let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_record = {smelt_owned_text}; SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_wrap})).collect())) }}", smelt_owned_text = smelt_owned_text.delimited(), value_wrap = value_wrap.delimited()
-                ))))
+                let adapter = self.typed_container_adapter(*item, &value_wrap);
+                Ok(smelt_owned_text
+                    .postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
             // A property-key record is an object: an `unknown`-valued one
             // erases to a second handle on its own store (one JavaScript

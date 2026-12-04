@@ -119,6 +119,46 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The explicit boundary adapter that erases a typed list or string-keyed
+    /// record of `item`s, as a method suffix on the container: its own
+    /// `.into_smelt_unknown()` when `item` erases by its storage type's
+    /// `IntoSmeltUnknown`, else `.into_smelt_unknown_with(|smelt_value| ..)`
+    /// handed `value_wrap`, the element erasure this emitter chose.
+    ///
+    /// Either way the crossing is spelled by the runtime's adapter family
+    /// (`SmeltIntoUnknownWith` beside `IntoSmeltUnknown`), never rebuilt
+    /// inline, and the erased value keeps the container's JavaScript id: the
+    /// adapter body is the inline rebuild it replaced, byte for byte, except
+    /// that a `number[]` hole erases as the `undefined` it stands for (the
+    /// `f64` impl), as the live list view already erases it.
+    ///
+    /// The plain form is taken for the scalars whose impl is the element
+    /// erasure (`boolean`, `number` and `string`: `bool`, `f64`, `JsString`),
+    /// and wherever the element erasure the emitter chose is that impl call.
+    /// Anything else (a class record, a `null`-absent optional, a type
+    /// parameter, a nested container) is erased element by element by the
+    /// emitter, which may differ from its storage type's impl.
+    pub(super) fn typed_container_adapter(&self, item: TypeId, value_wrap: &RustExpr) -> String {
+        let erases_by_own_impl = matches!(
+            self.mir.types.get(item),
+            Some(Type::Bool | Type::Float | Type::String)
+        ) && !self.holds_null_absent(item);
+        // The element erasure the emitter chose may itself be the impl
+        // (a type parameter's bound, a symbol): the closure would only repeat it.
+        let wrap_is_the_impl = matches!(
+            value_wrap.delimited(),
+            "smelt_value.into_smelt_unknown()" | "(smelt_value).into_smelt_unknown()"
+        );
+        if erases_by_own_impl || wrap_is_the_impl {
+            ".into_smelt_unknown()".to_owned()
+        } else {
+            format!(
+                ".into_smelt_unknown_with(|smelt_value| {value_wrap})",
+                value_wrap = value_wrap.delimited()
+            )
+        }
+    }
+
     /// Erase a function-typed operand to its `SmeltUnknown::Function` value.
     pub(super) fn erase_function_operand(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         // A bare function-item-as-value wrapper has a stable item key.
@@ -466,17 +506,14 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::List(item)) => {
                 let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                // Carry the list's own JS reference id across erasure (so an
-                // erase/extract round-trip stays identity-stable, e.g. the array
-                // a forEach/reduce callback receives `===` the input array).
-                //
-                // `Into<Vec<_>>` rather than `into_iter()`, for the same reason as the
-                // operand-based erasure above: the value can be a `&SmeltList<_>` (a
-                // by-reference callback parameter), whose `into_iter()` yields `&T`.
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_l = {}; let smelt_id = smelt_l.id(); let smelt_values: Vec<_> = smelt_l.into(); SmeltUnknown::Array(SmeltArray::with_id(smelt_id, smelt_values.into_iter().map(|smelt_value| {value_wrap}).collect::<Vec<_>>())) }}",
-                    value.parenthesized_if_needed(), value_wrap = value_wrap.delimited()
-                ))))
+                // The list's adapter carries its own JS reference id across
+                // erasure (so an erase/extract round-trip stays identity-stable,
+                // e.g. the array a forEach/reduce callback receives `===` the
+                // input array). The value can be a `&SmeltList<_>` (a
+                // by-reference callback parameter); the adapter is implemented
+                // for both.
+                let adapter = self.typed_container_adapter(*item, &value_wrap);
+                Ok(value.expr().postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
             // A source-spelled `Map` erases through its `SmeltJsMap`
             // `IntoSmeltUnknown` adapter, stamping the `__smelt_map` marker so
@@ -508,9 +545,8 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
                 let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_record = {smelt_owned_value}; SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_wrap})).collect())) }}", smelt_owned_value = smelt_owned_value.delimited(), value_wrap = value_wrap.delimited()
-                ))))
+                let adapter = self.typed_container_adapter(*item, &value_wrap);
+                Ok(smelt_owned_value.postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
             Some(Type::Dict(key, item)) if self.is_prop_key_record_key(*key) => {
                 if self.mir.types.get(*item) == Some(&Type::Unknown) {

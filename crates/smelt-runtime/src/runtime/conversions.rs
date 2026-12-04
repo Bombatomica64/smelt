@@ -74,6 +74,36 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     SmeltUnknown::Array(array)
 } }
 
+//~ A list a callback holds by shared reference (`callback_param_is_shared_reference`)
+//~ erases as the list it borrows: the same identity-bearing array, each element
+//~ cloned, which building the owned `SmeltArray` does anyway. The twin of the
+//~ `&SmeltUnknown` impl above.
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
+
+//~ The explicit boundary adapter for a typed container whose elements the
+//~ emitter erases itself, because an element's erasure is not its storage
+//~ type's own `IntoSmeltUnknown` (a `null`-absent optional, a class record, a
+//~ type parameter, an erased callable). The container keeps its JavaScript
+//~ identity: the erased array or object carries the list's or record's id,
+//~ exactly as `IntoSmeltUnknown` does; only the per-element step is supplied.
+//~ An owned list moves its storage out when it holds the only handle; a
+//~ borrowed one clones it, which the owned erased array needs anyway.
+pub trait SmeltIntoUnknownWith<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown;
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<T: Clone> SmeltIntoUnknownWith<T> for &SmeltList<T> {
+    fn into_smelt_unknown_with(self, erase: impl FnMut(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id(); let values: Vec<T> = self.into(); SmeltUnknown::Array(SmeltArray::with_id(id, values.into_iter().map(erase).collect::<Vec<_>>())) }
+}
+
+impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: Clone> SmeltIntoUnknownWith<V> for SmeltRecord<K, V> {
+    fn into_smelt_unknown_with(self, mut erase: impl FnMut(V) -> SmeltUnknown) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().map(|(key, value)| (key, erase(value))).collect::<Vec<_>>())) }
+}
+
 pub trait SmeltFromUnknown {
     //~ Whether converting a value of this type may convert a generated record,
     //~ so a container tracks its element index for the error path.
@@ -289,9 +319,12 @@ impl<K, T> IntoSmeltUnknown for ::indexmap::IndexMap<K, T> where K: IntoSmeltUnk
     }
 }
 // @smelt:end
+//~ A string key stays the `JsString` it is: a lone surrogate (`"\ud83d"`) is
+//~ a key of its own, which a round trip through Rust `String` would replace
+//~ with U+FFFD and merge with its neighbour (`lone_surrogate_static_keys`).
 impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, T: IntoSmeltUnknown + Clone {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*/SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))
+        SmeltUnknown::Object(SmeltObject::with_id(self.id, self.iter().into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value, other => JsString::from(match other { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*/SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; (key, value.into_smelt_unknown()) }).collect()))
     }
 }
 

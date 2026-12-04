@@ -3359,3 +3359,14 @@ fn erased_dict_identity() -> TestResult {
 fn optional_call_receivers() -> TestResult {
     verify_node_parity("optional_call_receivers")
 }
+
+/// A typed list or string-keyed record handed to a genuinely dynamic `any`
+/// parameter erases through its explicit adapter (`IntoSmeltUnknown`, or
+/// `SmeltIntoUnknownWith` handed the element erasure the emitter chose): the
+/// erased value keeps the container's identity, every element's kind (a
+/// `null`-absent optional stays `null`, a class record stays an object) and a
+/// `number[]` hole reads back as `undefined`.
+#[test]
+fn typed_container_erasure_adapter() -> TestResult {
+    verify_node_parity("typed_container_erasure_adapter")
+}

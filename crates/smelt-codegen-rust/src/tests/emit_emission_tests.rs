@@ -2394,6 +2394,13 @@ console.log(label({}, 'a', 'x'));
 /// store recovers the concrete record, but the expression is typed `unknown`,
 /// and the block handed the concrete record back into a `SmeltUnknown` slot --
 /// 2 errors in the hono slice.
+///
+/// Expectation corrected 2026-12 (old: the typed record was erased by an
+/// inline `{ let smelt_record = ..; SmeltUnknown::Object(SmeltObject::with_id(..)) }`
+/// rebuild; new: it crosses through its explicit adapter, `.into_smelt_unknown()`). The
+/// guarantee pinned here is unchanged: the assignment consumed as `unknown` yields the erased record, not the bare one. The adapter body is the inline
+/// rebuild (same id, same per-element erasure); Node parity in
+/// `typed_container_erasure_adapter`.
 #[test]
 fn a_global_assignment_yields_the_expressions_own_type() {
     let source = source_for(
@@ -2418,7 +2425,7 @@ export function reset(key: string): number {
     // What the block hands back is erased, not the bare record.
     assert!(
         tail.trim_start()
-            .starts_with("{ let smelt_record = smelt_global_value.clone();"),
+            .starts_with("smelt_global_value.clone().into_smelt_unknown()"),
         "a global assignment consumed as `unknown` must erase its result: {tail:.200}"
     );
     assert!(

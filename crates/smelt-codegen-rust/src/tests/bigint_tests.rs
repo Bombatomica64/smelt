@@ -136,6 +136,13 @@ return _smelt_tmp_3;
 /// `JSON.stringify` over a bigint is a catchable `TypeError`. Only a value
 /// whose type can hold a bigint takes the fallible call, so every other
 /// `JSON.stringify` keeps its infallible rvalue and its signature.
+///
+/// Expectation corrected 2026-12 (old: the typed record was erased by an
+/// inline `{ let smelt_record = ..; SmeltUnknown::Object(SmeltObject::with_id(..)) }`
+/// rebuild; new: it crosses through its explicit adapter, `.into_smelt_unknown()`). The
+/// guarantee pinned here is unchanged: only the bigint-holding value takes the fallible call. The adapter body is the inline
+/// rebuild (same id, same per-element erasure); Node parity in
+/// `typed_container_erasure_adapter`.
 #[test]
 fn json_stringify_is_fallible_only_where_a_bigint_can_appear() {
     let source = source_for(
@@ -165,7 +172,7 @@ return Ok(_smelt_tmp_1);
 
 fn plain_json(owner: JsString) -> JsString {
 let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("owner"), owner.clone())]);
-let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&{ let smelt_record = _smelt_tmp_1.clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::String(smelt_value.into()))).collect())) }).expect("JSON serialization failed"));
+let _smelt_tmp_2: JsString = JsString::from(smelt_json_stringify(&_smelt_tmp_1.clone().into_smelt_unknown()).expect("JSON serialization failed"));
 return _smelt_tmp_2;
 }"#
     );

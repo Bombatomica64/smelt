@@ -127,6 +127,13 @@ return Ok(size);
 
 /// The fold is keyed on the shape of the MIR, not on the operand being an
 /// `Error`: a thrown string and a thrown object each enter the channel whole.
+///
+/// Expectation corrected 2026-12 (old: the typed record was erased by an
+/// inline `{ let smelt_record = ..; SmeltUnknown::Object(SmeltObject::with_id(..)) }`
+/// rebuild; new: it crosses through its explicit adapter, `.into_smelt_unknown()`). The
+/// guarantee pinned here is unchanged: the thrown object enters the channel whole. The adapter body is the inline
+/// rebuild (same id, same per-element erasure); Node parity in
+/// `typed_container_erasure_adapter`.
 #[test]
 fn throwing_a_plain_value_keeps_its_own_payload() {
     let source = source_for(
@@ -150,7 +157,7 @@ export function reject(flag: boolean): number {
 if flag {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("negative".into())));
 } else {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_record = (SmeltRecord::from([(JsString::from("code"), 1.0)])).clone(); SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Number(smelt_value as f64))).collect())) }));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw((SmeltRecord::from([(JsString::from("code"), 1.0)])).clone().into_smelt_unknown()));
 }
 }"#
     );
