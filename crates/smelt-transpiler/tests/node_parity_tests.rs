@@ -3292,7 +3292,9 @@ fn typed_loose_equality_and_flat() -> TestResult {
 ///
 /// Type preservation, on the same source: the dictionaries keep their value
 /// types (`SmeltRecord<JsString, f64>`), and the slot holds a live view of
-/// them, not a rebuilt copy.
+/// them, not a rebuilt copy. Only a literal built for its one erasure is
+/// copied (nothing else reaches it, and the copy stays visible to the cycle
+/// collector, which a live view is not).
 #[test]
 fn erased_dict_identity() -> TestResult {
     let name = "erased_dict_identity";
@@ -3326,10 +3328,22 @@ fn erased_dict_identity() -> TestResult {
             format!("missing `{typed}` in the generated program"),
         )?;
     }
-    ensure(
-        !program.contains("SmeltObject::with_id(smelt_record.id, smelt_record.iter()"),
-        "a dictionary at an erased slot is still copied",
-    )
+    // A copy is left only for a dictionary built fresh for its one erasure
+    // (the literal `{ x: 0, y: 0 }`, held in a compiler temporary): nothing
+    // else reaches it, so the copy is the one object. A named dictionary is
+    // never copied.
+    let copy = "; SmeltUnknown::Object(SmeltObject::with_id(smelt_record.id, smelt_record.iter()";
+    for (at, _) in program.match_indices(copy) {
+        let copied = program[..at]
+            .rsplit("let smelt_record = ")
+            .next()
+            .unwrap_or_default();
+        ensure(
+            copied.starts_with("_smelt_tmp_"),
+            format!("the named dictionary `{copied}` is copied at an erased slot"),
+        )?;
+    }
+    Ok(())
 }
 
 /// `?.` calls on typed and erased receivers: a record's

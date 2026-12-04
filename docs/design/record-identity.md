@@ -218,7 +218,12 @@ fixture detects.
      (`reference_origins`);
    * a symbol key is data: the dictionary stores it under its internal `__smelt_symbol*` spelling, and the view
      claims that spelling as its own (`smelt_owns_internal_key`), so the store does not keep a second cached copy
-     of it beside the live link.
+     of it beside the live link;
+   * a dictionary built fresh for its one erasure (`const a: any = { id: i }`: a literal in a compiler
+     temporary assigned once and read once) is copied (`dict_erases_live_at`): nothing else reaches it, so the
+     copy is the one object, and it stays an ordinary erased object whose properties the cycle collector traces.
+     A live view is opaque to the collector, so `a.b = b; b.a = a` through two such views would leak through
+     their open shapes (pinned by `cycle_collection_runtime`).
    Pinned by `node-parity/erased_dict_identity.ts`.
 
 ## 6. Requirements

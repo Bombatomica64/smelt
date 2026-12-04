@@ -88,6 +88,28 @@ impl FunctionEmitter<'_> {
             && record::type_supports_from_unknown(self.mir, self.context, item)
     }
 
+    /// [`Self::dict_erases_live`] for the dictionary `operand` holds: `false`
+    /// when that operand is a dictionary built fresh for this one use (a
+    /// literal `{ id: i }` in a compiler temporary assigned once and read
+    /// once, by this erasure). Nothing else can reach such a dictionary, so
+    /// the erased copy IS the one object, and a copy keeps it an ordinary
+    /// erased object whose properties the cycle collector traces (a live view
+    /// is opaque to it: `a.b = b; b.a = a` through two `any` literals would
+    /// leak through the view's open shape).
+    pub(in crate::emitter) fn dict_erases_live_at(&self, operand: &Operand, item: TypeId) -> bool {
+        let fresh = match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.function.is_single_use_temp(*local)
+                    && matches!(
+                        self.single_assigned_temp_value(*local),
+                        Some(Rvalue::Dict(_))
+                    )
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        };
+        !fresh && self.dict_erases_live(item)
+    }
+
     /// The erase closure a live dictionary view takes (`Fn(&V) -> SmeltUnknown`),
     /// from `value_wrap`, the erasure of one owned value named `smelt_value`.
     pub(in crate::emitter) fn dict_live_erase_closure(value_wrap: &RustExpr) -> String {

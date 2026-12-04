@@ -651,7 +651,7 @@ impl FunctionEmitter<'_> {
             // (`dict_erases_live`), where the value type converts back.
             Some(Type::Dict(key, item))
                 if self.mir.types.get(*key) == Some(&Type::String)
-                    && self.dict_erases_live(*item) =>
+                    && self.dict_erases_live_at(operand, *item) =>
             {
                 let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
                 Ok(smelt_owned_text.postfix(self.carrier_format(
@@ -680,7 +680,7 @@ impl FunctionEmitter<'_> {
                     return Ok(text.postfix(".share_unknown()"));
                 }
                 let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
-                if self.dict_erases_live(*item) {
+                if self.dict_erases_live_at(operand, *item) {
                     return Ok(text.postfix(self.carrier_format(
                         self.carrier()?,
                         format_args!(
