@@ -9,7 +9,7 @@ use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type
 
 impl ModuleBuilder<'_> {
     /// `f?.(args)` on an erased `f` (`any`/`unknown`): `undefined` when `f`
-    /// is `null` or `undefined`, else `called`, the call itself. The arguments
+    /// is `null` or `undefined`, else `invocation`, the call itself. The arguments
     /// are evaluated only in the call's arm, as `?.` requires. `f` is a
     /// binding, so the two tag tests read it again; that read has no effect.
     ///
@@ -18,7 +18,7 @@ impl ModuleBuilder<'_> {
     fn optional_erased_callee_call(
         &mut self,
         callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
-        called: smelt_hir::ExprId,
+        invocation: smelt_hir::ExprId,
         call_span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -48,7 +48,7 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let result_ty = Self::expr_ty(body, called);
+        let result_ty = Self::expr_ty(body, invocation);
         let absent = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::Undefined),
             ty: result_ty,
@@ -58,7 +58,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Conditional {
                 cond: nullish,
                 then_expr: absent,
-                else_expr: called,
+                else_expr: invocation,
             },
             ty: result_ty,
             span,
@@ -167,7 +167,7 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|arg| self.argument(arg, body))
                     .collect::<Result<Vec<_>, _>>()?;
-                let called = body.push_expr(Expr {
+                let invocation = body.push_expr(Expr {
                     kind: ExprKind::ClosureCall { callee, args },
                     ty,
                     span: self.span(call.span.start, call.span.end),
@@ -176,10 +176,10 @@ impl ModuleBuilder<'_> {
                     && matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Unknown))
                 {
                     return self
-                        .optional_erased_callee_call(callee_ident, called, call.span, body)
+                        .optional_erased_callee_call(callee_ident, invocation, call.span, body)
                         .map(Some);
                 }
-                return Ok(Some(called));
+                return Ok(Some(invocation));
             }
             _ => {
                 return Ok(None);
