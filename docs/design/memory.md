@@ -83,7 +83,7 @@ A new side table must use one of these forms, and say in its doc comment which o
 1. **Prefer a plain owner.** If a value has one owner, put it in that owner (a field, a `OnceCell`), not in a table
    keyed by the owner's id.
 2. **A closure stored into what it captures is a cycle.** Before emitting one, decide whether the edge is a
-   back-edge (§2) and qualify it structurally with escape handling, or keep it strong and check that the cycle plan (§6) traces the shape, with a row in `tests/cycle_collection_runtime.rs`.
+   back-edge (§2) and qualify it structurally with escape handling, or keep it strong and check that the cycle plan (§6) traces the shape, with a row in `tests/runtime_tiers/cycle_collection_runtime.rs`.
    Never make a capture weak without a proof that the target is alive whenever the closure can run.
 3. **Release continuations at settlement.** A promise, emitter or stream that runs callbacks must drop them when
    they can no longer run (settled, removed, aborted), not when the owner is dropped.
@@ -91,9 +91,9 @@ A new side table must use one of these forms, and say in its doc comment which o
    class, a key spelling, a pattern); an entry per runtime value needs §3.
 5. **Measure it.** A leak fix comes with a deterministic probe (an entry count after N iterations, or a `Weak`
    that must be dead after the last strong handle drops), and with the probe's failure checked by restoring the
-   leak. The runtime tiers that hold these probes: `tests/callable_object_identity_runtime.rs` (W1, W2, W4, W5,
-   the address tables), `tests/memory_ownership_runtime.rs` (W3, W6, the prototype table, the request signal),
-   `tests/cycle_collection_runtime.rs` (the collected cycles of §5).
+   leak. The runtime tiers that hold these probes: `tests/runtime_tiers/callable_object_identity_runtime.rs` (W1, W2, W4, W5,
+   the address tables), `tests/runtime_tiers/memory_ownership_runtime.rs` (W3, W6, the prototype table, the request signal),
+   `tests/runtime_tiers/cycle_collection_runtime.rs` (the collected cycles of §5).
 
 ## 5. Cycles reference counting leaks (measured)
 
@@ -207,7 +207,7 @@ interleaved runs, main → collector, pass/fail identical): radash 0.12 → 0.13
 5.89 → 5.78 s, ts-pattern 0.77 → 0.80 s, hono 31.8 → 30.5 s, es-toolkit 0.27 → 0.27 s; typedness and es-toolkit's
 avoidable erasure are identical. The shipped hono_crud server carries the collector and stays flat at 13.1–13.3 MB RSS over 200k mixed requests. A program with no provable cycle is byte-identical to its output without
 the collector, so it pays nothing.
-`tests/cycle_collection_runtime.rs` pins each row (peak live heap at N and 4N, counted by a per-thread
+`tests/runtime_tiers/cycle_collection_runtime.rs` pins each row (peak live heap at N and 4N, counted by a per-thread
 allocator); planted defect: `smelt_cc_collect` returning before tracing fails it (parent ↔ child peaks at 3.5 MB at 5k and
 14.2 MB at 20k iterations), and dropping the function-identity edge (`smelt_cc_identity_edge`) fails
 `a_constructor_prototype_pointing_back_at_its_function_is_freed`. The runtime's unit tests

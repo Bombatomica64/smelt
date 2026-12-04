@@ -361,7 +361,7 @@ were then compacted to one boxed slot per entry. This is why §10 is one change,
 
 Regression tests: `examples/typescript/end-to-end/166_closure_stored_on_its_receiver` (Node's
 stdout; escapes through a returned field closure, a nested closure, a subclass, a self-emitting
-listener); `crates/smelt-codegen-rust/tests/callable_object_identity_runtime.rs` (a swept address
+listener); `crates/smelt-codegen-rust/tests/runtime_tiers/callable_object_identity_runtime.rs` (a swept address
 is reused without reviving the dead entry; 100k erasures keep the table bounded and release every
 captured closure; instances and emitters are freed while escaped closures keep theirs alive);
 `src/tests/weak_receiver_tests.rs` (which closures qualify, and three that must not). Mutation

@@ -376,7 +376,7 @@ jobs:
       - name: Package every publishable crate
         run: scripts/publish-crates.sh
 
-  # Every `crates/smelt-codegen-rust/tests/*_runtime.rs` tier lowers a
+  # Every `crates/smelt-codegen-rust/tests/runtime_tiers/*_runtime.rs` tier lowers a
   # TypeScript fixture to a crate and RUNS it, so a green result means the
   # generated `expect(...)` calls actually held at runtime -- the only gate that
   # catches a value which type-checks, compiles, and is silently WRONG. That is
@@ -385,9 +385,10 @@ jobs:
   # with no diagnostic), and it is invisible to every other gate.
   #
   # Each tier is `#[ignore]`d because it is slow, so a plain test run never
-  # reaches one. The filter below selects every binary named `*_runtime`, so a
-  # new tier runs without being registered anywhere (scripts/check_ci_gates.py
-  # holds this job to that filter).
+  # reaches one. Every tier is a module of the one `runtime_tiers` test binary,
+  # which the filter below selects whole, so a new tier runs once its module is
+  # declared in tests/runtime_tiers/main.rs (scripts/check_ci_gates.py holds
+  # this job to that filter, and fails on an undeclared module file).
   #
   # The tiers run from build's debug archive. They used to compile the
   # workspace again in release mode (~4 min per shard, never cached); debug
@@ -442,7 +443,7 @@ jobs:
           SMELT_REQUIRE_SANDBOX: "1"
         run: |
           cargo nextest run $NEXTEST_META --run-ignored only \
-            -E 'binary(/_runtime$/)' \
+            -E 'binary_id(smelt-codegen-rust::runtime_tiers)' \
             --partition slice:${{ matrix.shard }}/4 \
             --test-threads 3 --no-fail-fast
           df -h / | tail -1

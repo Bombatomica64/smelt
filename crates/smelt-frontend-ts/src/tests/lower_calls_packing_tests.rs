@@ -861,7 +861,7 @@ const sameOrigin = new URL(adminAbsoluteUrl).origin === new URL(adminAbsoluteUrl
 /// `params.get(..)` answered `undefined` and `toString()` was unavailable. The
 /// constructor is now the concrete modeled class (see
 /// `tests/fetch_types_tests.rs` for its types and
-/// `smelt-codegen-rust/tests/fetch_types_runtime.rs` for its semantics), and
+/// `smelt-codegen-rust/tests/runtime_tiers/fetch_types_runtime.rs` for its semantics), and
 /// what this test keeps is the coverage of the four initializer spellings.
 #[test]
 fn lowers_url_search_params_constructor_size() -> Result<(), String> {

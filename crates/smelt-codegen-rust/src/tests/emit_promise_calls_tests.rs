@@ -170,7 +170,7 @@ fn class_instances_expose_a_per_class_constructor_identity() {
     // `.constructor` and instances of different classes compare unequal.
     //
     // This checks the wiring; `constructor_function_instances_compare_by_class` in
-    // `tests/class_identity_runtime.rs` proves the behavior end to end.
+    // `tests/runtime_tiers/class_identity_runtime.rs` proves the behavior end to end.
     let source = source_for(
         r"
 class Alpha { a = 1; }
@@ -260,7 +260,7 @@ console.log(result);
 /// `SmeltBody::from_text` would stamp an implied `text/plain;charset=UTF-8`,
 /// and a fetched response's content type belongs to the server.
 ///
-/// `tests/fetch_response_runtime.rs` proves the round trip against a real
+/// `tests/runtime_tiers/fetch_response_runtime.rs` proves the round trip against a real
 /// socket; this is the cheap half that pins the emitted shape.
 #[test]
 fn emits_fetch_as_a_response_assembling_future() {

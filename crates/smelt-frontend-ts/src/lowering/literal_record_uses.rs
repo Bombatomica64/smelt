@@ -110,7 +110,7 @@
 //!
 //! Checked by `examples/typescript/end-to-end/197_object_literal_takes_its_checker_record`
 //! (the literal that takes the struct: goldens of the HIR, MIR and Rust, no
-//! erased value), by `smelt-transpiler/tests/literal_record_cli_tests.rs` (one
+//! erased value), by `smelt-transpiler/tests/cli/literal_record_cli_tests.rs` (one
 //! fixture per family of uses: what each literal lowers to, and that the
 //! program prints what Node prints) and by the tests below.
 //!
