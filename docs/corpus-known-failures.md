@@ -26,7 +26,12 @@ The pins and README table carry the counts; this file carries the reasons.
 | `zipWith` zips multiple arrays with the given combine function | outside the subset | `arr[i]` past the end passed to a combine callback whose parameter is `string`; expects the text `'undefined'`. Same family. |
 | `isBrowser` should return true in browser environment | outside the subset | the spec runs under `@vitest-environment happy-dom` (a DOM `window`/`document`); the target is not a browser. |
 | `isPlainObject` should return true for cross-realm plain objects | outside the subset | `runInNewContext('({})')` from `node:vm` evaluates source text in a new realm. |
-| `memoize` should work with an immutable cache implementation | Smelt gap | the options literal `{ cache }` passes a class instance where the interface `MemoizeCache` (a method-bearing interface, lowered to a struct of closures) is expected; the record-to-struct adapter drops the field, so the memoized function uses its default `Map` and the test's cache stays empty. Needs a class-instance-to-method-interface adapter (object-literals-with-methods work). |
+
+Fixed since: `memoize` should work with an immutable cache implementation. A class
+instance at a method-bearing interface slot converts to the interface's record with
+its getters as live accessors and its methods bound to it, and an object literal built
+as a map hands each value to the record field it lands in through that conversion
+(`docs/design/record-identity.md` step 8).
 
 Fixed in this round: `flatten` NaN depth and `mergeWith` `null` customizer result
 (null/undefined joins, union recovery), `uniq([null, undefined])` (array literal of

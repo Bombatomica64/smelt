@@ -157,30 +157,17 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
 }
 
 /// The interface records some value flow converts a class instance into
-/// (an assignment, an argument, a returned value, a record or list literal's
-/// part, through optional layers): the record the structural adapter builds
+/// (`class_getter_slots::for_each_instance_into_interface`): the record the structural adapter builds
 /// from the instance stands for that instance, so it carries the instance's
 /// identity as its token (see "Records built from a class instance" in the
 /// module docs).
 fn instance_token_records(mir: &Mir) -> HashSet<Symbol> {
-    let strip = |mut ty: TypeId| {
-        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
-            ty = *inner;
-        }
-        ty
-    };
     let mut found = HashSet::new();
-    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        if let (Some(Type::Class { name: class, .. }), Some(Type::Class { name: record, .. })) =
-            (mir.types.get(strip(source)), mir.types.get(strip(slot)))
-            && class != record
-            && mir.has_class(*class)
-            && !mir.has_class(*record)
-            && mir.interfaces.iter().any(|interface| {
-                interface.name == *record && !crate::classify::is_callable_shape(mir, interface)
-            })
-        {
-            found.insert(*record);
+    crate::class_getter_slots::for_each_instance_into_interface(mir, |_class, record| {
+        if mir.interfaces.iter().any(|interface| {
+            interface.name == record && !crate::classify::is_callable_shape(mir, interface)
+        }) {
+            found.insert(record);
         }
     });
     found

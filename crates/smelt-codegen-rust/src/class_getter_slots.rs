@@ -81,29 +81,51 @@ pub(crate) fn instance_getter(mir: &Mir, class: Symbol, property: Symbol) -> Opt
     None
 }
 
-/// The `(interface, property)` pairs some class getter answers: a value of a
-/// class type flows into a slot of an interface record type (an assignment,
-/// an argument, a returned value, a record or list literal's part, through
-/// optional layers), and the interface declares a non-callable property the
-/// class answers with an instance getter ([`instance_getter`]).
-fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+/// Every `(class, interface)` pair some value flow converts an instance of
+/// the class into: an assignment, an argument, a returned value, a record or
+/// list literal's part, through optional layers. A string-keyed dictionary
+/// handed to a record (an object literal the frontend built as a map, then
+/// adapted field by field) hands its value type to each of the record's
+/// fields. `class` is a program class, `interface` a non-class record.
+pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(Symbol, Symbol)) {
     let strip = |mut ty: TypeId| {
         while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
             ty = *inner;
         }
         ty
     };
-    let mut found: Vec<(Symbol, Symbol)> = Vec::new();
-    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        let (Some(Type::Class { name: class, .. }), Some(Type::Class { name: record, .. })) =
+    let mut pair = |source: TypeId, slot: TypeId| {
+        if let (Some(Type::Class { name: class, .. }), Some(Type::Class { name: record, .. })) =
             (mir.types.get(strip(source)), mir.types.get(strip(slot)))
-        else {
-            return;
-        };
-        if class == record || !mir.has_class(*class) {
-            return;
+            && class != record
+            && mir.has_class(*class)
+            && !mir.has_class(*record)
+            && mir.interfaces.iter().any(|interface| interface.name == *record)
+        {
+            visit(*class, *record);
         }
-        let Some(interface) = mir.interfaces.iter().find(|interface| interface.name == *record)
+    };
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        pair(source, slot);
+        if let (Some(Type::Dict(_, value)), Some(Type::Class { name: record, .. })) =
+            (mir.types.get(strip(source)), mir.types.get(strip(slot)))
+            && let Some(interface) = mir.interfaces.iter().find(|interface| interface.name == *record)
+        {
+            for field in crate::classes::effective_interface_fields(mir, interface) {
+                pair(*value, field.ty);
+            }
+        }
+    });
+}
+
+/// The `(interface, property)` pairs some class getter answers: an instance
+/// of a class flows into the interface ([`for_each_instance_into_interface`]),
+/// and the interface declares a non-callable property the class answers with
+/// an instance getter ([`instance_getter`]).
+fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+    let mut found: Vec<(Symbol, Symbol)> = Vec::new();
+    for_each_instance_into_interface(mir, |class, record| {
+        let Some(interface) = mir.interfaces.iter().find(|interface| interface.name == record)
         else {
             return;
         };
@@ -111,10 +133,10 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             if matches!(mir.types.get(field.ty), Some(Type::Function(_))) {
                 continue;
             }
-            let pair = (*record, field.name);
+            let pair = (record, field.name);
             if !found.contains(&pair)
                 && !mir.accessor_fields.contains(&pair)
-                && instance_getter(mir, *class, field.name).is_some()
+                && instance_getter(mir, class, field.name).is_some()
             {
                 found.push(pair);
             }

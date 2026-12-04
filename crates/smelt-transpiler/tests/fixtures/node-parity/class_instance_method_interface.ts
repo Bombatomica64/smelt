@@ -78,3 +78,24 @@ const again: Store<string, string> = shared;
 console.log(again === kept);
 const other: Store<string, string> = new ListStore<string, string>();
 console.log(other === kept);
+
+// Inside the options literal of a generic function whose option type
+// depends on the function's own parameter (the literal is built as a map,
+// then adapted to the options record field by field).
+function memo<F extends (arg: string) => string>(
+  fn: F,
+  options: { cache?: Store<any, ReturnType<F>>; prefix?: string } = {},
+): (arg: string) => ReturnType<F> {
+  const cache = options.cache ?? new ListStore<string, ReturnType<F>>();
+  return (arg: string) => {
+    if (cache.has(arg)) {
+      return cache.get(arg)!;
+    }
+    const made = fn(arg) as ReturnType<F>;
+    cache.set(arg, made);
+    return made;
+  };
+}
+const userCache = new ListStore<string, string>();
+const upper = memo((s: string) => s.toUpperCase(), { cache: userCache });
+console.log(upper("a"), upper("b"), upper("a"), userCache.size, userCache.has("b"), userCache.reads);
