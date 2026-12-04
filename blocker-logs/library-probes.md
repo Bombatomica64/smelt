@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-03 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-04 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt build`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise every source/test file is scanned individually with `smelt dump-hir` to enumerate the full set of distinct blocker classes (single-file mode cannot resolve cross-file imports, so bare `unresolved name/identifier` errors are excluded as scan noise).
 
@@ -14,7 +14,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | --- | --- | --- | --- | --- | ---: | --- |
 | [remeda](https://github.com/remeda/remeda) | TS | **yes** | transpiled (counts unparsed) | — | — | — |
 | [es-toolkit](https://github.com/toss/es-toolkit) | TS | **yes** | transpiled (counts unparsed) | — | — | — |
-| [hono](https://github.com/honojs/hono) | TS | **yes** | 444 / 10 | — | — | — |
+| [hono](https://github.com/honojs/hono) | TS | **yes** | 451 / 3 | — | — | — |
 | [radash](https://github.com/sodiray/radash) | TS | **yes** | transpiled (counts unparsed) | — | — | — |
 | [ts-pattern](https://github.com/gvergnaud/ts-pattern) | TS | **yes** | transpiled (counts unparsed) | — | — | — |
 | [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `(unknown)` | 0 | non-working Rust (0r/0s) |
@@ -45,7 +45,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 - Source: `honojs/hono` @ `0f5ad7b6bf0c`
 - Transpile: **yes** — Rust crate emitted
-- Generated `cargo test`: **444 passed / 10 failed**
+- Generated `cargo test`: **451 passed / 3 failed**
 
 ## radash
 
