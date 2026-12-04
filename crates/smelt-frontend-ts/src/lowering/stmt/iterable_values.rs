@@ -104,7 +104,7 @@ impl ModuleBuilder<'_> {
         }
         let span = Self::body_expr_span(body, value);
         let source_symbol = self.intern_synthesized_name("__smelt_iterable_callback");
-        // The adapted function: captures the callback, calls it with its own
+        // The forwarding function: captures the callback, calls it with its own
         // arguments, and converts the result for the slot's `Iterable<T>`.
         let mut call_body = Body::new(None, span);
         let captured = call_body.push_local(LocalDecl {
@@ -154,7 +154,7 @@ impl ModuleBuilder<'_> {
             root.tail = Some(iterable);
         }
         let call_body = self.ctx.krate.push_body(call_body);
-        let adapted_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+        let forwarding_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
             params: given.params.clone(),
             rest: None,
             required_params: given.required_params,
@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: false,
         }));
-        // The adapter: `(callback) => adapted`, called at once on the value,
+        // The adapter: `(callback) => forwarding`, called at once on the value,
         // so the callback is evaluated once, where the slot is.
         let mut adapter = Body::new(None, span);
         let source_param = adapter.push_local(LocalDecl {
@@ -173,7 +173,7 @@ impl ModuleBuilder<'_> {
             span,
         });
         adapter.params.push(source_param);
-        let adapted = adapter.push_expr(Expr {
+        let forwarding = adapter.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
                 params,
                 rest: None,
@@ -193,11 +193,11 @@ impl ModuleBuilder<'_> {
                 this_binding: ClosureThis::Own,
                 span,
             }),
-            ty: adapted_ty,
+            ty: forwarding_ty,
             span,
         });
         if let Some(root) = adapter.blocks.first_mut() {
-            root.tail = Some(adapted);
+            root.tail = Some(forwarding);
         }
         let adapter_body = self.ctx.krate.push_body(adapter);
         let adapter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
@@ -205,7 +205,7 @@ impl ModuleBuilder<'_> {
             rest: None,
             required_params: Some(1),
             mutable_params: Vec::new(),
-            return_ty: adapted_ty,
+            return_ty: forwarding_ty,
             is_async: false,
             may_throw: false,
         }));
@@ -219,7 +219,7 @@ impl ModuleBuilder<'_> {
                 }],
                 rest: None,
                 required_params: Some(1),
-                return_ty: adapted_ty,
+                return_ty: forwarding_ty,
                 captures: Vec::new(),
                 body: adapter_body,
                 name: None,
@@ -236,7 +236,7 @@ impl ModuleBuilder<'_> {
                 callee: adapter_closure,
                 args: vec![value],
             },
-            ty: adapted_ty,
+            ty: forwarding_ty,
             span,
         })))
     }

@@ -1908,12 +1908,13 @@ fn symbol_keyed_member_of_another_type_is_refused() -> Result<(), String> {
         &errors,
         "`[Symbol.*]` member's value does not have the type",
     )?;
-    let mut ctx = HirCtx::new();
+    let mut accepted_ctx = HirCtx::new();
     let accepted = format!(
         "{declared}function* gen(): Iterator<number> {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: gen }};\nfor (const v of s) console.log(v);\n"
     );
-    to_hir(&accepted, FileId(0), &mut ctx)
-        .map_err(|errors| format!("expected the declared member type to lower: {errors:?}"))?;
+    to_hir(&accepted, FileId(0), &mut accepted_ctx).map_err(|lowering_errors| {
+        format!("expected the declared member type to lower: {lowering_errors:?}")
+    })?;
     Ok(())
 }
 

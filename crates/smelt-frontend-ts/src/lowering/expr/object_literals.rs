@@ -933,7 +933,7 @@ impl ModuleBuilder<'_> {
             matches!(property, ObjectPropertyKind::ObjectProperty(property)
                 if property.computed
                     && matches!(&property.key, PropertyKey::StaticMemberExpression(member)
-                        if matches!(&member.object, Expression::Identifier(object) if self.names_host(object.name.as_str(), "Symbol"))
+                        if matches!(&member.object, Expression::Identifier(receiver) if self.names_host(receiver.name.as_str(), "Symbol"))
                             && smelt_stdlib::well_known_symbols::storage_key(member.property.name.as_str()).is_some()))
         })
     }
