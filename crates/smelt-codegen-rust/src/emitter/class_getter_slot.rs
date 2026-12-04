@@ -75,17 +75,18 @@ impl FunctionEmitter<'_> {
         let receiver = RustExpr::path("smelt_getter_receiver");
         // The closure is a non-fallible `Fn() -> T`: a throwing getter takes
         // the panic route of every non-fallible seam.
-        let Some(read) =
-            self.descriptor_getter_on(&receiver, source, target_field.name, false)?
+        let Some(read) = self.descriptor_getter_on(&receiver, source, target_field.name, false)?
         else {
             return Ok(None);
         };
         let read_ty = self.source_method_substituted_ty(source, getter, getter.return_ty);
         let value = self.rendered_at_type(&read, read_ty, target_field.ty, scope)?;
         let value_ty = self.rendered_type(target_field.ty)?;
-        Ok(Some(crate::accessor_prelude::getter_expr(&RustExpr::atom(format!(
-            "{{ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> {value_ty}> = ::std::rc::Rc::new(move || -> {value_ty} {{ {value} }}); smelt_getter }}",
-            value = value.delimited()
-        )))))
+        Ok(Some(crate::accessor_prelude::getter_expr(&RustExpr::atom(
+            format!(
+                "{{ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> {value_ty}> = ::std::rc::Rc::new(move || -> {value_ty} {{ {value} }}); smelt_getter }}",
+                value = value.delimited()
+            ),
+        ))))
     }
 }

@@ -53,7 +53,11 @@ use smelt_mir::{Mir, MirDescriptor};
 
 /// The instance getter of class `class` (its own or a base's) answering
 /// property `property`, when no instance data field of the class shadows it.
-pub(crate) fn instance_getter(mir: &Mir, class: Symbol, property: Symbol) -> Option<&MirDescriptor> {
+pub(crate) fn instance_getter(
+    mir: &Mir,
+    class: Symbol,
+    property: Symbol,
+) -> Option<&MirDescriptor> {
     let found = crate::classes::find_class(mir, class)?;
     let shadowed = crate::classes::effective_class_fields(mir, found)
         .iter()
@@ -76,7 +80,9 @@ pub(crate) fn instance_getter(mir: &Mir, class: Symbol, property: Symbol) -> Opt
         if depth > 64 {
             return None;
         }
-        current = level.base.and_then(|base| crate::classes::find_class(mir, base));
+        current = level
+            .base
+            .and_then(|base| crate::classes::find_class(mir, base));
     }
     None
 }
@@ -100,7 +106,10 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
             && class != record
             && mir.has_class(*class)
             && !mir.has_class(*record)
-            && mir.interfaces.iter().any(|interface| interface.name == *record)
+            && mir
+                .interfaces
+                .iter()
+                .any(|interface| interface.name == *record)
         {
             visit(*class, *record);
         }
@@ -109,7 +118,10 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
         pair(source, slot);
         if let (Some(Type::Dict(_, value)), Some(Type::Class { name: record, .. })) =
             (mir.types.get(strip(source)), mir.types.get(strip(slot)))
-            && let Some(interface) = mir.interfaces.iter().find(|interface| interface.name == *record)
+            && let Some(interface) = mir
+                .interfaces
+                .iter()
+                .find(|interface| interface.name == *record)
         {
             for field in crate::classes::effective_interface_fields(mir, interface) {
                 pair(*value, field.ty);
@@ -125,7 +137,10 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
 fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     let mut found: Vec<(Symbol, Symbol)> = Vec::new();
     for_each_instance_into_interface(mir, |class, record| {
-        let Some(interface) = mir.interfaces.iter().find(|interface| interface.name == record)
+        let Some(interface) = mir
+            .interfaces
+            .iter()
+            .find(|interface| interface.name == record)
         else {
             return;
         };

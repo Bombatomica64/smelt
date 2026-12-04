@@ -153,7 +153,10 @@ impl FunctionEmitter<'_> {
             if let Some(getter) =
                 self.class_getter_slot_expr(source, target, &target_field, scope)?
             {
-                field_text.push(format!("{field_name}: {getter}", getter = getter.delimited()));
+                field_text.push(format!(
+                    "{field_name}: {getter}",
+                    getter = getter.delimited()
+                ));
                 continue;
             }
             // An accessor read into an accessor of the same type shares the

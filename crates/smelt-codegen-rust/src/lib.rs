@@ -127,6 +127,7 @@ pub(crate) mod type_substitution;
 mod typed_array_prelude;
 
 pub use argument_lists::settle_argument_lists;
+pub use class_getter_slots::settle_class_getter_slots;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
     PRELUDE_END_MARKER, RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX,
@@ -142,7 +143,6 @@ pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMe
 pub use erased_list_alias::{ERASED_GENERIC_ARRAY_ALIAS_FN, ERASED_GENERIC_LIST_ALIAS_FN};
 pub use error::EmitError;
 pub(crate) use error::{compact_index, id_index};
-pub use class_getter_slots::settle_class_getter_slots;
 pub use implicit_generics::settle_implicit_generics;
 pub use names::reserved::is_rust_keyword;
 pub use options::{

@@ -1680,12 +1680,12 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            let read = if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field)
-            {
-                format!("{place}.get()")
-            } else {
-                format!("{place}.clone()")
-            };
+            let read =
+                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
+                    format!("{place}.get()")
+                } else {
+                    format!("{place}.clone()")
+                };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
             } else {
