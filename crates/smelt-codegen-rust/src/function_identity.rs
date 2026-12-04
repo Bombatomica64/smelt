@@ -32,6 +32,18 @@
 //!   outlives every other handle on its function never matches a later
 //!   function allocated at the reused address.
 //!
+//! # Records built from a class instance
+//!
+//! A class instance at an interface slot is rebuilt as the interface's record
+//! (`emitter::coercion::record_adapter`: data fields, method closures bound to
+//! the instance, getter accessors over it, `crate::class_getter_slots`). The
+//! record IS the instance in JavaScript (`const s: Store = inst; s === inst`),
+//! so an interface record some value flow converts a class instance into
+//! carries the same token, keyed by the instance's cell address and pinning
+//! it weakly. `record === instance` and two records built from one instance
+//! compare equal (`emitter::function_identity_eq`). Unlike a function's
+//! record, such a record may be generic: the token's type names no parameter.
+//!
 //! # Pay for use
 //!
 //! Only the records some MIR statement converts a function value into carry
@@ -140,6 +152,37 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
     for closure in &mir.closures {
         visit(&closure.locals, &closure.blocks, closure.return_ty);
     }
+    found.extend(instance_token_records(mir));
+    found
+}
+
+/// The interface records some value flow converts a class instance into
+/// (an assignment, an argument, a returned value, a record or list literal's
+/// part, through optional layers): the record the structural adapter builds
+/// from the instance stands for that instance, so it carries the instance's
+/// identity as its token (see "Records built from a class instance" in the
+/// module docs).
+fn instance_token_records(mir: &Mir) -> HashSet<Symbol> {
+    let strip = |mut ty: TypeId| {
+        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+            ty = *inner;
+        }
+        ty
+    };
+    let mut found = HashSet::new();
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        if let (Some(Type::Class { name: class, .. }), Some(Type::Class { name: record, .. })) =
+            (mir.types.get(strip(source)), mir.types.get(strip(slot)))
+            && class != record
+            && mir.has_class(*class)
+            && !mir.has_class(*record)
+            && mir.interfaces.iter().any(|interface| {
+                interface.name == *record && !crate::classify::is_callable_shape(mir, interface)
+            })
+        {
+            found.insert(*record);
+        }
+    });
     found
 }
 

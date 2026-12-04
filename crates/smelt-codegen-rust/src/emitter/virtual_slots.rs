@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
     /// (`classes::inherited_type_substitution`, the same map the copy and the
     /// inherited field layout use). Adapting a slot argument to the bare `V`
     /// rendered no conversion (`expected JsString, found SmeltUnknown`).
-    fn source_method_substituted_ty(
+    pub(super) fn source_method_substituted_ty(
         &self,
         source: TypeId,
         source_function: &MirFunction,

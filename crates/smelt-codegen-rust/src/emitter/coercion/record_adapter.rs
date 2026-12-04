@@ -148,6 +148,14 @@ impl FunctionEmitter<'_> {
                 field_text.push(format!("{field_name}: {value}", value = value.delimited()));
                 continue;
             }
+            // A property the class instance answers through its getter is
+            // stored as an accessor over the instance (`crate::class_getter_slots`).
+            if let Some(getter) =
+                self.class_getter_slot_expr(source, target, &target_field, scope)?
+            {
+                field_text.push(format!("{field_name}: {getter}", getter = getter.delimited()));
+                continue;
+            }
             let mut value_at_slot_abi = false;
             let value = if let Some(value) =
                 self.virtual_method_storage_field_expr(source, target, target_field.name)?
@@ -169,13 +177,22 @@ impl FunctionEmitter<'_> {
                     self.context.names().field_text(self.mir, source_field.name);
                 // A reference-class source keeps its fields inside the shared
                 // `Rc<RefCell<Inner>>` cell, so they are read through it.
+                let source_accessor = crate::accessor_prelude::is_accessor_field_of_type(
+                    self.mir,
+                    source,
+                    source_field.name,
+                );
                 let source_value = if self.is_reference_class_type(source) {
-                    RustExpr::chain(self.reference_field_read_place(
+                    let place = RustExpr::chain(self.reference_field_read_place(
                         "smelt_struct_value",
                         source,
                         source_field.name,
-                    )?)
-                    .cloned_value()
+                    )?);
+                    if source_accessor {
+                        crate::accessor_prelude::read_expr(&place)
+                    } else {
+                        place.cloned_value()
+                    }
                 } else if crate::presence_storage::is_presence_field_of_type(
                     self.mir,
                     source,
@@ -186,6 +203,12 @@ impl FunctionEmitter<'_> {
                             .postfix(format!(".{source_field_name}")),
                     )
                     .cloned_value()
+                } else if source_accessor {
+                    // An accessor field runs its getter on the read.
+                    crate::accessor_prelude::read_expr(
+                        &RustExpr::path("smelt_struct_value")
+                            .postfix(format!(".{source_field_name}")),
+                    )
                 } else {
                     RustExpr::path("smelt_struct_value")
                         .postfix(format!(".{source_field_name}"))
@@ -230,6 +253,9 @@ impl FunctionEmitter<'_> {
             } else {
                 self.record_field_value_at_slot_abi(value.into_string(), target, &target_field)?
             };
+            // An accessor field of the target stores the value as an accessor
+            // answering it (`crate::accessor_prelude`).
+            let value = self.accessor_storage(*name, target_field.name, value);
             field_text.push(format!("{field_name}: {value}", value = value.delimited()));
         }
         self.push_phantom_field(&mut field_text, *name, args.len());
@@ -240,6 +266,18 @@ impl FunctionEmitter<'_> {
             "smelt_struct_value"
         };
         self.push_class_identity_field(&mut field_text, *name, Some((source, identity_source)));
+        // A record built from a class instance stands for that instance
+        // (`crate::function_identity`, records built from a class instance).
+        if self.context.carries_function_identity(*name)
+            && self.is_reference_class_type(source)
+            && !self.mir.has_class(*name)
+        {
+            field_text.push(format!(
+                "{}: {}::of(&smelt_struct_value.0)",
+                crate::function_identity::FUNCTION_IDENTITY_FIELD,
+                crate::function_identity::FUNCTION_TOKEN_TYPE
+            ));
+        }
         self.push_function_identity_field(&mut field_text, *name, Some((source, identity_source)));
         // The same object under another record type keeps the properties
         // neither type declares (`crate::json_extras`).
@@ -459,6 +497,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
+            let value = self.accessor_storage(*name, target_field.name, value);
             field_text.push(format!("{field_name}: {value}", value = value.delimited()));
         }
         let target_name = self.type_rust_name(*name)?;
@@ -705,6 +744,7 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
+            let value = self.accessor_storage(*name, field.name, value);
             field_text.push(format!("{field_name}: {value}", value = value.delimited()));
         }
         self.push_phantom_field(&mut field_text, *name, args.len());

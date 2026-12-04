@@ -38,11 +38,16 @@ impl FunctionEmitter<'_> {
         let lhs_ty = self.operand_ty(lhs)?;
         let rhs_ty = self.operand_ty(rhs)?;
         let (lhs_record, rhs_record) = (self.token_record(lhs_ty), self.token_record(rhs_ty));
-        let is_function = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        // The other side is a function, or a class instance a record may
+        // have been built from (a reference class: its cell is its identity).
+        let is_origin = |ty: TypeId| {
+            matches!(self.mir.types.get(ty), Some(Type::Function(_)))
+                || self.instance_cell_class(ty)
+        };
         let applies = match (lhs_record, rhs_record) {
             (Some(_), Some(_)) => true,
-            (Some(_), None) => is_function(rhs_ty),
-            (None, Some(_)) => is_function(lhs_ty),
+            (Some(_), None) => is_origin(rhs_ty),
+            (None, Some(_)) => is_origin(lhs_ty),
             (None, None) => false,
         };
         if !applies {
@@ -58,6 +63,13 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::atom(equal)
         }))
+    }
+
+    /// Whether `ty` is a reference class: a class instance with a shared cell,
+    /// whose address is its identity.
+    fn instance_cell_class(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Class { name, .. })
+            if self.mir.has_class(*name) && self.context.is_reference_class(*name))
     }
 
     /// The record `ty` names when its values carry the function-identity
@@ -87,6 +99,15 @@ impl FunctionEmitter<'_> {
         };
         let field = crate::function_identity::FUNCTION_IDENTITY_FIELD;
         let Some(record_name) = record else {
+            if self.instance_cell_class(self.operand_ty(operand)?) {
+                // A class instance's identity is its cell's address, the key
+                // a record built from it holds.
+                let text = self.operand_expr(operand)?;
+                return Ok(format!(
+                    "Some(::std::rc::Rc::as_ptr(&{text}.0) as *const () as usize)",
+                    text = text.tight()
+                ));
+            }
             let key = self.function_identity_key_text(operand, FunctionKeyForm::Key)?;
             return Ok(format!("Some({})", canonical(&key)));
         };

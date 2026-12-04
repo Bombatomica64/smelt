@@ -115,6 +115,7 @@ impl FunctionEmitter<'_> {
                 && !is_downcast
                 && !self.is_virtual_method_storage_field(target, target_field.name)
                 && !self.is_interface_method_slot_bound_by_source(source, target, target_field.name)
+                && !self.class_getter_answers(source, target, target_field.name)
                 && !matches!(
                     self.mir.types.get(target_field.ty),
                     Some(Type::Optional(..))

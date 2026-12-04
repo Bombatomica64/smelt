@@ -101,6 +101,22 @@ impl<'mir> FunctionEmitter<'mir> {
         field: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
+        let base_text = self.local_value(base)?;
+        let propagate = self.function.can_throw;
+        self.descriptor_getter_on(&base_text, base_ty, field, propagate)
+    }
+
+    /// [`Self::descriptor_getter_expr`] on the receiver `base_text` of class
+    /// type `base_ty`. A throwing getter's error propagates with `?` when
+    /// `propagate` (the enclosing Rust body returns `Result`), and takes the
+    /// panic route of a non-fallible seam otherwise.
+    pub(super) fn descriptor_getter_on(
+        &self,
+        base_text: &RustExpr,
+        base_ty: TypeId,
+        field: Symbol,
+        propagate: bool,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let Some((owner, descriptor)) = self.descriptor_for_field(base_ty, field) else {
             return Ok(None);
         };
@@ -125,7 +141,6 @@ impl<'mir> FunctionEmitter<'mir> {
             ));
         };
         let method_name = self.method_rust_name(method_symbol)?;
-        let base_text = self.local_value(base)?;
         // A getter that can throw is emitted returning
         // `Result<_, Box<dyn Error>>`, so the READ has to propagate like any
         // other fallible call. Without the `?` the caller gets the `Result`
@@ -149,7 +164,7 @@ impl<'mir> FunctionEmitter<'mir> {
             if !getter.can_throw {
                 return read;
             }
-            if self.function.can_throw {
+            if propagate {
                 return RustExpr::atom(format!("{read}?", read = read.tight()));
             }
             read.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
@@ -1663,10 +1678,14 @@ impl FunctionEmitter<'_> {
             })
         {
             let base_text = self.local_value(base)?;
-            let read = format!(
-                "{}.clone()",
-                self.reference_field_read_place_at("_smelt_value", base, *inner, field)?
-            );
+            let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
+            // An accessor field runs its getter (`crate::accessor_prelude`).
+            let read = if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field)
+            {
+                format!("{place}.get()")
+            } else {
+                format!("{place}.clone()")
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
             } else {
@@ -1857,9 +1876,13 @@ impl FunctionEmitter<'_> {
         // out so the borrow guard is a short-lived temporary that ends
         // with the statement — never held across a re-entrant call.
         if self.is_reference_class_type(base_ty) && self.class_has_named_field(base_ty, field) {
-            return Ok(self
-                .reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
-                .cloned_value());
+            let read =
+                self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
+            // An accessor field runs its getter (`crate::accessor_prelude`).
+            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+                return Ok(crate::accessor_prelude::read_expr(&read));
+            }
+            return Ok(read.cloned_value());
         }
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             let receiver = self.local_value(base)?;
