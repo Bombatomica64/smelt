@@ -144,6 +144,10 @@ effects all ran before the consumer's.
 * An erased value read as an `Iterable<T>` (`x as Iterable<T>`) becomes a thunk that iterates it through the erased
   protocol each time it is called (its elements extracted to `T` as `T[]` would extract them): the erased boundary
   the source wrote stays where it was, and laziness is not kept across it.
+* A callback given where its `Iterable<T>` parameter is erased (`useIter<T>(cb: (v: Iterable<T>) => boolean)` called
+  with `(v: Iterable<number>) => ..`) is adapted like any function value, its thunk argument re-typed per call: the
+  thunk's generator converts through `SmeltGenerator::adapt` (`generator_adapter_available`,
+  `emitter/coercion/shapes.rs`), as on `main` the drained list converted element-wise.
 * A generator's function-typed parameters (an `Iterable<T>` among them) are owned, since they move into its producer
   (`compute_owned_callback_params`).
 * Beside an array arm in a union (`ArrayLike<T> | Iterable<T>`), inside an intersection (`P & Iterable<P>`), and as

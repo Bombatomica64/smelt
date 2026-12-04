@@ -209,3 +209,7 @@ function* fourFive(): Iterator<number> {
 const steps: Steps = { [Symbol.iterator]: fourFive };
 console.log(sumOf(steps), firstK(steps, 1).join(","));
 for (const x of steps) console.log("steps", x);
+// A callback taking an Iterable<number> passed where a generic callee's
+// erased Iterable<T> parameter is: the thunk's generator is re-typed per call.
+function sumWith<T>(xs: T[], cb: (v: Iterable<T>) => number): number { return cb(xs); }
+console.log(sumWith([1, 2, 3], (v: Iterable<number>) => { let s = 0; for (const x of v) s += x; return s; }));

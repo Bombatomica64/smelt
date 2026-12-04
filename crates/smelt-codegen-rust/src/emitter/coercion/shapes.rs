@@ -215,6 +215,43 @@ impl FunctionEmitter<'_> {
             )
             || self.is_erased_class_type(source)
             || self.is_erased_class_type(target)
+            || self.generator_adapter_available(source, target)
+    }
+
+    /// Whether a synchronous generator of `source` converts to one of
+    /// `target` through `SmeltGenerator::adapt`, the arm of
+    /// `rendered_at_type` that re-types one state machine: each value sent in
+    /// (`next`, a `return` argument) converts from the target's type to the
+    /// source's, and each step out (a yield, a completion) from the source's
+    /// to the target's. An `Iterable<T>` is a thunk answering such a
+    /// generator, so a callback taking an `Iterable<number>` given where an
+    /// erased `Iterable<T>` is passed adapts through this.
+    fn generator_adapter_available(&self, source: TypeId, target: TypeId) -> bool {
+        let (
+            Some(&Type::Generator {
+                is_async: false,
+                yield_ty: source_yield,
+                return_ty: source_return,
+                next_ty: source_next,
+            }),
+            Some(&Type::Generator {
+                is_async: false,
+                yield_ty: target_yield,
+                return_ty: target_return,
+                next_ty: target_next,
+            }),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return false;
+        };
+        [
+            (target_next, source_next),
+            (target_return, source_return),
+            (source_yield, target_yield),
+            (source_return, target_return),
+        ]
+        .into_iter()
+        .all(|(from, to)| self.can_render_dict_value_as(from, to))
     }
 
     /// The generated field `field` of a concrete class/interface storage type:
