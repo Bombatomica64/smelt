@@ -746,7 +746,9 @@ impl ModuleBuilder<'_> {
         // return the hint did not give.
         let function_ty = match hint_function {
             Some((ty, hinted))
-                if !forwards_arguments && !async_wrapped && hinted.return_ty == return_ty =>
+                if !forwards_arguments
+                    && !async_wrapped
+                    && (!function.generator || hinted.return_ty == return_ty) =>
             {
                 ty
             }
