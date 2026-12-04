@@ -1,0 +1,124 @@
+class Memo fields [Private entries: Map<String, Future<Float>>] constructor Some(FuncId(3)) methods [FuncId(2)]
+
+fn remember (FuncId(0)) -> Future<String>
+  locals
+    %0 param key: String
+    %1 user pending: Future<String>
+    %2 temp: String
+    %3 temp: Future<String>
+    %4 temp: String
+  bb0:
+    %2 = "value of " + copy %0
+    %1 = async_resolve(0.0, move %2)
+    global0[copy %0] = copy %1
+    %4 = copy %0 + "!"
+    global0[copy %4] = copy %1
+    return move %1
+
+async fn main_ (FuncId(1)) -> None
+  locals
+    %0 user first: Future<String>
+    %1 user memo: Memo
+    %2 user one: Future<Float>
+    %3 temp: Future<String>
+    %4 temp: String
+    %5 temp: Dict<String, Future<String>>
+    %6 temp: Bool
+    %7 temp: Dict<String, Future<String>>
+    %8 temp: Bool
+    %9 temp: None
+    %10 temp: Memo
+    %11 temp: Future<Float>
+    %12 temp: Float
+    %13 temp: Future<Float>
+    %14 temp: Bool
+    %15 temp: Dict<String, Future<String>>
+    %16 temp: List<String>
+    %17 temp: Float
+    %18 temp: None
+  bb0:
+    %3 = call fn0("a") -> bb1
+  bb1:
+    %0 = move %3
+    %4 = await copy %0
+    %5 = global_get #0
+    %6 = copy %5["a"] == copy %0
+    %7 = global_get #0
+    %8 = copy %7["a!"] == move %0
+    %9 = call @console_log(move %4, move %6, move %8) -> bb2
+  bb2:
+    %10 = call fn3() -> bb3
+  bb3:
+    %1 = move %10
+    %11 = call fn2(copy %1, "abc") -> bb4
+  bb4:
+    %2 = move %11
+    %12 = await copy %2
+    %13 = call fn2(move %1, "abc") -> bb5
+  bb5:
+    %14 = move %13 == move %2
+    %15 = global_get #0
+    %16 = dict_keys move %15
+    %17 = len move %16
+    %18 = call @console_log(move %12, move %14, move %17) -> bb6
+  bb6:
+    return none
+
+fn get (FuncId(2)) -> Future<Float>
+  locals
+    %0 param this: Memo
+    %1 param key: String
+    %2 user known: Optional<Future<Float>>
+    %3 user fresh: Future<Float>
+    %4 temp: Optional<Future<Float>>
+    %5 temp: Bool
+    %6 temp: Future<Float>
+    %7 temp: Float
+    %8 temp: Future<Float>
+    %9 temp: Map<String, Future<Float>>
+  bb0:
+    %2 = dict_get copy %0.field3, copy %1, _
+    %5 = copy %2 != undefined
+    switch move %5 ? bb1 : bb2
+  bb1:
+    %6 = move %2
+    return move %6
+  bb2:
+    %7 = len copy %1
+    %3 = async_resolve(0.0, move %7)
+    %9 = dict_set copy %0.field3, copy %1, copy %3
+    return move %3
+
+fn new (FuncId(3)) -> Memo
+  locals
+    %0 user this: Memo
+    %1 temp: Map<String, Future<Float>>
+  bb0:
+    %0 = struct0 {}
+    %1 = {}
+    %0.field3 = move %1
+    return move %0
+
+fn smelt_global_init__cache__0 (FuncId(4)) -> Dict<String, Future<String>>
+  locals
+    %0 temp: Dict<String, Future<String>>
+  bb0:
+    %0 = {}
+    return move %0
+
+async fn main (FuncId(5)) -> None throws
+  locals
+    %0 temp: None
+    %1 temp: Future<None>
+    %2 temp: None
+    %3 temp: Future<None>
+    %4 temp: None
+  bb0:
+    %0 = global_get #0
+    %1 = call fn1() -> bb1
+  bb1:
+    %2 = async_spawn_local(move %1)
+    %3 = async_exit_drain()
+    %4 = await move %3
+    return none
+
