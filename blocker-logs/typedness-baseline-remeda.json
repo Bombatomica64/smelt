@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13289,
-      "generic": 346,
-      "erased": 8510
+      "concrete": 13290,
+      "generic": 365,
+      "erased": 8490
     },
     "reads": {
       "concrete": 347,
@@ -72,8 +72,8 @@
     "packages/remeda/src/addProp.ts": {
       "values": {
         "concrete": 0,
-        "generic": 2,
-        "erased": 11
+        "generic": 3,
+        "erased": 10
       },
       "reads": {
         "concrete": 0,
@@ -514,8 +514,8 @@
     "packages/remeda/src/defaultTo.ts": {
       "values": {
         "concrete": 0,
-        "generic": 0,
-        "erased": 10
+        "generic": 1,
+        "erased": 9
       },
       "reads": {
         "concrete": 0,
@@ -1330,8 +1330,8 @@
     "packages/remeda/src/forEachObj.ts": {
       "values": {
         "concrete": 5,
-        "generic": 0,
-        "erased": 12
+        "generic": 1,
+        "erased": 11
       },
       "reads": {
         "concrete": 1,
@@ -1568,8 +1568,8 @@
     "packages/remeda/src/groupBy.ts": {
       "values": {
         "concrete": 8,
-        "generic": 0,
-        "erased": 18
+        "generic": 3,
+        "erased": 15
       },
       "reads": {
         "concrete": 0,
@@ -1789,8 +1789,8 @@
     "packages/remeda/src/indexBy.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 13
+        "generic": 1,
+        "erased": 12
       },
       "reads": {
         "concrete": 1,
@@ -2962,8 +2962,8 @@
     "packages/remeda/src/isDeepEqual.test.ts": {
       "values": {
         "concrete": 305,
-        "generic": 0,
-        "erased": 143
+        "generic": 1,
+        "erased": 142
       },
       "reads": {
         "concrete": 0,
@@ -3743,9 +3743,9 @@
     },
     "packages/remeda/src/length.test.ts": {
       "values": {
-        "concrete": 18,
+        "concrete": 19,
         "generic": 0,
-        "erased": 17
+        "erased": 16
       },
       "reads": {
         "concrete": 0,
@@ -3829,8 +3829,8 @@
     "packages/remeda/src/mapKeys.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 14
+        "generic": 1,
+        "erased": 13
       },
       "reads": {
         "concrete": 1,
@@ -3897,8 +3897,8 @@
     "packages/remeda/src/mapValues.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 14
+        "generic": 3,
+        "erased": 11
       },
       "reads": {
         "concrete": 1,
@@ -4305,8 +4305,8 @@
     "packages/remeda/src/omitBy.ts": {
       "values": {
         "concrete": 6,
-        "generic": 0,
-        "erased": 13
+        "generic": 1,
+        "erased": 12
       },
       "reads": {
         "concrete": 1,
@@ -4577,8 +4577,8 @@
     "packages/remeda/src/pickBy.ts": {
       "values": {
         "concrete": 5,
-        "generic": 0,
-        "erased": 13
+        "generic": 1,
+        "erased": 12
       },
       "reads": {
         "concrete": 1,
@@ -4747,8 +4747,8 @@
     "packages/remeda/src/pullObject.ts": {
       "values": {
         "concrete": 4,
-        "generic": 0,
-        "erased": 16
+        "generic": 3,
+        "erased": 13
       },
       "reads": {
         "concrete": 1,
@@ -5121,8 +5121,8 @@
     "packages/remeda/src/set.ts": {
       "values": {
         "concrete": 0,
-        "generic": 1,
-        "erased": 12
+        "generic": 3,
+        "erased": 10
       },
       "reads": {
         "concrete": 0,
