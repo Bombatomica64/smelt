@@ -1,0 +1,42 @@
+module examples/typescript/end-to-end/208_promise_stored_then_returned/input.ts (ModuleId(0))
+  body BodyId(5)
+  items
+    global mut cache: Dict<String, Future<String>>
+    fn remember owner Module
+    class Memo fields [Private entries: Map<String, Future<Float>>] constructor Some(ItemId(4)) methods [ItemId(3)] implements []
+    fn main owner Module
+  exprs
+    #0: None = global_get @0(cache)
+    #1: async fn() -> Future<None> = @2(main)
+    #2: Future<None> = call #1()
+    #3: None = async_spawn_local(#2)
+    #4: Future<None> = async_exit_drain()
+    #5: None = await #4
+  stmts
+    s0: #0
+    s1: #3
+    s2: #5
+  async state machine
+    states [state0, state1]
+    suspend #5 on #4 -> state6
+
+interned types
+  t0 = Float
+  t1 = Future<Float>
+  t2 = String
+  t3 = Map<String, Future<Float>>
+  t4 = async fn(String) -> Future<Float>
+  t5 = Future<String>
+  t6 = Dict<String, Future<String>>
+  t7 = List<Future<String>>
+  t8 = fn(String) -> Future<String>
+  t9 = None
+  t10 = Future<None>
+  t11 = async fn() -> Future<None>
+  t12 = Memo
+  t13 = Optional<Future<Float>>
+  t14 = Bool
+  t15 = fn(String) -> Future<String>
+  t16 = Unknown
+  t17 = List<String>
+  t18 = async fn() -> Future<None>

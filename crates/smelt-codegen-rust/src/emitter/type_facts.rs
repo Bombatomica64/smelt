@@ -33,38 +33,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Returns whether a type contains values that cannot be cloned by the
-    /// generated Rust representation.
-    pub(super) fn type_contains_noncloneable(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Future(_)) => true,
-            Some(
-                container @ (Type::List(_)
-                | Type::Set(_)
-                | Type::Optional(..)
-                | Type::Dict(_, _)
-                | Type::Tuple(_)),
-            ) => container
-                .children()
-                .any(|child| self.type_contains_noncloneable(child)),
-            // A union's cloneability is its RUST representation's, not its
-            // arms'. A union that erases stores a `SmeltUnknown`, and a union
-            // with concrete storage stores a generated `SmeltUnion…` that
-            // derives `Clone`; either way, reading one out of a place yields an
-            // owned value and the read must clone.
-            //
-            // Recursing into the arms claimed otherwise as soon as ONE arm was a
-            // future: `str: string | Promise<string> | HtmlEscapedString` is a
-            // plain `SmeltUnknown` parameter in the generated Rust, but every
-            // read of it was emitted without `.clone()`, so the first read moved
-            // out of the parameter and every later one was `use of moved value`
-            // (5 × E0382 in Hono's `html.rs`). Erasing a value to inspect it is
-            // a read, not a move — the same rule the concrete-union arm of
-            // `coercion::erase` already states.
-            _ => false,
-        }
-    }
-
     /// Returns whether a type contains an erased `SmeltUnknown` value.
     pub(super) fn type_contains_unknown(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {

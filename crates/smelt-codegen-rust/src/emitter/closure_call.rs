@@ -920,11 +920,14 @@ impl FunctionEmitter<'_> {
         self.rendered_at_type(&call_text, unknown_ty, dest_ty, &self.render_scope())
     }
 
-    /// Converts an awaited future operand without cloning it.
+    /// Converts an awaited future operand: moved at its last use, and cloned
+    /// (one more handle on the same shared promise, `SmeltFuture` being
+    /// `Clone`) when the promise is read again afterwards, since `.await`
+    /// consumes the handle it is given.
     pub(super) fn await_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
-            Operand::Const(_) => self.operand_expr(operand),
+            Operand::Move(place) => self.place_expr(place),
+            Operand::Copy(_) | Operand::Const(_) => self.operand_expr(operand),
         }
     }
 

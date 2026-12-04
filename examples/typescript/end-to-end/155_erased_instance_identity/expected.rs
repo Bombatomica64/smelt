@@ -5044,7 +5044,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {} {} {}", c.0.borrow().res.clone(), _smelt_tmp_12, smelt_console_number(c.0.borrow().count.clone()), _smelt_tmp_13); };
         }
     }
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| fail_later(c.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail_later(c.clone()))))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => {
             let _smelt_tmp_15 = __smelt_value;
     match _smelt_tmp_15.await {

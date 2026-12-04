@@ -4770,7 +4770,7 @@ pub(crate) async fn boxed(text: SmeltFuture<JsString>) -> Result<JsString, Box<d
     _smelt_tmp_3.clone()
     });
     let decorate = _smelt_tmp_3.clone();
-    let _smelt_tmp_4: SmeltFuture<Wrapper> = { let smelt_promise_callback = (decorate).clone(); let smelt_reaction_source = text; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
+    let _smelt_tmp_4: SmeltFuture<Wrapper> = { let smelt_promise_callback = (decorate).clone(); let smelt_reaction_source = text.clone(); let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     let box_: Wrapper = _smelt_tmp_4.await?;
     return Ok(box_.label.clone());
 }

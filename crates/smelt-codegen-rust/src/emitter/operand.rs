@@ -101,7 +101,7 @@ impl FunctionEmitter<'_> {
                 if matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
-                ) || self.type_contains_noncloneable(self.place_ty(place)?)
+                )
                     // A reference-class field read already clones the value out of
                     // the borrowed cell, so it is owned; a second `.clone()` would
                     // be redundant.
@@ -126,14 +126,12 @@ impl FunctionEmitter<'_> {
                 // Rust cannot MOVE out of that, so a move operand over such a
                 // place has to clone — the same answer the `Copy` arm above
                 // gives, for the same reason (the cell keeps owning the value).
-                // A `Copy` scalar and a non-cloneable type are excluded exactly
-                // as they are there.
+                // A `Copy` scalar is excluded exactly as it is there.
                 // A possibly-unbound binding reads as `(*binding.bound())`, a
                 // place behind a reference, which no move can take either.
                 if (self.place_reads_through_shared_capture(place)
                     || self.place_reads_through_binding(place)?)
                     && !self.place_type_is_copy_scalar(place)?
-                    && !self.type_contains_noncloneable(self.place_ty(place)?)
                     && !matches!(
                         self.mir.types.get(self.place_ty(place)?),
                         Some(Type::Function(_))

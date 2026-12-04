@@ -60,7 +60,9 @@ export function pair(promise: Promise<unknown>): [null, Promise<unknown>] {
 }
 ",
     );
-    assert!(source.contains("((), promise)"), "{source}");
+    // A copy read of a promise parameter clones the shared handle, as it does
+    // for every other `Clone` handle (`SmeltList`, `SmeltJsMap`) in this slot.
+    assert!(source.contains("((), promise.clone())"), "{source}");
     assert!(!source.contains("vec![(), promise]"), "{source}");
 }
 
