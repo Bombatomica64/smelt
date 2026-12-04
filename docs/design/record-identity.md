@@ -215,7 +215,10 @@ fixture detects.
    * the emitter chooses the view (`dict_erases_live`) where `V` converts back (`type_supports_from_unknown`);
      the runtime is pulled in only by a program that hands such a dictionary to an erased slot
      (`live_view::program_erases_dicts`, `Need::LiveDicts`), which also selects the linked store
-     (`reference_origins`).
+     (`reference_origins`);
+   * a symbol key is data: the dictionary stores it under its internal `__smelt_symbol*` spelling, and the view
+     claims that spelling as its own (`smelt_owns_internal_key`), so the store does not keep a second cached copy
+     of it beside the live link.
    Pinned by `node-parity/erased_dict_identity.ts`.
 
 ## 6. Requirements
