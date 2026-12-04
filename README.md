@@ -102,9 +102,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 <!-- results:typedness:begin -->
 | Corpus (baseline file) | Kind | Concrete | Generic | Erased | Erased share |
 | --- | --- | ---: | ---: | ---: | ---: |
-| examples, 183 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9019 | 193 | 56 | 0.6% |
-|  | reads | 995 | 50 | 20 | 1.9% |
-|  | calls | 2524 | 16 | 2 | 0.1% |
+| examples, 184 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9109 | 193 | 56 | 0.6% |
+|  | reads | 1004 | 50 | 20 | 1.9% |
+|  | calls | 2541 | 16 | 2 | 0.1% |
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14331 | 398 | 6805 | 31.6% |
 |  | reads | 368 | 52 | 971 | 69.8% |
 |  | calls | 2231 | 64 | 1158 | 33.5% |

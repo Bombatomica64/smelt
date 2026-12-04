@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9019,
+      "concrete": 9109,
       "generic": 193,
       "erased": 56
     },
     "reads": {
-      "concrete": 995,
+      "concrete": 1004,
       "generic": 50,
       "erased": 20
     },
     "calls": {
-      "concrete": 2524,
+      "concrete": 2541,
       "generic": 16,
       "erased": 2
     }
@@ -1816,6 +1816,23 @@
       },
       "calls": {
         "concrete": 14,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/207_certified_in_bounds/input.ts": {
+      "values": {
+        "concrete": 90,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 9,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 17,
         "generic": 0,
         "erased": 0
       }

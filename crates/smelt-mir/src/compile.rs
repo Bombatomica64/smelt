@@ -45,25 +45,57 @@ impl fmt::Display for CompileError {
 
 impl Error for CompileError {}
 
+/// Opt-in analyses of the MIR stage. The default is what `smelt build` does
+/// without flags; every field off leaves the MIR byte-identical to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CompileOptions {
+    /// Run [`opt::CertifiedBounds`] with this solver after the optimizer
+    /// (`[build] certified-bounds`, `--certified-bounds`).
+    pub certified_bounds: Option<opt::LpSolver>,
+}
+
+impl CompileOptions {
+    /// Options with certified in-bounds reads proven by `solver`.
+    #[must_use]
+    pub const fn with_certified_bounds(solver: opt::LpSolver) -> Self {
+        Self {
+            certified_bounds: Some(solver),
+        }
+    }
+}
+
+/// The optimized, validated MIR and what the opt-in analyses found.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Compiled {
+    /// The MIR.
+    pub mir: Mir,
+    /// The certified in-bounds report, when that analysis ran.
+    pub bounds: Option<opt::BoundsReport>,
+}
+
 /// Lowers HIR to MIR, optimizes it, and validates the result.
 ///
 /// # Errors
 ///
 /// Returns [`CompileError`] when lowering, optimization or validation fails.
 pub fn compile(krate: &smelt_hir::Crate) -> Result<Mir, CompileError> {
-    compile_observed(krate, |_, _| {})
+    compile_observed(krate, &CompileOptions::default(), |_, _| {}).map(|compiled| compiled.mir)
 }
 
-/// [`compile`], reporting each stage's label and wall-clock time to `observe`
-/// as it finishes (`mir.lower_hir`, `mir.optimize`, `mir.validate`).
+/// [`compile`] with `options`, reporting each stage's label and wall-clock
+/// time to `observe` as it finishes (`mir.lower_hir`, `mir.optimize`,
+/// `mir.index_bounds` when certified bounds are on, `mir.validate`).
 ///
 /// # Errors
 ///
 /// Returns [`CompileError`] when lowering, optimization or validation fails.
 pub fn compile_observed(
     krate: &smelt_hir::Crate,
+    options: &CompileOptions,
     mut observe: impl FnMut(&'static str, Duration),
-) -> Result<Mir, CompileError> {
+) -> Result<Compiled, CompileError> {
     let start = Instant::now();
     let lowered = lower_hir(krate);
     observe("mir.lower_hir", start.elapsed());
@@ -74,11 +106,18 @@ pub fn compile_observed(
     observe("mir.optimize", start.elapsed());
     optimized.map_err(CompileError::Optimize)?;
 
+    let bounds = options.certified_bounds.map(|solver| {
+        let analysis_start = Instant::now();
+        let report = opt::CertifiedBounds::with_solver(solver).run(&mut mir);
+        observe("mir.index_bounds", analysis_start.elapsed());
+        report
+    });
+
     let start = Instant::now();
     let errors = validate(&mir);
     observe("mir.validate", start.elapsed());
     if errors.is_empty() {
-        Ok(mir)
+        Ok(Compiled { mir, bounds })
     } else {
         Err(CompileError::Validation(errors))
     }

@@ -283,6 +283,7 @@ impl LoweringCtx<'_> {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
+                    bounds: crate::IndexBounds::Total,
                 })
             }
             ExprKind::OptionalMethod {

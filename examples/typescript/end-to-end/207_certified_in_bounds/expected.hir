@@ -1,0 +1,114 @@
+module examples/typescript/end-to-end/207_certified_in_bounds/input.ts (ModuleId(0))
+  body BodyId(9)
+  items
+    fn sum owner Module
+    fn reversed owner Module
+    fn adjacent_products owner Module
+    fn labels owner Module
+    fn inclusive owner Module
+    fn with_callback owner Module
+    fn via_alias owner Module
+    fn up_to owner Module
+  locals
+    %0 const shrinking: List<Float>
+  exprs
+    #0: Float = 1.0
+    #1: Float = 2.0
+    #2: Float = 3.0
+    #3: Float = 4.0
+    #4: List<Float> = [#0, #1, #2, #3]
+    #5: fn(List<Float>) -> Float = @0(sum)
+    #6: Float = call #5(#4)
+    #7: None = @8(console_log)
+    #8: None = call #7(#6)
+    #9: String = "a"
+    #10: String = "b"
+    #11: String = "c"
+    #12: List<String> = [#9, #10, #11]
+    #13: fn(List<String>) -> String = @1(reversed)
+    #14: String = call #13(#12)
+    #15: None = @9(console_log)
+    #16: None = call #15(#14)
+    #17: Float = 1.0
+    #18: Float = 2.0
+    #19: Float = 3.0
+    #20: Float = 4.0
+    #21: List<Float> = [#17, #18, #19, #20]
+    #22: fn(List<Float>) -> Float = @2(adjacent_products)
+    #23: Float = call #22(#21)
+    #24: None = @10(console_log)
+    #25: None = call #24(#23)
+    #26: fn() -> List<String> = @3(labels)
+    #27: List<String> = call #26()
+    #28: String = " "
+    #29: String = string_join #27, #28
+    #30: None = @11(console_log)
+    #31: None = call #30(#29)
+    #32: Float = 5.0
+    #33: Float = 6.0
+    #34: List<Float> = [#32, #33]
+    #35: fn(List<Float>) -> Float = @4(inclusive)
+    #36: Float = call #35(#34)
+    #37: None = @12(console_log)
+    #38: None = call #37(#36)
+    #39: Float = 1.0
+    #40: Float = 2.0
+    #41: Float = 3.0
+    #42: Float = 4.0
+    #43: List<Float> = [#39, #40, #41, #42]
+    #44: List<Float> = %0
+    #45: fn() -> None = closure BodyId(8) captures 1 -> None
+    #46: fn(List<Float>, fn() -> None) -> String = @5(with_callback)
+    #47: String = call #46(#44, #45)
+    #48: None = @13(console_log)
+    #49: None = call #48(#47)
+    #50: Float = 7.0
+    #51: Float = 8.0
+    #52: Float = 9.0
+    #53: Float = 10.0
+    #54: List<Float> = [#50, #51, #52, #53]
+    #55: fn(List<Float>) -> String = @6(via_alias)
+    #56: String = call #55(#54)
+    #57: None = @14(console_log)
+    #58: None = call #57(#56)
+    #59: Float = 1.0
+    #60: Float = 2.0
+    #61: Float = 3.0
+    #62: List<Float> = [#59, #60, #61]
+    #63: Float = 2.5
+    #64: fn(List<Float>, Float) -> Float = @7(up_to)
+    #65: Float = call #64(#62, #63)
+    #66: None = @15(console_log)
+    #67: None = call #66(#65)
+  stmts
+    s0: #8
+    s1: #16
+    s2: #25
+    s3: #31
+    s4: #38
+    s5: let %0: List<Float> = #43
+    s6: #49
+    s7: #58
+    s8: #67
+
+interned types
+  t0 = Float
+  t1 = List<Float>
+  t2 = fn(List<Float>) -> Float
+  t3 = String
+  t4 = List<String>
+  t5 = fn(List<String>) -> String
+  t6 = fn() -> List<String>
+  t7 = None
+  t8 = fn() -> None
+  t9 = fn(List<Float>, fn() -> None) -> String
+  t10 = fn(List<Float>) -> String
+  t11 = fn(List<Float>, Float) -> Float
+  t12 = Bool
+  t13 = Optional<Float>
+  t14 = fn(List<Float>) -> Float
+  t15 = fn(List<String>) -> String
+  t16 = fn() -> List<String>
+  t17 = fn(List<Float>, fn() -> None) -> String
+  t18 = fn(List<Float>) -> String
+  t19 = fn(List<Float>, Float) -> Float

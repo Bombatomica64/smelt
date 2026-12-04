@@ -288,6 +288,11 @@
         "type-errors": {
           "description": "What `smelt build` does when the type checkers (TypeScript's, ty for\nPython) report an error or cannot run: `\"deny\"` (the default) refuses to\nlower the program, `\"allow\"` prints the errors as warnings and lowers it\nanyway. `--allow-type-errors` allows for one run.",
           "$ref": "#/$defs/TypeErrorPolicy"
+        },
+        "certified-bounds": {
+          "description": "Prove list element reads in bounds with linear facts whose Farkas\ncertificates the compiler re-checks, and index those reads directly\n(`xs[i]` instead of a read that answers `undefined` out of range). Off\nby default; `--certified-bounds` turns it on for one run. The build\nthen also writes `smelt-bounds-certificates.json`.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

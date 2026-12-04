@@ -283,6 +283,12 @@ impl Config {
     pub const fn type_errors(&self) -> TypeErrorPolicy {
         self.build.type_errors
     }
+
+    /// `[build] certified-bounds`: whether list reads are proven in bounds.
+    #[must_use]
+    pub const fn certified_bounds(&self) -> bool {
+        self.build.certified_bounds
+    }
 }
 
 /// A severity as spelled in `Smelt.toml`.
@@ -589,6 +595,13 @@ pub struct Build {
     /// anyway. `--allow-type-errors` allows for one run.
     #[serde(default, rename = "type-errors")]
     type_errors: TypeErrorPolicy,
+    /// Prove list element reads in bounds with linear facts whose Farkas
+    /// certificates the compiler re-checks, and index those reads directly
+    /// (`xs[i]` instead of a read that answers `undefined` out of range). Off
+    /// by default; `--certified-bounds` turns it on for one run. The build
+    /// then also writes `smelt-bounds-certificates.json`.
+    #[serde(default, rename = "certified-bounds")]
+    certified_bounds: bool,
 }
 
 /// The `[rust] edition` of the generated crate.

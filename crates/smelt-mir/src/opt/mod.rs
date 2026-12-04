@@ -12,6 +12,7 @@ use smelt_hir::Type;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
+mod index_bounds;
 mod integer_range;
 mod local_use;
 pub use local_use::inline_absent_constant_temps;
@@ -26,6 +27,9 @@ mod unobserved_receiver_bind;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
+pub use index_bounds::{
+    BoundsReport, Certificate, CertifiedBounds, LpSolver, ProvenRead, QueryStats,
+};
 pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_copy_elision::ListCopyElision;

@@ -161,6 +161,7 @@ mod host_interop;
 mod host_member_read;
 mod host_module;
 mod http_server;
+mod in_bounds;
 mod inherited_render;
 mod instance_of;
 mod json_decode;

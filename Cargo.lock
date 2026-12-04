@@ -3115,6 +3115,7 @@ dependencies = [
  "serde",
  "smelt-frontend-ts",
  "smelt-hir",
+ "smelt-optimization",
  "smelt-stdlib",
 ]
 

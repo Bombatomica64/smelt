@@ -819,6 +819,7 @@ impl LoweringCtx<'_> {
                     // A desugared `for..of` counter only ever runs 0..len, so the
                     // negative rule is unreachable here either way.
                     negative: NegativeIndex::OutOfRange,
+                    bounds: crate::IndexBounds::Total,
                 })),
             });
         }

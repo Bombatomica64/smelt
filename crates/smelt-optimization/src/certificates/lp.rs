@@ -100,6 +100,36 @@ pub fn check_infeasible(a: &[Vec<Rat>], b: &[Rat], c: &[Rat], y: &[Rat]) -> Resu
     Ok(())
 }
 
+/// Implication (the affine form of Farkas' lemma): every `x` with `A x <= b`
+/// satisfies `c^T x <= d`.
+///
+/// The certificate is a multiplier vector `y` with `y >= 0`, `A^T y = c` and
+/// `b^T y <= d`; then `c^T x = y^T (A x) <= y^T b <= d` for every feasible `x`
+/// (the first inequality needs `y >= 0`). This is the check a static analysis
+/// runs before it trusts a fact an untrusted solver derived: it reads only the
+/// multipliers, never the solver's primal point.
+///
+/// # Errors
+/// A description of the first violated condition.
+pub fn check_implication(
+    a: &[Vec<Rat>],
+    b: &[Rat],
+    c: &[Rat],
+    d: &Rat,
+    y: &[Rat],
+) -> Result<(), String> {
+    shapes(a, b, c)?;
+    nonnegative(y, b.len())?;
+    if transpose_times(a, y, c.len()) != c {
+        return Err("A^T y != c".to_owned());
+    }
+    let bound = inner(b, y);
+    if bound > *d {
+        return Err(format!("b^T y = {bound} > d = {d}"));
+    }
+    Ok(())
+}
+
 /// Unbounded: `A x <= b; A d <= 0; c^T d > 0`.
 ///
 /// # Errors
@@ -212,4 +242,79 @@ pub fn check_lp(
         LpResult::Unbounded { x, d } => check_unbounded(a, b, c, x, d),
     };
     result.map_err(|e| vec![e])
+}
+
+#[cfg(test)]
+mod tests {
+    //! The implication check on hand-made certificates, including the ones a
+    //! checker that skipped a condition would wrongly accept.
+
+    use super::check_implication;
+    use crate::arith::Rat;
+
+    /// `x <= 5` and `-x <= 0` as rows.
+    fn box_rows() -> (Vec<Vec<Rat>>, Vec<Rat>) {
+        (
+            vec![vec![Rat::int(1)], vec![Rat::int(-1)]],
+            vec![Rat::int(5), Rat::int(0)],
+        )
+    }
+
+    #[test]
+    fn a_valid_multiplier_proves_the_implication() {
+        let (a, b) = box_rows();
+        // 0 <= x <= 5 implies x <= 7: y = (1, 0), b^T y = 5 <= 7.
+        assert_eq!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(7),
+                &[Rat::int(1), Rat::int(0)]
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_negative_multiplier_is_rejected() {
+        // x <= 5 does NOT imply -x <= -3 (x = 0 is feasible), yet y = -1 gives
+        // A^T y = -1 = c and b^T y = -5 <= -3. Only `y >= 0` refuses it.
+        let a = vec![vec![Rat::int(1)]];
+        let b = vec![Rat::int(5)];
+        let verdict = check_implication(&a, &b, &[Rat::int(-1)], &Rat::int(-3), &[Rat::int(-1)]);
+        assert!(
+            verdict.is_err(),
+            "negative multiplier accepted: {verdict:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_combination_or_a_weak_bound_is_rejected() {
+        let (a, b) = box_rows();
+        // A^T y = 2 != c = 1.
+        assert!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(10),
+                &[Rat::int(2), Rat::int(0)]
+            )
+            .is_err()
+        );
+        // b^T y = 5 > d = 4: x <= 4 does not follow from x <= 5.
+        assert!(
+            check_implication(
+                &a,
+                &b,
+                &[Rat::int(1)],
+                &Rat::int(4),
+                &[Rat::int(1), Rat::int(0)]
+            )
+            .is_err()
+        );
+        // Wrong multiplier count.
+        assert!(check_implication(&a, &b, &[Rat::int(1)], &Rat::int(5), &[Rat::int(1)]).is_err());
+    }
 }

@@ -63,9 +63,17 @@ pub(super) fn validate_place_exists(
             validate_local_exists(body, *local, errors);
         }
         Place::Field { base, .. } => validate_local_exists(body, *base, errors),
-        Place::Index { base, index, .. } => {
+        Place::Index {
+            base,
+            index,
+            bounds,
+            ..
+        } => {
             validate_local_exists(body, *base, errors);
             validate_operand_exists(mir, body, index, errors);
+            if !bounds.is_total() {
+                validate_proven_in_bounds(mir, body, *base, index, errors);
+            }
         }
         // There is no base local; the base is an index into `Mir::globals`,
         // checked for range, and the index operand is checked like any other.
@@ -75,6 +83,33 @@ pub(super) fn validate_place_exists(
                 validate_operand_exists(mir, body, index, errors);
             }
         }
+    }
+}
+
+/// A read marked [`crate::IndexBounds::ProvenInBounds`] must be one codegen can
+/// index directly: a list base and a `FixedInt` local index. Anything else
+/// means the analysis marked a shape its proof does not cover.
+fn validate_proven_in_bounds(
+    mir: &Mir,
+    body: MirBody<'_>,
+    base: crate::LocalId,
+    index: &Operand,
+    errors: &mut Vec<ValidationError>,
+) {
+    let type_of = |local: crate::LocalId| {
+        body.locals
+            .get(local_index(local))
+            .and_then(|decl| mir.types.get(decl.ty))
+    };
+    let list_base = matches!(type_of(base), Some(smelt_hir::Type::List(_)));
+    let integer_index = index
+        .local()
+        .is_some_and(|local| matches!(type_of(local), Some(smelt_hir::Type::FixedInt(_))));
+    if !(list_base && integer_index) {
+        errors.push(error(format!(
+            "{:?} marks a read of {base:?} at {index:?} proven in bounds, but only a list base with a FixedInt index can be",
+            body.owner
+        )));
     }
 }
 
