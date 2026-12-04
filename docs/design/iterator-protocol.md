@@ -173,10 +173,12 @@ did, silently). The rules that make it so, each general:
   `() => Iterator<T, R>`, and a generator member `() => Generator<Y, R, undefined>` when the checker leaves `TNext` at
   `unknown`: that `unknown` means no `yield` result is read, so no value crosses it
   (`checker_types/iterator_shape.rs`, `symbol_iterator_member`).
-* A literal whose `[Symbol.iterator]` member's value does not have the type its record declares (a `Generator<T>`
-  given for `() => Iterator<T>` by a type alias the source wrote) is refused with a diagnostic naming the
-  annotation that lowers it (`expr/object_literals.rs`); the adapter from one to the other is not written yet
-  (issue #616).
+* A literal whose `[Symbol.iterator]` member's value returns another generator type than its record declares (a
+  `Generator<T>` given for `() => Iterator<T>` by a type alias the source wrote) builds the record: the member is
+  assignable through the function-shape adapter (`ty/assignability.rs`, `function_value_adapts_generator_to`),
+  which views each generator it returns at the declared type through `SmeltGenerator::adapt` (#616). A member
+  value no adapter reaches is still refused with a diagnostic naming the annotation that lowers it
+  (`expr/object_literals.rs`).
 
 A callback that returns an iterable (`drainIt<T>(mk: () => Iterable<T>)`) returns the thunk, so its type is
 `() => (() => Generator<T>)`:

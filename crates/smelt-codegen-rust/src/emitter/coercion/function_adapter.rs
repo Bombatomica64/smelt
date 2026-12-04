@@ -788,9 +788,13 @@ impl FunctionEmitter<'_> {
     /// name to its concrete type; this is the MIR-level equivalent for the body
     /// side, so the two cannot disagree.
     ///
-    /// Falls back to the declared type when there are no bindings, or when the
-    /// substituted type is not interned -- both mean this site did not
-    /// monomorphize, and the declaration falls back the same way.
+    /// Falls back to the declared type when there are no bindings (this site
+    /// did not monomorphize, and the declaration falls back the same way) or
+    /// when the bindings leave a parameter unrendered. A substituted type no
+    /// earlier phase interned is interned here: `() => Iterator<T>` at `T =
+    /// f64`, fed a `Generator<number>` callback (`callback_matches_where_bound`),
+    /// names `SmeltGenerator<f64, (), ()>` in the declaration, and the
+    /// conversion must target the same type, not the erased `T`.
     pub(in crate::emitter) fn substituted_param_ty(
         &self,
         declared: TypeId,
@@ -798,7 +802,13 @@ impl FunctionEmitter<'_> {
     ) -> TypeId {
         callee_bindings
             .and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id(self.mir, declared, bindings)
+                crate::generic_bindings::substituted_type_id(self.mir, declared, bindings).or_else(
+                    || {
+                        crate::generic_bindings::substituted_type_id_interning(
+                            self.mir, declared, bindings,
+                        )
+                    },
+                )
             })
             .unwrap_or(declared)
     }

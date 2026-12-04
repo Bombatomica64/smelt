@@ -1890,31 +1890,33 @@ fn rejects_iterator_with_untyped_steps() -> Result<(), String> {
 }
 
 /// A record type whose one member is keyed by `[Symbol.iterator]` lowers to
-/// a struct (never a `Dict`, whose string keys would iterate as entries). A
-/// literal for it whose member value has another type than the declared one
-/// (`Generator<number>`, whose resume channel is erased, for
-/// `() => Iterator<number>`) would be built as a map and converted to the
-/// record with a placeholder in that member: it is refused instead, and the
-/// same literal with a value of the declared type is accepted.
+/// a struct (never a `Dict`, whose string keys would iterate as entries),
+/// and a literal for it builds that struct whether its member value has the
+/// declared type (`() => Iterator<number>`) or returns a generator the
+/// backend views at it (`Generator<number>`, whose resume channel is erased).
+///
+/// Corrected expectation (#616). Old requirement: the `Generator<number>`
+/// value was refused ("`[Symbol.*]` member's value does not have the type
+/// its record declares"), because the literal was built as a map and
+/// converted to the record with a placeholder in that member. New
+/// requirement: the member is assignable through the function-shape adapter
+/// (`function_value_adapts_generator_to`), so the literal is the record
+/// itself, its member the adapted function; Node parity of both spellings is
+/// checked by `node-parity/symbol_iterator_member_generator.ts`.
 #[test]
-fn symbol_keyed_member_of_another_type_is_refused() -> Result<(), String> {
+fn symbol_keyed_member_returning_another_generator_type_builds_the_record() -> Result<(), String> {
     let declared = "type Steps = { [Symbol.iterator]: () => Iterator<number> };\n";
-    let mut ctx = HirCtx::new();
-    let refused = format!(
-        "{declared}function* gen(): Generator<number> {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: gen }};\nfor (const v of s) console.log(v);\n"
-    );
-    let errors = lowering_errors(&refused, &mut ctx)?;
-    assert_unsupported_ts(
-        &errors,
-        "`[Symbol.*]` member's value does not have the type",
-    )?;
-    let mut accepted_ctx = HirCtx::new();
-    let accepted = format!(
-        "{declared}function* gen(): Iterator<number> {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: gen }};\nfor (const v of s) console.log(v);\n"
-    );
-    to_hir(&accepted, FileId(0), &mut accepted_ctx).map_err(|lowering_errors| {
-        format!("expected the declared member type to lower: {lowering_errors:?}")
-    })?;
+    for value in ["gen", "() => gen()"] {
+        for return_ty in ["Generator<number>", "Iterator<number>"] {
+            let mut ctx = HirCtx::new();
+            let source = format!(
+                "{declared}function* gen(): {return_ty} {{ yield 1; }}\nconst s: Steps = {{ [Symbol.iterator]: {value} }};\nfor (const v of s) console.log(v);\n"
+            );
+            to_hir(&source, FileId(0), &mut ctx).map_err(|lowering_errors| {
+                format!("expected `{value}` returning `{return_ty}` to lower: {lowering_errors:?}")
+            })?;
+        }
+    }
     Ok(())
 }
 

@@ -3063,10 +3063,26 @@ fn record_absent_typeof() -> TestResult {
 /// short by `break` (its `finally` runs), an array behind an `Iterable<T>`, and
 /// stepping an `Iterator<T>` by hand over a `Generator<T>` (seen through
 /// `SmeltGenerator::adapt`, its resume type differing). The generator forms
-/// were erased, and the `Iterator<T>` call did not compile.
+/// were erased, and the `Iterator<T>` call did not compile. An inline
+/// `function*` argument binds `T` from its yields, and `() => nat()` at the
+/// `Iterator<T>` slot binds `T` too, the adapter converting only the resume
+/// channel (#616; their emitted types are pinned by
+/// `generic_lifting_cli_tests::generator_callbacks_bind_at_their_call_sites`).
 #[test]
 fn generic_callback_returning_an_iterator() -> TestResult {
     verify_node_parity("generic_callback_returning_an_iterator")
+}
+
+/// A record whose `[Symbol.iterator]` member is declared `() => Iterator<T>`
+/// built from a function returning a `Generator<T>`, directly and through an
+/// arrow: the literal is the record, every member call starts a fresh
+/// generator viewed at the declared type (`SmeltGenerator::adapt`), and
+/// `for...of`, spread, `Array.from`, hand stepping and a generic
+/// `Iterable<T>` consumer all match Node, `finally` included. Refused with a
+/// diagnostic before #616.
+#[test]
+fn symbol_iterator_member_generator() -> TestResult {
+    verify_node_parity("symbol_iterator_member_generator")
 }
 
 /// A class instance at a method-bearing interface slot (a parameter, an

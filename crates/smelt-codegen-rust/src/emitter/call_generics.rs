@@ -450,9 +450,15 @@ impl FunctionEmitter<'_> {
                 && type_params_pinned_by_values(
                     self.mir, &declared, &actual, *target_ty, &bindings,
                 );
+            // A callback that is exact wherever its slot spells a parameter
+            // pins those parameters itself, and the adapter converts the
+            // rest (`callback_matches_where_bound`).
             if self.type_mentions_any(*target_ty, &own_params)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
+                && !crate::generic_bindings::callback_matches_where_bound(
+                    self.mir, *target_ty, actual_ty, &bindings,
+                )
             {
                 return Ok(None);
             }

@@ -224,7 +224,9 @@ impl ModuleBuilder<'_> {
         // well-known symbol, built as a map because a value does not have its
         // field's type, would reach the record through a conversion that
         // cannot read that member back (its key is no string) and would hold
-        // a placeholder there: refused, as no general rule types it yet.
+        // a placeholder there: refused. A function returning another generator
+        // type is no such value: it is assignable through the adapter
+        // (`function_value_adapts_generator_to`).
         if let Some(hint) = type_hint
             && hint != ty
             && matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. }))
@@ -232,7 +234,7 @@ impl ModuleBuilder<'_> {
         {
             return Err(SmeltError::unsupported(
                 self.span(object.span.start, object.span.end),
-                "an object literal whose `[Symbol.*]` member's value does not have the type its record declares (a `Generator<T>` for `() => Iterator<T>`) is not lowered yet; annotate the value with the member's type",
+                "an object literal whose `[Symbol.*]` member's value does not have the type its record declares, and no adapter reaches it, is not lowered yet; annotate the value with the member's type",
             ));
         }
         let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
@@ -1464,6 +1466,13 @@ impl ModuleBuilder<'_> {
         }
         if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(expected) {
             return self.contextual_record_field_assignable(actual, *inner);
+        }
+        // A function returning a generator at another generator type (`g:
+        // () => Generator<number>` for `[Symbol.iterator]: () =>
+        // Iterator<number>`) is adapted by the backend, which views the
+        // generator at the field's type (`function_value_adapts_generator_to`).
+        if self.function_value_adapts_generator_to(actual, expected) {
+            return true;
         }
         self.contextual_record_literal_fields(actual).is_some()
             && self.contextual_record_literal_fields(expected).is_some()

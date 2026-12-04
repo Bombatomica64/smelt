@@ -17,6 +17,9 @@ use common::{
 };
 
 /// Build `source` as `src/main.ts`, run it, and return (generated Rust, stdout).
+///
+/// The generated Rust is the source module (`source_main.rs`, its functions)
+/// followed by the entry (`main.rs`, its top-level statements).
 fn build_and_run(crate_name: &str, source: &str) -> TestResult<(String, String)> {
     let project = TempProject::new()?;
     let project_path = project.path();
@@ -44,7 +47,8 @@ clone-strategy = "aggressive"
     fs::write(project_path.join("src/main.ts"), source)?;
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
-    let generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
+    let mut generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
+    generated.push_str(&fs::read_to_string(project_path.join("dist/src/main.rs"))?);
     let stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     Ok((generated, stdout))
 }
@@ -548,5 +552,125 @@ fn generator_loop_keeps_type_parameter() -> TestResult {
         "main.ts",
         &expected,
         "generator_loop_keeps_type_parameter",
+    )
+}
+
+/// Rule (#616): a generic callee's callback slot binds its type parameters
+/// from the callback whatever spells the generator it returns.
+///
+/// - An inline `function*` lowers at the checker's return
+///   (`Generator<string, void, unknown>`), not at the slot's unbound
+///   `Generator<T>` (`function_expression_value`): its yields are `JsString`.
+/// - A callback exact wherever its slot spells a parameter, and differing
+///   only in a returned generator's other channels (`() => nat()` at `() =>
+///   Iterator<T>`), pins those parameters, and the adapter converts the rest
+///   (`call_generics::callback_matches_where_bound`).
+///
+/// The program declares no `() => Iterator<number>` type of its own, so the
+/// adapter's target `SmeltGenerator<f64, (), ()>` is interned at the call
+/// site (`substituted_param_ty`).
+///
+/// Behaviour: Node's output. Type preservation: each call binds `T` at the
+/// concrete type with no `SmeltUnknown` round-trip. Before the rule the inline
+/// generator yielded `SmeltUnknown` and its call went through
+/// `smelt_alias_erased_generic_list`, `step_it` was instantiated at `T =
+/// SmeltUnknown` and its list converted back to `f64`, and the record literal
+/// was refused.
+#[test]
+fn generator_callbacks_bind_at_their_call_sites() -> TestResult {
+    let source = r#"function firstK<T>(mk: () => Generator<T>, k: number): T[] {
+  const out: T[] = [];
+  for (const x of mk()) { if (out.length >= k) break; out.push(x); }
+  return out;
+}
+function stepIt<T>(mk: () => Iterator<T>, n: number): T[] {
+  const it = mk();
+  const out: T[] = [];
+  for (let i = 0; i < n; i++) { const r = it.next(); if (r.done) break; out.push(r.value); }
+  return out;
+}
+function* nat(): Generator<number> { let i = 0; while (true) { yield i++; } }
+const words = firstK(function* () { yield "a"; yield "b"; }, 5);
+console.log(words.join(","), words[1].toUpperCase());
+const steps = stepIt(() => nat(), 4);
+console.log(steps.join(","), steps[3] + 0.5);
+"#;
+    let expected = "a,b B\n0,1,2,3 3.5\n";
+    let (generated, stdout) =
+        build_and_run("generator_callbacks_bind_at_their_call_sites", source)?;
+    let main_body = generated
+        .split("fn main()")
+        .nth(1)
+        .ok_or_else(|| format!("no `fn main()` in:\n{generated}"))?;
+    for needle in [
+        ": SmeltList<JsString> = first_k(",
+        ": SmeltList<f64> = step_it(",
+    ] {
+        ensure(
+            main_body.contains(needle),
+            format!("missing `{needle}` in:\n{main_body}"),
+        )?;
+    }
+    for line in main_body
+        .lines()
+        .filter(|line| line.contains("first_k(") || line.contains("step_it("))
+    {
+        ensure(
+            !line.contains("SmeltUnknown::Number")
+                && !line.contains("smelt_alias_erased_generic_list"),
+            format!("a generator callback call round-trips through `SmeltUnknown`:\n{line}"),
+        )?;
+    }
+    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "generator_callbacks_bind_at_their_call_sites",
+    )
+}
+
+/// Rule (#616): a record member declared `() => Iterator<T>` takes a function
+/// returning a `Generator<T>` (`function_value_adapts_generator_to`), whose
+/// resume channel differs; the backend's function-shape adapter views each
+/// generator it returns at the declared type (`SmeltGenerator::adapt`).
+///
+/// Behaviour: Node's output, a `finally` included. Type preservation: the
+/// literal is the `Seq` struct, its member the typed `() ->
+/// SmeltGenerator<f64, (), ()>`. Before the rule the literal was refused with
+/// a diagnostic.
+#[test]
+fn symbol_iterator_member_takes_a_generator_function() -> TestResult {
+    let source = r#"type Seq = { [Symbol.iterator]: () => Iterator<number> };
+function* upTo3(): Generator<number> { try { yield 1; yield 2; yield 3; } finally { console.log("done"); } }
+const direct: Seq = { [Symbol.iterator]: upTo3 };
+const wrapped: Seq = { [Symbol.iterator]: () => upTo3() };
+let sum = 0;
+for (const x of direct) sum += x;
+for (const x of wrapped) { if (x > 1) break; sum += x * 10; }
+console.log(sum);
+"#;
+    let expected = "done\ndone\n16\n";
+    let (generated, stdout) =
+        build_and_run("symbol_iterator_member_takes_a_generator_function", source)?;
+    ensure(
+        generated.contains(
+            "__smelt_symbol_iterator: ::std::rc::Rc<dyn Fn() -> SmeltGenerator<f64, (), ()>>,",
+        ),
+        format!("the record member is not the typed iterator function in:\n{generated}"),
+    )?;
+    ensure_eq(
+        &generated
+            .matches(": Seq = Seq { __smelt_symbol_iterator:")
+            .count(),
+        &2,
+        "both literals build the `Seq` struct",
+    )?;
+    ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
+    ensure_node_agrees(
+        &[("main.ts", source)],
+        "main.ts",
+        expected,
+        "symbol_iterator_member_takes_a_generator_function",
     )
 }

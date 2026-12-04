@@ -412,46 +412,56 @@ impl ModuleBuilder<'_> {
 
     /// Return whether a type mentions a generic type parameter anywhere inside.
     pub(in crate::lowering) fn type_mentions_type_param(&self, ty: smelt_hir::TypeId) -> bool {
+        self.type_mentions_type_param_where(ty, &|_| true)
+    }
+
+    /// Return whether a type mentions a type parameter that is not in scope
+    /// here (`type_param_is_out_of_scope`): a callee's parameter its call has
+    /// not resolved, as opposed to the enclosing declaration's own.
+    pub(in crate::lowering) fn type_mentions_out_of_scope_type_param(
+        &self,
+        ty: smelt_hir::TypeId,
+    ) -> bool {
+        self.type_mentions_type_param_where(ty, &|param| self.type_param_is_out_of_scope(param))
+    }
+
+    /// Return whether a type mentions, anywhere inside, a type parameter
+    /// (given as its interned `TypeParam` type) that `selected` accepts.
+    fn type_mentions_type_param_where(
+        &self,
+        ty: smelt_hir::TypeId,
+        selected: &dyn Fn(smelt_hir::TypeId) -> bool,
+    ) -> bool {
+        let mentions =
+            |inner: smelt_hir::TypeId| self.type_mentions_type_param_where(inner, selected);
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => true,
+            Some(Type::TypeParam { .. }) => selected(ty),
             Some(
                 Type::List(inner)
                 | Type::Set(inner)
                 | Type::Optional(inner, _)
                 | Type::Future(inner),
-            ) => self.type_mentions_type_param(*inner),
+            ) => mentions(*inner),
             Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.type_mentions_type_param(*key) || self.type_mentions_type_param(*value)
+                mentions(*key) || mentions(*value)
             }
             Some(Type::Tuple(items) | Type::Union(items) | Type::Class { args: items, .. }) => {
-                items
-                    .iter()
-                    .any(|item| self.type_mentions_type_param(*item))
+                items.iter().any(|item| mentions(*item))
             }
             Some(Type::Function(signature)) => {
-                self.type_mentions_type_param(signature.return_ty)
-                    || signature
-                        .params
-                        .iter()
-                        .any(|param| self.type_mentions_type_param(*param))
+                mentions(signature.return_ty)
+                    || signature.params.iter().any(|param| mentions(*param))
             }
             Some(Type::Generator {
                 yield_ty,
                 return_ty,
                 next_ty,
                 ..
-            }) => {
-                self.type_mentions_type_param(*yield_ty)
-                    || self.type_mentions_type_param(*return_ty)
-                    || self.type_mentions_type_param(*next_ty)
-            }
+            }) => mentions(*yield_ty) || mentions(*return_ty) || mentions(*next_ty),
             Some(Type::GeneratorResult {
                 yield_ty,
                 return_ty,
-            }) => {
-                self.type_mentions_type_param(*yield_ty)
-                    || self.type_mentions_type_param(*return_ty)
-            }
+            }) => mentions(*yield_ty) || mentions(*return_ty),
             _ => false,
         }
     }
