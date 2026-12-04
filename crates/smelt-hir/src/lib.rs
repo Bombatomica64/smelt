@@ -59,6 +59,8 @@ pub mod op_table;
 pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
+/// Calls whose callee settles statically at the call site.
+pub mod static_calls;
 /// Symbol interning and original-name tracking.
 mod symbol;
 /// HIR type system and type interning.
