@@ -169,6 +169,16 @@ impl ModuleBuilder<'_> {
                 return_ty,
                 deferred_return,
                 is_async: function.r#async,
+                param_names: function
+                    .params
+                    .items
+                    .iter()
+                    .map(|param| match &param.pattern {
+                        BindingPattern::BindingIdentifier(binding) => Some(binding.name.to_string()),
+                        _ => None,
+                    })
+                    .collect(),
+                body: None,
             })
         })();
         self.pop_type_parameter_scope();

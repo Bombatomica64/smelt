@@ -14,6 +14,19 @@ use smelt_hir::{
     Param, Pattern, Span, Stmt, Type,
 };
 
+/// A function declaration lowered by
+/// [`ModuleBuilder::lower_function_declaration`], before it is registered.
+pub(in crate::lowering) struct LoweredDeclaration {
+    /// The lowered function item.
+    pub(in crate::lowering) function: Function,
+    /// Its rest parameter, when it keeps one.
+    pub(in crate::lowering) rest: Option<RestParam>,
+    /// An `asserts x is T` return: the parameter name and the asserted type.
+    pub(in crate::lowering) assertion_return: Option<(String, Option<smelt_hir::TypeId>)>,
+    /// An `x is T` predicate return: the parameter name and the narrowed type.
+    pub(in crate::lowering) predicate_return: Option<(String, smelt_hir::TypeId)>,
+}
+
 impl ModuleBuilder<'_> {
     /// Build the HIR function type describing a method's own signature.
     ///
@@ -141,6 +154,85 @@ impl ModuleBuilder<'_> {
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
+        let LoweredDeclaration {
+            function: function_item,
+            rest,
+            assertion_return,
+            predicate_return,
+        } = self.lower_function_declaration(function, name_text, None)?;
+        let item = if let Some(item) = self.scope.function_item(name_text) {
+            let index = usize::try_from(item.0).unwrap_or(usize::MAX);
+            if let Some(slot) = self.ctx.krate.items.get_mut(index) {
+                *slot = Item::Function(function_item);
+            }
+            item
+        } else {
+            self.ctx.krate.push_item(Item::Function(function_item))
+        };
+        self.items.insert(name_text.to_owned(), item);
+        if let Some(rest) = rest {
+            self.functions.set_rest(name_text.to_owned(), rest);
+            self.publish_export(|ctx| &mut ctx.function_rests, name_text.to_owned(), rest);
+        }
+        if let Some((parameter_name, Some(target))) = assertion_return
+            && let Some(param_index) = function.params.items.iter().position(|param| {
+                matches!(
+                    &param.pattern,
+                    BindingPattern::BindingIdentifier(binding)
+                        if binding.name.as_str() == parameter_name
+                )
+            })
+        {
+            self.functions.set_assertion(
+                name_text.to_owned(),
+                AssertionNarrowing {
+                    param_index,
+                    target,
+                },
+            );
+        }
+        if let Some((parameter_name, target)) = predicate_return
+            && let Some(param_index) = function.params.items.iter().position(|param| {
+                matches!(
+                    &param.pattern,
+                    BindingPattern::BindingIdentifier(binding)
+                        if binding.name.as_str() == parameter_name
+                )
+            })
+        {
+            self.functions.set_predicate(
+                name_text.to_owned(),
+                AssertionNarrowing {
+                    param_index,
+                    target,
+                },
+            );
+        }
+        // A plain (non-async, non-generator) `function` is a JavaScript
+        // constructor: its value owns a `prototype`.
+        if !function.r#async && !function.generator {
+            self.ctx.krate.constructible_functions.push(item);
+        }
+        if let Item::Function(implementation) = self.item_ref(item).clone() {
+            self.lower_overload_bodies(function, name_text, &implementation);
+        }
+        Ok(item)
+    }
+
+    /// Lower a function declaration's signature and body into a HIR function,
+    /// without registering it.
+    ///
+    /// `overload` is `None` for the declaration itself. For one of its overload
+    /// signatures it lowers the implementation AT that overload
+    /// (`decls/overload_bodies.rs`): each parameter takes the overload's type
+    /// at its position, a rest parameter the tuple of the overload's remaining
+    /// parameters, and the return the overload's declared return.
+    pub(in crate::lowering) fn lower_function_declaration(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name_text: &str,
+        overload: Option<&crate::OverloadSignature>,
+    ) -> Result<LoweredDeclaration, SmeltError> {
         let Some(function_body) = &function.body else {
             return Err(SmeltError::unsupported(
                 self.span(function.span.start, function.span.end),
@@ -154,10 +246,11 @@ impl ModuleBuilder<'_> {
         // path of the signature and body lowering; the lowered `TypeParamDef`s
         // survive on the item.
         let (mut type_params, assertion_return, predicate_return, declared_return_ty, lowered) = self
-            .with_function_type_parameter_scope(function.type_parameters.as_deref(), crate::lowering::ty::element_params::FunctionSignature::of_function(function), |this, type_params| {
+            .with_function_type_parameter_scope(function.type_parameters.as_deref().filter(|_| overload.is_none()), crate::lowering::ty::element_params::FunctionSignature::of_function(function), |this, type_params| {
             let assertion_return = match function
                 .return_type
                 .as_ref()
+                .filter(|_| overload.is_none())
                 .and_then(|annotation| this.assertion_return_type(&annotation.type_annotation))
                 .transpose()
             {
@@ -169,6 +262,7 @@ impl ModuleBuilder<'_> {
             let predicate_return = match function
                 .return_type
                 .as_ref()
+                .filter(|_| overload.is_none())
                 .and_then(|annotation| this.predicate_return_type(&annotation.type_annotation))
                 .transpose()
             {
@@ -177,7 +271,9 @@ impl ModuleBuilder<'_> {
                     return Err(error);
                 }
             };
-            let declared_return_ty = if assertion_return.is_some() {
+            let declared_return_ty = if let Some(overload) = overload {
+                Some(overload.return_ty)
+            } else if assertion_return.is_some() {
                 Some(this.ctx.krate.types.intern(Type::None))
             } else {
                 match this.function_return_type_annotation_or_overload(function, name_text) {
@@ -242,8 +338,21 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = this.function_parameter_abi(param)?;
-                    let ty = this.overload_omitted_param_type(name_text, index, param, ty);
+                    let (ty, default_initializer) = match overload {
+                        Some(overload) => {
+                            let ty = overload.params.get(index).copied().ok_or_else(|| {
+                                SmeltError::unsupported(
+                                    this.span(param.span.start, param.span.end),
+                                    "an overload body needs a parameter at every implementation position",
+                                )
+                            })?;
+                            (ty, None)
+                        }
+                        None => {
+                            let (ty, default_initializer) = this.function_parameter_abi(param)?;
+                            (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
+                        }
+                    };
                     let (param_name, span, source_name) =
                         if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
                             (
@@ -301,7 +410,15 @@ impl ModuleBuilder<'_> {
                             "destructured rest parameters need rest binding lowering",
                         ));
                     };
-                    let ty = match rest
+                    let ty = if let Some(overload) = overload {
+                        let elements = overload
+                            .params
+                            .get(function.params.items.len()..)
+                            .unwrap_or_default()
+                            .to_vec();
+                        Ok(this.ctx.krate.types.intern(Type::Tuple(elements)))
+                    } else {
+                        rest
                         .type_annotation
                         .as_ref()
                         .map(|annotation| this.ts_type_to_hir(&annotation.type_annotation))
@@ -313,7 +430,9 @@ impl ModuleBuilder<'_> {
                                     "rest function parameters must have explicit array type annotations",
                                 )
                             })
-                        }) {
+                        })
+                    };
+                    let ty = match ty {
                         Ok(value) => value,
                         Err(error) => {
                             return Err(error);
@@ -324,11 +443,16 @@ impl ModuleBuilder<'_> {
                     if let Some(elements) = this.fixed_tuple_rest_elements(ty) {
                         let span = this.span(binding.span.start, binding.span.end);
                         for param in
-                            this.bind_tuple_rest_params(
+                            this.bind_named_tuple_rest_params(
                                 binding.name.as_str(),
                                 ty,
                                 &elements,
-                                crate::lowering::tuple_rest::tuple_rest_required(rest.type_annotation.as_deref()),
+                                if overload.is_some() {
+                                    None
+                                } else {
+                                    crate::lowering::tuple_rest::tuple_rest_required(rest.type_annotation.as_deref())
+                                },
+                                overload.map(|overload| overload_rest_names(overload, function.params.items.len())),
                                 span,
                                 &mut body,
                             )
@@ -369,12 +493,17 @@ impl ModuleBuilder<'_> {
                 } else {
                     None
                 };
-                let required_params = function
-                    .params
-                    .items
-                    .iter()
-                    .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                    .unwrap_or(function.params.items.len());
+                let required_params = overload.map_or_else(
+                    || {
+                        function
+                            .params
+                            .items
+                            .iter()
+                            .position(|param| param.optional || Self::formal_parameter_has_default(param))
+                            .unwrap_or(function.params.items.len())
+                    },
+                    |overload| overload.params.len(),
+                );
 
                 let mut errors = Vec::new();
                 for (pattern, local, ty) in destructured_params {
@@ -443,9 +572,13 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let implicit =
-            self.implicit_any_type_params(function, &type_params, &params, rebuilt_params);
-        type_params.extend(implicit);
+        if let Some(overload) = overload {
+            type_params.clone_from(&overload.type_params);
+        } else {
+            let implicit =
+                self.implicit_any_type_params(function, &type_params, &params, rebuilt_params);
+            type_params.extend(implicit);
+        }
 
         let mut return_ty = if function.generator && declared_return_ty.is_none() {
             self.inferred_generator_type(&body, function.r#async, function)
@@ -477,60 +610,12 @@ impl ModuleBuilder<'_> {
             body: Some(body_id),
             owner: FunctionOwner::Module,
         };
-        let item = if let Some(item) = self.scope.function_item(name_text) {
-            let index = usize::try_from(item.0).unwrap_or(usize::MAX);
-            if let Some(slot) = self.ctx.krate.items.get_mut(index) {
-                *slot = Item::Function(function_item);
-            }
-            item
-        } else {
-            self.ctx.krate.push_item(Item::Function(function_item))
-        };
-        self.items.insert(name_text.to_owned(), item);
-        if let Some(rest) = rest {
-            self.functions.set_rest(name_text.to_owned(), rest);
-            self.publish_export(|ctx| &mut ctx.function_rests, name_text.to_owned(), rest);
-        }
-        if let Some((parameter_name, Some(target))) = assertion_return
-            && let Some(param_index) = function.params.items.iter().position(|param| {
-                matches!(
-                    &param.pattern,
-                    BindingPattern::BindingIdentifier(binding)
-                        if binding.name.as_str() == parameter_name
-                )
-            })
-        {
-            self.functions.set_assertion(
-                name_text.to_owned(),
-                AssertionNarrowing {
-                    param_index,
-                    target,
-                },
-            );
-        }
-        if let Some((parameter_name, target)) = predicate_return
-            && let Some(param_index) = function.params.items.iter().position(|param| {
-                matches!(
-                    &param.pattern,
-                    BindingPattern::BindingIdentifier(binding)
-                        if binding.name.as_str() == parameter_name
-                )
-            })
-        {
-            self.functions.set_predicate(
-                name_text.to_owned(),
-                AssertionNarrowing {
-                    param_index,
-                    target,
-                },
-            );
-        }
-        // A plain (non-async, non-generator) `function` is a JavaScript
-        // constructor: its value owns a `prototype`.
-        if !function.r#async && !function.generator {
-            self.ctx.krate.constructible_functions.push(item);
-        }
-        Ok(item)
+        Ok(LoweredDeclaration {
+            function: function_item,
+            rest,
+            assertion_return,
+            predicate_return,
+        })
     }
 
     /// Return whether a TypeScript formal parameter has a default value.
@@ -910,4 +995,14 @@ impl ModuleBuilder<'_> {
         };
         matches!(call.callee, Expression::Super(_))
     }
+}
+
+/// The names of the overload parameters an implementation's rest parameter
+/// receives in the body lowered at `overload` (those from `fixed` on).
+fn overload_rest_names(overload: &crate::OverloadSignature, fixed: usize) -> Vec<Option<String>> {
+    overload
+        .param_names
+        .get(fixed..)
+        .unwrap_or_default()
+        .to_vec()
 }

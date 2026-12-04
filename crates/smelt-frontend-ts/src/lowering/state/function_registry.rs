@@ -220,6 +220,8 @@ mod tests {
             return_ty: TypeId(return_ty),
             deferred_return: None,
             is_async: false,
+            param_names: Vec::new(),
+            body: None,
         }
     }
 

@@ -1077,6 +1077,8 @@ impl ModuleBuilder<'_> {
             // `overload_with_evaluated_return` evaluates the deferred one.
             deferred_return: None,
             is_async: signature.is_async,
+            param_names: signature.param_names,
+            body: signature.body,
         }
     }
 

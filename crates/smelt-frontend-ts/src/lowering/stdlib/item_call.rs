@@ -79,6 +79,12 @@ impl ModuleBuilder<'_> {
         let name = callee_ident.name.as_str();
         let mut rest = self.declared_rest_param(call, name, callee);
         let selected_overload = self.item_call_overload(call, name, callee, body)?;
+        if let Some(signature) = &selected_overload
+            && let Some(overload_body) = signature.body
+            && !Self::call_has_spread_arguments(call)
+        {
+            return self.overload_body_call(call, callee_ident, overload_body, signature, body);
+        }
         if rest.is_none() {
             rest = self.overload_rest_param(call, callee, selected_overload.as_ref());
         }
@@ -173,6 +179,59 @@ impl ModuleBuilder<'_> {
         });
         Ok(body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
+            ty: return_ty,
+            span: self.span(call.span.start, call.span.end),
+        }))
+    }
+
+    /// Call the body of the overload `signature` selects (`overload_body`, see
+    /// `decls/overload_bodies.rs`): the arguments are lowered against the
+    /// overload's own parameters, by position, and the call is typed as the
+    /// selected overload's return, instantiated for this call.
+    fn overload_body_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
+        overload_body: smelt_hir::ItemId,
+        signature: &OverloadSignature,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Item::Function(function) = self.item_ref(overload_body) else {
+            return Err(SmeltError::unsupported(
+                self.span(call.span.start, call.span.end),
+                "an overload body is a function item",
+            ));
+        };
+        let callee = ItemCallee {
+            item: overload_body,
+            params: function.params.iter().map(|param| param.ty).collect(),
+            rest: function.rest,
+            required_params: function.required_params,
+            return_ty: function.return_ty,
+            is_async: function.is_async,
+            type_params: self.callee_own_type_params(overload_body),
+        };
+        let args = self.positional_item_arguments(call, &callee, None, Some(signature), body)?;
+        let return_ty = self.view_parts_at_bound(&callee.type_params, signature.return_ty);
+        let function_ty = FunctionType {
+            params: callee.params.clone(),
+            rest: callee.rest,
+            required_params: callee.required_params,
+            mutable_params: Vec::new(),
+            return_ty: callee.return_ty,
+            is_async: callee.is_async,
+            may_throw: false,
+        };
+        let callee_expr = body.push_expr(Expr {
+            kind: ExprKind::Item(overload_body),
+            ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
+            span: self.span(callee_ident.span.start, callee_ident.span.end),
+        });
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Call {
+                callee: callee_expr,
+                args,
+            },
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
         }))
