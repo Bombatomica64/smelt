@@ -33,10 +33,13 @@ classifying each into one of three categories:
   scoped generic could have carried the static shape. **This is the number the
   metric is designed to drive down.**
 
-Heuristics are conservative: an ambiguous line is counted as *avoidable*, so the
-metric never hides erasure — the worst case is over-reporting, which is safe for
-a gate that must not silently regress. The classification rules live and are
-documented in `crates/smelt-transpiler/src/unknown_report/classify.rs` (`classify_line`).
+Heuristics are conservative: an ambiguous occurrence is counted as
+*avoidable*, so the metric never hides erasure — the worst case is
+over-reporting, which is safe for a gate that must not silently regress. The
+classification rules live and are documented in
+`crates/smelt-transpiler/src/unknown_report/classify.rs`
+(`classify_occurrences`), the scoping of a boundary marker in
+`crates/smelt-transpiler/src/unknown_report/scope.rs`.
 
 ## Methodology
 
@@ -45,7 +48,8 @@ Counting is textual and deterministic:
 1. Roots are expanded to a sorted, de-duplicated list of `.rs` files
    (directories walked recursively; `target/` skipped).
 2. Each line is scanned for `SmeltUnknown` and `SmeltErasedFunction` tokens
-   (see "Erased callables" below) and classified. Pure
+   (see "Erased callables" below), and each token is classified on its own
+   (see "Per-token classification" below). Pure
    fallibility-annotation spellings — the `Ok::<SmeltUnknown, Box<dyn
    std::error::Error>>` return turbofish and `-> Result<SmeltUnknown, ...>`
    return annotations — are stripped before counting: they annotate types, not
@@ -96,6 +100,49 @@ the commit that made the change, so totals before and after it are not
 comparable: the jump at that commit is the newly counted erased callables, not
 a regression. The examples corpus has none, so its invariant (0 avoidable) is
 unchanged.
+
+### Per-token classification (method change, 2026-12)
+
+Until 2026-12 a line was classified as a whole: if any boundary marker
+appeared on it, every erased token on it counted as a legitimate boundary. A
+line like `let _smelt_tmp: SmeltUnknown = to_merged(value.into_smelt_unknown());`
+therefore hid the avoidable `SmeltUnknown` local behind the adapter it was
+built from, and one adapter call in a long expression covered every erased
+type, constructor and argument around it.
+
+Each erased token is now classified by itself. A boundary marker covers:
+
+- the comma- or semicolon-separated item of the innermost bracket group that
+  holds it (`()`, `[]`, `{}`, generic `<..>`, closure `|..|`; string and char
+  literals skipped);
+- climbing out through groups that pass the value through unchanged: a
+  parenthesized expression, a `SmeltUnknown::Tag(..)` carrier constructor,
+  `Some`/`Ok`/`Err`/`Rc::new`/`Box::new`/`RefCell::new`, a block's tail.
+  Each climb adds only the enclosing frame, never a sibling item;
+- along a `let` on the same line, in both directions: a local bound from a
+  boundary makes its later uses on the line boundaries, and the `let` (or
+  closure parameter) of a local the boundary consumes whole is covered too;
+  a helper local whose every use sits inside covered spans is covered.
+
+Two marker kinds keep the line-wide reach: a tag pattern
+(`SmeltUnknown::Tag(x) =>`, the narrowing guard reads the whole arm head), and
+the statement markers that name a whole item (`fn smelt_erase_field_..`, a
+thrown string, an own symbol-key value), which govern their top-level
+statement.
+
+A token covered by no marker is avoidable. A line with no marker is all
+avoidable, exactly as before, so the per-token legitimate count is a subset of
+the per-line one by construction (`per_token_never_broadens_a_marker_free_line`
+in `unknown_report/tests.rs`). The taxonomy, the marker list and the prelude
+rules are unchanged; totals and prelude counts are identical under both
+methods.
+
+This moves tokens from legitimate to avoidable and never back. All four
+baselines were re-snapshotted in the commit that made the change; the line and
+token totals of every corpus on the same generated crate are in that commit's
+pull request. The examples corpus stayed at 0 avoidable: its only tokens the
+per-token method exposed (a loose `==` through the erased carrier, an erased
+`flat()` helper) were lowered to typed code first (#627).
 
 ## Baselines
 

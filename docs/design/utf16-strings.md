@@ -302,8 +302,8 @@ cross-language tests (`hir_cli_cross_language_tests.rs`) pass.
 
 **Ratchets.** `blocker-logs/smelt-unknown-baseline.json` stays at 0 avoidable, and
 es-toolkit's avoidable count does not rise. `JsString` is concrete, and erasing a string
-already counts as erased today. Same for `typedness-baseline*.json`. `classify_line`
-(`crates/smelt-transpiler/src/unknown_report/classify.rs:184`) needs no change unless it
+already counts as erased today. Same for `typedness-baseline*.json`. `classify_occurrences`
+(`crates/smelt-transpiler/src/unknown_report/classify.rs`) needs no change unless it
 matches the `Rc<str>` payload; I found no such match.
 
 **Fixtures to add** (`examples/typescript/end-to-end/`, next free numbers after `191_…`).

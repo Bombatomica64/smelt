@@ -2,8 +2,9 @@
 //! occurrences per category and grouping them by normalized line shape.
 
 use super::classify::{
-    AdapterBody, LineSite, PreludeBoundary, classify_line, classify_program_line,
+    AdapterBody, LineSite, PreludeBoundary, classify_occurrences, classify_program_occurrences,
 };
+use super::scope::erased_token_spans;
 use super::{Category, ShapeGroup, UnknownReport, display_path};
 use crate::{
     CliResult,
@@ -50,35 +51,29 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
         for (index, line) in text.lines().enumerate() {
             let site = boundary.advance(index, line);
             let in_adapter = adapter.advance(line);
-            let count = count_value_erasures(line);
-            if count == 0 {
+            if count_value_erasures(line) == 0 {
                 continue;
             }
-            let category = match site {
-                LineSite::Prelude => Category::RuntimePrelude,
-                LineSite::Program {
-                    in_prelude_helper: false,
-                }
-                | LineSite::ProgramByProvenance
-                    if in_adapter =>
-                {
-                    Category::LegitimateBoundary
-                }
-                LineSite::Program { in_prelude_helper } => classify_line(line, in_prelude_helper),
-                LineSite::ProgramByProvenance => classify_program_line(line),
-            };
+            let erased = strip_annotation_spellings(line);
+            let categories = line_categories(site, in_adapter, &erased);
             let shape = normalize_line(line);
-            let key = (category, shape.clone());
-            bump(&mut occurrences, key.clone(), count);
-            bump(&mut category_totals, category.as_str().to_owned(), count);
-            if category == Category::AvoidableErasure {
-                bump(&mut avoidable_by_file, display.clone(), count);
+            for category in Category::ALL {
+                let count = categories.iter().filter(|&&each| each == category).count();
+                if count == 0 {
+                    continue;
+                }
+                let key = (category, shape.clone());
+                bump(&mut occurrences, key.clone(), count);
+                bump(&mut category_totals, category.as_str().to_owned(), count);
+                if category == Category::AvoidableErasure {
+                    bump(&mut avoidable_by_file, display.clone(), count);
+                }
+                total = total.saturating_add(count);
+                examples
+                    .entry(key.clone())
+                    .or_insert_with(|| format!("{display}:{}", index.saturating_add(1)));
+                seen_here.insert(key);
             }
-            total = total.saturating_add(count);
-            examples
-                .entry(key.clone())
-                .or_insert_with(|| format!("{display}:{}", index.saturating_add(1)));
-            seen_here.insert(key);
         }
         for key in seen_here {
             bump(&mut file_sets, key, 1);
@@ -120,18 +115,27 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
     })
 }
 
-/// Count non-overlapping occurrences of `needle` in `haystack`.
-pub(super) fn count_occurrences(haystack: &str, needle: &str) -> usize {
-    if needle.is_empty() {
-        return 0;
+/// The category of each counted erased token on one line (already stripped of
+/// annotation spellings), given where the line sits.
+///
+/// Prelude lines and generated adapter bodies are classified whole: every
+/// token there is scaffolding or the adapter's own crossing. Other program
+/// lines are classified token by token ([`classify_occurrences`]).
+fn line_categories(site: LineSite, in_adapter: bool, erased: &str) -> Vec<Category> {
+    let whole_line = |category| vec![category; erased_token_spans(erased).len()];
+    match site {
+        LineSite::Prelude => whole_line(Category::RuntimePrelude),
+        LineSite::Program {
+            in_prelude_helper: false,
+        }
+        | LineSite::ProgramByProvenance
+            if in_adapter =>
+        {
+            whole_line(Category::LegitimateBoundary)
+        }
+        LineSite::Program { in_prelude_helper } => classify_occurrences(erased, in_prelude_helper),
+        LineSite::ProgramByProvenance => classify_program_occurrences(erased),
     }
-    let mut count = 0usize;
-    let mut rest = haystack;
-    while let Some(index) = rest.find(needle) {
-        count = count.saturating_add(1);
-        rest = &rest[index.saturating_add(needle.len())..];
-    }
-    count
 }
 
 /// Count the `SmeltUnknown` occurrences on a line that represent *erased values*,
@@ -170,14 +174,8 @@ pub(super) fn count_occurrences(haystack: &str, needle: &str) -> usize {
 /// invisible to the ratchet (method change recorded in
 /// `blocker-logs/smelt-unknown-report.md`).
 pub(super) fn count_value_erasures(line: &str) -> usize {
-    let normalized = strip_annotation_spellings(line);
-    count_occurrences(&normalized, "SmeltUnknown")
-        .saturating_add(count_occurrences(&normalized, ERASED_FUNCTION))
+    erased_token_spans(&strip_annotation_spellings(line)).len()
 }
-
-/// The dedicated erased-callable carrier, counted with `SmeltUnknown`; see
-/// [`count_value_erasures`].
-const ERASED_FUNCTION: &str = "SmeltErasedFunction";
 
 /// Strip fallibility-wrapping type-annotation spellings from a line so their
 /// `SmeltUnknown` tokens are not counted as erased values. See
@@ -190,7 +188,7 @@ const ERASED_FUNCTION: &str = "SmeltErasedFunction";
 /// - the `-> Result<SmeltUnknown, Box<dyn std::error::Error>>` return annotation
 ///   has its `SmeltUnknown` replaced with `()` so the surrounding shape is
 ///   preserved while the token no longer counts.
-fn strip_annotation_spellings(line: &str) -> String {
+pub(super) fn strip_annotation_spellings(line: &str) -> String {
     line.replace("Ok::<SmeltUnknown, Box<dyn std::error::Error>>", "Ok")
         .replace(
             "-> Result<SmeltUnknown, Box<dyn std::error::Error>>",

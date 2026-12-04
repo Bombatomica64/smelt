@@ -130,7 +130,7 @@ GROUPS = {
         ("Python values", "runtime/py_repr.rs", RT + "runtime/py_repr.rs", ["runtime/py_repr", "runtime/py_exception"]),
     ],
     "smelt-transpiler": [
-        ("Reports and probes", "classify_line (unknown_report/classify.rs)", TR + "unknown_report/classify.rs",
+        ("Reports and probes", "classify_occurrences (unknown_report/classify.rs)", TR + "unknown_report/classify.rs",
          ["unknown_report", "typedness_report", "list_escape_report", "report", "probe", "test_report", "ts7_parity",
           "ts7_parity_report"]),
         ("Driver and type gate", "ManifestLowering::check", TR + "lowering.rs",

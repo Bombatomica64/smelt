@@ -131,8 +131,30 @@ per-reason totals; it is rewritten only when its bytes change.
 `smelt smelt-unknown-report` reads a sidecar beside (or inside) a scanned
 directory, or one passed with `--erasure <path>`, and adds an "Avoidable erasure
 by reason and source line" section (and an `erasure` object in JSON). The
-existing per-generated-line classification is unchanged; the section explains
-it, it does not replace it.
+report's own per-token classification of the generated Rust
+(`blocker-logs/smelt-unknown-report.md`) is unchanged by the sidecar; the
+section explains it, it does not replace it.
+
+### A write through an already-erased receiver
+
+`receiver.key = value` where the receiver's static type is already erased
+(`this` erased by the receiver channel, a source `unknown`, an erased local) is
+emitted as a dispatch on the receiver's runtime kind: `match &mut receiver {
+SmeltUnknown::Object(smelt_map) => put, Array => named property, Function =>
+function property, other => fresh object }`. The value written enters the
+carrier there, because the receiver holds only carrier values. The report
+classifies that dispatch and the value's conversion as a legitimate boundary,
+the write-side twin of `smelt_get_unknown_field` (a read by name off an erased
+receiver), with the marker `boundary::ERASED_PROPERTY_WRITE`.
+
+The condition is that the receiver was erased upstream: the dispatch exists
+only for an erased receiver, and the receiver's own erasure is classified where
+it is declared (legitimate for `smelt_frame_this`, avoidable for an erased
+local that could have been typed). A write to a typed receiver, `this` of a
+class included, is a field assignment and never reaches the marker, so an
+erased value stored into a typed field stays avoidable
+(`erased_receiver_property_write_is_a_boundary` in
+`crates/smelt-transpiler/src/unknown_report/tests.rs`).
 
 ## Limits
 

@@ -39,7 +39,7 @@ pub(super) fn regression_message(regression: &Regression) -> String {
          JSON/plugin values, runtime-narrowed values): document it in a comment at \
          the emit site, add a regression test showing a concrete type, union or \
          generic cannot represent it, classify the line as a legitimate boundary in \
-         `classify_line` (crates/smelt-transpiler/src/unknown_report/classify.rs), and \
+         `classify_occurrences` (crates/smelt-transpiler/src/unknown_report/classify.rs), and \
          re-snapshot the baseline in the same commit.",
     );
     message

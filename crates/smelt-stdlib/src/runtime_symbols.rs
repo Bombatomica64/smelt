@@ -839,6 +839,11 @@ pub mod boundary {
     pub const GLOBAL_OBJECT_CALL: &str = "smelt_global_object(";
     /// A write through an erased target.
     pub const UNKNOWN_ASSIGN_CALL: &str = "smelt_unknown_assign(";
+    /// A property write dispatched on an erased receiver's runtime kind
+    /// (`match &mut receiver { SmeltUnknown::Object(smelt_map) => .. }`): the
+    /// write-side twin of [`GET_UNKNOWN_FIELD_CALL`].
+    pub const ERASED_PROPERTY_WRITE: &str =
+        "{ SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, ";
     /// An erased `Error.cause` field.
     pub const ERROR_CAUSE_FIELD: &str = "cause: SmeltUnknown";
     /// `JSON.stringify` through the carrier: the runtime's JSON writer.
