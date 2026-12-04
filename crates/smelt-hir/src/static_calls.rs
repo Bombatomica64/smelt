@@ -601,7 +601,8 @@ impl Evaluator<'_> {
             && function.type_params.is_empty()
             && !function.is_async
             && matches!(function.owner, crate::FunctionOwner::Module)
-            && matches!(body.kind(), crate::BodyKind::Sync)
+            && !body.is_generator()
+            && body.async_state_machine().is_none()
             && body.unassigned_lets.is_empty()
             && body.stmts.len() <= MAX_CALLEE_STMTS
     }
