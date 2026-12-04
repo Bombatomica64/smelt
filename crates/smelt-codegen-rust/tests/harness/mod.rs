@@ -5,6 +5,10 @@
     dead_code,
     reason = "a helper unused by every tier today stays available to the next one"
 )]
+#![expect(
+    clippy::expect_used,
+    reason = "runtime tests fail fast on invalid fixture setup"
+)]
 #![allow(
     clippy::redundant_pub_crate,
     reason = "pub(crate) is correct for a helper module of a test binary; plain pub trips unreachable_pub"

@@ -39,9 +39,14 @@ fn probe_tool() -> TestResult {
 /// Runs one probe in a child with an empty `PATH`; returns (success, stderr and stdout).
 fn run_probe(probe: &str, strict: bool) -> TestResult<(bool, String)> {
     let project = TempProject::new()?;
+    // libtest names a test by its module path below the crate root.
+    let name = module_path!().split_once("::").map_or_else(
+        || probe.to_owned(),
+        |(_, module)| format!("{module}::{probe}"),
+    );
     let mut command = Command::new(env::current_exe()?);
     command
-        .args(["--ignored", "--exact", "--nocapture", probe])
+        .args(["--ignored", "--exact", "--nocapture", &name])
         .env("PATH", project.path())
         .env_remove(REQUIRE_SANDBOX_ENV);
     if strict {
