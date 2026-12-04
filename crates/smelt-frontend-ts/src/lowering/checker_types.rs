@@ -747,6 +747,13 @@ impl ModuleBuilder<'_> {
     /// drives the record's own `next`/`return` and keeps the record as the
     /// carrier's identity (`stmt::iterator_protocol`), so the slot shares the
     /// object. A record the adapter cannot drive is refused there.
+    ///
+    /// So is an iterable (`Iterable<T>`, lowered to the thunk answering a
+    /// fresh iterator, `stmt::iterable_values`): the thunk captures the
+    /// record and calls its own `[Symbol.iterator]` member at each
+    /// iteration, reading no other part of it. A generic one
+    /// (`Iterable<T>` of a generic callee) is built at the value's own
+    /// element type, as the call specializes `T` (`iterable_at_slot`).
     fn checker_slot_is_iterator(
         &mut self,
         facts: &TsTypeFacts,
@@ -754,11 +761,31 @@ impl ModuleBuilder<'_> {
         start: u32,
         end: u32,
     ) -> bool {
-        if !matches!(
-            facts.types.get(id).map(|ty| &ty.kind),
-            Some(TsTypeKind::Named { call_signatures, .. }) if call_signatures.is_empty()
-        ) {
+        let Some(TsTypeKind::Named {
+            symbol,
+            type_arguments,
+            call_signatures,
+        }) = facts.types.get(id).map(|ty| &ty.kind)
+        else {
             return false;
+        };
+        if !call_signatures.is_empty() {
+            return false;
+        }
+        if symbol.name == "Iterable"
+            && symbol
+                .declaration
+                .as_ref()
+                .is_some_and(|declaration| is_lib_file(&declaration.file))
+            && matches!(
+                type_arguments
+                    .first()
+                    .and_then(|element| facts.types.get(*element))
+                    .map(|ty| &ty.kind),
+                Some(TsTypeKind::TypeParameter { is_this: false, .. })
+            )
+        {
+            return true;
         }
         // The lib leaves `TReturn`/`TNext` at `any`, which the spelling
         // carries; the slot is judged on its yield type, as the annotation
@@ -767,8 +794,9 @@ impl ModuleBuilder<'_> {
         let lowered = self.respell_and_lower_spelling(facts, id, start, end, false);
         self.ctx.krate.erasures.truncate(records_before);
         lowered.is_some_and(|ty| {
+            let iterator = self.iterable_thunk_iterator(ty).unwrap_or(ty);
             matches!(
-                self.ctx.krate.types.get(ty).cloned(),
+                self.ctx.krate.types.get(iterator).cloned(),
                 Some(Type::Generator { is_async: false, yield_ty, .. })
                     if !self.type_mentions_unknown(yield_ty)
             )
@@ -1214,7 +1242,11 @@ impl ModuleBuilder<'_> {
     /// type lowered as its own record struct, not a dictionary
     /// (`uniform_literal_lowering`). `None` when it still lowers to something
     /// else than a record.
-    fn checker_own_record_type(&mut self, start: u32, end: u32) -> Option<TypeId> {
+    pub(in crate::lowering) fn checker_own_record_type(
+        &mut self,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
         let previous = std::mem::replace(
             &mut self.uniform_literal_lowering,
             super::UniformLiteralLowering::OwnRecord,
@@ -1720,13 +1752,28 @@ impl Respeller<'_, '_> {
             .map(|property| {
                 let key = if is_identifier(&property.name) {
                     property.name.clone()
-                } else if property.name.starts_with("__@") {
-                    // A symbol-keyed property: no source key spells it.
-                    return None;
+                } else if let Some(symbol) = property.name.strip_prefix("__@") {
+                    // A symbol-keyed property (`__@iterator@54`). A well-known
+                    // symbol is a constant of the language, spelled as the
+                    // computed key source writes (`[Symbol.iterator]`) and
+                    // folded to the same member a declaration names
+                    // (`ty::computed_key_symbols`); any other symbol has no
+                    // spelling.
+                    let name = symbol.split('@').next()?;
+                    if !smelt_stdlib::well_known_symbols::WELL_KNOWN_SYMBOL_NAMES.contains(&name) {
+                        return None;
+                    }
+                    format!("[Symbol.{name}]")
                 } else {
                     string_literal(&property.name)
                 };
-                let ty = self.respell(property.ty, depth)?;
+                let ty = if key == "[Symbol.iterator]"
+                    && let Some(member) = self.symbol_iterator_member(property.ty)
+                {
+                    member
+                } else {
+                    self.respell(property.ty, depth)?
+                };
                 let optional = if property.optional { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
@@ -2064,9 +2111,9 @@ fn is_node_timer_handle(symbol: &TsSymbolRef) -> bool {
 /// The type arguments a re-spelling of the lib iterator type `symbol` states:
 /// `type_arguments` without the trailing `any`s.
 ///
-/// The lib declares `TReturn` and `TNext` of `Iterator`, `IterableIterator`,
-/// `IteratorObject` and `IteratorResult` with the default `any`, so the
-/// checker's `IteratorResult<number, any>` is the source's
+/// The lib declares `TReturn` and `TNext` of `Iterator`, `Iterable`,
+/// `IterableIterator`, `IteratorObject` and `IteratorResult` with the default
+/// `any`, so the checker's `IteratorResult<number, any>` is the source's
 /// `IteratorResult<number>`. Spelled with its `any`, the annotation would
 /// erase where the source's spelling reads the open default as `undefined`
 /// (`ty/annotations/type_references.rs`, `docs/design/iterator-protocol.md`).
@@ -2077,7 +2124,7 @@ fn lib_iterator_arguments<'a>(
 ) -> &'a [TsTypeId] {
     let lib_iterator = matches!(
         symbol.name.as_str(),
-        "Iterator" | "IterableIterator" | "IteratorObject" | "IteratorResult"
+        "Iterator" | "Iterable" | "IterableIterator" | "IteratorObject" | "IteratorResult"
     ) && symbol
         .declaration
         .as_ref()

@@ -422,8 +422,14 @@ impl FunctionEmitter<'_> {
                     self.rust_type(function.return_ty, false, substitution)?
                         .into_string()
                 };
-                let return_value =
-                    self.default_value_with_scoped_type_params(function.return_ty, substitution)?;
+                // A return type with no default of its own (a generator that
+                // completes with a value) leaves the placeholder a callable
+                // that throws, as a field holding no function does when it is
+                // called; no program calls a default's member before the
+                // field's own value replaces it.
+                let return_value = self
+                    .default_value_with_scoped_type_params(function.return_ty, substitution)
+                    .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"));
                 let body = if function.may_throw {
                     format!(
                         "Ok::<_, {ERROR_BOX}>({return_value})",

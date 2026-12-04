@@ -869,7 +869,48 @@ impl ModuleBuilder<'_> {
         if self.type_mentions_unknown(returned) {
             return None;
         }
-        Some(body.push_expr(Expr {
+        Some(self.symbol_iterator_call(value, method, returned, span, body))
+    }
+
+    /// `value[Symbol.iterator]()` called as its type declares the member: a
+    /// class's method call, or, on a record (an interface or a synthesized
+    /// record, whose member is a function-typed field), a read of that field
+    /// called as a closure, as every other record member call and the
+    /// protocol's own `next()` on a record ([`ProtocolAccess::Member`]) are.
+    fn symbol_iterator_call(
+        &mut self,
+        value: ExprId,
+        method: smelt_hir::Symbol,
+        returned: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let value_ty = Self::expr_ty(body, value);
+        let records_before = self.ctx.krate.erasures.len();
+        let field_ty = self
+            .find_interface_of_type(value_ty)
+            .then(|| self.class_field_type(value_ty, method).ok())
+            .flatten();
+        self.ctx.krate.erasures.truncate(records_before);
+        if let Some(function) = field_ty {
+            let callee = body.push_expr(Expr {
+                kind: ExprKind::Field {
+                    receiver: value,
+                    field: method,
+                },
+                ty: function,
+                span,
+            });
+            return body.push_expr(Expr {
+                kind: ExprKind::ClosureCall {
+                    callee,
+                    args: Vec::new(),
+                },
+                ty: returned,
+                span,
+            });
+        }
+        body.push_expr(Expr {
             kind: ExprKind::Method {
                 receiver: value,
                 method,
@@ -877,7 +918,7 @@ impl ModuleBuilder<'_> {
             },
             ty: returned,
             span,
-        }))
+        })
     }
 
     /// `value` driven as the generator its iteration is, when it is an
@@ -906,21 +947,13 @@ impl ModuleBuilder<'_> {
         let Some((iterator, returned_ty)) = self.symbol_iterator_method(value, body) else {
             return Ok(None);
         };
-        let call = |into: &mut Body, ty| {
-            into.push_expr(Expr {
-                kind: ExprKind::Method {
-                    receiver: value,
-                    method: iterator,
-                    args: Vec::new(),
-                },
-                ty,
-                span,
-            })
+        let call = |this: &mut Self, into: &mut Body, ty| {
+            this.symbol_iterator_call(value, iterator, ty, span, into)
         };
         match self.ctx.krate.types.get(returned_ty) {
             Some(Type::Generator {
                 is_async: false, ..
-            }) => return Ok(Some(call(body, returned_ty))),
+            }) => return Ok(Some(call(self, body, returned_ty))),
             Some(Type::Generator { is_async: true, .. }) => return Ok(None),
             _ => {}
         }
@@ -928,7 +961,7 @@ impl ModuleBuilder<'_> {
             && let Some(step) = self.protocol_step_type(access)
             && let Some(generator_ty) = self.protocol_generator_type(step)
         {
-            let iterator_value = call(body, returned_ty);
+            let iterator_value = call(self, body, returned_ty);
             if let Some(generator) =
                 self.protocol_generator(access, vec![iterator_value], generator_ty, span, body)
             {

@@ -57,6 +57,19 @@ impl ModuleBuilder<'_> {
         if let Some(value) = self.iterator_protocol_literal(object, type_hint, body)? {
             return Ok(value);
         }
+        // A member keyed by a well-known symbol (`[Symbol.iterator]() {..}`)
+        // is no entry of a string-keyed map: a `Dict` would store it under a
+        // string, and a `for...of` would iterate the map's entries instead of
+        // calling it. Without a record type from its context, the literal
+        // takes the record the checker types it as (its own struct, the
+        // member a field); `None` there leaves the ordinary lowering.
+        if type_hint
+            .is_none_or(|hint| matches!(self.ctx.krate.types.get(hint), Some(Type::Dict(..))))
+            && self.declares_well_known_symbol_member(object)
+            && let Some(record) = self.checker_own_record_type(object.span.start, object.span.end)
+        {
+            return self.object_expression(object, body, Some(record));
+        }
         if object
             .properties
             .iter()
@@ -713,12 +726,23 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
-        let field_name = match &property.key {
-            PropertyKey::StaticIdentifier(identifier) => Cow::Borrowed(identifier.name.as_str()),
-            PropertyKey::StringLiteral(literal) => js_str_text(literal.value),
+        // A computed key that names one fixed member (`[Symbol.iterator]`, a
+        // foldable const) is that member's, resolved as the key itself is
+        // (`object_property_key_expr`), so a declaration and a literal name the
+        // same member and the value takes its contextual type.
+        let field = match &property.key {
+            PropertyKey::StaticIdentifier(identifier) if !property.computed => {
+                self.intern_source_name(identifier.name.as_str())
+            }
+            PropertyKey::StringLiteral(literal) => {
+                self.intern_source_name(&js_str_text(literal.value))
+            }
+            key if property.computed => match self.resolve_static_computed_key_name(key)? {
+                (symbol_key, true) => self.intern_symbol_key(&symbol_key),
+                (name, false) => self.intern_source_name(&name),
+            },
             _ => return None,
         };
-        let field = self.intern_source_name(&field_name);
         let field_ty = self.class_field_type(hint, field).ok()?;
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
@@ -872,6 +896,22 @@ impl ModuleBuilder<'_> {
                 object_property.key.span().end,
             ),
         }))
+    }
+
+    /// Whether `object` declares a member under a well-known symbol key
+    /// (`[Symbol.iterator]`), a constant of the language naming one fixed
+    /// member (`ty::computed_key_symbols`).
+    fn declares_well_known_symbol_member(
+        &mut self,
+        object: &oxc::ast::ast::ObjectExpression<'_>,
+    ) -> bool {
+        object.properties.iter().any(|property| {
+            matches!(property, ObjectPropertyKind::ObjectProperty(property)
+                if property.computed
+                    && matches!(&property.key, PropertyKey::StaticMemberExpression(member)
+                        if matches!(&member.object, Expression::Identifier(object) if object.name == "Symbol")
+                            && smelt_stdlib::well_known_symbols::storage_key(member.property.name.as_str()).is_some()))
+        })
     }
 
     /// Return true for a computed key that is a fresh `Symbol(...)` call, whose

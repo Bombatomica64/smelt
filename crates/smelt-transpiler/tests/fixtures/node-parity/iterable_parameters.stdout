@@ -27,3 +27,24 @@ produce 0
 naturals closed
 0 p undefined
 3 2 3
+13 xs,start
+1,2,3
+produce 0
+produce 1
+produce 2
+naturals closed
+n0,n1
+6 15 3
+three 1
+three 2
+three 3
+pair 7
+pair 8
+upTo 0
+upTo 1
+1,2 7,8
+made 1
+made 2
+listed 7
+listed 8
+1 0 limit

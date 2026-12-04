@@ -431,7 +431,7 @@ impl<'checker> Converter<'checker> {
                 .remove_missing_or_undefined_type_exported(property_ty);
         }
         TsProperty {
-            name: symbol.name().to_owned(),
+            name: model_property_name(symbol.name()),
             ty: self.convert(property_ty),
             optional,
             readonly: self.checker.is_readonly_symbol_exported(symbol),
@@ -556,4 +556,18 @@ pub(crate) fn location_of(node: P<ast::Node>) -> Option<TsLocation> {
         start: tsrs_scanner::skip_trivia(file.text(), pos),
         end,
     })
+}
+
+/// A property name as the model spells it ([`TsProperty::name`]).
+///
+/// The checker names a symbol-keyed property with its internal prefix
+/// (`\u{7f}@iterator@54` for `[Symbol.iterator]`); the model uses the
+/// spelling TypeScript's own checker gives it (`__@iterator@54`), which no
+/// source property can collide with being spelled by the user only as a quoted
+/// key. Every other name is kept as written.
+fn model_property_name(name: &str) -> String {
+    match name.strip_prefix(ast::INTERNAL_SYMBOL_NAME_PREFIX) {
+        Some(symbol) if symbol.starts_with('@') => format!("__{symbol}"),
+        _ => name.to_owned(),
+    }
 }
