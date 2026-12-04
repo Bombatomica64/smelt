@@ -241,7 +241,11 @@ impl FunctionEmitter<'_> {
         });
         let rendered = self.rendered_call(callee, args, Some(local.ty))?;
         if !rendered.propagates() {
-            let call_text = rendered.into_call();
+            // A native `async fn` call is wrapped in `SmeltFuture` here exactly
+            // as at a plain call destination: a `Future`-typed local always
+            // holds the shared, `Clone` promise handle, never Rust's anonymous
+            // `impl Future`, so a later copy read or `await` can clone it.
+            let call_text = self.wrap_native_async_call_expr(callee, rendered.into_call())?;
             let name = self.local_name(dest)?;
             let dest_type_text = if matches!(
                 self.mir.types.get(local.ty),

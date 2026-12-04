@@ -5754,7 +5754,7 @@ fn __smelt_fn_typed_6_0() -> SmeltFnTyped6_0 {
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped6_0 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_0: SmeltFuture<()> = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
-    _smelt_tmp_0
+    _smelt_tmp_0.clone()
         };
         let smelt_async_output = smelt_async_value.await?; Ok::<(), Box<dyn std::error::Error>>(smelt_async_output)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>>>) }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_6()); smelt_function }).clone())

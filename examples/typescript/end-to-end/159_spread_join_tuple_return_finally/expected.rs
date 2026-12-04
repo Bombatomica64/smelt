@@ -5682,7 +5682,7 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
     let _smelt_tmp_1: f64 = SMELT_GLOBAL_CLEANUPS_0.with(::std::cell::Cell::get);
     let _smelt_tmp_2: () = { println!("{} {} {}", JsString::from("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1)); };
     let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::from_future_primed(Box::pin(caught()));
-    _smelt_tmp_3
+    _smelt_tmp_3.clone()
     });
     let _smelt_tmp_4: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_3).clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value).await?; Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
@@ -5718,7 +5718,7 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_3: f64 = __smelt_value;
     n = _smelt_tmp_3;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| failing())); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(failing())))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => {
             let _smelt_tmp_4 = __smelt_value;
     match _smelt_tmp_4.await {
