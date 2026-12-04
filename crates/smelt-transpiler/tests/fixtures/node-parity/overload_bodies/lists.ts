@@ -34,3 +34,13 @@ const propImplementation = (
   data: Record<string, unknown>,
   key: string,
 ): unknown => data[key];
+
+// Typed overloads over an implementation that takes any value: the body only
+// reaches it through the erased dispatcher, so it keeps the implementation.
+export function size(data: string): number;
+export function size(): (data: string) => number;
+export function size(...args: readonly unknown[]): unknown {
+  return purry(sizeImplementation, args);
+}
+
+const sizeImplementation = (data: unknown): number => String(data).length;

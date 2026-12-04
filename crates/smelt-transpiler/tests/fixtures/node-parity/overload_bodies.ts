@@ -1,5 +1,5 @@
 import { add, repeat, scale } from "./math.ts";
-import { dropWhile, prop } from "./lists.ts";
+import { dropWhile, prop, size } from "./lists.ts";
 
 function pipe<A, B>(data: A, f: (a: A) => B): B {
   return f(data);
@@ -22,6 +22,7 @@ console.log(pipe(["a", "bb", "ccc"], dropWhile((item: string) => item.length < 2
 const record: Record<string, unknown> = { a: 1, b: "two" };
 console.log(prop(record, "a"), prop(record, "b"));
 console.log(pipe(record, prop("b")));
+console.log(size("abc"), pipe("hello", size()));
 
 // The function as a value has no overload to select: it is the implementation.
 const adders = [add];

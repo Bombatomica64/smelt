@@ -3162,8 +3162,10 @@ fn symbol_member_literal_own_record() -> TestResult {
 /// settles at is its own typed Rust function, the dispatcher folded away
 /// (Rule 2: `fn.length - args.length` is constant once the overload fixes the
 /// arguments). Before, every call reached `add(args: SmeltList<SmeltUnknown>)
-/// -> Result<SmeltUnknown, ..>`. The dynamic `prop` keeps its implementation:
-/// its body holds an erased value, so a second copy would type nothing.
+/// -> Result<SmeltUnknown, ..>`. `prop` (a dynamic value) and `size` (typed
+/// overloads over an `unknown` implementation, reached only through the
+/// erased dispatcher) keep their implementation: a second copy of a body that
+/// holds an erased value would type nothing.
 #[test]
 fn overload_bodies() -> TestResult {
     let name = "overload_bodies";
@@ -3205,8 +3207,11 @@ fn overload_bodies() -> TestResult {
             format!("`{name}` is not settled:\n{body}"),
         )?;
     }
-    ensure(
-        !program.contains("fn prop_overload_"),
-        "the dynamic `prop` must keep its implementation",
-    )
+    for name in ["prop", "size"] {
+        ensure(
+            !program.contains(&format!("fn {name}_overload_")),
+            format!("the erased `{name}` must keep its implementation"),
+        )?;
+    }
+    Ok(())
 }
