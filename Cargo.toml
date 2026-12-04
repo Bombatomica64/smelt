@@ -45,6 +45,18 @@ repository = "https://github.com/Bombatomica64/smelt"
 homepage = "https://github.com/Bombatomica64/smelt"
 authors = ["Lorenzo Micheli"]
 
+# Local build profile. Full debuginfo made every test binary ~300 MB (the
+# `smelt` binary ~1 GB) and most of each link: ~120 test binaries linked the
+# whole compiler stack with it. Line tables keep `file:line` in panics and
+# backtraces for the workspace's own code; dependencies keep their symbol
+# names. CI goes further with `CARGO_PROFILE_DEV_DEBUG=0` (.github/workflows/ci.yml).
+# For a debugger session: `--config profile.dev.debug=true`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Deps used by more than one crate — pin version here, reference with { workspace = true } in members
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
