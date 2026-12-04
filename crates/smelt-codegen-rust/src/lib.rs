@@ -155,7 +155,8 @@ pub use options::{
 /// per source file. Uses the emitter's own type rendering so it matches the
 /// generated crate; see `emitter::typedness`.
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    emitter::typedness::measure(&settled(mir)?)
+    let settled_mir = settled(mir)?;
+    emitter::typedness::measure(&settled_mir)
 }
 
 /// `mir` ready for emission: its implicit type parameters and argument lists
