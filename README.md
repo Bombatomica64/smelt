@@ -102,9 +102,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 <!-- results:typedness:begin -->
 | Corpus (baseline file) | Kind | Concrete | Generic | Erased | Erased share |
 | --- | --- | ---: | ---: | ---: | ---: |
-| examples, 184 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9109 | 193 | 56 | 0.6% |
-|  | reads | 1004 | 50 | 20 | 1.9% |
-|  | calls | 2541 | 16 | 2 | 0.1% |
+| examples, 186 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9253 | 194 | 56 | 0.6% |
+|  | reads | 1017 | 50 | 20 | 1.8% |
+|  | calls | 2578 | 16 | 2 | 0.1% |
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14348 | 463 | 6719 | 31.2% |
 |  | reads | 368 | 58 | 965 | 69.4% |
 |  | calls | 2238 | 76 | 1138 | 33.0% |
@@ -132,7 +132,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 186 | 149173 | 7488 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2635 | 29645 | 13166 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2279 | 37131 | 15972 | advisory |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2603 | 35585 | 9412 | advisory |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2618 | 35581 | 9411 | advisory |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`

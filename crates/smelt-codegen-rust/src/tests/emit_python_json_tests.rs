@@ -95,13 +95,35 @@ text: str = json.dumps(values)
 ",
     );
 
-    // JavaScript's encoder goes through the erased carrier; Python's is typed
-    // (`SmeltPyJson` at `SmeltList<SmeltPyInt>`), since its output depends on `int`
-    // versus `float` and on CPython's own separators.
-    assert!(ts_source.contains("smelt_json_stringify(&"));
+    // Both encoders are typed: JavaScript's writes the `SmeltList<f64>` through
+    // `IntoSmeltUnknown::smelt_json_write` without erasing it first, and Python's
+    // goes through `SmeltPyJson` at `SmeltList<SmeltPyInt>`, since its output
+    // depends on `int` versus `float` and on CPython's own separators.
+    assert!(ts_source.contains("smelt_json_text(&"));
+    assert!(!ts_source.contains("smelt_json_stringify(&"));
     assert!(ts_source.contains(".expect(\"JSON serialization failed\")"));
     assert!(py_source.contains("smelt_py_json_dumps(&"));
     assert!(!py_source.contains("smelt_json_stringify("));
+}
+
+/// A record's `smelt_json_write` override exists only beside the trait method
+/// it overrides, which the runtime declares when a program demands the typed
+/// writer. A record with no fields passed the per-field check vacuously and
+/// got an override in a program with no `JSON.stringify` (es-toolkit's
+/// `Toolkit`), which rustc rejects as E0407.
+#[test]
+fn record_json_writer_needs_the_typed_writer_demand() {
+    let ts_source = source_for(
+        r"
+interface Empty {}
+const empty: Empty = {};
+const erased: unknown = empty;
+console.log(erased);
+",
+    );
+
+    assert!(ts_source.contains("impl IntoSmeltUnknown for Empty"));
+    assert!(!ts_source.contains("smelt_json_write"));
 }
 
 #[test]

@@ -1835,25 +1835,48 @@ impl FunctionEmitter<'_> {
         };
         // Every value has a JSON answer in JavaScript (a function or symbol
         // property is omitted, `null` in an array; a bigint throws), and the
-        // runtime serializer below implements those ECMA-262 rules over the
-        // erased carrier. So nothing is rejected here; a value whose erasure
-        // cannot be rendered still fails at `erase_rendered`.
-        // Serialize through the erased carrier, ALWAYS. `JSON.stringify` is
-        // specified by ECMA-262, not by serde: an integral number has no
-        // fraction (`1`, not `1.0`), a non-finite number is `null`, an
-        // `undefined` property is omitted, key order is insertion order, and a
-        // byte-backed view serializes as its element indices. Every one of
-        // those rules lives in the runtime's `smelt_json_stringify` (and the
-        // `Serialize for SmeltUnknown` it mirrors), which also quotes a string
-        // over its code units, so a lone surrogate is its `\uXXXX`. Routing
-        // the value through it is what makes one rule decide the output for
-        // every shape — including a UNION, whose arm is only known at run time
-        // and whose per-arm answer is exactly its tag's arm in that impl.
+        // runtime serializer implements those ECMA-262 rules, so nothing is
+        // rejected here; a value whose erasure cannot be rendered still fails
+        // at `erase_rendered`.
         //
-        // Serializing a concretely typed value directly was serde's format,
-        // not JavaScript's: `JSON.stringify({a: 1})` printed `{"a":1.0}` for
-        // every integral number in the crate, in records, lists, class
-        // instances and nested objects alike.
+        // One rule decides the text of every shape: the erased writer
+        // (`smelt_json_stringify`: an integral number has no fraction, a
+        // non-finite one is `null`, an `undefined` property is omitted, key
+        // order is insertion order, a string is quoted over its code units).
+        // A value whose type `crate::json_typed` accepts writes ITSELF through
+        // `IntoSmeltUnknown::smelt_json_write`, whose overrides produce exactly
+        // the text its erasure would, without building the erased object; any
+        // other value (a union, a dictionary, a constant, a call with a
+        // replacer) is erased and written by that writer.
+        //
+        // Serializing a concretely typed value with serde was serde's format,
+        // not JavaScript's: `JSON.stringify({a: 1})` printed `{"a":1.0}`.
+        // A value whose JSON text follows from its static type writes itself
+        // (`crate::json_typed`): the same text, without erasing it first. A
+        // constant keeps the erased path below, which reads its own value.
+        let value_ty = self.operand_ty(value)?;
+        if replacer.is_none()
+            && !matches!(value, Operand::Const(_))
+            && crate::json_typed::writes_json(
+                self.mir,
+                self.context,
+                value_ty,
+                crate::json_typed::JsonPosition::Top,
+            )
+        {
+            let typed = self.operand_expr(value)?;
+            if optional_text {
+                let text = self.text_from_string("smelt_text");
+                return Ok(RustExpr::chain(format!(
+                    "smelt_json_text_value(&{typed}).expect(\"JSON serialization failed\").map(|smelt_text| {text})",
+                    typed = typed.delimited()
+                )));
+            }
+            return Ok(RustExpr::chain(self.text_from_string(&format!(
+                "smelt_json_text(&{typed}).expect(\"JSON serialization failed\")",
+                typed = typed.delimited()
+            ))));
+        }
         // The operand-based erasure keeps a constant's own value (`undefined`
         // stays `undefined`, where its `None` type alone would say `null`).
         let value_text = self.erase(value)?;

@@ -264,9 +264,12 @@ impl RuntimeDemand {
             Rvalue::StringSplit { .. } => {
                 self.add(Need::RegexOps);
             }
-            Rvalue::JsonStringify { .. } => {
+            Rvalue::JsonStringify { replacer, .. } => {
                 self.add(Need::Unknown);
                 self.add(Need::DepSerdeJson);
+                if replacer.is_none() {
+                    self.add(Need::JsonTyped);
+                }
             }
             Rvalue::JsonIndent { .. } => {
                 self.add(Need::JsonIndent);

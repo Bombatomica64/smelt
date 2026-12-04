@@ -41,7 +41,10 @@ pub(crate) const EMITTED_TRAITS: &[(&str, &[&str])] = &[
     ("::std::fmt::Debug", &["fmt"]),
     ("Debug", &["fmt"]),
     ("PartialEq", &["eq", "ne"]),
-    ("IntoSmeltUnknown", &["into_smelt_unknown"]),
+    (
+        "IntoSmeltUnknown",
+        &["into_smelt_unknown", "smelt_json_write"],
+    ),
     ("SmeltFromUnknown", &["smelt_from_unknown"]),
     ("SmeltJsKeyEq", &["same_js_key", "js_key_hash"]),
     (
