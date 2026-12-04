@@ -47,8 +47,8 @@ clone-strategy = "aggressive"
     fs::write(project_path.join("src/main.ts"), source)?;
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
-    let generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?
-        + &fs::read_to_string(project_path.join("dist/src/main.rs"))?;
+    let mut generated = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
+    generated.push_str(&fs::read_to_string(project_path.join("dist/src/main.rs"))?);
     let stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
     Ok((generated, stdout))
 }
