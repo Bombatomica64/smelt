@@ -23,8 +23,11 @@ impl FunctionEmitter<'_> {
         }
         let field_ty = self.field_access_type(inner_ty, field)?;
         if is_optional {
-            let value = self.field_access_expr(&RustExpr::path("_smelt_value"), inner_ty, field)?;
-            let value = self.slot_read_at_substituted_abi(value, inner_ty, field)?;
+            let value = self.slot_read_at_substituted_abi(
+                self.field_access_expr(&RustExpr::path("_smelt_value"), inner_ty, field)?,
+                inner_ty,
+                field,
+            )?;
             if let Some(&Type::Optional(dest_inner, dest_absence)) = self.mir.types.get(dest_ty) {
                 // A field whose absent value is the chain's own (`undefined`
                 // for `?.`) folds into the chain's `None`; one of the other
@@ -62,8 +65,11 @@ impl FunctionEmitter<'_> {
                 mapped = mapped.delimited()
             )))
         } else {
-            let value = self.field_access_expr(&receiver_text, inner_ty, field)?;
-            let value = self.slot_read_at_substituted_abi(value, inner_ty, field)?;
+            let value = self.slot_read_at_substituted_abi(
+                self.field_access_expr(&receiver_text, inner_ty, field)?,
+                inner_ty,
+                field,
+            )?;
             if let Some(&Type::Optional(dest_inner, dest_absence)) = self.mir.types.get(dest_ty) {
                 // As above: only a field of the chain's own absence folds.
                 if let Some(&Type::Optional(field_inner, field_absence)) =

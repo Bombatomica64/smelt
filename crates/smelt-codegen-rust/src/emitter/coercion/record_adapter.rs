@@ -290,8 +290,11 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field of the target stores the value as an accessor
             // answering it (`crate::accessor_prelude`).
-            let value = self.accessor_storage(*name, target_field.name, value);
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            let stored = self.accessor_storage(*name, target_field.name, value);
+            field_text.push(format!(
+                "{field_name}: {stored}",
+                stored = stored.delimited()
+            ));
         }
         self.push_phantom_field(&mut field_text, *name, args.len());
         // An upcast keeps the class the instance was constructed as.
@@ -532,8 +535,11 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let value = self.accessor_storage(*name, target_field.name, value);
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            let stored = self.accessor_storage(*name, target_field.name, value);
+            field_text.push(format!(
+                "{field_name}: {stored}",
+                stored = stored.delimited()
+            ));
         }
         let target_name = self.type_rust_name(*name)?;
         if !args.is_empty() {
@@ -779,8 +785,11 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let value = self.accessor_storage(*name, field.name, value);
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            let stored = self.accessor_storage(*name, field.name, value);
+            field_text.push(format!(
+                "{field_name}: {stored}",
+                stored = stored.delimited()
+            ));
         }
         self.push_phantom_field(&mut field_text, *name, args.len());
         // An erased instance names its class in its `__smelt_class` marker.
