@@ -347,17 +347,26 @@ impl FunctionEmitter<'_> {
         // `handle.field.clone()` and the generated crate failed to compile
         // (E0609). It was unreachable until an assignment through an
         // optional-typed receiver stopped being rejected in MIR.
+        // An accessor field runs its getter on every read
+        // (`crate::accessor_prelude`).
+        let accessor =
+            crate::accessor_prelude::is_accessor_field_of_type(self.mir, receiver_ty, field);
         if self.is_reference_class_type(receiver_ty)
             && self.class_has_named_field(receiver_ty, field)
         {
-            return Ok(self
-                .reference_field_read_expr(receiver_text, receiver_ty, field)?
-                .cloned_value());
+            let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
+            if accessor {
+                return Ok(crate::accessor_prelude::read_expr(&read));
+            }
+            return Ok(read.cloned_value());
         }
         let storage = receiver_text.postfix(format!(
             ".{}",
             self.context.names().field_text(self.mir, field)
         ));
+        if accessor {
+            return Ok(crate::accessor_prelude::read_expr(&storage));
+        }
         if crate::presence_storage::is_presence_field_of_type(self.mir, receiver_ty, field) {
             return Ok(crate::presence_storage::read_place(&storage).cloned_value());
         }
