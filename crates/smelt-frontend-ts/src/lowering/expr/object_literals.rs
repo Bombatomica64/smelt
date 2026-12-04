@@ -757,13 +757,15 @@ impl ModuleBuilder<'_> {
             },
             _ => return None,
         };
-        // A miss records an erasure for the absent member; for a computed key
-        // the lookup is only a probe (a symbol the hint does not declare), so
-        // nothing it recorded stays.
+        // A miss records an erasure for the absent member (and may still
+        // answer the erased type). For a computed key the lookup is only a
+        // probe (a symbol the hint does not declare): a miss gives no hint,
+        // and nothing it recorded stays.
         let records_before = self.ctx.krate.erasures.len();
         let field_ty = self.class_field_type(hint, field);
-        if field_ty.is_err() && property.computed {
+        if property.computed && self.ctx.krate.erasures.len() > records_before {
             self.ctx.krate.erasures.truncate(records_before);
+            return None;
         }
         let field_ty = field_ty.ok()?;
         // A nested object literal gets the field's type as its own hint, class
