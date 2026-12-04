@@ -421,6 +421,11 @@ function link(value: unknown): unknown {
         source.contains("smelt_object_put(smelt_map, \"self\".to_owned(), smelt_value);"),
         "{source}"
     );
+    // The SmeltUnknown report recognizes this dispatch by its spelling.
+    assert!(
+        source.contains(smelt_stdlib::runtime_symbols::boundary::ERASED_PROPERTY_WRITE),
+        "{source}"
+    );
 }
 
 #[test]

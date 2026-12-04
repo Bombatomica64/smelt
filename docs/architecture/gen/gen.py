@@ -251,7 +251,7 @@ LOOK = [
     ("Where is a MIR optimization registered?", [(MR + "opt/mod.rs", "fixpoint_passes, try_optimize")], c(MR + "opt/mod")),
     ("Where are free-function generics decided?", [(CG + "generic_lifting.rs", "function_emits_rust_generics")], c(CG + "generic_lifting")),
     ("Where does a throw become a Result?", [(MR + "lower/passes/throwing.rs", "propagate_throwing_functions"), (CG + "thrown.rs", "throw_expr")], c(MR + "lower/passes", CG + "thrown")),
-    ("Where are the SmeltUnknown and typedness numbers computed?", [("crates/smelt-transpiler/src/unknown_report/classify.rs", "classify_line"), (CG + "lib.rs", "measure_typedness"), ("crates/smelt-transpiler/src/typedness_report.rs", "TypednessReport::from_programs")], c("crates/smelt-transpiler/src/unknown_report")),
+    ("Where are the SmeltUnknown and typedness numbers computed?", [("crates/smelt-transpiler/src/unknown_report/classify.rs", "classify_occurrences"), (CG + "lib.rs", "measure_typedness"), ("crates/smelt-transpiler/src/typedness_report.rs", "TypednessReport::from_programs")], c("crates/smelt-transpiler/src/unknown_report")),
     ("Where are golden examples compared?", [("crates/smelt-transpiler/tests/hir_cli_cross_language_tests.rs", "end_to_end_examples_match_expected_outputs")], c("crates/smelt-transpiler/tests")),
     ("Where does the CLI start a build?", [("crates/smelt-transpiler/src/cli.rs", "run"), ("crates/smelt-transpiler/src/pipeline.rs", "build_rust_crate_with_erasure")], c("crates/smelt-transpiler/src/cli", "crates/smelt-transpiler/src/pipeline")),
     ("Where is a Python class lowered?", [("crates/smelt-frontend-py/src/lowering/class.rs", "lower_class_def")], c("crates/smelt-frontend-py/src/lowering/class")),

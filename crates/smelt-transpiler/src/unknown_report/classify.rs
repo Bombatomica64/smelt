@@ -1,6 +1,9 @@
 //! Classification: which [`Category`] one generated line falls in, and the
 //! prelude and adapter region state a line scan carries to decide that.
 use smelt_stdlib::runtime_symbols::boundary;
+use std::ops::Range;
+
+use super::scope::{LineSyntax, erased_token_spans};
 
 use super::Category;
 
@@ -205,7 +208,7 @@ fn opens_more_braces_than_it_closes(line: &str) -> bool {
     opens > closes
 }
 
-/// Classify one line's `SmeltUnknown` occurrences into a [`Category`].
+/// Classify each counted erased token of one line, in order.
 ///
 /// # Heuristics (documented, ordered)
 ///
@@ -213,8 +216,12 @@ fn opens_more_braces_than_it_closes(line: &str) -> bool {
 ///
 /// 1. **Runtime prelude** — the line defines the `SmeltUnknown` enum/impls or
 ///    sits inside a `smelt_*` helper body (`in_prelude_helper`). This is the
-///    fixed scaffolding shared by every generated crate.
-/// 2. **Legitimate boundary** — the line names a genuine dynamic edge:
+///    fixed scaffolding shared by every generated crate; every token on it is
+///    prelude.
+/// 2. **Legitimate boundary** — the token lies in the ELEMENT a boundary
+///    marker governs (`scope::LineSyntax::element_of`: the comma- or
+///    semicolon-separated item of the innermost bracket group holding the
+///    marker). The markers name genuine dynamic edges:
 ///    - `SmeltUnknown::Function` / `SmeltUnknown::Promise` — erased callables and
 ///      promises are irreducibly dynamic (JS closures/interop, async values).
 ///    - `IntoSmeltUnknown` / `into_smelt_unknown` / `to_smelt_unknown` — explicit
@@ -224,30 +231,58 @@ fn opens_more_braces_than_it_closes(line: &str) -> bool {
 ///    - runtime narrowing helpers (`js_typeof`, `smelt_typeof(`, `tag_check`,
 ///      `smelt_unknown_is_`) — inspecting an
 ///      already-dynamic value.
-/// 3. **Avoidable erasure** — everything else. This deliberately captures
+/// 3. **Avoidable erasure** — every other token. This deliberately captures
 ///    `SmeltUnknown` in program function signatures, `Vec<SmeltUnknown>` storage,
 ///    and concrete-tag construction (`SmeltUnknown::Number/String/Bool/...`) used
 ///    as ordinary data flow, because those are the cases concrete types, unions,
-///    or generics are expected to remove. Ambiguous lines fall here on purpose:
-///    over-reporting avoidable erasure is safe for a non-blocking gate.
-pub(super) fn classify_line(line: &str, in_prelude_helper: bool) -> Category {
+///    or generics are expected to remove. Ambiguous tokens fall here on purpose:
+///    over-reporting avoidable erasure is safe for a gate.
+///
+/// Until 2026-12 rule 2 covered the whole LINE, so a marker on one value
+/// made every other token beside it legitimate (method change in
+/// `blocker-logs/smelt-unknown-report.md`). A token legitimate now was
+/// legitimate then; the converse no longer holds.
+pub(super) fn classify_occurrences(line: &str, in_prelude_helper: bool) -> Vec<Category> {
     if in_prelude_helper || is_prelude_definition_start(line.trim_start()) {
-        return Category::RuntimePrelude;
+        return vec![Category::RuntimePrelude; erased_token_spans(line).len()];
     }
-    classify_program_line(line)
+    classify_program_occurrences(line)
 }
 
-/// Classify a line known to be program code by where it sits (see
-/// [`LineSite::ProgramByProvenance`]): boundary or avoidable, never prelude.
-pub(super) fn classify_program_line(line: &str) -> Category {
-    if is_legitimate_boundary_line(line) {
-        return Category::LegitimateBoundary;
+/// Classify the tokens of a line known to be program code by where it sits
+/// (see [`LineSite::ProgramByProvenance`]): each boundary or avoidable, never
+/// prelude.
+pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
+    let tokens = erased_token_spans(line);
+    if tokens.is_empty() {
+        return Vec::new();
     }
-    Category::AvoidableErasure
+    let markers = boundary_marker_spans(line);
+    if markers.is_empty() {
+        return vec![Category::AvoidableErasure; tokens.len()];
+    }
+    let syntax = LineSyntax::of(line);
+    let elements = governed_spans(line, &syntax, markers);
+    tokens
+        .iter()
+        .map(|token| {
+            if is_tag_pattern(line, token) {
+                return Category::LegitimateBoundary;
+            }
+            let governed = elements
+                .iter()
+                .any(|element| element.start <= token.start && token.end <= element.end);
+            if governed {
+                Category::LegitimateBoundary
+            } else {
+                Category::AvoidableErasure
+            }
+        })
+        .collect()
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 53] = [
+const BOUNDARY_MARKERS: [&str; 54] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -537,6 +572,23 @@ const BOUNDARY_MARKERS: [&str; 53] = [
     // arm, or scoped generic can name the member ahead of time. Proven in
     // `erased_property_read_is_a_boundary` below.
     boundary::GET_UNKNOWN_FIELD_CALL,
+    // Its write-side twin: a property written THROUGH an already-erased
+    // receiver (`this` erased by the receiver channel, a source `unknown`, an
+    // erased local), `match &mut receiver { SmeltUnknown::Object(smelt_map)
+    // => put, SmeltUnknown::Array(..) => named property, SmeltUnknown::Function
+    // (..) => function property, other => fresh object }`. The receiver's kind
+    // is decided by the value, as for the read, and the value written must
+    // enter the carrier because the receiver holds only carrier values: its
+    // `SmeltUnknown::Number(..)` is the write's adapter, not storage of its
+    // own. The emitter writes this dispatch only for a receiver whose static
+    // type is already erased (`emitter/control_flow/assign.rs`); the
+    // receiver's own erasure is judged where it is declared. A write to a
+    // TYPED receiver is a field assignment and never reaches this marker, so
+    // an erased value stored into a typed field stays avoidable. Proven in
+    // `erased_receiver_property_write_is_a_boundary`; the emitted text is
+    // pinned to the marker in `self_aliasing_unknown_field_assignment_
+    // evaluates_value_before_borrow` (smelt-codegen-rust).
+    boundary::ERASED_PROPERTY_WRITE,
     // The ambient global object (`crates/smelt-codegen-rust/src/thrown.rs`,
     // `runtime/object_model.rs`). JavaScript's global object is an open
     // property bag that the program AND its host write to
@@ -703,10 +755,281 @@ const BOUNDARY_MARKERS: [&str; 53] = [
     boundary::ERASED_CALLABLE_NARROWING,
 ];
 
-/// Whether a line's `SmeltUnknown` usage sits at a genuine dynamic boundary.
+/// Whether the token at `token` is a tag PATTERN (`SmeltUnknown::Number(v) =>`,
+/// `SmeltUnknown::Null | ..`, `Some(SmeltUnknown::Array(xs)) =>`, `if let
+/// SmeltUnknown::Object(o) = ..`, `matches!(v, SmeltUnknown::Function(_))`).
 ///
-/// See [`classify_line`] rule 2 for the rationale behind each marker.
-fn is_legitimate_boundary_line(line: &str) -> bool {
+/// A pattern does not erase a value: it tests the runtime tag of a value
+/// erased elsewhere, whose erasure is counted at that value's own type or
+/// constructor token. Its class is therefore not decided by its own span: on
+/// a line holding a boundary marker it keeps the class the line method gave
+/// it (legitimate), and on a line with none it is avoidable like every other
+/// token there ([`classify_program_occurrences`] only asks on marker lines).
+fn is_tag_pattern(line: &str, token: &Range<usize>) -> bool {
+    let rest = &line[token.end..];
+    let Some(after_path) = rest.strip_prefix("::") else {
+        return false;
+    };
+    let variant_len = after_path
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .unwrap_or(after_path.len());
+    if variant_len == 0 {
+        return false;
+    }
+    let mut tail = &after_path[variant_len..];
+    if tail.starts_with('(') {
+        let Some(close) = balanced_close(tail) else {
+            return false;
+        };
+        tail = &tail[close.saturating_add(1)..];
+    }
+    let next = tail.trim_start_matches(')').trim_start();
+    let before = line[..token.start].trim_end();
+    next.starts_with("=>")
+        || (next.starts_with('|') && !next.starts_with("||"))
+        || (before.ends_with('|') && !before.ends_with("||"))
+        || next.starts_with("if ")
+        || before.ends_with("if let")
+        || before.ends_with("while let")
+        || (before.ends_with("Some(") && next.starts_with('=') && !next.starts_with("=="))
+        || (before.ends_with(',') && before.contains("matches!("))
+}
+
+/// Offset of the `)` closing the `(` that `text` starts with.
+fn balanced_close(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text.char_indices() {
+        match ch {
+            '(' => depth = depth.saturating_add(1),
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Every span the boundary markers of `line` govern.
+///
+/// Each marker governs its reach ([`LineSyntax::reach_of`]). When that reach is
+/// a `let` binding (`let smelt_src = value.into_smelt_unknown();`), the local
+/// holds the boundary value, so each later use of its name on the line is a
+/// marker too: `match smelt_src { SmeltUnknown::Null => .. }` tests that same
+/// value. Only the line's own text is followed, never another line's.
+fn governed_spans(
+    line: &str,
+    syntax: &LineSyntax,
+    markers: Vec<Range<usize>>,
+) -> Vec<Range<usize>> {
+    let mut pending = markers;
+    let mut built: Vec<&str> = Vec::new();
+    let mut followed: Vec<&str> = Vec::new();
+    let mut governed = Vec::new();
+    while let Some(marker) = pending.pop() {
+        // The local a marker crosses whole (`SmeltUnknown::Function(smelt_method)`,
+        // `smelt_x.into_smelt_unknown()`) was built as the boundary value: its
+        // `let` statement earlier on the line is that value's construction.
+        if let Some(name) = crossed_local(line, &marker)
+            && !built.contains(&name)
+            && let Some(binding) = let_statement_of(line, syntax, name, marker.start)
+        {
+            built.push(name);
+            pending.push(binding);
+        }
+        let reach = if STATEMENT_MARKERS.contains(&&line[marker.clone()]) {
+            syntax.statement_of(&marker)
+        } else {
+            syntax.reach_of(line, &marker)
+        };
+        if let Some((name, after)) = let_binding(line, &reach.item)
+            && !followed.contains(&name)
+        {
+            followed.push(name);
+            pending.extend(word_occurrences(line, name, after));
+        }
+        governed.extend(reach.spans);
+        if pending.is_empty() {
+            pending.extend(helpers_of_the_boundary(line, syntax, &governed, &mut built));
+        }
+    }
+    governed
+}
+
+/// `let` statements whose bound local is used on the line, and only inside
+/// `governed` spans: a helper that exists to serve the boundary expression
+/// (the decoding closure `let smelt_item = |smelt_value: SmeltUnknown| ..;`
+/// applied to each element a boundary conversion recovers).
+///
+/// Every use must be governed: a local that also reaches ordinary code is
+/// judged at its own tokens.
+fn helpers_of_the_boundary<'line>(
+    line: &'line str,
+    syntax: &LineSyntax,
+    governed: &[Range<usize>],
+    built: &mut Vec<&'line str>,
+) -> Vec<Range<usize>> {
+    let inside = |span: &Range<usize>| {
+        governed
+            .iter()
+            .any(|each| each.start <= span.start && span.end <= each.end)
+    };
+    let mut helpers = Vec::new();
+    for (start, _) in line.match_indices("let ") {
+        let keyword = start..start.saturating_add(3);
+        if inside(&keyword) {
+            continue;
+        }
+        let element = syntax.reach_of(line, &keyword).item;
+        let Some((name, after)) = let_binding(line, &element) else {
+            continue;
+        };
+        if built.contains(&name) {
+            continue;
+        }
+        let uses = word_occurrences(line, name, after);
+        if !uses.is_empty() && uses.iter().all(inside) {
+            built.push(name);
+            helpers.push(keyword);
+        }
+    }
+    helpers
+}
+
+/// The local a marker at `marker` takes as its whole operand, if any:
+/// `MARKER(name)` / `MARKER(&name)` / `MARKER(name.clone())` for a marker
+/// spelled as a call or a tag path, or `name.into_smelt_unknown()` /
+/// `name.clone().into_smelt_unknown()` for the adapter method.
+fn crossed_local<'line>(line: &'line str, marker: &Range<usize>) -> Option<&'line str> {
+    let is_ident = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    let text = &line[marker.clone()];
+    if text.starts_with('.') || line[..marker.start].ends_with('.') {
+        let called = line[..marker.start].strip_suffix('.')?;
+        let receiver = called.strip_suffix(".clone()").unwrap_or(called);
+        let start = receiver
+            .rfind(|ch: char| !is_ident(ch))
+            .map_or(0, |at| at.saturating_add(1));
+        let name = &receiver[start..];
+        let bare = !receiver[..start].ends_with(['.', ':', ')']);
+        return (bare && !name.is_empty()).then_some(name);
+    }
+    let argument = if text.ends_with('(') {
+        &line[marker.end..]
+    } else {
+        line[marker.end..].strip_prefix('(')?
+    };
+    let rest = argument.strip_prefix('&').unwrap_or(argument);
+    let end = rest.find(|ch: char| !is_ident(ch)).unwrap_or(rest.len());
+    let name = &rest[..end];
+    let past_name = &rest[end..];
+    let after = past_name.strip_prefix(".clone()").unwrap_or(past_name);
+    (!name.is_empty() && after.starts_with(')')).then_some(name)
+}
+
+/// The span of a `let name` statement before `before` on the line, as a
+/// marker span: the `let` keyword through the name. A closure's first
+/// parameter `|name: T|` binds the same way and yields the opening `|`, so
+/// the closure that receives the value is what it governs.
+fn let_statement_of(
+    line: &str,
+    syntax: &LineSyntax,
+    name: &str,
+    before: usize,
+) -> Option<Range<usize>> {
+    let head = &line[..before];
+    ["let ", "let mut "]
+        .iter()
+        .find_map(|keyword| {
+            let pattern = format!("{keyword}{name}");
+            head.match_indices(&pattern)
+                .map(|(start, _)| start..start.saturating_add(pattern.len()))
+                .filter(|span| {
+                    let next = line.as_bytes().get(span.end).copied();
+                    !next.is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                        && let_binding(line, &syntax.reach_of(line, span).item)
+                            .is_some_and(|(bound, _)| bound == name)
+                })
+                .last()
+        })
+        .or_else(|| {
+            // A closure parameter (`move |smelt_error: &SmeltUnknown| ..`) binds
+            // the local the same way a `let` does.
+            let pattern = format!("|{name}:");
+            // The marker span is the opening `|`, so it governs the whole closure.
+            head.rfind(&pattern)
+                .map(|start| start..start.saturating_add(1))
+        })
+}
+
+/// The name a `let` statement spanning `element` binds, and the offset just
+/// past the statement, if `element` is one.
+fn let_binding<'line>(line: &'line str, element: &Range<usize>) -> Option<(&'line str, usize)> {
+    let text = line.get(element.clone())?;
+    let binding = text.trim_start().strip_prefix("let ")?;
+    let rest = binding.strip_prefix("mut ").unwrap_or(binding);
+    let end = rest
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .unwrap_or(rest.len());
+    let name = &rest[..end];
+    (!name.is_empty() && name != "_").then_some((name, element.end))
+}
+
+/// Spans of `name` as a whole word in `line` at or after `from`.
+fn word_occurrences(line: &str, name: &str, from: usize) -> Vec<Range<usize>> {
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = line.as_bytes();
+    line.get(from..)
+        .into_iter()
+        .flat_map(|rest| rest.match_indices(name))
+        .map(|(offset, _)| from.saturating_add(offset))
+        .filter(|&start| {
+            let end = start.saturating_add(name.len());
+            let before = start.checked_sub(1).and_then(|at| bytes.get(at)).copied();
+            !before.is_some_and(is_word) && !bytes.get(end).copied().is_some_and(is_word)
+        })
+        .map(|start| start..start.saturating_add(name.len()))
+        .collect()
+}
+
+/// Byte spans of every boundary marker on `line`.
+///
+/// See [`classify_occurrences`] rule 2 for what a marker governs, and the
+/// comments on [`BOUNDARY_MARKERS`] for why each one is a boundary.
+/// Markers that name a whole generated construct by one of its parts, so each
+/// governs the top-level statement it sits in rather than its own item:
+/// - the widened-view items (`fn smelt_root(&self)` names the view trait or
+///   impl its siblings `fn smelt_erase(&self) -> SmeltUnknown` belong to);
+/// - the panic-recovery payload (`SmeltUnknown::String(__smelt_error ..)` is
+///   the message field of the branded `Error` record the `catch` observes, and
+///   the record's other fields are that same payload);
+/// - the symbol-key inverse (`smelt_own_symbol_key_value` runs per key inside
+///   the iterator chain that collects the symbol VALUES into the statement's
+///   list).
+const STATEMENT_MARKERS: [&str; 6] = [
+    smelt_codegen_rust::WIDENED_VIEW_MARKERS[0],
+    smelt_codegen_rust::WIDENED_VIEW_MARKERS[1],
+    smelt_codegen_rust::WIDENED_VIEW_MARKERS[2],
+    smelt_codegen_rust::WIDENED_VIEW_MARKERS[3],
+    boundary::THROWN_STRING,
+    boundary::OWN_SYMBOL_KEY_VALUE,
+];
+
+/// The byte spans of every boundary marker on `line`: each
+/// [`BOUNDARY_MARKERS`] match, plus the snapshot declaration of an
+/// update-expression temp that is itself erased.
+pub(super) fn boundary_marker_spans(line: &str) -> Vec<Range<usize>> {
+    /// The snapshot declaration of an update-expression temp (see below).
+    const UPDATE_SNAPSHOT: &str = "let __smelt_update_tmp";
+    let mut spans: Vec<Range<usize>> = BOUNDARY_MARKERS
+        .iter()
+        .flat_map(|marker| {
+            line.match_indices(marker)
+                .map(|(start, text)| start..start.saturating_add(text.len()))
+        })
+        .collect();
     // A JavaScript update-expression (`x++`/`++x`) used as a value snapshots its
     // result into a `__smelt_update_tmp` local so the store can run inside the
     // current block without the enclosing expression re-reading the mutated
@@ -717,11 +1040,12 @@ fn is_legitimate_boundary_line(line: &str) -> bool {
     // prefix/postfix result semantics — a concrete type is unavailable precisely
     // because the underlying target is erased, so this is a genuine boundary, not
     // avoidable program-storage erasure. Match only the snapshot declaration
-    // itself (not array-padding index uses that merely reference the temp).
+    // itself (not array-padding index uses that merely reference the temp); it
+    // governs its own statement.
     let trimmed = line.trim_start();
-    if trimmed.starts_with("let __smelt_update_tmp") && trimmed.contains(": SmeltUnknown =") {
-        return true;
+    if trimmed.starts_with(UPDATE_SNAPSHOT) && trimmed.contains(": SmeltUnknown =") {
+        let start = line.len().saturating_sub(trimmed.len());
+        spans.push(start..start.saturating_add(UPDATE_SNAPSHOT.len()));
     }
-
-    BOUNDARY_MARKERS.iter().any(|marker| line.contains(marker))
+    spans
 }

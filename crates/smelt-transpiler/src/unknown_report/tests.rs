@@ -3,7 +3,43 @@
 
 use super::classify::*;
 use super::scan::*;
+use super::scope::*;
 use super::*;
+
+/// The one category every erased token of `line` falls in.
+///
+/// The classifier answers per token (`classify_occurrences`); the tests below
+/// were written when it answered per line, and each of their lines holds
+/// tokens of one category only, which this asserts too: a boundary line whose
+/// marker no longer covers every token on it fails here.
+fn line_category(line: &str, in_prelude_helper: bool) -> Category {
+    single_category(line, &classify_occurrences(line, in_prelude_helper))
+}
+
+/// [`line_category`] for a line known to be program code.
+fn program_line_category(line: &str) -> Category {
+    single_category(line, &classify_program_occurrences(line))
+}
+
+/// The shared category of `categories`, panicking on a mixed line.
+///
+/// A line with no erased token counts nothing in either method; for it this
+/// answers whether a boundary marker is recognized on it, which is what the
+/// line classifier used to answer.
+fn single_category(line: &str, categories: &[Category]) -> Category {
+    let Some(&first) = categories.first() else {
+        return if boundary_marker_spans(line).is_empty() {
+            Category::AvoidableErasure
+        } else {
+            Category::LegitimateBoundary
+        };
+    };
+    assert!(
+        categories.iter().all(|&each| each == first),
+        "mixed categories {categories:?} on `{line}`"
+    );
+    first
+}
 
 /// A callable interface's erased `__smelt_call` slot is a boundary.
 ///
@@ -15,13 +51,13 @@ use super::*;
 fn erased_callable_object_slot_is_a_boundary() {
     let slot = "    _smelt_tmp_3 = { let smelt_callback = curried.__smelt_call.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> SmeltUnknown> = ::std::rc::Rc::new(move |arg0: &SmeltUnknown, arg1: &SmeltUnknown| smelt_callback.call(vec![arg0.clone(), arg1.clone()])); smelt_adapted };";
     assert_eq!(
-        classify_line(slot, false),
+        line_category(slot, false),
         Category::LegitimateBoundary,
         "the erased callable-object call ABI is a runtime-dispatch boundary"
     );
     let storage = "    let values: SmeltList<SmeltUnknown> = SmeltList::new(Vec::new());";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
@@ -38,13 +74,13 @@ fn erased_callable_object_slot_is_a_boundary() {
 fn erased_number_predicate_is_a_boundary() {
     let predicate = "    let _smelt_tmp_2: bool = smelt_erased_number_is(&value.clone(), |smelt_value| smelt_value.is_nan());";
     assert_eq!(
-        classify_line(predicate, false),
+        line_category(predicate, false),
         Category::LegitimateBoundary,
         "a Number.* predicate's tag test on an erased value is runtime narrowing"
     );
     let storage = "    let values: SmeltList<SmeltUnknown> = SmeltList::new(Vec::new());";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
@@ -59,13 +95,13 @@ fn erased_number_predicate_is_a_boundary() {
 fn erased_property_read_is_a_boundary() {
     let read = "    let groups: SmeltUnknown = smelt_get_unknown_field(::std::borrow::Borrow::borrow(&smelt_match), \"groups\");";
     assert_eq!(
-        classify_line(read, false),
+        line_category(read, false),
         Category::LegitimateBoundary,
         "a member looked up by name on an erased receiver is runtime narrowing"
     );
     let storage = "    let mut matches: Vec<SmeltUnknown> = Vec::new();";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
@@ -82,25 +118,25 @@ fn erased_property_read_is_a_boundary() {
 fn error_cause_slot_is_a_boundary() {
     let slot = "    cause: SmeltUnknown,";
     assert_eq!(
-        classify_line(slot, false),
+        line_category(slot, false),
         Category::LegitimateBoundary,
         "the ES2022 `cause?: unknown` slot is the canonical source-level unknown"
     );
     let written = "    let mut this: Self = HTTPException { name: String::new(), message: String::new(), stack: None::<String>, cause: SmeltUnknown::Null, status: 0.0 };";
     assert_eq!(
-        classify_line(written, false),
+        line_category(written, false),
         Category::LegitimateBoundary,
         "the value written into the cause slot is the same boundary as the slot"
     );
     let storage = "    let causes: Vec<SmeltUnknown> = Vec::new();";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
     let parameter = "fn describe(cause_of: SmeltUnknown) -> String {";
     assert_eq!(
-        classify_line(parameter, false),
+        line_category(parameter, false),
         Category::AvoidableErasure,
         "an erased parameter whose name merely contains `cause` must stay avoidable"
     );
@@ -111,7 +147,7 @@ fn error_cause_slot_is_a_boundary() {
 #[test]
 fn view_write_through_setter_is_a_boundary() {
     assert_eq!(
-        classify_line(
+        line_category(
             "    fn __smelt_set_field(&self, key: &str, value: SmeltUnknown) {",
             false
         ),
@@ -119,7 +155,7 @@ fn view_write_through_setter_is_a_boundary() {
         "the setter adapts an erased property write to the field's type"
     );
     assert_eq!(
-        classify_line("    fn set_label(&self, value: SmeltUnknown) {", false),
+        line_category("    fn set_label(&self, value: SmeltUnknown) {", false),
         Category::AvoidableErasure,
         "an ordinary erased parameter must stay avoidable"
     );
@@ -130,7 +166,7 @@ fn view_write_through_setter_is_a_boundary() {
 #[test]
 fn live_callable_field_getter_is_a_boundary() {
     assert_eq!(
-        classify_line(
+        line_category(
             "    fn __smelt_get_callable_field(&self, key: &str) -> SmeltUnknown { match key { _ => SmeltUnknown::Undefined } }",
             false
         ),
@@ -138,7 +174,7 @@ fn live_callable_field_getter_is_a_boundary() {
         "the getter erases one live field on demand for an erased read"
     );
     assert_eq!(
-        classify_line(
+        line_category(
             "    fn get_label(&self, key: &str) -> SmeltUnknown {",
             false
         ),
@@ -155,18 +191,18 @@ fn live_callable_field_getter_is_a_boundary() {
 fn user_class_instanceof_guard_is_a_boundary() {
     let guard = "    _smelt_tmp_7 = matches!(e.clone().clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get(\"__smelt_class\"), Some(SmeltUnknown::String(smelt_class_name)) if matches!(&*smelt_class_name, \"UnsupportedPathError\")));";
     assert_eq!(
-        classify_line(guard, false),
+        line_category(guard, false),
         Category::LegitimateBoundary,
         "a caught source-class error recovers its class from the value's marker"
     );
     let optional = "    let _smelt_tmp_2: bool = matches!(input.clone(), Some(SmeltUnknown::Object(smelt_value)) if matches!(smelt_value.get(\"__smelt_class\"), Some(SmeltUnknown::String(smelt_class_name)) if matches!(&*smelt_class_name, \"Base\" | \"Derived\")));";
     assert_eq!(
-        classify_line(optional, false),
+        line_category(optional, false),
         Category::LegitimateBoundary,
         "the `Option` receiver spelling of the same guard is the same boundary"
     );
     assert_eq!(
-        classify_line("    let caught: SmeltUnknown = e;", false),
+        line_category("    let caught: SmeltUnknown = e;", false),
         Category::AvoidableErasure,
         "an ordinary erased local must stay avoidable"
     );
@@ -191,44 +227,44 @@ fn user_class_instanceof_guard_is_a_boundary() {
 fn host_brand_instanceof_guard_is_a_boundary() {
     let guard = "    _smelt_tmp_3 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_domexception\"));";
     assert_eq!(
-        classify_line(guard, false),
+        line_category(guard, false),
         Category::LegitimateBoundary,
         "a caught host error recovers its class from the value's brand"
     );
     let optional = "    let _smelt_tmp_2: bool = matches!(input.clone(), Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"__smelt_request\"));";
     assert_eq!(
-        classify_line(optional, false),
+        line_category(optional, false),
         Category::LegitimateBoundary,
         "the `Option` receiver spelling of the same guard is the same boundary"
     );
     let multi = "    _smelt_tmp_4 = matches!(buffer.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_arraybuffer\") || value.contains_key(\"__smelt_sharedarraybuffer\"));";
     assert_eq!(
-        classify_line(multi, false),
+        line_category(multi, false),
         Category::LegitimateBoundary,
         "a class with several brands probes each of them in one guard"
     );
     let storage = "    let failure: SmeltUnknown;";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "an ordinary erased local must stay avoidable"
     );
     let parameter = "pub(crate) fn width_of(value: SmeltUnknown) -> f64 {";
     assert_eq!(
-        classify_line(parameter, false),
+        line_category(parameter, false),
         Category::AvoidableErasure,
         "an erased parameter named `value` must stay avoidable"
     );
     let field =
         "    let tag: SmeltUnknown = fields.contains_key(\"__smelt_class\").into_smelt_unknown();";
     assert_ne!(
-        classify_line(field, false),
+        line_category(field, false),
         Category::AvoidableErasure,
         "the adapter on this line is what classifies it, not the brand probe"
     );
     let unbranded = "    let seen: Vec<SmeltUnknown> = Vec::from([SmeltUnknown::Bool(entries.contains_key(\"id\"))]);";
     assert_eq!(
-        classify_line(unbranded, false),
+        line_category(unbranded, false),
         Category::AvoidableErasure,
         "a `contains_key` that is not a `value`-bound brand guard must stay avoidable"
     );
@@ -249,19 +285,19 @@ fn host_brand_instanceof_guard_is_a_boundary() {
 fn error_brand_instanceof_guard_is_a_boundary() {
     let guard = "    _smelt_tmp_3 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get(\"__smelt_error\"), Some(SmeltUnknown::String(smelt_error_class)) if &*smelt_error_class == \"RangeError\"));";
     assert_eq!(
-        classify_line(guard, false),
+        line_category(guard, false),
         Category::LegitimateBoundary,
         "a caught error recovers its class from the thrown value's brand"
     );
     let storage = "    let _smelt_tmp_4: SmeltUnknown;";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "an ordinary erased local must stay avoidable"
     );
     let bag = "    let thrown: SmeltRecord<String, SmeltUnknown> = SmeltRecord::new();";
     assert_eq!(
-        classify_line(bag, false),
+        line_category(bag, false),
         Category::AvoidableErasure,
         "an erased record beside the guard must stay avoidable"
     );
@@ -277,20 +313,20 @@ fn error_brand_instanceof_guard_is_a_boundary() {
 fn json_serializer_argument_is_a_boundary() {
     let stringify = "    _smelt_tmp_3 = smelt_json_stringify(&SmeltUnknown::Number(4.0 as f64)).expect(\"JSON serialization failed\");";
     assert_eq!(
-        classify_line(stringify, false),
+        line_category(stringify, false),
         Category::LegitimateBoundary,
         "the JSON serializer's argument is the JSON value boundary"
     );
     let storage = "    let payloads: Vec<SmeltUnknown> = Vec::new();";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
     let parse =
         "    let parsed: SmeltUnknown = serde_json::from_str(text).unwrap_or(SmeltUnknown::Null);";
     assert_eq!(
-        classify_line(parse, false),
+        line_category(parse, false),
         Category::AvoidableErasure,
         "the marker is the stringify argument, not every serde call"
     );
@@ -311,14 +347,14 @@ fn erased_class_prototype_slot_is_a_boundary() {
         "    pub(crate) fn __smelt_prototype_methods() -> Vec<(String, SmeltUnknown)> {",
     ] {
         assert_eq!(
-            classify_line(line, false),
+            line_category(line, false),
             Category::LegitimateBoundary,
             "a method reached by runtime name on an erased instance has no \
              concrete, union, or generic spelling: {line}"
         );
     }
     assert_eq!(
-        classify_line(
+        line_category(
             "    let entries: Vec<(String, SmeltUnknown)> = Vec::new();",
             false
         ),
@@ -336,7 +372,7 @@ fn erased_typeof_call_is_a_boundary() {
     // table out of 20-odd sites would read as an erasure regression.
     let call = "    _smelt_tmp_11 = smelt_typeof(&a).to_owned();";
     assert_eq!(
-        classify_line(call, false),
+        line_category(call, false),
         Category::LegitimateBoundary,
         "reading an erased value's runtime tag is runtime narrowing"
     );
@@ -345,7 +381,7 @@ fn erased_typeof_call_is_a_boundary() {
     // spelled out inline on that line.
     let nested = "    _smelt_tmp_4 = smelt_typeof(&(match nested.clone() { SmeltUnknown::Object(map) => smelt_get_object_field(&map, \"k\"), _ => SmeltUnknown::Undefined })).to_owned();";
     assert_eq!(
-        classify_line(nested, false),
+        line_category(nested, false),
         Category::LegitimateBoundary,
         "the tag read covers the erased operand it narrows"
     );
@@ -353,7 +389,7 @@ fn erased_typeof_call_is_a_boundary() {
     // not counted at all; ordinary erased storage stays avoidable.
     let storage = "    let tag: SmeltUnknown = value.clone();";
     assert_eq!(
-        classify_line(storage, false),
+        line_category(storage, false),
         Category::AvoidableErasure,
         "ordinary erased storage must stay avoidable"
     );
@@ -377,7 +413,7 @@ fn this_receiver_channel_is_a_boundary() {
         "        let _smelt_this_guard = smelt_push_this(receiver.clone());",
     ] {
         assert_eq!(
-            classify_line(line, false),
+            line_category(line, false),
             Category::LegitimateBoundary,
             "the `this` receiver is supplied by the call site, not by any \
              statically known type: {line}"
@@ -386,7 +422,7 @@ fn this_receiver_channel_is_a_boundary() {
     // Storing an ordinary program value as `SmeltUnknown` is still
     // avoidable erasure -- the marker must not widen past the channel.
     assert_eq!(
-        classify_line(
+        line_category(
             "    let total: SmeltUnknown = SmeltUnknown::Number(1.0);",
             false
         ),
@@ -409,7 +445,7 @@ fn this_receiver_channel_is_a_boundary() {
 fn panic_recovery_payload_is_a_boundary() {
     let recovery = "            let e = SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"Error\".into())), (\"message\".to_owned(), SmeltUnknown::String(__smelt_error.into()))])));";
     assert_eq!(
-        classify_line(recovery, false),
+        line_category(recovery, false),
         Category::LegitimateBoundary,
         "the recovered panic payload is the exception ABI, not program storage"
     );
@@ -417,7 +453,7 @@ fn panic_recovery_payload_is_a_boundary() {
     // `new Error(message)`) is NOT reclassified by this marker.
     let program_error = "            let e = SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"Error\".into())), (\"message\".to_owned(), SmeltUnknown::String(message.clone().into()))])));";
     assert_eq!(
-        classify_line(program_error, false),
+        line_category(program_error, false),
         Category::AvoidableErasure,
         "an Error record built from program values keeps its classification"
     );
@@ -436,7 +472,7 @@ fn panic_recovery_payload_is_a_boundary() {
 fn symbol_key_inverse_is_a_boundary() {
     let own_symbols = "    let keys: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(record.keys().filter_map(|key| smelt_own_symbol_key_value(&key)).collect::<Vec<_>>());";
     assert_eq!(
-        classify_line(own_symbols, false),
+        line_category(own_symbols, false),
         Category::LegitimateBoundary,
         "recovering a symbol value from its key is the same boundary as minting one"
     );
@@ -444,7 +480,7 @@ fn symbol_key_inverse_is_a_boundary() {
     // the marker names one helper, not "a list of SmeltUnknown".
     let plain_list = "    let keys: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(record.keys().map(|key| SmeltUnknown::String(key.into())).collect::<Vec<_>>());";
     assert_eq!(
-        classify_line(plain_list, false),
+        line_category(plain_list, false),
         Category::AvoidableErasure,
         "a string-keyed projection is still avoidable erasure"
     );
@@ -456,19 +492,19 @@ fn symbol_key_inverse_is_a_boundary() {
 fn record_conversion_helper_is_a_boundary() {
     let signature = "fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Context {";
     assert_eq!(
-        classify_line(signature, false),
+        line_category(signature, false),
         Category::LegitimateBoundary,
         "the helper is the erased-to-class adapter that used to be inlined"
     );
     let inline = "    _smelt_tmp_10 = match (err).into_smelt_unknown() { SmeltUnknown::Object(values) => { let smelt_record_map = values.smelt_shared_record(); }, _ => Default::default() };";
     assert_eq!(
-        classify_line(inline, false),
+        line_category(inline, false),
         Category::LegitimateBoundary,
         "the inline spelling it replaces was a boundary"
     );
     let ordinary = "fn helper(value: SmeltUnknown) -> Context {";
     assert_eq!(
-        classify_line(ordinary, false),
+        line_category(ordinary, false),
         Category::AvoidableErasure,
         "an ordinary function taking SmeltUnknown is still avoidable erasure"
     );
@@ -479,7 +515,7 @@ fn record_conversion_helper_is_a_boundary() {
 fn untyped_json_parse_is_a_boundary() {
     let line = r#"    let _smelt_tmp_14: SmeltUnknown = smelt_json_parse(&"{\"maxAge\": 12.7}".to_owned())?;"#;
     assert_eq!(
-        classify_line(line, false),
+        line_category(line, false),
         Category::LegitimateBoundary,
         "a parsed JSON document's shape exists only at run time"
     );
@@ -488,7 +524,7 @@ fn untyped_json_parse_is_a_boundary() {
     // `null`, `3` and `{..}` from the same call site except the erased
     // carrier (runtime fixture `json_parse_any_value` runs all of them).
     let typed = "    let _smelt_tmp_3: SmeltRecord<String, SmeltUnknown> = Default::default();";
-    assert_eq!(classify_line(typed, false), Category::AvoidableErasure);
+    assert_eq!(line_category(typed, false), Category::AvoidableErasure);
 }
 
 /// A `node:sqlite` row read is a run-time document, like an untyped
@@ -499,7 +535,7 @@ fn sqlite_row_read_is_a_boundary() {
     let get = "    let _smelt_tmp_5: SmeltUnknown = statement.smelt_sqlite_get(&[&id])?;";
     for line in [all, get] {
         assert_eq!(
-            classify_line(line, false),
+            line_category(line, false),
             Category::LegitimateBoundary,
             "a row's columns are chosen by the SQL text at run time: {line}"
         );
@@ -513,7 +549,7 @@ fn sqlite_row_read_is_a_boundary() {
     // covered: parameters bind at their own types.
     let erased_parameter = "    let changes = statement.run(&[&SmeltUnknown::Number(id as f64)])?;";
     assert_eq!(
-        classify_line(erased_parameter, false),
+        line_category(erased_parameter, false),
         Category::AvoidableErasure
     );
 }
@@ -524,7 +560,7 @@ fn sqlite_row_read_is_a_boundary() {
 fn optional_unknown_read_is_a_boundary() {
     let line = "    _smelt_tmp_3 = smelt_optional_unknown_or_undefined(value.clone());";
     assert_eq!(
-        classify_line(line, false),
+        line_category(line, false),
         Category::LegitimateBoundary,
         "an optional erased value read at the erased carrier adds no erasure"
     );
@@ -532,7 +568,7 @@ fn optional_unknown_read_is_a_boundary() {
     // Spelling the same absence by hand is not a marker: only the named
     // adapter, whose input is already erased, is classified as a boundary.
     let by_hand = "    _smelt_tmp_3 = value.clone().unwrap_or(SmeltUnknown::Undefined);";
-    assert_eq!(classify_line(by_hand, false), Category::AvoidableErasure);
+    assert_eq!(line_category(by_hand, false), Category::AvoidableErasure);
 }
 
 /// An erased `T | null | undefined` read at the erased carrier is the same
@@ -544,13 +580,13 @@ fn optional_unknown_read_is_a_boundary() {
 fn nullish_unknown_read_is_a_boundary() {
     let line = "    _smelt_tmp_3 = smelt_nullish_unknown_or_undefined(object.clone());";
     assert_eq!(
-        classify_line(line, false),
+        line_category(line, false),
         Category::LegitimateBoundary,
         "an erased two-absence value read at the erased carrier adds no erasure"
     );
     assert!(line.contains(smelt_codegen_rust::NULLISH_UNKNOWN_OR_UNDEFINED_FN));
     let by_hand = "    _smelt_tmp_3 = object.clone().map_or(SmeltUnknown::Undefined, |smelt_value| smelt_value.clone().map_or(SmeltUnknown::Null, |smelt_value| smelt_value));";
-    assert_eq!(classify_line(by_hand, false), Category::AvoidableErasure);
+    assert_eq!(line_category(by_hand, false), Category::AvoidableErasure);
 }
 
 /// A widened class's conversion between two of its instantiations is a
@@ -574,13 +610,13 @@ fn widened_view_conversion_is_a_boundary() {
         // provenance), so only a boundary marker keeps them out of the
         // avoidable count.
         assert_eq!(
-            classify_program_line(line),
+            program_line_category(line),
             Category::LegitimateBoundary,
             "a widened view conversion adds no erasure: {line}"
         );
     }
     let by_hand = "    fn extract_items(smelt_value: SmeltUnknown) -> SmeltList<V> { SmeltFromUnknown::smelt_from_unknown(smelt_value) }";
-    assert_eq!(classify_program_line(by_hand), Category::AvoidableErasure);
+    assert_eq!(program_line_category(by_hand), Category::AvoidableErasure);
 }
 
 /// An erased generic array handed to another erased slot is a boundary
@@ -596,13 +632,13 @@ fn widened_view_conversion_is_a_boundary() {
 fn erased_generic_list_alias_is_a_boundary() {
     let list_alias = "            let _smelt_tmp_3: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(items.clone());";
     assert_eq!(
-        classify_line(list_alias, false),
+        line_category(list_alias, false),
         Category::LegitimateBoundary,
         "an erased generic list handed to an erased-list slot adds no erasure"
     );
     let array_alias = "    _smelt_tmp_4 = !(SmeltUnknown::Array(smelt_alias_erased_generic_array(a.clone())) == SmeltUnknown::Array(smelt_alias_erased_generic_array(b.clone())));";
     assert_eq!(
-        classify_line(array_alias, false),
+        line_category(array_alias, false),
         Category::LegitimateBoundary,
         "an erased generic list wrapped as an `unknown` array adds no erasure"
     );
@@ -614,13 +650,13 @@ fn erased_generic_list_alias_is_a_boundary() {
     // direct wrap a source `unknown[]` keeps: both stay avoidable.
     let general = "            let _smelt_tmp_3: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(items.clone());";
     assert_eq!(
-        classify_line(general, false),
+        line_category(general, false),
         Category::AvoidableErasure,
         "the general list conversion must not hide erasure"
     );
     let source_unknown = "    _smelt_tmp_4 = !(SmeltUnknown::Array(a.clone().into()) == SmeltUnknown::Array(b.clone().into()));";
     assert_eq!(
-        classify_line(source_unknown, false),
+        line_category(source_unknown, false),
         Category::AvoidableErasure,
         "a source `unknown[]` wrap keeps its avoidable classification"
     );
@@ -639,13 +675,13 @@ fn pending_thrown_value_is_a_boundary() {
         "    let mut smelt_pending_thrown_1: SmeltUnknown;",
     ] {
         assert_eq!(
-            classify_line(line, false),
+            line_category(line, false),
             Category::LegitimateBoundary,
             "{line}"
         );
     }
     assert_eq!(
-        classify_line("    let _smelt_tmp_4: SmeltUnknown;", false),
+        line_category("    let _smelt_tmp_4: SmeltUnknown;", false),
         Category::AvoidableErasure
     );
 }
@@ -656,9 +692,9 @@ fn pending_thrown_value_is_a_boundary() {
 #[test]
 fn generator_resume_is_a_boundary() {
     let resume = "    let _smelt_tmp_1: SmeltUnknown = { smelt_co.yield_(_smelt_tmp_0).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or_else(|| SmeltGeneratorCommand::Next(Default::default())); match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => smelt_value, SmeltGeneratorCommand::Return(smelt_value) => return smelt_value, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) } };";
-    assert_eq!(classify_line(resume, false), Category::LegitimateBoundary);
+    assert_eq!(line_category(resume, false), Category::LegitimateBoundary);
     assert_eq!(
-        classify_line(
+        line_category(
             "    let _smelt_tmp_1: SmeltUnknown = _smelt_tmp_0.clone();",
             false
         ),
@@ -671,7 +707,7 @@ fn symbol_value_is_a_boundary() {
     let symbol_value =
         "    let key: SmeltUnknown = SmeltUnknown::Symbol(\"Symbol()@21\".to_owned().into());";
     assert_eq!(
-        classify_line(symbol_value, false),
+        line_category(symbol_value, false),
         Category::LegitimateBoundary,
         "a symbol's identity is a run-time property with no static carrier"
     );
@@ -681,7 +717,7 @@ fn symbol_value_is_a_boundary() {
     // merely mentions the folded name.
     let member_read = "    let value: f64 = holder.__smelt_get___smelt_symbol_unique_symbol_21();";
     assert_eq!(
-        count_occurrences(member_read, "SmeltUnknown"),
+        count_value_erasures(member_read),
         0,
         "a symbol-keyed member read is not an erasure site at all"
     );
@@ -696,14 +732,14 @@ fn symbol_value_is_a_boundary() {
 #[test]
 fn global_object_members_are_run_time_facts() {
     let read = "    let manifest: SmeltUnknown = smelt_get_unknown_field(&smelt_global_object(), \"__MANIFEST\").clone();";
-    assert_eq!(classify_line(read, false), Category::LegitimateBoundary);
+    assert_eq!(line_category(read, false), Category::LegitimateBoundary);
     let write = "    let _smelt_tmp_3: SmeltUnknown = { let mut smelt_target = smelt_global_object(); smelt_unknown_assign(&mut smelt_target, &SmeltUnknown::Object(SmeltObject::new(Vec::new()))); smelt_target };";
-    assert_eq!(classify_line(write, false), Category::LegitimateBoundary);
+    assert_eq!(line_category(write, false), Category::LegitimateBoundary);
     let helper = "fn smelt_global_object() -> SmeltUnknown { thread_local! { static SMELT_GLOBAL_OBJECT: SmeltObject = SmeltObject::new(Vec::new()); } SmeltUnknown::Object(SMELT_GLOBAL_OBJECT.with(Clone::clone)) }";
-    assert_eq!(classify_line(helper, false), Category::RuntimePrelude);
+    assert_eq!(line_category(helper, false), Category::RuntimePrelude);
     let erased_local = "    let mut _smelt_tmp_4: SmeltUnknown;";
     assert_eq!(
-        classify_line(erased_local, false),
+        line_category(erased_local, false),
         Category::AvoidableErasure
     );
 }
@@ -718,13 +754,13 @@ fn global_object_members_are_run_time_facts() {
 fn erased_callable_narrowing_is_a_boundary() {
     let narrowed = "    _smelt_tmp_20 = { let smelt_identity_source = (_smelt_tmp_19).callback.clone(); let smelt_narrowed_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: &SmeltUnknown| _smelt_adapted_callback.call({ let mut smelt_forwarded_args = Vec::new(); smelt_forwarded_args.push(smelt_arg0.clone()); Into::<SmeltList<_>>::into(smelt_forwarded_args) }) }); smelt_link_function_identity(&smelt_narrowed_callable, &smelt_identity_source); smelt_narrowed_callable };";
     assert_eq!(
-        classify_line(narrowed, false),
+        line_category(narrowed, false),
         Category::LegitimateBoundary,
         "the erased callable's own types are gone before the slot sees it"
     );
     let typed = "    let f = { let smelt_identity_source = g.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = g.clone(); move |smelt_arg0: &SmeltUnknown| (_smelt_adapted_callback)(smelt_arg0) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };";
     assert_eq!(
-        classify_line(typed, false),
+        line_category(typed, false),
         Category::AvoidableErasure,
         "a typed source's adapter erasing its parameter is still avoidable"
     );
@@ -737,26 +773,26 @@ fn erased_callable_narrowing_is_a_boundary() {
 #[test]
 fn erased_function_construction_is_a_boundary() {
     let built = "    let _smelt_tmp_3 = { let smelt_value = SmeltErasedFunction { callback: { let smelt_callback = ::std::rc::Rc::new(|x: f64| x); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| smelt_args[0].clone()) }, length: 1.0, object: None }; smelt_value };";
-    assert_eq!(classify_line(built, false), Category::LegitimateBoundary);
+    assert_eq!(line_category(built, false), Category::LegitimateBoundary);
     let stored = "    let capped: SmeltErasedFunction;";
-    assert_eq!(classify_line(stored, false), Category::AvoidableErasure);
+    assert_eq!(line_category(stored, false), Category::AvoidableErasure);
     assert_eq!(count_value_erasures(stored), 1);
     // The overloaded callable-object slot keeps its existing boundary rule
     // (`erased_callable_object_slot_is_a_boundary`): counting the carrier
     // does not reclassify it.
     let field = "    __smelt_call: SmeltErasedFunction,";
-    assert_eq!(classify_line(field, false), Category::LegitimateBoundary);
+    assert_eq!(line_category(field, false), Category::LegitimateBoundary);
 }
 
-/// Counting is non-overlapping and handles repeats on one line.
+/// Counting finds every erased token on a line, in order, both spellings.
 #[test]
 fn counts_occurrences_per_line() {
+    assert_eq!(count_value_erasures("SmeltUnknown SmeltUnknown"), 2);
+    assert_eq!(count_value_erasures("nothing here"), 0);
     assert_eq!(
-        count_occurrences("SmeltUnknown SmeltUnknown", "SmeltUnknown"),
-        2
+        erased_token_spans("f(a: SmeltErasedFunction, b: SmeltUnknown)"),
+        vec![5..24, 29..41]
     );
-    assert_eq!(count_occurrences("nothing here", "SmeltUnknown"), 0);
-    assert_eq!(count_occurrences("aaa", "aa"), 1);
 }
 
 /// Fallibility-wrapping annotation tokens are excluded from the value count.
@@ -827,11 +863,11 @@ fn tracks_prelude_helper_regions() {
 #[test]
 fn classifies_runtime_prelude() {
     assert_eq!(
-        classify_line("pub enum SmeltUnknown {", false),
+        line_category("pub enum SmeltUnknown {", false),
         Category::RuntimePrelude
     );
     assert_eq!(
-        classify_line("    SmeltUnknown::Number(*value)", true),
+        line_category("    SmeltUnknown::Number(*value)", true),
         Category::RuntimePrelude,
         "inside a helper body everything is prelude"
     );
@@ -841,15 +877,15 @@ fn classifies_runtime_prelude() {
 #[test]
 fn classifies_legitimate_boundaries() {
     assert_eq!(
-        classify_line("let f = SmeltUnknown::Function(rc);", false),
+        line_category("let f = SmeltUnknown::Function(rc);", false),
         Category::LegitimateBoundary
     );
     assert_eq!(
-        classify_line("SmeltUnknown::Promise(promise)", false),
+        line_category("SmeltUnknown::Promise(promise)", false),
         Category::LegitimateBoundary
     );
     assert_eq!(
-        classify_line("value.into_smelt_unknown()", false),
+        line_category("value.into_smelt_unknown()", false),
         Category::LegitimateBoundary
     );
 }
@@ -860,7 +896,7 @@ fn classifies_legitimate_boundaries() {
 #[test]
 fn live_container_erasure_is_a_boundary() {
     assert_eq!(
-        classify_line(
+        line_category(
             "    let _smelt_tmp_3: SmeltUnknown = map.clone().into_live_smelt_unknown();",
             false
         ),
@@ -872,11 +908,11 @@ fn live_container_erasure_is_a_boundary() {
 #[test]
 fn classifies_avoidable_erasure() {
     assert_eq!(
-        classify_line("fn my_program_fn(x: SmeltUnknown) -> SmeltUnknown {", false),
+        line_category("fn my_program_fn(x: SmeltUnknown) -> SmeltUnknown {", false),
         Category::AvoidableErasure
     );
     assert_eq!(
-        classify_line("let values: Vec<SmeltUnknown> = Vec::new();", false),
+        line_category("let values: Vec<SmeltUnknown> = Vec::new();", false),
         Category::AvoidableErasure
     );
 }
@@ -890,14 +926,14 @@ fn classifies_avoidable_erasure() {
 #[test]
 fn classifies_update_snapshot_at_erased_target_as_boundary() {
     assert_eq!(
-        classify_line(
+        line_category(
             "    let __smelt_update_tmp: SmeltUnknown = _smelt_tmp_2.clone();",
             false
         ),
         Category::LegitimateBoundary
     );
     assert_eq!(
-        classify_line(
+        line_category(
             "    let __smelt_update_tmp_1: SmeltUnknown = closure_arg_0.clone();",
             false
         ),
@@ -906,7 +942,7 @@ fn classifies_update_snapshot_at_erased_target_as_boundary() {
     // Referencing the temp as an array index is not the boundary: array
     // padding with `SmeltUnknown::Null`/`Undefined` remains avoidable.
     assert_eq!(
-        classify_line(
+        line_category(
             "    arr.resize(smelt_assign_index, SmeltUnknown::Null); let i = __smelt_update_tmp.clone();",
             false
         ),
@@ -1361,4 +1397,136 @@ fn detect_regression_caps_top_files() {
     assert_eq!(regression.top_files.len(), TOP_OFFENDER_LIMIT);
     // The single largest contributor leads.
     assert_eq!(regression.top_files[0].1, 25);
+}
+
+/// A property written through an already-erased receiver is a boundary, the
+/// write-side twin of `smelt_get_unknown_field`: the dispatch on the
+/// receiver's runtime kind, and the value's conversion into the carrier the
+/// receiver holds (`let smelt_value = SmeltUnknown::Number(..)`, or the value
+/// rendered inline in each arm). A write to a TYPED receiver is a field
+/// assignment, so an erased value stored there stays avoidable, as does an
+/// erased local beside the dispatch.
+#[test]
+fn erased_receiver_property_write_is_a_boundary() {
+    let through_let = r#"    { let smelt_value = SmeltUnknown::Number(_smelt_tmp_5 as f64); match &mut _smelt_tmp_3 { SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, "builds".to_owned(), smelt_value.clone()); smelt_object_write_through(smelt_map, "builds", &smelt_value); }, SmeltUnknown::Array(smelt_values) => { smelt_values.set_named_property("builds".to_owned(), smelt_value); }, SmeltUnknown::Function(smelt_function) => { smelt_set_function_property(smelt_function, "builds", smelt_value); }, other => { *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([("builds".to_owned(), smelt_value)]))); } } }"#;
+    assert_eq!(
+        line_category(through_let, false),
+        Category::LegitimateBoundary
+    );
+    let inline = r#"    match &mut value { SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, "n".to_owned(), SmeltUnknown::Number(1.0)); }, SmeltUnknown::Array(smelt_values) => { smelt_values.set_named_property("n".to_owned(), SmeltUnknown::Number(1.0)); }, SmeltUnknown::Function(smelt_function) => { smelt_set_function_property(smelt_function, "n", SmeltUnknown::Number(1.0)); }, other => { *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([("n".to_owned(), SmeltUnknown::Number(1.0))]))); } }"#;
+    assert_eq!(line_category(inline, false), Category::LegitimateBoundary);
+    // A typed `this`: the write is a field assignment, no dispatch.
+    let typed_receiver =
+        "    self.0.borrow_mut().builds = SmeltUnknown::Number(_smelt_tmp_5 as f64);";
+    assert_eq!(
+        line_category(typed_receiver, false),
+        Category::AvoidableErasure
+    );
+    // An erased local declared beside the dispatch is judged on its own.
+    let beside = format!(
+        "    let extra: SmeltUnknown = SmeltUnknown::Null; {}",
+        through_let.trim_start()
+    );
+    let categories = classify_occurrences(&beside, false);
+    assert_eq!(
+        categories.get(..2),
+        Some([Category::AvoidableErasure, Category::AvoidableErasure].as_slice())
+    );
+    assert!(
+        categories
+            .iter()
+            .skip(2)
+            .all(|&category| category == Category::LegitimateBoundary)
+    );
+}
+
+/// The per-token classifier on lines holding both a boundary and ordinary
+/// erasure: the boundary covers the item it belongs to, never its siblings.
+/// Under the line method every token below was legitimate.
+#[test]
+fn mixed_lines_classify_each_token() {
+    use Category::{AvoidableErasure as A, LegitimateBoundary as L};
+    let cases: [(&str, &[Category]); 8] = [
+        // An adapter on one argument does not cover the callee's erased
+        // result nor a sibling argument's construction.
+        (
+            "    let r: SmeltUnknown = is_equal_with(a.into_smelt_unknown(), SmeltUnknown::Number(1.0));",
+            &[A, A],
+        ),
+        // The trait-path spelling of the adapter is itself a boundary token;
+        // a parameter beside it is not.
+        (
+            "    g(IntoSmeltUnknown::into_smelt_unknown(y), z: SmeltUnknown)",
+            &[L, A],
+        ),
+        // A literal's commas and brackets do not split or join items.
+        (
+            r#"    f(x.into_smelt_unknown(), "a, (b", y: SmeltUnknown)"#,
+            &[A],
+        ),
+        // A match over the adapter's value: its arms test that value.
+        (
+            "    _t = match (v.clone().into_smelt_unknown()) { SmeltUnknown::Null => false, _ => true };",
+            &[L],
+        ),
+        // A local bound from the adapter carries it to its uses; an
+        // unrelated erased local on the same line does not.
+        (
+            "    let smelt_src = v.into_smelt_unknown(); let n: f64 = match smelt_src { SmeltUnknown::Number(n) => n, _ => 0.0 }; let w: SmeltUnknown = other;",
+            &[L, A],
+        ),
+        // The local an erased callable is built from is that callable's
+        // construction; a sibling erased local is not.
+        (
+            "    { let smelt_method: Rc<dyn Fn(Vec<SmeltUnknown>) -> Out> = Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)); let extra: SmeltUnknown = SmeltUnknown::Null; SmeltUnknown::Function(smelt_method) }",
+            &[L, L, L, A, A, L],
+        ),
+        // A spaced comparison is not a generic bracket: the comma after it
+        // still separates the arguments.
+        (
+            "    h(a < b, x.into_smelt_unknown(), c: SmeltUnknown)",
+            &[A],
+        ),
+        // A closure's parameter list is one group: the adapter in its body is
+        // the closure's value, which `Rc::new` keeps, so the slot's type is
+        // the boundary's too.
+        (
+            "    let smelt_reject: Rc<dyn Fn(&SmeltUnknown)> = Rc::new(move |smelt_error: &SmeltUnknown, smelt_extra: f64| { settle(Err(smelt_throw(smelt_error.clone()))); });",
+            &[L, L],
+        ),
+    ];
+    for (line, expected) in cases {
+        assert_eq!(classify_occurrences(line, false), expected, "{line}");
+    }
+}
+
+/// A tag pattern keeps the line method's class: legitimate on a line with a
+/// boundary marker, avoidable on one without, so testing a value erased
+/// elsewhere never becomes legitimate by itself.
+#[test]
+fn tag_patterns_follow_the_line_marker() {
+    use Category::{AvoidableErasure as A, LegitimateBoundary as L};
+    let plain = "    let n: f64 = match x { SmeltUnknown::Number(n) => n, SmeltUnknown::Null | SmeltUnknown::Undefined => 0.0, _ => 1.0 };";
+    assert_eq!(line_category(plain, false), Category::AvoidableErasure);
+    let marked = "    let n: f64 = match x { SmeltUnknown::Number(n) => n, SmeltUnknown::Function(_) => 0.0, _ => 1.0 }; let y: SmeltUnknown = z;";
+    assert_eq!(classify_occurrences(marked, false), [L, L, A]);
+}
+
+/// No token is legitimate on a line the line method judged avoidable: a line
+/// with no boundary marker is all avoidable, whatever its shape.
+#[test]
+fn per_token_never_broadens_a_marker_free_line() {
+    for line in [
+        "    let a: SmeltUnknown = { let b: SmeltUnknown = SmeltUnknown::Null; b };",
+        "    match &mut value { SmeltUnknown::Object(smelt_map) => {} _ => {} }",
+        "    let f = |x: SmeltUnknown| match x { SmeltUnknown::Bool(b) => b, _ => false };",
+    ] {
+        assert!(boundary_marker_spans(line).is_empty(), "{line}");
+        assert!(
+            classify_occurrences(line, false)
+                .iter()
+                .all(|&category| category == Category::AvoidableErasure),
+            "{line}"
+        );
+    }
 }

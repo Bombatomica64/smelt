@@ -14,7 +14,7 @@
 //!
 //! The scan is textual and deterministic: it walks generated `.rs` files in
 //! sorted order, and for each line records every `SmeltUnknown` token together
-//! with the classification decided by [`classify_line`]. Textual counting is
+//! with the classification decided by [`classify_occurrences`]. Textual counting is
 //! deliberate — it needs no compiler, works on any generated crate (even ones
 //! that do not yet type-check), and is stable enough to diff between runs and
 //! store as a checked-in baseline.
@@ -22,7 +22,7 @@
 //! # Legitimate vs avoidable erasure
 //!
 //! The central distinction the issue asks for is *legitimate dynamic boundary*
-//! versus *avoidable internal erasure*. The heuristics live in [`classify_line`]
+//! versus *avoidable internal erasure*. The heuristics live in [`classify_occurrences`]
 //! and are documented there. In short:
 //!
 //! - **Runtime prelude** — the fixed `SmeltUnknown` enum definition, its trait
@@ -55,6 +55,7 @@ mod baseline;
 mod classify;
 mod render;
 mod scan;
+mod scope;
 
 use std::{
     collections::BTreeMap,
@@ -113,6 +114,13 @@ pub(crate) enum Category {
 }
 
 impl Category {
+    /// Every category, in declaration order.
+    pub(crate) const ALL: [Self; 3] = [
+        Self::RuntimePrelude,
+        Self::LegitimateBoundary,
+        Self::AvoidableErasure,
+    ];
+
     /// Stable, machine-readable identifier for this category.
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
