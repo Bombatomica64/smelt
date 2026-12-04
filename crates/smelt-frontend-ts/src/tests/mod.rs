@@ -376,6 +376,7 @@ mod estk_mir_gate_tests;
 mod estk_transpile_gate_tests;
 mod fetch_types_tests;
 mod fn_ctx_tests;
+mod overload_bodies_tests;
 mod global_namespace_tests;
 mod host_module_tests;
 mod host_override_tests;

@@ -257,10 +257,11 @@ impl Reached {
         while let Some(expr) = stack.pop() {
             let node = body.exprs.get(expr.0 as usize)?;
             exprs.push(expr);
-            let _ = node.kind.clone().try_map_child_exprs(&mut |child| {
+            // Mapped only to visit the children; the copy is dropped.
+            drop(node.kind.clone().try_map_child_exprs(&mut |child| {
                 stack.push(child);
                 Ok::<_, ()>(child)
-            });
+            }));
         }
         Some(Self { exprs, let_types })
     }
@@ -337,7 +338,7 @@ fn specialize_body(
 ) -> usize {    let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
         return 0;
     };
-    let span = slot.blocks.first().map_or(Span::new(crate::FileId(0), 0, 0), |block| block.span);
+    let span = slot.blocks.first().map_or(Span::new(FileId(0), 0, 0), |block| block.span);
     let mut caller = std::mem::replace(slot, Body::new(None, span));
     caller.id = body_id;
     let returned = returned_exprs(&caller);
@@ -1160,7 +1161,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
         .body
         .blocks
         .first()
-        .map_or(Span::new(crate::FileId(0), 0, 0), |block| block.span);
+        .map_or(Span::new(FileId(0), 0, 0), |block| block.span);
     let (kind, ty) = match value {
         Value::Const(literal, ty) => (ExprKind::Literal(literal.clone()), *ty),
         Value::CallerLocal(local, ty) => (ExprKind::Local(read_caller_local(target, *local, *ty)?), *ty),
@@ -1232,7 +1233,7 @@ fn read_caller_local(target: &mut Target<'_>, local: LocalId, ty: TypeId) -> Opt
         name,
         ty,
         mutable: false,
-        span: Span::new(crate::FileId(0), 0, 0),
+        span: Span::new(FileId(0), 0, 0),
     });
     captures.push(ClosureCapture {
         source_local: local,
