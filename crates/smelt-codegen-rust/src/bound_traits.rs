@@ -671,7 +671,7 @@ pub(crate) fn constraint_is_date(mir: &Mir, constraint: Option<TypeId>) -> bool 
 /// value of it stored as a record key converts through that trait
 /// (`ToPropertyKey`) instead of through the erased carrier.
 pub(crate) fn constraint_is_property_key(mir: &Mir, constraint: Option<TypeId>) -> bool {
-    let Some(constraint) = constraint else {
+    let Some(bound) = constraint else {
         return false;
     };
     let key_member = |ty: TypeId| {
@@ -680,9 +680,9 @@ pub(crate) fn constraint_is_property_key(mir: &Mir, constraint: Option<TypeId>) 
             Some(Type::String | Type::Float | Type::Int | Type::FixedInt(_) | Type::Symbol)
         )
     };
-    match mir.types.get(constraint) {
+    match mir.types.get(bound) {
         Some(Type::Union(members)) => !members.is_empty() && members.iter().all(|m| key_member(*m)),
-        Some(_) => key_member(constraint),
+        Some(_) => key_member(bound),
         None => false,
     }
 }
@@ -697,7 +697,7 @@ pub(crate) fn constraint_is_property_key(mir: &Mir, constraint: Option<TypeId>) 
 /// writes `fn first_of<T>(xs: &[T]) -> Option<T>`, not a function over the
 /// carrier.
 pub(crate) fn constraint_is_open(mir: &Mir, constraint: Option<TypeId>) -> bool {
-    constraint.is_some_and(|constraint| matches!(mir.types.get(constraint), Some(Type::Unknown)))
+    constraint.is_some_and(|bound| matches!(mir.types.get(bound), Some(Type::Unknown)))
 }
 
 /// Whether `constraint` names no member: none at all, an open bound
