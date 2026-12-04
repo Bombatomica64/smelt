@@ -1,0 +1,92 @@
+//! An interface record's accessor field answered by a class instance's getter
+//! (`crate::class_getter_slots`), and the accessor storage of every other
+//! value the structural adapter puts in such a field.
+
+use crate::rust::RustExpr;
+use smelt_hir::{Type, TypeId};
+use smelt_mir::MirField;
+
+use super::render_scope::RenderScope;
+use super::{EmitError, FunctionEmitter};
+
+impl FunctionEmitter<'_> {
+    /// `value`, a plain value of field `field` of record `record`, as that
+    /// field stores it: wrapped in an accessor answering it when the field is
+    /// an accessor (`crate::accessor_prelude`), else unchanged. Every adapter
+    /// that rebuilds a record from another value stores its fields through
+    /// this.
+    pub(super) fn accessor_storage(
+        &self,
+        record: smelt_hir::Symbol,
+        field: smelt_hir::Symbol,
+        value: RustExpr,
+    ) -> RustExpr {
+        if crate::accessor_prelude::is_accessor_field(self.mir, record, field) {
+            crate::accessor_prelude::constant_expr(&value)
+        } else {
+            value
+        }
+    }
+
+    /// Whether the class type `source` answers field `field` of the interface
+    /// record type `target` through an instance getter, the field being stored
+    /// as an accessor.
+    pub(super) fn class_getter_answers(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        field: smelt_hir::Symbol,
+    ) -> bool {
+        let (Some(Type::Class { name: class, .. }), Some(Type::Class { name: record, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return false;
+        };
+        crate::accessor_prelude::is_accessor_field(self.mir, *record, field)
+            && crate::class_getter_slots::instance_getter(self.mir, *class, field).is_some()
+    }
+
+    /// The accessor of the field `target_field` of interface record `target`
+    /// built from the class instance `smelt_struct_value` of type `source`: a
+    /// getter closure over the instance that runs its `get` accessor on every
+    /// read, the answer converted to the field's declared type. `None` when
+    /// the class does not answer the field through a getter.
+    pub(super) fn class_getter_slot_expr(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        target_field: &MirField,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.class_getter_answers(source, target, target_field.name) {
+            return Ok(None);
+        }
+        let Some(Type::Class { name: class, .. }) = self.mir.types.get(source) else {
+            return Ok(None);
+        };
+        let Some(descriptor) =
+            crate::class_getter_slots::instance_getter(self.mir, *class, target_field.name)
+        else {
+            return Ok(None);
+        };
+        let Some(getter) = descriptor.getter.and_then(|id| self.function_by_id(id)) else {
+            return Ok(None);
+        };
+        let receiver = RustExpr::path("smelt_getter_receiver");
+        // The closure is a non-fallible `Fn() -> T`: a throwing getter takes
+        // the panic route of every non-fallible seam.
+        let Some(read) = self.descriptor_getter_on(&receiver, source, target_field.name, false)?
+        else {
+            return Ok(None);
+        };
+        let read_ty = self.source_method_substituted_ty(source, getter, getter.return_ty);
+        let value = self.rendered_at_type(&read, read_ty, target_field.ty, scope)?;
+        let value_ty = self.rendered_type(target_field.ty)?;
+        Ok(Some(crate::accessor_prelude::getter_expr(&RustExpr::atom(
+            format!(
+                "{{ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> {value_ty}> = ::std::rc::Rc::new(move || -> {value_ty} {{ {value} }}); smelt_getter }}",
+                value = value.delimited()
+            ),
+        ))))
+    }
+}

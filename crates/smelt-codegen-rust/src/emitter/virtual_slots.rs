@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
     /// (`classes::inherited_type_substitution`, the same map the copy and the
     /// inherited field layout use). Adapting a slot argument to the bare `V`
     /// rendered no conversion (`expected JsString, found SmeltUnknown`).
-    fn source_method_substituted_ty(
+    pub(super) fn source_method_substituted_ty(
         &self,
         source: TypeId,
         source_function: &MirFunction,
@@ -555,7 +555,19 @@ impl FunctionEmitter<'_> {
             function_ty.return_ty,
             &mut mentioned,
         );
-        let body = if source_return_ty != function_ty.return_ty
+        // A method answering a value at a `void` slot (`set(k, v): this`
+        // bound into `set(k, v): void`) is called for its effect; the slot
+        // answers `()`.
+        let body = if matches!(self.mir.types.get(function_ty.return_ty), Some(Type::None))
+            && !matches!(
+                self.mir.types.get(source_return_ty),
+                Some(Type::None | Type::Never)
+            ) {
+            RustExpr::atom(format!(
+                "{{ let _ = {call}; }}",
+                call = adjusted_call.delimited()
+            ))
+        } else if source_return_ty != function_ty.return_ty
             && !mentioned.is_empty()
             && mentioned.iter().any(|name| !scope.spells(*name))
         {

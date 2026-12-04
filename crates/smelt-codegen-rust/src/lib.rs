@@ -72,6 +72,7 @@ mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
+pub(crate) mod class_getter_slots;
 pub(crate) mod class_identity;
 pub(crate) mod class_polymorphism;
 pub(crate) mod class_proto;
@@ -126,6 +127,7 @@ pub(crate) mod type_substitution;
 mod typed_array_prelude;
 
 pub use argument_lists::settle_argument_lists;
+pub use class_getter_slots::settle_class_getter_slots;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
     PRELUDE_END_MARKER, RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX,
@@ -153,8 +155,28 @@ pub use options::{
 /// per source file. Uses the emitter's own type rendering so it matches the
 /// generated crate; see `emitter::typedness`.
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    let settled = implicit_generics::settled(mir)?;
-    emitter::typedness::measure(&settled)
+    let settled_mir = settled(mir)?;
+    emitter::typedness::measure(&settled_mir)
+}
+
+/// `mir` ready for emission: its implicit type parameters and argument lists
+/// settled (`implicit_generics`) and its class getter slots stored as
+/// accessors (`class_getter_slots`). Borrowed when the transpiler already
+/// settled them (`settle_implicit_generics`, `settle_argument_lists`,
+/// `settle_class_getter_slots`), a settled copy otherwise, so codegen's own
+/// callers emit the same program.
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from the argument-list settle pass.
+pub(crate) fn settled(mir: &Mir) -> Result<std::borrow::Cow<'_, Mir>, EmitError> {
+    Ok(match implicit_generics::settled(mir)? {
+        std::borrow::Cow::Borrowed(implicit) => class_getter_slots::settled(implicit),
+        std::borrow::Cow::Owned(mut copy) => {
+            settle_class_getter_slots(&mut copy);
+            std::borrow::Cow::Owned(copy)
+        }
+    })
 }
 
 /// Tests for the code generator.

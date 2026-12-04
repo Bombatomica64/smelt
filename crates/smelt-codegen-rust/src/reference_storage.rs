@@ -351,7 +351,7 @@ pub(crate) fn emit_reference_record_storage(
             writer,
             mir,
             context,
-            None,
+            Some(*declared_name),
             Some(*declared_name),
             &inner_name,
             &default_generics,
@@ -889,6 +889,9 @@ fn emit_reference_inner_fields(
         .unwrap_or_else(|_| "SmeltUnknown".to_owned());
         let field_ty = if presence {
             crate::presence_storage::storage_type_text(&value_ty_text)
+        } else if crate::accessor_prelude::is_accessor_field(mir, declared_name, field.name) {
+            // A getter-backed field (`crate::accessor_prelude`).
+            crate::accessor_prelude::storage_type_text(&value_ty_text)
         } else {
             value_ty_text
         };
@@ -1029,8 +1032,14 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     let presence = declared_record(mir, name).is_some_and(|record| {
                         crate::presence_storage::is_presence_field(mir, record, field.name)
                     });
+                    let accessor = declared_record(mir, name).is_some_and(|record| {
+                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
+                    });
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
+                    } else if accessor {
+                        // An accessor field runs its getter now (`crate::accessor_prelude`).
+                        crate::accessor_prelude::read_expr(&RustExpr::path(place))
                     } else {
                         RustExpr::path(place).cloned_value()
                     };

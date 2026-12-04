@@ -3056,6 +3056,18 @@ fn generic_callback_returning_an_iterator() -> TestResult {
     verify_node_parity("generic_callback_returning_an_iterator")
 }
 
+/// A class instance at a method-bearing interface slot (a parameter, an
+/// optional field of an object literal, a variable) is the same object: the
+/// interface's methods run on the instance's own state, a property the class
+/// answers with a getter is read live, a method returning a value at a `void`
+/// slot is called for its effect, and the interface value `===` the
+/// instance. The adapter declined on the getter (E0308) and on the return
+/// type, and the record had its own identity.
+#[test]
+fn class_instance_method_interface() -> TestResult {
+    verify_node_parity("class_instance_method_interface")
+}
+
 /// A type parameter that types a callback rest (`A extends unknown[]` in
 /// `(...args: A) => R`) is the whole argument list: `once(add)` takes and
 /// returns `Rc<dyn Fn((f64, f64)) -> f64>`, bound per call to the caller's

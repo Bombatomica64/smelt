@@ -708,6 +708,32 @@ impl FunctionEmitter<'_> {
         )?))
     }
 
+    /// `value`, a read of field `field` off a value of record type
+    /// `record_ty`, at the substituted ABI the rest of the emitter spells the
+    /// field at: bridged when the field is a callable slot whose declared ABI
+    /// differs ([`Self::record_slot_read_at_substituted_abi`]), else unchanged.
+    /// An optional chain's read (`store?.get`) takes the slot as a value, so it
+    /// needs the bridge the call-side rule gives a direct call.
+    pub(super) fn slot_read_at_substituted_abi(
+        &self,
+        value: RustExpr,
+        record_ty: TypeId,
+        field: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(slot) = self
+            .structural_record_fields(record_ty)
+            .and_then(|fields| fields.into_iter().find(|candidate| candidate.name == field))
+        else {
+            return Ok(value);
+        };
+        if !matches!(self.mir.types.get(slot.ty), Some(Type::Function(_))) {
+            return Ok(value);
+        }
+        Ok(self
+            .record_slot_read_at_substituted_abi(&value, record_ty, &slot)?
+            .unwrap_or(value))
+    }
+
     /// The record field a callee holds as it is: the field itself, or a
     /// temporary copied once from it (the callee a receiver bind wraps). A
     /// receiver bind's RESULT is not the slot: it is a wrapper at the

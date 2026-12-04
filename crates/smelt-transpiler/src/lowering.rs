@@ -642,6 +642,7 @@ pub(crate) fn lower_to_emittable_mir(
         smelt_codegen_rust::settle_argument_lists(&mut mir)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
     );
+    smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     Ok(EmittableMir {
         mir,
         settled,

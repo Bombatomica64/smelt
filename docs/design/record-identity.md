@@ -182,6 +182,20 @@ fixture detects.
 
 7. **Object literals with methods** (decision A1, `docs/design/decisions-2026-11.md` section A). See §8.
 
+8. **Class instances at method-bearing interfaces** (es-toolkit `memoize` with a user cache class). An interface
+   with methods is an A1 record of data fields and bound closures; a class instance converts to it through the
+   structural adapter, whose method slots already call the instance's own methods. Three rules complete it:
+   * a property the class answers with an instance getter (`get size()` for `size: number`) is stored as an
+     accessor field over the instance (`crate::class_getter_slots`, settled on MIR before emission; the field is
+     a `SmeltAccessor`, read with `.get()` on every path: place reads, optional chains, adapters, erasure, the
+     shared-cell record), so it answers the getter at the time of the read;
+   * a method answering a value at a `void` slot is called and its answer dropped (`emitter::virtual_slots`), so a method returning its receiver
+     (`set(k, v): this`) fills a `set(k, v): void` slot;
+   * the record carries the instance's identity as the C1 token (`crate::function_identity`, "records built from
+     a class instance": key = the instance cell's address, pinned weakly), so `iface === instance` and two
+     records of one instance compare equal. Unlike a function's record, such a record may be generic.
+   Pinned by `node-parity/class_instance_method_interface.ts`.
+
 ## 6. Requirements
 
 Behavior, for a value `s` of source type `S` and its view `t` at type `T`:
@@ -204,7 +218,14 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
   (C1's documented limit); a CLASS type or a generic record a function converts into keeps the record's own
   identity; a record erased to `unknown` does not carry the token; a record built from a borrowed function
   parameter (`&dyn Fn`) is keyed by address with no `Weak` pin.
-* **Accessor-backed and host properties** (`get`/`set` class properties, `RegExp.lastIndex`) are step 3.
+* **Accessor-backed and host properties** (`get`/`set` class properties, `RegExp.lastIndex`) are step 3. A class
+  getter answering a property of a method-bearing interface record is read live (step 8); a setter is not
+  modelled there.
+* **Class instance at a method interface** (step 8): the instance's DATA fields are copied when the record is
+  built (a later write through either side is not seen by the other); erasing the record to `unknown` erases the
+  record (its accessors evaluated then, `crate::accessor_prelude`), not the instance, so an erased round trip
+  (`fn.cache = cache` on a function's property bag) reads a getter-backed property as of the erasure. Methods,
+  getters and identity hold.
 * **Namespace values** (step 4, D2): a namespace exporting a class, a generic function or a nested namespace
   keeps the erased placeholder; an exported `enum` is not a struct field; `NS === NS` compares two copies.
 * **`unknown[]` export identity**: not attempted. The list link (step 2) keeps identity at no erased cost

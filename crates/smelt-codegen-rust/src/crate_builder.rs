@@ -46,7 +46,7 @@ pub fn emit_source_with_allocator(
     mir: &Mir,
     allocator: GeneratedAllocator,
 ) -> Result<String, EmitError> {
-    let settled_mir = crate::implicit_generics::settled(mir)?;
+    let settled_mir = crate::settled(mir)?;
     let source = emit_root(
         &settled_mir,
         allocator,
