@@ -79,6 +79,7 @@ impl ModuleBuilder<'_> {
                 default: None,
                 span,
                 implicit_param: Some(index),
+                callable_view: None,
             });
         }
         implicit

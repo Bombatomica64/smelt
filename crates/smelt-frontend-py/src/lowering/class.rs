@@ -1941,6 +1941,7 @@ impl ModuleBuilder<'_> {
                     default: None,
                     span: self.span(item.range()),
                     implicit_param: None,
+                    callable_view: None,
                 });
             }
         }

@@ -8832,7 +8832,11 @@ export const run = (value: unknown) => {
         &mut ctx,
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "wrap", "wrap<T>(value: T) -> T")?;
+    // `T`'s callable bound gives it a view (Rule B of
+    // `docs/design/variadic-callable-generics.md`): its parts `TArgs`/`TRet`
+    // are declared beside it until codegen settles them, and `T` itself
+    // stays the parameter the signature spells.
+    ensure_signature(&ctx, "wrap", "wrap<T, TArgs, TRet>(value: T) -> T")?;
     ensure_exprs!(&ctx, Call, Closure, ClosureCall);
     Ok(())
 }
@@ -8855,7 +8859,11 @@ export const run = (values: unknown[]) => {
         &mut ctx,
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "wrap", "wrap<T>(value: T) -> T")?;
+    // `T`'s callable bound gives it a view (Rule B of
+    // `docs/design/variadic-callable-generics.md`): its parts `TArgs`/`TRet`
+    // are declared beside it until codegen settles them, and `T` itself
+    // stays the parameter the signature spells.
+    ensure_signature(&ctx, "wrap", "wrap<T, TArgs, TRet>(value: T) -> T")?;
     ensure_exprs!(&ctx, ClosureCall, ListCallback);
     Ok(())
 }
@@ -8879,7 +8887,11 @@ export const run = (value: unknown) => {
         &mut ctx,
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "wrap", "wrap<T>(value: T) -> T")?;
+    // `T`'s callable bound gives it a view (Rule B of
+    // `docs/design/variadic-callable-generics.md`): its parts `TArgs`/`TRet`
+    // are declared beside it until codegen settles them, and `T` itself
+    // stays the parameter the signature spells.
+    ensure_signature(&ctx, "wrap", "wrap<T, TArgs, TRet>(value: T) -> T")?;
     ensure_exprs!(&ctx, BindThis, GlobalGet);
     ensure!(
         crate_has_field(&ctx, "validate"),

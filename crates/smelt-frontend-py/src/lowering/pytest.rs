@@ -397,6 +397,7 @@ impl ModuleBuilder<'_> {
                 default: None,
                 span: func_span,
                 implicit_param: None,
+                callable_view: None,
             })
             .collect();
         let item = Item::Function(Function {

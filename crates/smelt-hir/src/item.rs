@@ -362,6 +362,16 @@ pub struct TypeParamDef {
     /// inspecting it, and drops this entry everywhere else.
     #[serde(default)]
     pub implicit_param: Option<usize>,
+    /// For a parameter bounded by a callable that admits every argument list
+    /// (`F extends (...args: any[]) => R`): the function type its values are
+    /// read as inside the declaration, `(...args: FArgs) => FRet`, whose
+    /// argument list and hole return are type parameters declared after this
+    /// one (Rule B of `docs/design/variadic-callable-generics.md`). The
+    /// `constraint` stays the bound as written. Codegen either lifts the pair
+    /// (every `F` becomes this function type) or drops it (the parts become
+    /// what the bound says), all or nothing per declaration.
+    #[serde(default)]
+    pub callable_view: Option<TypeId>,
 }
 
 /// A field in a class or interface.

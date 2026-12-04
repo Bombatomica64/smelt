@@ -111,3 +111,82 @@ fn unlifted_lists_settle_to_the_erased_rest_list() {
         "an unlifted list is the erased rest list, got:\n{ignoring}"
     );
 }
+
+/// Rule B: `keep` reads its callable-bounded `F` as `(...args: FArgs) =>
+/// boolean` and every call binds a tuple, so the view lifts. `dropper` is
+/// called with an erased callback, which binds no tuple, so its view is
+/// dropped; `relay` hands its own argument list to `dropper`, so after the
+/// drop restarts the list settling, `relay`'s list is erased with it.
+const VIEWS: &str = r"
+export function keep<F extends (...args: any[]) => boolean>(func: F): F {
+  return ((...args: any[]) => !func(...args)) as F;
+}
+export function dropper<F extends (...args: any[]) => any>(func: F): (...args: Parameters<F>) => ReturnType<F> {
+  return (...args: Parameters<F>) => func(...args);
+}
+export function relay<B extends unknown[], R>(g: (...args: B) => R): (...args: B) => unknown {
+  return dropper(g);
+}
+const erased: any = (x: number) => x;
+const isEven = (n: number): boolean => n % 2 === 0;
+const add = (a: number, b: number): number => a + b;
+export const odd = keep(isEven);
+export const viaErased = dropper(erased);
+export const viaRelay = relay(add);
+";
+
+#[test]
+fn lifted_callable_view_is_a_function_of_its_argument_list() {
+    let source = source_for(VIEWS);
+    let keep = rust_fn(&source, "keep");
+    assert!(
+        keep.contains(
+            "func: ::std::rc::Rc<dyn Fn(FArgs) -> bool>) -> ::std::rc::Rc<dyn Fn(FArgs) -> bool>"
+        ),
+        "a lifted view is the function of its argument list, got:\n{keep}"
+    );
+}
+
+#[test]
+fn dropped_callable_view_is_the_bound_and_restarts_the_lists() {
+    let mut mir = mir_for(VIEWS);
+    let records = match settle_argument_lists(&mut mir) {
+        Ok(records) => records,
+        Err(err) => panic!("settle pass: {err}"),
+    };
+    // A settled program declares no view and no part of a dropped one.
+    for function in &mir.functions {
+        for param in &function.type_params {
+            assert!(param.callable_view.is_none(), "a settled view remains");
+            let name = mir.symbols.get(param.name).unwrap_or("?");
+            let owner = mir.symbols.get(function.name).unwrap_or("?");
+            assert!(
+                !(owner == "dropper" && (name == "FArgs" || name == "FRet")),
+                "dropper's view is dropped, its part {name} remains"
+            );
+        }
+    }
+    // A dropped view leaves no record of its own; the list a caller handed
+    // to it is erased, and recorded, in the settling that follows the drop.
+    assert!(
+        records
+            .iter()
+            .any(|record| record.detail.starts_with("B of relay")),
+        "relay's list is erased once dropper's view is dropped: {records:?}"
+    );
+    assert!(
+        !records.iter().any(|record| record.detail.contains("FArgs")),
+        "a dropped view's parts are not recorded: {records:?}"
+    );
+    match settle_argument_lists(&mut mir) {
+        Ok(again) => assert!(again.is_empty(), "settling twice erased more: {again:?}"),
+        Err(err) => panic!("settle pass: {err}"),
+    }
+    let source = source_for(VIEWS);
+    let dropper = rust_fn(&source, "dropper");
+    assert!(
+        dropper.contains("fn dropper(func: SmeltUnknown) -> SmeltErasedFunction")
+            && dropper.contains("move |closure_arg_0: SmeltList<SmeltUnknown>|"),
+        "a dropped view is the bound: the erased callee and the erased rest list, got:\n{dropper}"
+    );
+}

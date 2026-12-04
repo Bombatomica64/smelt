@@ -390,7 +390,16 @@ impl FunctionEmitter<'_> {
         // signature (its arms take different arguments): the value crosses
         // into the erased carrier through the union's own adapter, then is
         // read back as the erased callable.
-        if self.concrete_union_members(source).is_some()
+        //
+        // A typed function value (a generic call's result at its bindings,
+        // `Fn(JsString, JsString) -> Option<JsString>`) reaching the same
+        // erased signature crosses the same way: its own erasure adapter
+        // builds the variadic erased callable.
+        let typed_function = matches!(
+            self.mir.types.get(source),
+            Some(Type::Function(function)) if !self.is_erased_unknown_rest_function(function)
+        );
+        if (self.concrete_union_members(source).is_some() || typed_function)
             && let Some(Type::Function(function)) = self.mir.types.get(target)
             && self.is_erased_unknown_rest_function(function)
         {

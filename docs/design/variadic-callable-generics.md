@@ -102,33 +102,54 @@ declaration's own closures (`return (...args: A) => ..`).
 
 ## Rule B: callable-bounded type parameters
 
-A type parameter `F` whose constraint lowers to one function type
-(`F extends (...args: any[]) => C`, `(...args: any) => C`) is **decomposed**:
+A type parameter `F` whose constraint lowers to one function type taking any
+argument list (`F extends (...args: any[]) => C`, `(...args: any) => C`) is
+read as a function type, its **callable view**:
 
-- the declaration gains a fresh argument-list parameter `F$args` (Rule A) and,
+- the declaration gains a fresh argument-list parameter `FArgs` (Rule A) and,
   when `C` is a hole (`any`, `unknown`, `void`), a fresh return parameter
-  `F$ret`; a concrete `C` (`boolean`) stays concrete, and a hole nested in it
-  (`Promise<any>`) becomes the fresh parameter at that position
-  (`Promise<F$ret>`);
-- inside the declaration the name `F` resolves to `(...args: F$args) =>
-  F$ret`; `Parameters<F>` and `ReturnType<F>` then read straight off that
-  function type (`F$args`, `F$ret`), with no type-level operator left.
+  `FRet`; a concrete `C` (`boolean`) stays concrete, and a promise of a hole
+  (`Promise<any>`) becomes a promise of the fresh parameter (`Promise<FRet>`);
+- `F` itself stays a type parameter: every annotation spelling `F` lowers to
+  `F`, and its declaration keeps the bound as written. The view
+  `(...args: FArgs) => FRet` is recorded on the declaration
+  (`TypeParamDef::callable_view`) and is what the scope reports as `F`'s
+  constraint, the one accessor every site reading the callable shape of an
+  `F` value goes through (a call through it, a spread into it, a function
+  expression cast `as F`); `Parameters<F>` and `ReturnType<F>` read straight
+  off the view (`FArgs`, `FRet`), with no type-level operator left.
 
 This is what TypeScript's own `F` means at every use in these bodies: the only
 operations the bound grants on an `F` value are calling it and reading its
 callable shape. `func(...args)`, `func.apply(this, args)` and `func.call(this,
 x)` are calls; `as F` on a function expression is a cast between function
 types. A body that reads `F` some other way (`func.length`, a property) asks a
-question the decomposed form answers from its own value (the lifting gate
-judges it as for any value of a type mentioning `F$args`: an inspection keeps
-the parameter erased, exactly as today).
+question the view answers from its own value (the lifting gate judges it as
+for any value of a type mentioning `FArgs`: an inspection keeps the parameter
+erased).
 
-Call sites need nothing new: the checker's instantiation `F := typeof f` is a
-function type, and Rule A's binding reads `F$args`/`F$ret` off it.
+Codegen settles each view with its declaration (`argument_lists.rs`):
+
+- **lifted**: every `F` in the program becomes the view and the parts are Rust
+  type parameters, bound per call site from the arguments (Rule A): `negate`
+  is `fn negate<FArgs>(func: Rc<dyn Fn(FArgs) -> bool>) -> Rc<dyn Fn(FArgs) -> bool>`;
+- **dropped** (a part does not lift): the parts become what the bound says
+  (`FArgs` the erased rest list, `FRet` the bound's return), `F` stays the
+  parameter it was, and the declaration emits exactly what main emits. A drop
+  can demote a caller that hands its own list to the dropped view, so the
+  pass restarts the list settling from the unsettled program after each round
+  of drops; with `v` views and `l` lists it stops within `(v + 1) * (l + 1)`
+  rounds, since each round drops a view or erases a list and neither is ever
+  undone.
+
+The frontend never binds a part at a call: the checker's instantiation
+`F := typeof f` binds `F`, and a part left unbound reads as its bound (the
+erased value), as an unbound Rule A list does. Codegen binds a lifted
+declaration's parts per call from its argument evidence.
 
 A void-returning bound accepts a callback returning anything
 (`(x: number) => number` is assignable to `(...args: any[]) => void`), which is
-why `void` is a hole and not the concrete unit type: the instantiated `F$ret`
+why `void` is a hole and not the concrete unit type: the instantiated `FRet`
 is the callback's own return, so a body that hands `F` back (`as F`, `F`
 in the return type) returns the caller's function unchanged in type.
 
@@ -190,59 +211,28 @@ Node-parity fixtures `argument_list_generics`, `argument_list_seams` and
 called from another module, `...args: any` spread back into the list, a generic
 caller's `T` callback, a generic arrow that stays a local closure).
 
-### Rule B (2026-12-03): needs a representation change before it ships
+### Rule B (shipped)
 
-A first implementation of Rules A and B lives on branch
-`t3/variadic-generic-typedness` (WIP commit, not merged). Rule A alone and the
-probes (`negate`, `once`, `after`) produce the idiomatic output this document
-describes and match Node. Against es-toolkit it does not hold together yet, and
-the reason is structural.
+Rule B ships with the representation above. The first attempt (WIP branch
+`t3/variadic-generic-typedness`) replaced `F` by `fn(...FArgs) -> FRet` while
+lowering, so an unlifted `F` reached Rust as an erased-REST function
+`Fn(SmeltList<SmeltUnknown>) -> FRet`, a shape no seam could convert, and the
+es-toolkit test crate never compiled. With `F` kept a type parameter, a
+dropped view is the bound again, so the fallback is main's output.
 
-### What the implementation does
+Against main's binary (same commit, transpile only): radash, remeda, hono,
+date-fns and ts-pattern byte-identical. es-toolkit: `negate`, `after`,
+`memoize`, `reject`, `takeWhile`, `takeRightWhile`, their tests and the
+crate root change (other files only in union/record names); erased values -19
+and erased calls -3 in the typedness report, no program less typed;
+avoidable `SmeltUnknown` -13, legitimate -52. Generated suite: 1054 passed / 5
+pinned failures, as on main. The erasure report lists 25 fewer sites
+(`Parameters<F>`/`ReturnType<F>` of a view read the parts, not a
+type-level erasure).
 
-- The frontend decomposes `F` into `FArgs`/`FRet` while lowering, so every type
-  that mentioned `F` mentions `fn(...FArgs) -> FRet` instead.
-- Codegen decides per function whether `FArgs` lifts; a pass
-  (`settle_argument_lists`) rewrites an unlifted `FArgs` to the erased rest list
-  `List<Unknown>` everywhere.
-
-### Why that is not enough
-
-An unlifted `F` then reaches Rust as `Fn(SmeltList<SmeltUnknown>) -> FRet`, an
-erased-REST function. Before the rule it was the scalar `SmeltUnknown`, which
-every seam can convert to any function shape. The erased-rest form is a
-different erased shape, and the seams lack conversions between it and the
-positional or tuple shapes callers already hold. The frontend instantiates call
-results with `FArgs := (X, Y)` before codegen decides anything:
-
-- async callbacks (`limitAsync` used by `mapAsync`/`filterAsync`/...): the
-  function-shape adapter declines `Future` returns;
-- callers typed with the tuple (`Fn((f64, f64)) -> f64`) against a callee that
-  settled to the erased list;
-- optional callback arguments (`after(2, customizer?)`), where the binding is
-  not a tuple and the list has no sound erased reading as ONE `SmeltUnknown`.
-
-Each soundness fix (an argument list lifts only when every call site binds a
-tuple; inspected lists and `Parameters<F>` outside a rest stay erased; `void`
-bounds stay `()` unless the return is exposed) narrowed the measured gain
-(es-toolkit erased values: -104, then -84, then -41 against main) while the
-generated es-toolkit test crate still failed to compile (40, then 10, then 7
-rustc errors, all at those seams), with six programs less typed than main.
-
-### Proposed representation
-
-Keep `F` a type parameter through HIR and MIR, and record its decomposition:
-
-- the frontend records, per declaration, `F ≅ fn(...FArgs) -> FRet` (a
-  `callable_decompositions` table next to the type parameters), and reads a
-  value of type `F` through it (calls, `Parameters<F>`, `ReturnType<F>`);
-- codegen lifts `F` as the pair: a lifted `F` renders `Rc<dyn Fn(FArgs) -> FRet>`
-  with `FArgs` a tuple type parameter, bound per call site as Rule A says;
-- an unlifted `F` renders exactly as on main (`SmeltUnknown`), so every existing
-  seam keeps working and the fallback is byte-identical to today.
-
-The decision is all-or-nothing per declaration, so no type in the program
-ever holds a half-erased `fn(...List<Unknown>) -> FRet`. This touches every
-frontend site that reads the type of an `F` value; it is a frontend redesign,
-not a patch on the current one.
-
+Kept out of the view: bodyless overload signatures (they share the
+implementation's `F`), a bound with a leading fixed parameter, naming a
+sibling, or a union, a parameter with a default, an opaque argument list
+(`Parameters<F>` outside a rest, a rest the body inspects), and `F` in an
+intersection or as the argument of another generic (`DebouncedFunction<F>`,
+`F & { cache }`): those need a callable record representation.

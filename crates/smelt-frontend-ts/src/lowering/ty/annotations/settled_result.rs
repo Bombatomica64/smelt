@@ -70,6 +70,7 @@ impl ModuleBuilder<'_> {
                 default: None,
                 span,
                 implicit_param: None,
+                callable_view: None,
             }];
             self.register_settled_interface(name, FULFILLED, type_params, fields, decode_facts);
         }

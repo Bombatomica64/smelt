@@ -118,6 +118,7 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &Body,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let return_ty = self.view_parts_at_bound(type_params, return_ty);
         if type_params.is_empty()
             || !self.overload_constraint_contains_unresolved_type_param(return_ty)
         {
