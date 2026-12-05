@@ -3567,45 +3567,6 @@ fn generic_union_return_erased_arg() -> TestResult {
         ensure(
             program.contains(typed),
             format!("missing `{typed}` in the generated program"),
-/// The return type the generated program gives function `name`: the text
-/// after the last `->` of its `fn name(..)`/`fn name<..>(..)` header line.
-fn generated_return_type<'p>(program: &'p str, name: &str) -> TestResult<&'p str> {
-    let header = program
-        .lines()
-        .find(|line| {
-            let trimmed = line.trim_start();
-            trimmed
-                .strip_prefix("pub(crate) ")
-                .unwrap_or(trimmed)
-                .strip_prefix("fn ")
-                .and_then(|rest| rest.strip_prefix(name))
-                .is_some_and(|rest| rest.starts_with('(') || rest.starts_with('<'))
-        })
-        .ok_or_else(|| format!("no `fn {name}` in the generated program"))?;
-    let (_, returned) = header
-        .rsplit_once("->")
-        .ok_or_else(|| format!("`fn {name}` declares no return type: {header}"))?;
-    Ok(returned.trim().trim_end_matches('{').trim())
-}
-
-/// A class intersected with a type-only brand that the program never reads
-/// lowers to the class (decision G, `docs/design/decisions-2026-12.md`):
-/// a program class (`Reply & Branded<T>`) and a modeled host class behind an
-/// alias (`JsonResponse<T> = Response & Typed<T>`, hono's shape, which was
-/// the erased carrier). Behaviour: method calls, field reads and
-/// writes, `instanceof`, `Object.keys`, `JSON.stringify` and a flow into a
-/// `Reply[]` slot match Node. Types: each function returns the class itself,
-/// not the erased carrier or a record.
-#[test]
-fn type_only_brand_never_read() -> TestResult {
-    let name = "type_only_brand_never_read";
-    verify_node_parity(name)?;
-    let program = generated_program(name)?;
-    for (function, class) in [("reply", "Reply"), ("respond", "SmeltResponse")] {
-        let returned = generated_return_type(&program, function)?;
-        ensure(
-            returned == class,
-            format!("`{function}` returns `{returned}`, expected the class `{class}`"),
         )?;
     }
     Ok(())
@@ -3655,6 +3616,53 @@ fn union_return_reaches_rust() -> TestResult {
     ensure(
         program.contains(typed),
         format!("missing `{typed}` in the generated program"),
+    )
+}
+
+/// The return type the generated program gives function `name`: the text
+/// after the last `->` of its `fn name(..)`/`fn name<..>(..)` header line.
+fn generated_return_type<'p>(program: &'p str, name: &str) -> TestResult<&'p str> {
+    let header = program
+        .lines()
+        .find(|line| {
+            let trimmed = line.trim_start();
+            trimmed
+                .strip_prefix("pub(crate) ")
+                .unwrap_or(trimmed)
+                .strip_prefix("fn ")
+                .and_then(|rest| rest.strip_prefix(name))
+                .is_some_and(|rest| rest.starts_with('(') || rest.starts_with('<'))
+        })
+        .ok_or_else(|| format!("no `fn {name}` in the generated program"))?;
+    let (_, returned) = header
+        .rsplit_once("->")
+        .ok_or_else(|| format!("`fn {name}` declares no return type: {header}"))?;
+    Ok(returned.trim().trim_end_matches('{').trim())
+}
+
+/// A class intersected with a type-only brand that the program never reads
+/// lowers to the class (decision G, `docs/design/decisions-2026-12.md`):
+/// a program class (`Reply & Branded<T>`) and a modeled host class behind an
+/// alias (`JsonResponse<T> = Response & Typed<T>`, hono's shape, which was
+/// the erased carrier). Behaviour: method calls, field reads and
+/// writes, `instanceof`, `Object.keys`, `JSON.stringify` and a flow into a
+/// `Reply[]` slot match Node. Types: each function returns the class itself,
+/// not the erased carrier or a record.
+#[test]
+fn type_only_brand_never_read() -> TestResult {
+    let name = "type_only_brand_never_read";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for (function, class) in [("reply", "Reply"), ("respond", "SmeltResponse")] {
+        let returned = generated_return_type(&program, function)?;
+        ensure(
+            returned == class,
+            format!("`{function}` returns `{returned}`, expected the class `{class}`"),
+        )?;
+    }
+    Ok(())
+}
+
 /// The negative side of [`type_only_brand_never_read`]: once some code reads
 /// a brand member (`branded.__payload`, `"__code" in r`), the program-class
 /// intersection keeps its fallback lowering, and every read answers what
