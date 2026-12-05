@@ -342,10 +342,19 @@ export function same<T>(a: T, b: T): boolean {
     );
 }
 
+/// Corrected expectation (2026-12-05). Old requirement: a generic function
+/// invoked anywhere with an already-erased argument is demoted to the erased
+/// signature, because the argument was assumed not to pin `T` (E0283). New
+/// requirement: an argument of exactly the carrier type (`unknown`/`any`) at
+/// an unbounded bare `x: T` is emitted as `SmeltUnknown`, a concrete Rust
+/// type, so it pins `T = SmeltUnknown` at that call and the definition stays
+/// generic for every typed caller. The guarantee the old test protected (the
+/// call compiles and binds the erased value directly) holds unchanged: the
+/// call is still `identity(u)`. A union, a foreign type parameter or a
+/// projection still demotes (`generic_lifting::called_with_erased_type_param_argument`).
+/// Node parity: `generic_union_return_erased_arg`.
 #[test]
-fn erases_generic_free_function_called_with_erased_argument() {
-    // A generic function invoked with an already-erased argument cannot infer `T` (E0283), so it
-    // is demoted to the erased signature and the argument binds directly.
+fn erased_argument_instantiates_the_generic_at_the_carrier() {
     let source = source_for(
         r"
 export function identity<T>(x: T): T {
@@ -359,7 +368,7 @@ export function passErased(u: unknown): unknown {
 
     assert_eq!(
         rust_items(&source, &["sig identity", "fn pass_erased"]),
-        r"fn identity(x: SmeltUnknown) -> SmeltUnknown
+        r"fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T
 
 fn pass_erased(u: SmeltUnknown) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltUnknown = (identity(u)).into_smelt_unknown();

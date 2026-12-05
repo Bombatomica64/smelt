@@ -1,0 +1,10 @@
+5 true 9
+{"a":1} {"a":1}
+3
+dflt
+5 txt 9 string number
+s
+1
+{"a":1} "t"
+[1,2] plain [7]
+long string 6 "abcdef" {"a":1}

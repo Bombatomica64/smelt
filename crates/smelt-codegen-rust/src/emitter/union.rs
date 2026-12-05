@@ -275,6 +275,61 @@ impl FunctionEmitter<'_> {
             .unwrap_or(member)
     }
 
+    /// The type the callee arm `member` of the call whose result converts
+    /// really holds, when it mentions a type parameter the call binds
+    /// `Erased` (the callee renders it `SmeltUnknown`, see `call_result_at`):
+    /// `unknown` for a bare `T` arm, `unknown[]` for a `T[]` arm. `None` for an
+    /// arm that mentions no erased parameter.
+    ///
+    /// Such an arm's value is whatever the callee produced at run time, which
+    /// may be any member of the destination, so it converts into the
+    /// destination by its run-time tag; it is never an arm the program
+    /// narrowed away.
+    fn call_arm_erased_ty(&self, member: TypeId) -> Option<TypeId> {
+        let held = self.context.union_return_bindings.borrow();
+        let bindings = held.as_ref()?;
+        let mut names = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, member, &mut names);
+        let erased = names.iter().any(|name| {
+            bindings.get(*name).is_some_and(|binding| {
+                !matches!(
+                    binding,
+                    crate::generic_bindings::TypeParamBinding::Concrete(_)
+                )
+            })
+        });
+        if !erased {
+            return None;
+        }
+        let carrier = self.mir.types.intern_late(Type::Unknown);
+        crate::generic_bindings::substituted_type_id_interning(
+            self.mir,
+            member,
+            &bindings.erased_pinned_to(carrier),
+        )
+    }
+
+    /// The value of an arm holding `arm_ty` (an arm that mentions an erased
+    /// type parameter, [`Self::call_arm_erased_ty`]) at `target`: a bare
+    /// erased value is recovered at `target` directly, any other one crosses
+    /// the carrier, so that its run-time tag picks the target's arm.
+    fn erased_arm_at(&self, arm_ty: TypeId, target: TypeId) -> Result<RustExpr, EmitError> {
+        let value = RustExpr::path("value");
+        let scope = self.render_scope();
+        let carrier = self.mir.types.intern_late(Type::Unknown);
+        if arm_ty == target {
+            return Ok(value);
+        }
+        if arm_ty == carrier {
+            return self.rendered_at_type(&value, carrier, target, &scope);
+        }
+        let erased = self.rendered_at_type(&value, arm_ty, carrier, &scope)?;
+        if target == carrier {
+            return Ok(erased);
+        }
+        self.rendered_at_type(&erased, carrier, target, &scope)
+    }
+
     /// Whether a union may hold the type parameter `name` as a generic arm:
     /// it is one `crate::generic_lifting::liftable_type_params` lifts.
     fn is_union_arm_param(&self, name: Symbol) -> bool {
@@ -777,6 +832,16 @@ impl FunctionEmitter<'_> {
                     ));
                     continue;
                 }
+                // An arm mentioning a type parameter the call binds `Erased`:
+                // its run-time value picks the target arm.
+                if let Some(arm_ty) = self.call_arm_erased_ty(*declared_member) {
+                    let converted = self.erased_arm_at(arm_ty, target)?;
+                    arms.push(format!(
+                        "{source_name}::M{source_index}(value) => {converted}",
+                        converted = converted.delimited()
+                    ));
+                    continue;
+                }
                 // The same generic record at another instantiation
                 // (`LazyNext<SmeltUnknown>` from an erased generic call into
                 // the caller's `LazyNext<f64>`): the arm is the same source
@@ -838,9 +903,39 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.call_bound_member(**member) == target)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        if matching.is_empty() {
+        // Arms holding the erased carrier (`Self::call_arm_erased_ty`) read
+        // the target back from their run-time value.
+        let call_erased = source_members
+            .iter()
+            .enumerate()
+            .filter(|(index, member)| {
+                !matching.contains(index) && self.call_arm_erased_ty(**member).is_some()
+            })
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        if matching.is_empty() && call_erased.is_empty() {
+            // No arm is the target: the caller erases the whole union.
             return Ok(None);
         }
+        // Once some arm is taken, at an erased target (`pick<T>(..): T |
+        // string` called with an `any`, so TypeScript types the result `any`
+        // or `string | any`, which renders as the carrier) every other arm
+        // erases into it too: none is one the program narrowed away.
+        let erased = if self.renders_erased(target)? {
+            (0..source_members.len())
+                .filter(|index| !matching.contains(index))
+                .collect::<Vec<_>>()
+        } else {
+            call_erased
+        };
+        let recovered = |index: usize| -> Result<String, EmitError> {
+            let member = source_members.get(index).copied().unwrap_or(target);
+            let arm_ty = match self.call_arm_erased_ty(member) {
+                Some(arm_ty) => arm_ty,
+                None => self.call_bound_member(member),
+            };
+            Ok(self.erased_arm_at(arm_ty, target)?.delimited().to_owned())
+        };
         // Python's numeric tower at a `float` slot: an `int | float` value
         // stored where a `float` is declared holds a `float`, its `int`
         // member widened (`docs/design/python-numeric-tower.md`). `int` is
@@ -855,6 +950,15 @@ impl FunctionEmitter<'_> {
         } else {
             Vec::new()
         };
+        let erased_arms = erased
+            .iter()
+            .map(|index| {
+                Ok(format!(
+                    "{source_name}::M{index}(value) => {}",
+                    recovered(*index)?
+                ))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
         let arms = matching
             .iter()
             .map(|index| format!("{source_name}::M{index}(value) => value"))
@@ -863,9 +967,15 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .map(|index| format!("{source_name}::M{index}(value) => value.to_f64_lossy()")),
             )
+            .chain(erased_arms)
             .collect::<Vec<_>>()
             .join(", ");
-        let fallback = if matching.len().saturating_add(widened.len()) == source_members.len() {
+        let fallback = if matching
+            .len()
+            .saturating_add(widened.len())
+            .saturating_add(erased.len())
+            == source_members.len()
+        {
             String::new()
         } else {
             ", _ => unreachable!(\"union guard selected an excluded member\")".to_owned()
@@ -1235,6 +1345,13 @@ impl FunctionEmitter<'_> {
     /// another arm are ranked: structurally checkable first, then lossless
     /// (nothing is retyped when this arm is the one that catches the value),
     /// then the remainder. The last entry becomes the unconditional fallback.
+    ///
+    /// An arm with no runtime tag of its own (a type parameter, `T` of `T |
+    /// Promise<T>` or `T | string`) can hold a value of any tag, so it is the
+    /// fallback: every tagged arm is asked first, and what none claims is the
+    /// `T`. Asked first, it would claim only `null`/`undefined` and leave a
+    /// `T` value to whichever tagged arm came last, recovering a number as a
+    /// promise already fulfilled with it.
     fn union_recovery_order(&self, members: &[TypeId]) -> Vec<usize> {
         let mut order: Vec<usize> = (0..members.len()).collect();
         let tag_of = |index: usize| {
@@ -1249,6 +1366,14 @@ impl FunctionEmitter<'_> {
             let Some(&member) = members.get(index) else {
                 return (u8::MAX, index);
             };
+            if self
+                .mir
+                .types
+                .get(member)
+                .is_some_and(|ty| matches!(ty, Type::TypeParam { .. }))
+            {
+                return (u8::MAX - 1, index);
+            }
             if !shares_tag(index) {
                 return (0_u8, index);
             }

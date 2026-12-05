@@ -386,7 +386,13 @@ fn body_only_moves(
             ) {
                 continue;
             }
-            if rvalue_preserves_opacity(value)
+            // `.length` of a bare `T` value (`u.length` once `typeof u ===
+            // "string"` narrowed it) reads into the `T`: only the erased
+            // carrier answers it. The whitelist's `Len` is a container query
+            // (`items.length` of a `T[]`), which leaves `T` opaque.
+            let reads_length_of_bare = matches!(value, Rvalue::Len { operand }
+                if crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name));
+            if (rvalue_preserves_opacity(value) && !reads_length_of_bare)
                 || is_absence_test(value, &absent_locals, &payload_never_nullish)
                 || matches!(
                     value,
@@ -1702,19 +1708,34 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         .filter(|param| param.implicit_param.is_some())
         .map(|param| param.name)
         .collect();
-    let bare_type_param_positions: Vec<usize> = function
-        .params
+    // Unbounded parameters: the erased carrier itself (`SmeltUnknown`)
+    // satisfies every bound such a `T` carries, so an argument of exactly that
+    // type instantiates it (`T = SmeltUnknown`) at its call site.
+    let unbounded: HashSet<Symbol> = function
+        .type_params
         .iter()
-        .enumerate()
-        .filter_map(|(index, param)| {
-            let ty = function
-                .locals
-                .get(id_index(param.0, "local index does not fit usize").ok()?)?
-                .ty;
-            matches!(mir.types.get(ty), Some(Type::TypeParam { name }) if own_params.contains(name) && !implicit.contains(name))
-                .then_some(index)
-        })
+        .filter(|param| param.constraint.is_none())
+        .map(|param| param.name)
         .collect();
+    let mut bare_type_param_positions: Vec<usize> = Vec::new();
+    let mut unbounded_positions: HashSet<usize> = HashSet::new();
+    for (index, param) in function.params.iter().enumerate() {
+        let Some(local) = id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|local| function.locals.get(local))
+        else {
+            continue;
+        };
+        if let Some(Type::TypeParam { name }) = mir.types.get(local.ty)
+            && own_params.contains(name)
+            && !implicit.contains(name)
+        {
+            bare_type_param_positions.push(index);
+            if unbounded.contains(name) {
+                unbounded_positions.insert(index);
+            }
+        }
+    }
     if bare_type_param_positions.is_empty() {
         return false;
     }
@@ -1755,6 +1776,20 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // real generic too — which `populate_generic_functions`
                 // enforces through `bound_forwarding_callers`.
                 if forwards_same_bound(mir, function, position, caller, arg) {
+                    continue;
+                }
+                // An `any`/`unknown` argument (a JSON value, an untyped
+                // source) at an unbounded `x: T` is emitted as the carrier
+                // itself, a concrete Rust type: it pins `T = SmeltUnknown` at
+                // this call, where the value really is erased, and leaves the
+                // definition generic for every typed caller. A union, a
+                // foreign type parameter or a projection still demotes: its
+                // emitted argument does not name one type rustc can infer.
+                if unbounded_positions.contains(&position)
+                    && !matches!(arg, Operand::Const(_))
+                    && generic_bindings::operand_type(mir, caller, arg)
+                        .is_ok_and(|ty| matches!(mir.types.get(ty), Some(Type::Unknown)))
+                {
                     continue;
                 }
                 if operand_type_is_erased(mir, caller, arg) {
