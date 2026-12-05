@@ -17,8 +17,10 @@ porting the class to Rust by hand would write methods.
 - A: lower a field that the program provably never writes as a real method (generic when the arrow is),
   keeping the field's observable JavaScript behaviour: own enumerable key, `this` bound to the instance,
   identity per instance.
-- B: keep the field and make it cheaper: a typed per-instance closure, no clone per call. This keeps exact
-  semantics, but every instance still allocates every closure, and the closure still cannot be generic.
+- B: keep the per-instance closure field for value reads, and route direct calls (`c.json(x)`) to a generated
+  generic method that the closure also delegates to. This keeps exact semantics for value reads and makes direct
+  calls generic, but every such member exists twice (field and method) and every instance still allocates every
+  closure, so it is less idiomatic than A.
 
 **Decision: A.** The shared part also holds for every method: a method type parameter whose bound admits
 every object (`T extends JSONValue | {} | InvalidJSONValue`) stays generic instead of resolving to the
