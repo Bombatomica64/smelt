@@ -287,6 +287,14 @@ class ClippyRatchet(unittest.TestCase):
         site = message("a", "clippy::x", line=1)
         self.assertEqual(self.run_gate([ARTIFACT, site, site, site]), 0)
 
+    def test_a_site_reached_through_a_path_attribute_counts_once(self):
+        lines = [ARTIFACT,
+                 message("a", "clippy::x", line=1, file_name="tests/common/mod.rs"),
+                 message("a", "clippy::x", line=1, file_name="tests/cli/../common/mod.rs"),
+                 message("a", "clippy::x", line=2, file_name="tests/common/mod.rs"),
+                 message("a", "clippy::x", line=2, file_name="tests/cli/../common/mod.rs")]
+        self.assertEqual(self.run_gate(lines), 0)
+
     def test_a_rise_fails(self):
         lines = [ARTIFACT] + [message("a", "clippy::x", line=n) for n in (1, 2, 3)]
         self.assertEqual(self.run_gate(lines), 1)
