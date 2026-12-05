@@ -3573,9 +3573,11 @@ fn generated_return_type<'p>(program: &'p str, name: &str) -> TestResult<&'p str
     let header = program
         .lines()
         .find(|line| {
-            let line = line.trim_start();
-            let line = line.strip_prefix("pub(crate) ").unwrap_or(line);
-            line.strip_prefix("fn ")
+            let trimmed = line.trim_start();
+            trimmed
+                .strip_prefix("pub(crate) ")
+                .unwrap_or(trimmed)
+                .strip_prefix("fn ")
                 .and_then(|rest| rest.strip_prefix(name))
                 .is_some_and(|rest| rest.starts_with('(') || rest.starts_with('<'))
         })
