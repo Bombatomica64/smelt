@@ -750,7 +750,9 @@ fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
     );
     // The absent side of the test is never recovered as a `T`.
     assert!(
-        source.contains("matches!((value).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"),
+        source.contains(
+            "matches!((value).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"
+        ),
         "{source}"
     );
 }

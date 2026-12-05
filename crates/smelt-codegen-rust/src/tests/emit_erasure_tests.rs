@@ -152,9 +152,7 @@ function maybe(value: unknown): unknown | undefined {
     // `T = unknown`, remeda's `filter(isDefined)`) is read with `is_none()`,
     // which must answer JavaScript's `data === undefined`.
     assert!(
-        source.contains(
-            "if smelt_unknown_is_undefined(&value) { None } else { Some("
-        ),
+        source.contains("if smelt_unknown_is_undefined(&value) { None } else { Some("),
         "{source}"
     );
 }

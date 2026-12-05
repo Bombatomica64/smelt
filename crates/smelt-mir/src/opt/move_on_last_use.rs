@@ -40,9 +40,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{
-    BasicBlock, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
-};
+use crate::{BasicBlock, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
 use super::Pass;
 use super::shared_locals::SharedLocals;
