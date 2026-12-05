@@ -1,0 +1,9 @@
+200 [{"id":1,"title":"quote \" and \\ and  ","done":false},{"id":2,"title":"caffè ☕ 😀 \ud800","done":true}]
+201 {"id":1,"title":"quote \" and \\ and  ","done":false}
+200 {"items":[{"id":1,"title":"quote \" and \\ and  ","done":false},{"id":2,"title":"caffè ☕ 😀 \ud800","done":true}],"next":null}
+200 42
+404 null
+202 hello
+todo/4:{"id":2,"title":"caffè ☕ 😀 \ud800","done":true} list/4:[1,2]
+104 [{"id":10,"title":"mutated","done":false},{"id":11,"title":"tagged","done":true,"extra":[1,"two"]},{"id":12,"done":false},{"id":13,"title":"retyped","done":"yes"}]
+{"id":11,"title":"tagged","done":true,"extra":[1,"two"]} {"id":10,"title":"mutated","done":false}

@@ -15,7 +15,12 @@
 //! the value is erased and written by the same `smelt_json_write` an erased
 //! `JSON.stringify` uses. The runtime overrides it for the scalars, strings,
 //! `Option`, `SmeltList` and pairs, and this module emits the override for
-//! every generated record [`record_json_fields`] accepts. So:
+//! every generated record [`record_json_fields`] accepts: a by-value record,
+//! and a live record (`emitter::live_view`, an object shape held in a shared
+//! cell), which writes its fields from its cell while its key set is the
+//! declaration's and hands itself to the erased writer once a view opened its
+//! shape (`smelt_live_is_open`: a property added, deleted, reordered, or
+//! overwritten with a value of another type). So:
 //!
 //! * a `JSON.stringify(value)` site whose value type [`writes_json`] accepts
 //!   calls `smelt_json_text(&value)`: the value writes itself, field by field,
@@ -49,8 +54,12 @@
 //! accessor field, a presence-tracked field that may hold `null`, a field holding a function (its own
 //! erasure rule), a class carrying prototype methods (a `toJSON` among them
 //! would answer instead), a class whose base chain leaves the program, a
-//! reference, live or view record (its key set and order can change at run
-//! time), and a generic record. An undeclared property that spells an array
+//! reference class or view record (a view target's handle may hold another
+//! record's cell), and a generic record.
+//!
+//! A reference record can be cyclic, which a by-value one cannot. Neither
+//! writer detects a cycle (the erased one recurses as deeply), so a cyclic
+//! live record behaves as it did on the erased path. An undeclared property that spells an array
 //! index sends that one record value back to the erased path at run time.
 #![expect(
     clippy::redundant_pub_crate,
