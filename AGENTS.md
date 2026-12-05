@@ -17,9 +17,11 @@ corgi check --workspace --lib
 corgi clippy --workspace --lib
 ONLY on the TypeScript path, drop the `ty` Python stack with `--no-default-features` but keep the TypeScript checker
 (`ts7`): plain `--no-default-features` also drops `ts7`, which skips the checker code (`#[cfg(feature = "ts7")]` in
-`ts_facts.rs`) and builds a `smelt` that refuses every TypeScript build by default (`type_gate.rs`: unverified sources):
-corgi check --workspace --lib --no-default-features --features smelt-transpiler/ts7
-corgi clippy --workspace --lib --no-default-features --features smelt-transpiler/ts7
+`ts_facts.rs`) and builds a `smelt` that refuses every TypeScript build by default (`type_gate.rs`: unverified sources).
+Also exclude the two Python crates: `smelt-py-types` is a workspace member that always depends on ty, so `--workspace`
+alone still builds the whole ty stack:
+corgi check --workspace --exclude smelt-py-types --exclude smelt-frontend-py --lib --no-default-features --features smelt-transpiler/ts7
+corgi clippy --workspace --exclude smelt-py-types --exclude smelt-frontend-py --lib --no-default-features --features smelt-transpiler/ts7
 Also `corgi build --workspace`, `corgi run -p smelt-transpiler --bin smelt -- <args>`. Full check before a commit only:
 cargo clippy --workspace --all-targets
 cargo test
