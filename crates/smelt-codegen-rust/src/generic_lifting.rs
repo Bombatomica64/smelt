@@ -355,6 +355,20 @@ fn body_only_moves(
             {
                 return false;
             }
+            // `JSON.stringify(x)` with `x: T` hands the `T` to the JSON writer
+            // through `IntoSmeltUnknown::smelt_json_write` (`crate::json_typed`),
+            // a method of the bound every lifted parameter carries: it
+            // monomorphizes to the typed writer at a typed `T` and to the
+            // erased one at `SmeltUnknown`, and its text is the same either
+            // way. That is the erased-callee boundary, not an inspection of
+            // `T`. A replacer is written against erased values; one whose own
+            // type mentions `T` (a `(key, value: T) => ..` callback) is left
+            // to the general rule below.
+            if let Rvalue::JsonStringify { replacer, .. } = value
+                && !replacer.as_ref().is_some_and(mentions)
+            {
+                continue;
+            }
             // A `T` handed to a callback that reads it as a container of
             // `T` is reinterpreted, not moved.
             if crate::generic_inspection::reinterprets_type_param(mir, locals, value, name) {

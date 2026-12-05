@@ -5557,6 +5557,18 @@ impl IntoSmeltUnknown for Point {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -5628,7 +5640,7 @@ pub(crate) fn main__3() -> () {
     let _smelt_tmp_15: Point = first(both);
     _smelt_tmp_16 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_15).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_14), _smelt_tmp_16); };
-    _smelt_tmp_18 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(point)).expect("JSON serialization failed"));
+    _smelt_tmp_18 = JsString::from(smelt_json_text(&point).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_18); };
     return;
 }

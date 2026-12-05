@@ -95,9 +95,32 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   `166_closure_stored_on_its_receiver` used to hold a typed closure field and
   now carries it. A typed bound-method closure, with per-instance identity
   kept without the carrier, is follow-up work.
-- hono's `Context.json<T, U>` keeps `T` generic in HIR. Codegen's generic
-  trial still demotes it, because its body erases a `Response`
-  (`this.#newResponse(..) as any`). An erasure that does not involve the
-  type parameter counts as touching the carrier
-  (`emitter::generic_trial`), and the MIR fallback refuses `T` because
-  `JSON.stringify` inspects it.
+- hono's `Context.json<T, U>` used to be demoted by codegen's generic trial,
+  because its body erases a `Response` (`this.#newResponse(..) as any`).
+  It now stays generic (`fn json<T: ..>(&self, object: T, ..)`), by three
+  general rules in codegen: `JSON.stringify` of a `T` is the
+  `IntoSmeltUnknown` boundary, not an inspection
+  (`generic_lifting::body_only_moves`); a return type whose `T` sits only
+  where no Rust type reads it (the arguments of an intersection alias the
+  program does not define, an elided class parameter) is not a `T` the
+  caller expects back (`FunctionEmitter::type_param_reaches_rust`); and a
+  call binds only the class parameters the method's signature spells, so a
+  `Context` whose arguments default to `any` no longer demotes the call
+  (`static_call_monomorphization`). Checked by
+  `generic_method_unrelated_erasure` and
+  `generic_erased_flows_into_type_param`; a live record (`emitter::live_view`)
+  also writes its JSON from its cell while no view has opened its shape
+  (`crate::json_typed`). Planted defects, each failing
+  `generic_method_unrelated_erasure` (recorded 2026-12-05): counting
+  `JSON.stringify` of a `T` as an inspection (`json` is demoted); answering
+  `type_param_reaches_rust` from MIR mentions alone (`json` is demoted);
+  binding every class parameter at a call (the `Ctx` calls erase their
+  argument); dropping the live writer's open-shape check (the stdout
+  differs from Node for the tagged, dropped and retyped records). The
+  permissive direction of `type_param_reaches_rust` (answering "no" for a
+  union return) has no passing program to fail: a generic function whose
+  union return is filled from an erased value already panics at its call
+  site on main (`union guard selected an excluded member`, the call-result
+  conversion keeps one arm), a separate defect. Its return type,
+  `Response & TypedResponse<..>`, still renders as the erased carrier, so
+  each handler recovers its `Response` from the erased value.

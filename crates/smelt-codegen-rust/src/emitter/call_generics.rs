@@ -409,7 +409,25 @@ impl FunctionEmitter<'_> {
             && let Some(Some(receiver_ty)) = actual.first().copied()
             && let Some(instance) = self.declaring_class_instantiation(function, receiver_ty)
         {
-            let class_params = self.callee_class_type_param_names(function);
+            // Only a class parameter the method's own signature spells (past
+            // the receiver, which spells them all) is bound: the call renders
+            // nothing else at it. Binding the rest required the receiver to
+            // pin them too, so a `Context` whose arguments TypeScript defaults
+            // to `any` (`Context<any, any, {}>`) demoted every call of a
+            // generic method that never mentions them (hono's
+            // `c.json<T>(object: T)`), erasing `T` at the site.
+            let signature_spells = |name: Symbol| {
+                declared
+                    .iter()
+                    .skip(1)
+                    .chain([&function.return_ty])
+                    .any(|ty| type_param_occurs(self.mir, *ty, name))
+            };
+            let class_params: Vec<Symbol> = self
+                .callee_class_type_param_names(function)
+                .into_iter()
+                .filter(|name| signature_spells(*name))
+                .collect();
             if !class_params.is_empty() {
                 type_params.extend(class_params);
                 if let Some(first) = actual.first_mut() {

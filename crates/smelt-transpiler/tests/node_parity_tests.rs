@@ -3488,3 +3488,52 @@ fn arrow_fields_written_stay_fields() -> TestResult {
     }
     Ok(())
 }
+
+/// A generic method or function whose body erases a value that is not its
+/// type parameter (`as any` on a reply it builds, a metadata literal) keeps
+/// the parameter generic, and `JSON.stringify(object: T)` writes `T` through
+/// its own typed writer: `JSON.stringify` of a `T` is the `IntoSmeltUnknown`
+/// boundary every lifted parameter carries, not an inspection, and a return
+/// type that mentions `T` only inside a type Rust renders as the carrier (an
+/// intersection alias the program does not define) rebuilds no `T`.
+///
+/// Behaviour: every reply, the open-shape records (a property added,
+/// deleted, or retyped through an `any` view) included, matches Node.
+/// Types: `json` and `describe` are generic, each `c.json(..)` call passes
+/// its argument typed (the receiver's class arguments default to `any`,
+/// which the method's signature never spells), and a live record writes its
+/// fields from its cell unless a view opened its shape.
+#[test]
+fn generic_method_unrelated_erasure() -> TestResult {
+    let name = "generic_method_unrelated_erasure";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for typed in [
+        "fn json<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(&self, object: T, status: Option<f64>)",
+        "fn describe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, note: JsString)",
+        "if smelt_live_is_open(&self.0) { return smelt_json_write_erased(",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    let erasing_calls: Vec<&str> = program
+        .lines()
+        .filter(|line| line.contains(".json(") && line.contains("smelt_unknown()"))
+        .collect();
+    ensure(
+        erasing_calls.is_empty(),
+        format!("a `c.json(..)` call erases its argument: {erasing_calls:#?}"),
+    )
+}
+
+/// The negative side of [`generic_method_unrelated_erasure`]: an erased
+/// value that flows into a `T` slot (recovered as the caller's `T`, returned
+/// at a type that structures `T`, or at `T | null`, where `null` must stay
+/// `null`), and a class parameter the method's own signature spells on an
+/// `any`-typed receiver, all still print what Node prints.
+#[test]
+fn generic_erased_flows_into_type_param() -> TestResult {
+    verify_node_parity("generic_erased_flows_into_type_param")
+}

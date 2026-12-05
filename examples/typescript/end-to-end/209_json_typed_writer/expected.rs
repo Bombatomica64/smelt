@@ -5661,6 +5661,23 @@ impl IntoSmeltUnknown for Todo {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"id\":", "id", &smelt_inner.id)?;
+        smelt_json_field(out, &mut smelt_first, "\"title\":", "title", &smelt_inner.title)?;
+        smelt_json_field(out, &mut smelt_first, "\"done\":", "done", &smelt_inner.done)?;
+        smelt_json_field_nullable(out, &mut smelt_first, "\"owner\":", "owner", &smelt_inner.owner)?;
+        smelt_json_field(out, &mut smelt_first, "\"tags\":", "tags", &smelt_inner.tags)?;
+        smelt_json_field(out, &mut smelt_first, "\"pair\":", "pair", &smelt_inner.pair)?;
+        smelt_json_field(out, &mut smelt_first, "\"note\":", "note", smelt_inner.note.value())?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -5860,15 +5877,15 @@ fn main() {
     let mut _smelt_tmp_105: f64;
     SMELT_GLOBAL_PLAIN_0.with(|_| ());
     let _smelt_tmp_19: Todo = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_20: JsString = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(_smelt_tmp_19)).expect("JSON serialization failed"));
+    let _smelt_tmp_20: JsString = JsString::from(smelt_json_text(&_smelt_tmp_19).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_20); };
     SMELT_GLOBAL_NOTED_1.with(|_| ());
     _smelt_tmp_23 = SMELT_GLOBAL_NOTED_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_24 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(_smelt_tmp_23)).expect("JSON serialization failed"));
+    _smelt_tmp_24 = JsString::from(smelt_json_text(&_smelt_tmp_23).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_24); };
     SMELT_GLOBAL_CLEARED_2.with(|_| ());
     _smelt_tmp_27 = SMELT_GLOBAL_CLEARED_2.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_28 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(_smelt_tmp_27)).expect("JSON serialization failed"));
+    _smelt_tmp_28 = JsString::from(smelt_json_text(&_smelt_tmp_27).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_28); };
     __smelt_spread = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     __smelt_spread_value = JsString::from("quote \" backslash \\ tab \t newline \n bell \u{7} del \u{7f}");
@@ -5878,7 +5895,7 @@ fn main() {
     _smelt_tmp_33 = Tag { name: JsString::from("\u{10ffff}"), weight: 3.0 };
     __smelt_spread_value_2 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_31.clone(), _smelt_tmp_32.clone(), _smelt_tmp_33.clone()]; smelt_list_items }));
     strings = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: __smelt_spread.0.borrow().id.clone(), title: __smelt_spread_value, done: __smelt_spread.0.borrow().done.clone(), owner: Some(__smelt_spread_value_1), tags: __smelt_spread_value_2, pair: __smelt_spread.0.borrow().pair.clone(), note: __smelt_spread.0.borrow().note.clone().or(SmeltPresence::Absent) })));
-    _smelt_tmp_36 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(strings)).expect("JSON serialization failed"));
+    _smelt_tmp_36 = JsString::from(smelt_json_text(&strings).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_36); };
     _smelt_tmp_38 = -0.0;
     _smelt_tmp_39 = -1.0;
@@ -5926,7 +5943,7 @@ fn main() {
     _smelt_tmp_76 = SMELT_GLOBAL_NOTED_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_77 = SMELT_GLOBAL_CLEARED_2.with(|smelt_value| smelt_value.borrow().clone());
     todos = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Todo> = vec![_smelt_tmp_75.clone(), _smelt_tmp_76.clone(), _smelt_tmp_77.clone()]; smelt_list_items }));
-    _smelt_tmp_79 = JsString::from(smelt_json_stringify(&SmeltList::clone(&todos.clone()).into_live_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_79 = JsString::from(smelt_json_text(&todos.clone()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_79); };
     flag = true;
     _smelt_tmp_81 = JsString::from(smelt_json_text(&flag).expect("JSON serialization failed"));
@@ -5938,7 +5955,7 @@ fn main() {
     _smelt_tmp_85 = smelt_json_text_value(&maybe).expect("JSON serialization failed").map(|smelt_text| JsString::from(smelt_text));
     let _ = { println!("{}", match &_smelt_tmp_85 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     missing = None::<Todo>;
-    _smelt_tmp_87 = JsString::from(smelt_json_stringify(&missing.clone().map_or(SmeltUnknown::Null, |smelt_value| IntoSmeltUnknown::into_smelt_unknown(smelt_value))).expect("JSON serialization failed"));
+    _smelt_tmp_87 = JsString::from(smelt_json_text(&missing).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_87); };
     let _smelt_tmp_89: Row = to_row(1.0, JsString::from("first"), None::<JsString>, None::<f64>);
     let _smelt_tmp_90: Row = to_row(2.0, JsString::from_units(&[0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]), Some(JsString::from("me")), Some(7.0));
