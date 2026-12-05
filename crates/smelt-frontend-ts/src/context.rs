@@ -318,8 +318,8 @@ pub struct HirCtx {
     pub absent_static_storage: HashSet<ItemId>,
     /// The arrow-valued class fields of the crate that lower as methods
     /// (`crate::own_method_fields`), decided once over every module before
-    /// any is lowered.
-    pub own_method_fields: crate::OwnMethodFields,
+    /// any is lowered ([`Self::decide_own_method_fields`]).
+    own_method_fields: crate::OwnMethodFields,
     /// The same fact for a per-evaluation class, whose statics are fields of
     /// its statics frame: `(frame class, field)`.
     pub absent_frame_fields: HashSet<(smelt_hir::Symbol, smelt_hir::Symbol)>,
@@ -626,6 +626,34 @@ impl HirCtx {
 }
 
 impl HirCtx {
+    /// Decides, over every TypeScript `(path, source)` of the crate, which
+    /// arrow-valued class fields lower as methods (decision F of
+    /// `docs/design/decisions-2026-12.md`). Without checker facts none does.
+    pub fn decide_own_method_fields(
+        &mut self,
+        sources: &[(&str, &str)],
+        facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ) {
+        self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
+    }
+
+    /// Rewrites the fields of `program` (declared in `path`) that lower as
+    /// methods into methods at the same spans, before lowering.
+    pub(crate) fn rewrite_own_method_fields<'a>(
+        &self,
+        program: &mut oxc::ast::ast::Program<'a>,
+        allocator: &'a oxc::allocator::Allocator,
+        path: &str,
+    ) {
+        self.own_method_fields.rewrite(program, allocator, path);
+    }
+
+    /// Whether the member declared at `start` in `path` is an arrow field
+    /// rewritten into a method (an own property of every instance).
+    pub(crate) fn is_own_method(&self, path: &str, start: u32) -> bool {
+        self.own_method_fields.contains(path, start)
+    }
+
     /// The latest interface named `name` among the crate's items: the
     /// declaration lowered last, so a source `.ts` refines the generated
     /// `.d.ts` lowered before it. Indexed (`crate::type_declarations`).

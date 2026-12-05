@@ -497,8 +497,7 @@ pub fn to_hir_with_options(
             .collect());
     }
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.own_method_fields
-        .rewrite(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
 
     if let Some((name, span)) = hoisting::duplicate_function_implementation(&parsed.program) {
         return Err(vec![SmeltError::ill_typed(
@@ -652,8 +651,7 @@ pub fn predeclare_type_declarations_with_facts(
             .collect());
     }
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.own_method_fields
-        .rewrite(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
     // classifies value imports, so it needs no exclusion list.
     let mut builder = ModuleBuilder::new(

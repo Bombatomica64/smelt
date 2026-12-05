@@ -271,37 +271,6 @@ pub(crate) fn method_identity_expr(
     ))))
 }
 
-/// The `Class::method` key of an own-property method of a reference class,
-/// whose identity is per instance (`smelt_own_method_identity`), or `None`
-/// for any other method (whose identity is the prototype's,
-/// [`method_identity_expr`]).
-///
-/// A value class has no shared cell to key an instance by; its own methods
-/// keep the per-class identity (a documented divergence of decision F).
-pub(crate) fn own_method_identity_key(
-    mir: &Mir,
-    context: &EmitContext,
-    function: &MirFunction,
-) -> Result<Option<String>, EmitError> {
-    let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
-        return Ok(None);
-    };
-    let own = crate::classes::find_class(mir, class)
-        .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method));
-    if !own || !context.is_reference_class(class) {
-        return Ok(None);
-    }
-    let class_name = mir
-        .symbols
-        .get(class)
-        .ok_or_else(|| EmitError::new("class method references an unknown class symbol"))?;
-    let method_name = mir
-        .symbols
-        .get(method)
-        .ok_or_else(|| EmitError::new("class method references an unknown symbol"))?;
-    Ok(Some(format!("{class_name}::{method_name}")))
-}
-
 /// Render the erased adapter expression for one eligible method.
 ///
 /// The adapter captures a receiver handle (`self.clone()` — an `Rc` bump for a
@@ -491,7 +460,7 @@ fn erased_callable_adapter(
     // `instance.m === OtherInstance.m` answers `true` as it does in JavaScript.
     // An own-property method (decision F) is the instance's own function:
     // its identity is minted per instance cell instead.
-    let identity = match (receiver, own_method_identity_key(mir, context, function)?) {
+    let identity = match (receiver, context.own_method_identity_key(mir, function)?) {
         (MethodReceiver::Instance, Some(key)) => Some(RustExpr::chain(format!(
             "smelt_own_method_identity(&self.0, {key:?})"
         ))),
@@ -883,7 +852,7 @@ pub(crate) fn class_proto_entries_method(
 
 /// Name of the generated inherent method that lists a class's own-property
 /// methods (see [`class_own_methods_method`]).
-pub(crate) const OWN_METHODS_METHOD: &str = "__smelt_own_methods";
+pub(crate) const OWN_METHODS_METHOD: &str = smelt_stdlib::runtime_symbols::boundary::OWN_METHODS;
 
 /// The own-property methods an instance of `class` carries, its bases' first,
 /// each with the defining class.

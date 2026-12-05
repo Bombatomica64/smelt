@@ -1,8 +1,8 @@
 module examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.ts (ModuleId(0))
-  body BodyId(12)
+  body BodyId(9)
   items
-    class Ctx fields [Public status: Float, Public json: fn(String) -> String, Public later: fn() -> fn() -> String] constructor Some(ItemId(4)) methods [] implements []
-    class Sub fields [Public extra: Float] constructor Some(ItemId(6)) methods [] implements []
+    class Ctx fields [Public status: Float] constructor Some(ItemId(6)) methods [ItemId(4), ItemId(5)] implements []
+    class Sub fields [Public extra: Float] constructor Some(ItemId(8)) methods [] implements []
     fn use_once owner Module
     fn escape_field owner Module
     fn escape_nested owner Module
@@ -37,11 +37,11 @@ module examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.t
     #21: String = closure_call #19(#20)
     #22: fn() -> String = %3
     #23: String = closure_call #22()
-    #24: None = @8(console_log)
+    #24: None = @10(console_log)
     #25: None = call #24(#18, #21, #23)
     #26: fn() -> String = @3(subclass_field)
     #27: String = call #26()
-    #28: None = @9(console_log)
+    #28: None = @11(console_log)
     #29: None = call #28(#27)
   stmts
     s0: let %0: Float = #0
@@ -55,19 +55,20 @@ module examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.t
     s8: #29
 
 interned types
-  t0 = Float
-  t1 = Unknown
-  t2 = String
-  t3 = fn(Float) -> String
-  t4 = fn(String) -> String
-  t5 = fn() -> fn(String) -> String
-  t6 = fn() -> String
-  t7 = fn() -> fn() -> String
-  t8 = fn() -> String
-  t9 = fn() -> fn(String) -> String
-  t10 = fn() -> fn() -> String
-  t11 = Ctx
-  t12 = None
-  t13 = Sub
-  t14 = Bool
-  t15 = fn(Float) -> String
+  t0 = String
+  t1 = fn() -> String
+  t2 = fn(String) -> String
+  t3 = fn() -> fn() -> String
+  t4 = Float
+  t5 = Unknown
+  t6 = fn(Float) -> String
+  t7 = fn(String) -> String
+  t8 = fn() -> fn(String) -> String
+  t9 = fn() -> String
+  t10 = fn() -> fn(String) -> String
+  t11 = fn() -> fn() -> String
+  t12 = Ctx
+  t13 = None
+  t14 = Sub
+  t15 = Bool
+  t16 = fn(Float) -> String

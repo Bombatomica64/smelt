@@ -1,5 +1,5 @@
 module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/input.ts (ModuleId(0))
-  body BodyId(24)
+  body BodyId(23)
   items
     class Greeter fields [Public name: String, Public msg: String, Public greet: fn() -> String] constructor Some(ItemId(0)) methods [] implements []
     class SmartGreeter fields [Public msg: String] constructor Some(ItemId(2)) methods [] implements []
@@ -15,8 +15,8 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     class FromThree fields [] constructor Some(ItemId(25)) methods [] implements []
     class Labelled fields [Public label: String] constructor Some(ItemId(27)) methods [] implements []
     class Named fields [] constructor Some(ItemId(29)) methods [] implements []
-    class Router fields [Public label: String, Public handler: String, Public on_error: fn(String) -> Router<E>] constructor Some(ItemId(32)) methods [ItemId(31)] implements []
-    class RoutedApp fields [] constructor Some(ItemId(34)) methods [] implements []
+    class Router fields [Public label: String, Public handler: String] constructor Some(ItemId(33)) methods [ItemId(31), ItemId(32)] implements []
+    class RoutedApp fields [] constructor Some(ItemId(35)) methods [] implements []
   locals
     %0 const smart: SmartGreeter
     %1 const app: App<Float>
@@ -32,7 +32,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #3: SmartGreeter = %0
     #4: fn() -> String = bind_this #2, #1
     #5: String = closure_call #4()
-    #6: None = @36(console_log)
+    #6: None = @37(console_log)
     #7: None = call #6(#5)
     #8: SmartGreeter = %0
     #9: String = #8.name
@@ -42,7 +42,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #13: SmartGreeter = %0
     #14: fn() -> String = bind_this #12, #11
     #15: String = closure_call #14()
-    #16: None = @37(console_log)
+    #16: None = @38(console_log)
     #17: None = call #16(#15)
     #18: String = "/api"
     #19: App<Float> = new App(#18)
@@ -58,7 +58,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #29: String = "/posts"
     #30: fn(String) -> Float = bind_this #27, #26
     #31: Float = closure_call #30(#29)
-    #32: None = @38(console_log)
+    #32: None = @39(console_log)
     #33: None = call #32(#25, #31)
     #34: App<Float> = %1
     #35: fn(String) -> String = #34.handle
@@ -72,7 +72,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #43: String = "/nope"
     #44: fn(String) -> String = bind_this #41, #40
     #45: String = closure_call #44(#43)
-    #46: None = @39(console_log)
+    #46: None = @40(console_log)
     #47: None = call #46(#39, #45)
     #48: PlainApp = new PlainApp()
     #49: PlainApp = %2
@@ -90,7 +90,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #61: PlainApp = %2
     #62: List<String> = #61.routes
     #63: Float = len #62
-    #64: None = @40(console_log)
+    #64: None = @41(console_log)
     #65: None = call #64(#60, #63)
     #66: DoubleTally = new DoubleTally()
     #67: DoubleTally = %3
@@ -99,7 +99,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #70: String = #69.history
     #71: DoubleTally = %3
     #72: Bool = #71.doubled
-    #73: None = @41(console_log)
+    #73: None = @42(console_log)
     #74: None = call #73(#68, #70, #72)
     #75: String = "p"
     #76: Point4 = new Point4(#75)
@@ -113,7 +113,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #84: Float = #83.w
     #85: Point4 = %4
     #86: String = #85.tag
-    #87: None = @42(console_log)
+    #87: None = @43(console_log)
     #88: None = call #87(#78, #80, #82, #84, #86)
     #89: FromThree = new FromThree()
     #90: FromThree = %5
@@ -126,40 +126,38 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #97: FromThree = %5
     #98: FromThree = %5
     #99: Float = #98.next()
-    #100: None = @43(console_log)
+    #100: None = @44(console_log)
     #101: None = call #100(#94, #99)
     #102: String = "forwarded"
     #103: Named = new Named(#102)
     #104: String = #103.label
-    #105: None = @44(console_log)
+    #105: None = @45(console_log)
     #106: None = call #105(#104)
     #107: RoutedApp<Float> = new RoutedApp()
     #108: RoutedApp<Float> = %6
     #109: fn(String) -> Router<Float> = #108.on_error
     #110: RoutedApp<Float> = %6
     #111: String = "custom"
-    #112: fn(String) -> Router<Float> = bind_this #109, #108
-    #113: Router<Float> = closure_call #112(#111)
-    #114: RoutedApp<Float> = %6
-    #115: fn() -> String = #114.describe
-    #116: RoutedApp<Float> = %6
-    #117: String = #116.describe()
-    #118: None = @45(console_log)
-    #119: None = call #118(#117)
-    #120: RoutedApp<Float> = %6
-    #121: fn(String) -> Router<Float> = #120.on_error
-    #122: RoutedApp<Float> = %6
-    #123: String = "again"
-    #124: fn(String) -> Router<Float> = bind_this #121, #120
-    #125: Router<Float> = closure_call #124(#123)
-    #126: fn() -> String = #125.describe
-    #127: String = #125.describe()
+    #112: RoutedApp<Float> = #110.on_error(#111)
+    #113: RoutedApp<Float> = %6
+    #114: fn() -> String = #113.describe
+    #115: RoutedApp<Float> = %6
+    #116: String = #115.describe()
+    #117: None = @46(console_log)
+    #118: None = call #117(#116)
+    #119: RoutedApp<Float> = %6
+    #120: fn(String) -> Router<Float> = #119.on_error
+    #121: RoutedApp<Float> = %6
+    #122: String = "again"
+    #123: RoutedApp<Float> = #121.on_error(#122)
+    #124: fn() -> String = #123.describe
+    #125: String = #123.describe()
+    #126: RoutedApp<Float> = %6
+    #127: fn() -> String = #126.describe
     #128: RoutedApp<Float> = %6
-    #129: fn() -> String = #128.describe
-    #130: RoutedApp<Float> = %6
-    #131: String = #130.describe()
-    #132: None = @46(console_log)
-    #133: None = call #132(#127, #131)
+    #129: String = #128.describe()
+    #130: None = @47(console_log)
+    #131: None = call #130(#125, #129)
   stmts
     s0: let %0: SmartGreeter = #0
     s1: #7
@@ -179,9 +177,9 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     s15: #101
     s16: #106
     s17: let %6: RoutedApp<Float> = #107
-    s18: #113
-    s19: #119
-    s20: #133
+    s18: #112
+    s19: #118
+    s20: #131
 
 interned types
   t0 = String
@@ -198,34 +196,33 @@ interned types
   t11 = fn() -> Float
   t12 = T
   t13 = E
-  t14 = fn() -> String
-  t15 = E
-  t16 = SmartGreeter
-  t17 = App
-  t18 = PlainApp
-  t19 = DoubleTally
-  t20 = Point4
-  t21 = FromThree
-  t22 = RoutedApp
-  t23 = Greeter
-  t24 = AppBase<E>
-  t25 = App<E>
+  t14 = Router<E>
+  t15 = fn(String) -> Router<E>
+  t16 = fn() -> String
+  t17 = E
+  t18 = SmartGreeter
+  t19 = App
+  t20 = PlainApp
+  t21 = DoubleTally
+  t22 = Point4
+  t23 = FromThree
+  t24 = RoutedApp
+  t25 = Greeter
   t26 = AppBase<E>
-  t27 = AppBase<Bool>
-  t28 = Tally
-  t29 = Point
-  t30 = Point3
-  t31 = Counter
-  t32 = Labelled<T>
-  t33 = Named
-  t34 = Router<E>
-  t35 = Unknown
-  t36 = fn(String) -> Router<E>
-  t37 = RoutedApp<E>
-  t38 = Router<E>
-  t39 = App<Float>
-  t40 = AppBase<Float>
-  t41 = Labelled<Float>
-  t42 = RoutedApp<Float>
-  t43 = Router<Float>
-  t44 = fn(String) -> Router<Float>
+  t27 = App<E>
+  t28 = AppBase<E>
+  t29 = AppBase<Bool>
+  t30 = Tally
+  t31 = Point
+  t32 = Point3
+  t33 = Counter
+  t34 = Labelled<T>
+  t35 = Named
+  t36 = RoutedApp<E>
+  t37 = Router<E>
+  t38 = App<Float>
+  t39 = AppBase<Float>
+  t40 = Labelled<Float>
+  t41 = RoutedApp<Float>
+  t42 = Router<Float>
+  t43 = fn(String) -> Router<Float>

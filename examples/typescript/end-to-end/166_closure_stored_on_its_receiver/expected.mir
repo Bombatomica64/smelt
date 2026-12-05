@@ -1,93 +1,108 @@
-class Ctx fields [Public status: Float, Public json: fn(String) -> String, Public later: fn() -> fn() -> String] constructor Some(FuncId(4)) methods []
-class Sub fields [Public extra: Float] constructor Some(FuncId(5)) methods []
+class Ctx fields [Public status: Float] constructor Some(FuncId(6)) methods [FuncId(4), FuncId(5)]
+class Sub fields [Public extra: Float] constructor Some(FuncId(7)) methods []
 
-fn use_once (FuncId(0)) -> String throws
+fn use_once (FuncId(0)) -> String
   locals
     %0 param code: Float
     %1 user c: Ctx
     %2 temp: Ctx
     %3 temp: Float
-    %4 temp: fn(String) -> String
-    %5 temp: String
+    %4 temp: String
   bb0:
-    %2 = call fn4(move %0) -> bb1
+    %2 = call fn6(move %0) -> bb1
   bb1:
     %1 = move %2
-    %3 = copy %1.field7 + 1.0
-    %1.field7 = move %3
-    %5 = closure_call copy %1.field8("x")
-    return move %5
+    %3 = copy %1.field10 + 1.0
+    %1.field10 = move %3
+    %4 = call fn4(move %1, "x") -> bb2
+  bb2:
+    return move %4
 
 fn escape_field (FuncId(1)) -> fn(String) -> String
   locals
     %0 user c: Ctx
     %1 temp: Ctx
   bb0:
-    %1 = call fn4(5.0) -> bb1
+    %1 = call fn6(5.0) -> bb1
   bb1:
     %0 = move %1
-    %0.field7 = 6.0
-    return copy %0.field8
+    %0.field10 = 6.0
+    return copy %0.field2
 
-fn escape_nested (FuncId(2)) -> fn() -> String throws
+fn escape_nested (FuncId(2)) -> fn() -> String
   locals
     %0 user c: Ctx
     %1 temp: Ctx
-    %2 temp: fn() -> fn() -> String
-    %3 temp: fn() -> String
+    %2 temp: fn() -> String
   bb0:
-    %1 = call fn4(8.0) -> bb1
+    %1 = call fn6(8.0) -> bb1
   bb1:
     %0 = move %1
-    %0.field7 = 9.0
-    %3 = closure_call copy %0.field10()
-    return move %3
+    %0.field10 = 9.0
+    %2 = call fn5(move %0) -> bb2
+  bb2:
+    return move %2
 
-fn subclass_field (FuncId(3)) -> String throws
+fn subclass_field (FuncId(3)) -> String
   locals
     %0 user s: Sub
     %1 temp: Sub
-    %2 temp: fn(String) -> String
+    %2 temp: String
     %3 temp: String
     %4 temp: String
     %5 temp: String
-    %6 temp: String
   bb0:
-    %1 = call fn5(3.0) -> bb1
+    %1 = call fn7(3.0) -> bb1
   bb1:
     %0 = move %1
-    %0.field7 = 4.0
-    %3 = closure_call copy %0.field8("s")
-    %4 = "" + move %3
-    %5 = move %4 + " "
-    %6 = move %5 + copy %0.field13
-    return move %6
+    %0.field10 = 4.0
+    %2 = call fn4(copy %0, "s") -> bb2
+  bb2:
+    %3 = "" + move %2
+    %4 = move %3 + " "
+    %5 = move %4 + copy %0.field13
+    return move %5
 
-fn new (FuncId(4)) -> Ctx
+fn json (FuncId(4)) -> String
+  locals
+    %0 param this: Ctx
+    %1 param body: String
+    %2 temp: String
+    %3 temp: String
+    %4 temp: String
+  bb0:
+    %2 = "" + copy %0.field10
+    %3 = move %2 + ":"
+    %4 = move %3 + move %1
+    return move %4
+
+fn later (FuncId(5)) -> fn() -> String
+  locals
+    %0 param this: Ctx
+    %1 temp: fn() -> String
+  bb0:
+    %1 = closure ClosureId(0) [copy %0]
+    return move %1
+
+fn new (FuncId(6)) -> Ctx
   locals
     %0 user this: Ctx
     %1 param code: Float
-    %2 temp: fn(String) -> String
-    %3 temp: fn() -> fn() -> String
   bb0:
     %0 = struct0 {}
-    %0.field7 = 200.0
-    %2 = closure ClosureId(0) [copy %0]
-    %0.field8 = move %2
-    %3 = closure ClosureId(1) [copy %0]
-    %0.field10 = move %3
-    %0.field7 = move %1
+    %0.field10 = 200.0
+    %0.field10 = move %1
     return move %0
 
-fn new (FuncId(5)) -> Sub
+fn new (FuncId(7)) -> Sub
   locals
     %0 user this: Sub
     %1 param code: Float
     %2 temp: Sub
     %3 temp: Float
   bb0:
-    %0 = struct1 {}
-    %2 = call init fn4(move %0, copy %1) -> bb1
+    %0 = struct4 {}
+    %2 = call init fn6(move %0, copy %1) -> bb1
   bb1:
     %0 = move %2
     %0.field13 = 1.0
@@ -95,7 +110,7 @@ fn new (FuncId(5)) -> Sub
     %0.field13 = move %3
     return move %0
 
-fn main (FuncId(6)) -> None throws
+fn main (FuncId(8)) -> None
   locals
     %0 user total: Float
     %1 user i: usize
@@ -150,30 +165,9 @@ fn main (FuncId(6)) -> None throws
 
 closure ClosureId(0) -> String
   locals
-    %0 param body: String
-    %1 user this: Ctx
-    %2 temp: String
-    %3 temp: String
-    %4 temp: String
-  bb0:
-    %2 = "" + copy %1.field7
-    %3 = move %2 + ":"
-    %4 = move %3 + move %0
-    return move %4
-
-closure ClosureId(1) -> fn() -> String
-  locals
-    %0 user this: Ctx
-    %1 temp: fn() -> String
-  bb0:
-    %1 = closure ClosureId(2) [copy %0]
-    return move %1
-
-closure ClosureId(2) -> String
-  locals
     %0 user this: Ctx
     %1 temp: String
   bb0:
-    %1 = "later " + copy %0.field7
+    %1 = "later " + copy %0.field10
     return move %1
 

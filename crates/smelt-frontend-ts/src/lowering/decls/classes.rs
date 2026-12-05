@@ -397,10 +397,7 @@ impl ModuleBuilder<'_> {
 
                 for element in &class.body.body {
                     if let ClassElement::MethodDefinition(method) = element
-                        && this
-                            .ctx
-                            .own_method_fields
-                            .contains(&this.path, method.span.start)
+                        && this.ctx.is_own_method(&this.path, method.span.start)
                     {
                         own_methods.push(smelt_hir::OwnMethod {
                             name: this.property_key_symbol(&method.key)?,

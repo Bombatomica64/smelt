@@ -46,7 +46,7 @@ interned types
   t3 = K
   t4 = Optional<Float>
   t5 = None
-  t6 = fn(Float, Float) -> Float
+  t6 = fn(Float, Optional<Float>) -> Float
   t7 = Counter
   t8 = Scaled
   t9 = C

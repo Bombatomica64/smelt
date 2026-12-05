@@ -869,6 +869,37 @@ impl EmitContext {
         self.reference_classes.contains(&symbol)
     }
 
+    /// The `Class::method` key of an own-property method of a reference class,
+    /// whose identity is per instance (`smelt_own_method_identity`), or `None`
+    /// for any other method (whose identity is the prototype's,
+    /// [`crate::class_proto::method_identity_expr`]).
+    ///
+    /// A value class has no shared cell to key an instance by; its own methods
+    /// keep the per-class identity (a documented divergence of decision F).
+    pub(crate) fn own_method_identity_key(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+    ) -> Result<Option<String>, EmitError> {
+        let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
+            return Ok(None);
+        };
+        let own = crate::classes::find_class(mir, class)
+            .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method));
+        if !own || !self.is_reference_class(class) {
+            return Ok(None);
+        }
+        let class_name = mir
+            .symbols
+            .get(class)
+            .ok_or_else(|| EmitError::new("class method references an unknown class symbol"))?;
+        let method_name = mir
+            .symbols
+            .get(method)
+            .ok_or_else(|| EmitError::new("class method references an unknown symbol"))?;
+        Ok(Some(format!("{class_name}::{method_name}")))
+    }
+
     /// Return whether the class named `symbol` is a polymorphic handle over
     /// shared storage ([`crate::class_polymorphism`]).
     pub(crate) fn is_polymorphic_class(&self, symbol: Symbol) -> bool {

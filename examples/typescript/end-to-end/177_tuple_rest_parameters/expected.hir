@@ -98,11 +98,11 @@ interned types
   t1 = Float
   t2 = (String, Float)
   t3 = fn(String, Float) -> String
-  t4 = Respond
-  t5 = fn(String, Float, String) -> String
-  t6 = fn(String, Float) -> String
-  t7 = Optional<Float>
-  t8 = Optional<String>
+  t4 = Optional<Float>
+  t5 = Optional<String>
+  t6 = Respond
+  t7 = fn(String, Optional<Float>, Optional<String>) -> String
+  t8 = fn(String, Float) -> String
   t9 = Bool
   t10 = (String, Float, Bool)
   t11 = fn(String, Float, Bool) -> String

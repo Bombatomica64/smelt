@@ -12,8 +12,8 @@ class Counter fields [Public count: Float] constructor Some(FuncId(11)) methods 
 class FromThree fields [] constructor Some(FuncId(13)) methods []
 class Labelled fields [Public label: String] constructor Some(FuncId(14)) methods []
 class Named fields [] constructor Some(FuncId(15)) methods []
-class Router fields [Public label: String, Public handler: String, Public on_error: fn(String) -> Router<E>] constructor Some(FuncId(17)) methods [FuncId(16)]
-class RoutedApp fields [] constructor Some(FuncId(18)) methods []
+class Router fields [Public label: String, Public handler: String] constructor Some(FuncId(18)) methods [FuncId(16), FuncId(17)]
+class RoutedApp fields [] constructor Some(FuncId(19)) methods []
 
 fn new (FuncId(0)) -> Greeter
   locals
@@ -135,8 +135,8 @@ fn new (FuncId(8)) -> Point
     %2 param y: Float
   bb0:
     %0 = struct21 {}
-    %0.field49 = move %1
-    %0.field50 = move %2
+    %0.field50 = move %1
+    %0.field51 = move %2
     return move %0
 
 fn new (FuncId(9)) -> Point3
@@ -153,7 +153,7 @@ fn new (FuncId(9)) -> Point3
   bb1:
     %0 = move %4
     %0.field23 = 0.0
-    %5 = move %3 + copy %0.field49
+    %5 = move %3 + copy %0.field50
     %0.field23 = move %5
     return move %0
 
@@ -169,7 +169,7 @@ fn new (FuncId(10)) -> Point4
   bb1:
     %0 = move %2
     %0.field25 = 9.0
-    %0.field51 = move %1
+    %0.field52 = move %1
     %3 = copy %0.field25 + copy %0.field23
     %0.field25 = move %3
     return move %0
@@ -211,7 +211,7 @@ fn new (FuncId(14)) -> Labelled<T>
     %1 param label: String
   bb0:
     %0 = struct30 {}
-    %0.field36 = move %1
+    %0.field38 = move %1
     return move %0
 
 fn new (FuncId(15)) -> Named
@@ -226,41 +226,46 @@ fn new (FuncId(15)) -> Named
     %0 = move %2
     return move %0
 
-fn describe (FuncId(16)) -> String
+fn on_error (FuncId(16)) -> Router<E>
+  locals
+    %0 param this: Router<E>
+    %1 param handler: String
+  bb0:
+    %0.field35 = move %1
+    return move %0
+
+fn describe (FuncId(17)) -> String
   locals
     %0 param this: Router<E>
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = copy %0.field36 + ":"
-    %2 = move %1 + copy %0.field37
+    %1 = copy %0.field38 + ":"
+    %2 = move %1 + copy %0.field35
     return move %2
 
-fn new (FuncId(17)) -> Router<E>
+fn new (FuncId(18)) -> Router<E>
   locals
     %0 user this: Router<E>
-    %1 temp: fn(String) -> Router<E>
   bb0:
     %0 = struct33 {}
-    %0.field36 = "r"
-    %0.field37 = "default"
-    %1 = closure ClosureId(3) [copy %0]
-    %0.field53 = move %1
+    %0.field38 = "r"
+    %0.field35 = "default"
     return move %0
 
-fn new (FuncId(18)) -> RoutedApp<E>
+fn new (FuncId(19)) -> RoutedApp<E>
   locals
     %0 user this: RoutedApp<E>
     %1 temp: RoutedApp<E>
   bb0:
-    %0 = struct38 {}
-    %1 = call init fn17(move %0) -> bb1
+    %0 = struct39 {}
+    %1 = call init fn18(move %0) -> bb1
   bb1:
     %0 = move %1
-    %0.field36 = "app"
+    %0.field38 = "app"
     return move %0
 
-fn main (FuncId(19)) -> None throws
+fn main (FuncId(20)) -> None throws
   locals
     %0 user smart: SmartGreeter
     %1 user app: App<Float>
@@ -305,15 +310,13 @@ fn main (FuncId(19)) -> None throws
     %40 temp: Named
     %41 temp: None
     %42 temp: RoutedApp<Float>
-    %43 temp: fn(String) -> Router<Float>
-    %44 temp: Router<Float>
-    %45 temp: String
-    %46 temp: None
-    %47 temp: fn(String) -> Router<Float>
-    %48 temp: Router<Float>
-    %49 temp: String
-    %50 temp: String
-    %51 temp: None
+    %43 temp: RoutedApp<Float>
+    %44 temp: String
+    %45 temp: None
+    %46 temp: RoutedApp<Float>
+    %47 temp: String
+    %48 temp: String
+    %49 temp: None
   bb0:
     %7 = call fn1() -> bb1
   bb1:
@@ -352,7 +355,7 @@ fn main (FuncId(19)) -> None throws
     %34 = call fn10("p") -> bb11
   bb11:
     %4 = move %34
-    %35 = call @console_log(copy %4.field49, copy %4.field50, copy %4.field23, copy %4.field25, copy %4.field51) -> bb12
+    %35 = call @console_log(copy %4.field50, copy %4.field51, copy %4.field23, copy %4.field25, copy %4.field52) -> bb12
   bb12:
     %36 = call fn13() -> bb13
   bb13:
@@ -365,23 +368,25 @@ fn main (FuncId(19)) -> None throws
   bb16:
     %40 = call fn15("forwarded") -> bb17
   bb17:
-    %41 = call @console_log(copy %40.field36) -> bb18
+    %41 = call @console_log(copy %40.field38) -> bb18
   bb18:
-    %42 = call fn18() -> bb19
+    %42 = call fn19() -> bb19
   bb19:
     %6 = move %42
-    %44 = closure_call copy %6.field53("custom")
-    %45 = call fn16(copy %6) -> bb20
+    %43 = call fn16(copy %6, "custom") -> bb20
   bb20:
-    %46 = call @console_log(move %45) -> bb21
+    %44 = call fn17(copy %6) -> bb21
   bb21:
-    %48 = closure_call copy %6.field53("again")
-    %49 = call fn16(move %48) -> bb22
+    %45 = call @console_log(move %44) -> bb22
   bb22:
-    %50 = call fn16(move %6) -> bb23
+    %46 = call fn16(copy %6, "again") -> bb23
   bb23:
-    %51 = call @console_log(move %49, move %50) -> bb24
+    %47 = call fn17(move %46) -> bb24
   bb24:
+    %48 = call fn17(move %6) -> bb25
+  bb25:
+    %49 = call @console_log(move %47, move %48) -> bb26
+  bb26:
     return none
 
 closure ClosureId(0) -> String
@@ -434,12 +439,4 @@ closure ClosureId(2) -> String
     goto bb3
   bb3:
     return move %5
-
-closure ClosureId(3) -> Router<E>
-  locals
-    %0 param handler: String
-    %1 user this: Router<E>
-  bb0:
-    %1.field37 = move %0
-    return copy %1
 
