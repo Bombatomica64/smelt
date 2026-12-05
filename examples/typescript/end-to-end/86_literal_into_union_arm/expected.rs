@@ -4812,16 +4812,16 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1: bool = matches!(slot, SmeltUnion4::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match slot.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match slot { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = JsString::from("number:") + &_smelt_tmp_3;
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
     _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let _smelt_tmp_1: JsString = closure_arg_0.clone().0.clone();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
-    let _smelt_tmp_3: f64 = closure_arg_0.clone().1.clone();
+    let _smelt_tmp_3: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_4: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_3));
     let _smelt_tmp_5: JsString = _smelt_tmp_2 + &_smelt_tmp_4;
     _smelt_tmp_5
@@ -4829,7 +4829,7 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     _smelt_tmp_7 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let _smelt_tmp_1: JsString = closure_arg_0.clone().0.clone();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
-    let _smelt_tmp_3: f64 = closure_arg_0.clone().1.clone();
+    let _smelt_tmp_3: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_4: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_3));
     let _smelt_tmp_5: JsString = _smelt_tmp_2 + &_smelt_tmp_4;
     _smelt_tmp_5
@@ -4856,12 +4856,12 @@ pub(crate) fn total(rows: SmeltUnion7) -> JsString {
     let mut _smelt_tmp_15: JsString;
     let _smelt_tmp_3: bool = matches!(rows, SmeltUnion7::M0(_));
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = match rows.clone() { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match rows { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_5 = JsString::from("text:") + &_smelt_tmp_4;
     return _smelt_tmp_5;
     }
     sum = 0.0;
-    _smelt_tmp_6 = Into::<SmeltList<_>>::into(match rows.clone() { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_6 = Into::<SmeltList<_>>::into(match rows { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
     _smelt_tmp_7 = 0;
     loop {
     _smelt_tmp_8 = _smelt_tmp_6.len();

@@ -26,7 +26,7 @@ fn present (FuncId(1)) -> List<String>
     %3 = closure ClosureId(0) [copy %0]
     %2 = move %3
     %4 = closure ClosureId(1) [copy %0, copy %2]
-    %5 = list_filter copy %1, move %4
+    %5 = list_filter move %1, move %4
     return move %5
 
 fn new (FuncId(2)) -> Request
@@ -35,7 +35,7 @@ fn new (FuncId(2)) -> Request
     %1 param headers: Map<String, String>
   bb0:
     %0 = struct0 {}
-    %0.field6 = copy %1
+    %0.field6 = move %1
     return move %0
 
 fn header (FuncId(3)) -> Optional<String>
@@ -44,7 +44,7 @@ fn header (FuncId(3)) -> Optional<String>
     %1 param name: String
     %2 temp: Optional<String>
   bb0:
-    %2 = dict_get copy %0.field6, copy %1, _
+    %2 = dict_get copy %0.field6, move %1, _
     return move %2
 
 fn names (FuncId(4)) -> List<String>
@@ -61,7 +61,7 @@ fn has (FuncId(5)) -> Bool
     %1 param name: String
     %2 temp: Bool
   bb0:
-    %2 = dict_contains_key copy %0.field6, copy %1, own
+    %2 = dict_contains_key copy %0.field6, move %1, own
     return move %2
 
 fn new (FuncId(6)) -> Context
@@ -71,7 +71,7 @@ fn new (FuncId(6)) -> Context
   bb0:
     %0 = struct7 {}
     %0.field16 = 0.0
-    %0.field18 = copy %1
+    %0.field18 = move %1
     return move %0
 
 fn __smelt_get_req (FuncId(7)) -> Request
@@ -101,7 +101,7 @@ fn text (FuncId(8)) -> String
     %1 param body: String
     %2 temp: String
   bb0:
-    %2 = "text:" + copy %1
+    %2 = "text:" + move %1
     return move %2
 
 fn main (FuncId(9)) -> None
@@ -171,7 +171,7 @@ closure ClosureId(0) -> Bool
     %3 temp: Bool
   bb0:
     %2 = copy %1.field10
-    %3 = call fn5(move %2, copy %0) -> bb1
+    %3 = call fn5(move %2, move %0) -> bb1
   bb1:
     return move %3
 
@@ -190,7 +190,7 @@ closure ClosureId(1) -> Bool
   bb1:
     switch move %4 ? bb2 : bb3
   bb2:
-    %5 = closure_call copy %2(copy %0)
+    %5 = closure_call copy %2(move %0)
     goto bb4
   bb3:
     %5 = false
@@ -221,7 +221,7 @@ closure ClosureId(2) -> String
     %1 = ""
     goto bb4
   bb4:
-    %7 = call fn8(copy %0, move %1) -> bb5
+    %7 = call fn8(move %0, move %1) -> bb5
   bb5:
     return move %7
 

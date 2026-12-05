@@ -8,11 +8,11 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn identity(value: SmeltUnknown) -> SmeltUnknown {
-    return value.clone();
+    return value;
 }
 
 fn passthrough(values: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
-    return values.clone();
+    return values;
 }
 
 fn main() {

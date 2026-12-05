@@ -103,7 +103,7 @@ closure ClosureId(2) -> String
     return copy %1
   bb2:
     %6 = copy %2[copy %0] + ">"
-    %7 = copy %0 + 1.0
+    %7 = move %0 + 1.0
     %8 = closure_call copy %3(move %7)
     %9 = move %6 + move %8
     return move %9
@@ -195,7 +195,7 @@ closure ClosureId(8) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = copy %1 + copy %0
+    %3 = copy %1 + move %0
     %4 = move %3 + copy %2
     return move %4
 

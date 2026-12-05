@@ -804,7 +804,7 @@ fn main() {
     let _smelt_tmp_25: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
     let _smelt_tmp_26: JsString;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
-    let args: (JsString, f64, bool) = (closure_arg_0.clone(), closure_arg_1, closure_arg_2);
+    let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
     let _smelt_tmp_5: JsString = args.clone().0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &_smelt_tmp_5;
     let _smelt_tmp_7: f64 = args.clone().1.clone();
@@ -815,14 +815,14 @@ fn main() {
     });
     let triple = _smelt_tmp_6.clone();
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
-    let args: (JsString, f64) = (closure_arg_0.clone(), closure_arg_1);
+    let args: (JsString, f64) = (closure_arg_0, closure_arg_1);
     let __smelt_spread: (JsString, f64) = args;
     let _smelt_tmp_5: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
     _smelt_tmp_5
     });
     let handler = _smelt_tmp_7.clone();
     let _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
-    let args: (JsString, f64) = (closure_arg_0.clone(), closure_arg_1);
+    let args: (JsString, f64) = (closure_arg_0, closure_arg_1);
     let _smelt_tmp_4: f64 = 2 as f64;
     let _smelt_tmp_5: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(":");
@@ -861,7 +861,7 @@ impl Box_ {
     return this;
     }
     fn put(&self, args__0: JsString, args__1: f64) -> JsString {
-    let args: (JsString, f64) = (args__0.clone(), args__1);
+    let args: (JsString, f64) = (args__0, args__1);
     let _smelt_tmp_5: JsString = args.clone().0.clone();
     let _smelt_tmp_6: f64 = args.1.clone();
     let _smelt_tmp_7: JsString = _smelt_tmp_5.repeat(_smelt_tmp_6 as usize);
@@ -877,10 +877,10 @@ impl Ctx {
     fn _respond(&self, data: JsString, status: Option<f64>, note: Option<JsString>) -> JsString {
     let _smelt_tmp_4: JsString = JsString::new() + &data;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(":");
-    let _smelt_tmp_6: f64 = status.clone().unwrap_or(200.0);
+    let _smelt_tmp_6: f64 = status.unwrap_or(200.0);
     let _smelt_tmp_7: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     let _smelt_tmp_8: JsString = _smelt_tmp_7 + &JsString::from(":");
-    let _smelt_tmp_9: JsString = note.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_9: JsString = note.unwrap_or(JsString::from("-"));
     let _smelt_tmp_10: JsString = _smelt_tmp_8 + &_smelt_tmp_9;
     return _smelt_tmp_10;
     }
@@ -888,7 +888,7 @@ impl Ctx {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, closure_arg_1: Option<f64>, closure_arg_2: Option<JsString>| {
-    let args: (JsString, Option<f64>, Option<JsString>) = (closure_arg_0.clone(), closure_arg_1.clone(), closure_arg_2.clone());
+    let args: (JsString, Option<f64>, Option<JsString>) = (closure_arg_0, closure_arg_1, closure_arg_2);
     let __smelt_spread: (JsString, Option<f64>, Option<JsString>) = args;
     let _smelt_tmp_7: Option<f64> = __smelt_spread.clone().1.clone();
     let _smelt_tmp_8: Option<JsString> = __smelt_spread.clone().2.clone();
@@ -915,7 +915,7 @@ pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
     let _smelt_tmp_10: Option<f64>;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: JsString;
-    let args: (JsString, Option<f64>) = (args__0.clone(), args__1.clone());
+    let args: (JsString, Option<f64>) = (args__0, args__1.clone());
     let _smelt_tmp_5: bool = !(args__1.is_none());
     let smelt_args_length: f64 = if _smelt_tmp_5 { 2.0 } else { 1.0 };
     _smelt_tmp_7 = args.clone().0.clone();

@@ -18,7 +18,7 @@ fn read_optional (FuncId(2)) -> Optional<Float>
     %1 param i: Float
     %2 temp: Optional<Float>
   bb0:
-    %2 = copy %0?.[copy %1]
+    %2 = move %0?.[move %1]
     return move %2
 
 fn describe (FuncId(3)) -> String
@@ -35,7 +35,7 @@ fn describe (FuncId(3)) -> String
     %2 = "undefined"
     goto bb3
   bb2:
-    %3 = copy %0
+    %3 = move %0
     %2 = primitive_cast_string move %3
     goto bb3
   bb3:

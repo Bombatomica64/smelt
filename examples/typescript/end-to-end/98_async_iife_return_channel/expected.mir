@@ -15,7 +15,7 @@ fn head (FuncId(1)) -> Reply | Future<Reply>
     %2 temp: Future<Reply>
     %3 temp: Reply | Future<Reply>
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %1 = closure ClosureId(0) []
     %2 = closure_call move %1()
@@ -40,7 +40,7 @@ fn new (FuncId(3)) -> Reply
     %1 param status: Float
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(4)) -> None throws

@@ -620,7 +620,7 @@ export function read(): number {
     // the shared cell; the requirement (dispatch through the stored slot) is
     // unchanged.
     assert!(
-        source.contains("&self.0.borrow().parse.clone()); (smelt_callable)(input.clone())"),
+        source.contains("&self.0.borrow().parse.clone()); (smelt_callable)(input)"),
         "{source}"
     );
     assert!(!source.contains("parse: Default::default()"), "{source}");
@@ -849,7 +849,7 @@ export function cbRepeat(xs: string[]): string[] {
 ",
     );
     assert!(
-        source.contains("closure_arg_0.clone().repeat("),
+        source.contains("closure_arg_0.repeat("),
         "callback body should emit the real string repeat call: {source}"
     );
 }
@@ -1048,13 +1048,13 @@ const child = new Child('hello');
         r"impl Child {
 fn new(message: JsString) -> Self {
 let mut this: Self = Child { message: JsString::new() };
-let _smelt_tmp_2: Self = Self::__smelt_init_Base(this, message.clone());
+let _smelt_tmp_2: Self = Self::__smelt_init_Base(this, message);
 this = _smelt_tmp_2;
 return this;
 }
 fn __smelt_init_Base(smelt_receiver: Self, message: JsString) -> Self {
 let mut this: Self = smelt_receiver;
-this.message = message.clone();
+this.message = message;
 return this;
 }
 }"
@@ -1246,7 +1246,7 @@ const failure = new ParseFailure('bad input');
 fn new(message: JsString) -> Self {
 let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Null };
 this.name = JsString::from("TypeError");
-this.message = message.clone();
+this.message = message;
 this.stack = Some(JsString::new());
 return this;
 }
@@ -1309,7 +1309,7 @@ const greeting = new Greeting();
         r#"impl Greeting {
 fn new(text: Option<JsString>) -> Self {
 let mut this: Self = Greeting { text: JsString::new() };
-let text_1: JsString = text.clone().unwrap_or(JsString::from("hi there"));
+let text_1: JsString = text.unwrap_or(JsString::from("hi there"));
 this.text = text_1;
 return this;
 }
@@ -1390,8 +1390,8 @@ class B(A):
         r"impl B {
 fn new(x: SmeltPyInt, y: SmeltPyInt) -> Self {
 let mut self_: B = B { x: SmeltPyInt::Small(0), y: SmeltPyInt::Small(0) };
-self_.x = x.clone();
-self_.y = y.clone();
+self_.x = x;
+self_.y = y;
 return self_;
 }
 fn fetch(&self) -> SmeltPyInt {
@@ -1439,7 +1439,7 @@ class B(A):
 fn new(x: SmeltPyInt) -> Self {
 let __smelt_super: A;
 let mut self_: B = B(::std::rc::Rc::new(::std::cell::RefCell::new(BInner { __smelt_base: AInner { x: SmeltPyInt::Small(0) } })));
-let _smelt_tmp_3: A = A::new(x.clone());
+let _smelt_tmp_3: A = A::new(x);
 __smelt_super = _smelt_tmp_3;
 self_.0.borrow_mut().x = __smelt_super.0.borrow().x.clone();
 return self_;
@@ -1492,7 +1492,7 @@ return self_;
 }
 fn greet(&self, value: SmeltPyInt) -> SmeltPyInt {
 let _smelt_tmp_3: SmeltPyInt;
-let _smelt_tmp_2: SmeltPyInt = self.__smelt_super_B_greet(value.clone());
+let _smelt_tmp_2: SmeltPyInt = self.__smelt_super_B_greet(value);
 _smelt_tmp_3 = (&_smelt_tmp_2) + (&SmeltPyInt::Small(10));
 return _smelt_tmp_3;
 }
@@ -1689,7 +1689,7 @@ console.log(has({}, 'a'));
     assert_eq!(
         rust_items(&source, &["fn has"]),
         r"fn has(nodes: SmeltRecord<JsString, Node>, key: JsString) -> bool {
-let found: Option<Node> = nodes.clone().get(&key.clone());
+let found: Option<Node> = nodes.get(&key);
 let _smelt_tmp_5: bool = !(found.is_some());
 let present: bool = !(_smelt_tmp_5);
 return present;
@@ -1913,24 +1913,24 @@ fn new() -> Self {
 let mut this: Self = Picker(::std::rc::Rc::new(::std::cell::RefCell::new(PickerInner { tag: SmeltUnknown::Null, pick: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
 this.0.borrow_mut().tag = SmeltUnknown::Number(0.0 as f64);
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-closure_arg_0.clone()
+closure_arg_0
 });
 this.0.borrow_mut().pick = _smelt_tmp_1.clone();
 return this;
 }
 fn other(&self, value: JsString) -> JsString {
-let _smelt_tmp_2: JsString = value.clone() + &JsString::from("?");
+let _smelt_tmp_2: JsString = value + &JsString::from("?");
 return _smelt_tmp_2;
 }
 fn run(&self, value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-let _smelt_tmp_1: JsString = closure_arg_0.clone() + &JsString::from("!");
+let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("!");
 _smelt_tmp_1
 });
 self.0.borrow_mut().pick = _smelt_tmp_2.clone();
 let _smelt_tmp_3: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(value.clone()) };
-let _smelt_tmp_4: JsString = self.other(value.clone());
+let _smelt_tmp_4: JsString = self.other(value);
 _smelt_tmp_5 = _smelt_tmp_3 + &_smelt_tmp_4;
 return Ok(_smelt_tmp_5);
 }

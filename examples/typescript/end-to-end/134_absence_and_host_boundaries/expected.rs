@@ -5868,11 +5868,11 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
     let _smelt_tmp_3: bool = matches!(data, SmeltUnion30::M0(_));
     if _smelt_tmp_3 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
-    _smelt_tmp_5 = match data.clone() { SmeltUnion30::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match data { SmeltUnion30::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_4.encode(&_smelt_tmp_5);
     source = SmeltUnion40::M0(_smelt_tmp_6);
     } else {
-    source = match data.clone() { SmeltUnion30::M1(value) => SmeltUnion40::M0(value), SmeltUnion30::M2(value) => SmeltUnion40::M1(value), SmeltUnion30::M3(value) => SmeltUnion40::M2(value), SmeltUnion30::M4(value) => SmeltUnion40::M3(value), SmeltUnion30::M5(value) => SmeltUnion40::M4(value), SmeltUnion30::M6(value) => SmeltUnion40::M5(value), SmeltUnion30::M7(value) => SmeltUnion40::M6(value), SmeltUnion30::M8(value) => SmeltUnion40::M7(value), SmeltUnion30::M9(value) => SmeltUnion40::M8(value), SmeltUnion30::M10(value) => SmeltUnion40::M9(value), SmeltUnion30::M11(value) => SmeltUnion40::M10(value), SmeltUnion30::M12(value) => SmeltUnion40::M11(value), SmeltUnion30::M13(value) => SmeltUnion40::M12(value), _ => unreachable!("union guard selected an excluded member") };
+    source = match data { SmeltUnion30::M1(value) => SmeltUnion40::M0(value), SmeltUnion30::M2(value) => SmeltUnion40::M1(value), SmeltUnion30::M3(value) => SmeltUnion40::M2(value), SmeltUnion30::M4(value) => SmeltUnion40::M3(value), SmeltUnion30::M5(value) => SmeltUnion40::M4(value), SmeltUnion30::M6(value) => SmeltUnion40::M5(value), SmeltUnion30::M7(value) => SmeltUnion40::M6(value), SmeltUnion30::M8(value) => SmeltUnion40::M7(value), SmeltUnion30::M9(value) => SmeltUnion40::M8(value), SmeltUnion30::M10(value) => SmeltUnion40::M9(value), SmeltUnion30::M11(value) => SmeltUnion40::M10(value), SmeltUnion30::M12(value) => SmeltUnion40::M11(value), SmeltUnion30::M13(value) => SmeltUnion40::M12(value), _ => unreachable!("union guard selected an excluded member") };
     }
     let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = match &(source) { SmeltUnion40::M0(value) => value.to_bytes(), SmeltUnion40::M1(value) => value.to_bytes(), SmeltUnion40::M2(value) => value.to_bytes(), SmeltUnion40::M3(value) => value.to_bytes(), SmeltUnion40::M4(value) => value.to_bytes(), SmeltUnion40::M5(value) => value.to_bytes(), SmeltUnion40::M6(value) => value.to_bytes(), SmeltUnion40::M7(value) => value.to_bytes(), SmeltUnion40::M8(value) => value.to_bytes(), SmeltUnion40::M9(value) => value.to_bytes(), SmeltUnion40::M10(value) => value.to_bytes(), SmeltUnion40::M11(value) => value.to_bytes(), SmeltUnion40::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     buffer = _smelt_tmp_8.await?;
@@ -5881,14 +5881,14 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
 }
 
 pub(crate) fn collect(mut into: &mut SmeltList<SmeltUnion7>, value: SmeltUnion7) -> f64 {
-    let _smelt_tmp_2: f64 = { let smelt_push_item = value.clone(); into.borrow_mut().push(smelt_push_item); into.len() as f64 };
+    let _smelt_tmp_2: f64 = { let smelt_push_item = value; into.borrow_mut().push(smelt_push_item); into.len() as f64 };
     return _smelt_tmp_2;
 }
 
 pub(crate) async fn slow(ms: f64, value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_2: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_sleep_ms(ms as f64).await; Ok::<_, Box<dyn std::error::Error>>(()) }));
     let _smelt_tmp_3: () = _smelt_tmp_2.await?;
-    return Ok(value.clone());
+    return Ok(value);
 }
 
 pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {

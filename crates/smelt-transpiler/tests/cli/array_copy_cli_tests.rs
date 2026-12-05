@@ -311,16 +311,17 @@ fn unobservable_list_copies_are_elided() -> TestResult {
         !mir_body(&mir, "fresh_source").contains("list_copy"),
         "a copy of a freshly built list is elided",
     )?;
-    // Element-only consumer: `slice` reads the parameter itself.
+    // Element-only consumer: `slice` reads the parameter itself. That read is
+    // the parameter's last, so `MoveOnLastUse` makes it a move.
     let consumer = mir_body(&mir, "element_consumer");
     ensure(
-        !consumer.contains("list_copy") && consumer.contains("list_slice copy %0"),
+        !consumer.contains("list_copy") && consumer.contains("list_slice move %0"),
         "a copy only sliced is elided",
     )?;
     // Coercion source: the copy reads the narrowed optional directly, with no
-    // narrowing temporary in between.
+    // narrowing temporary in between (its last read, so a move).
     ensure(
-        mir_body(&mir, "coercion_source").contains("list_copy copy %0"),
+        mir_body(&mir, "coercion_source").contains("list_copy move %0"),
         "the copy reads the optional parameter itself",
     )?;
     // Observable copies stay: one is mutated, one escapes into a callback.

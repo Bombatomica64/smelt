@@ -4,7 +4,7 @@ fn via_function (FuncId(0)) -> Float
     %1 temp: Float
     %2 temp: Float
   bb0:
-    %1 = call fn3(copy %0) -> bb1
+    %1 = call fn3(move %0) -> bb1
   bb1:
     %2 = move %1 - 1.0
     return move %2
@@ -14,7 +14,7 @@ fn inner (FuncId(1)) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 10.0
+    %1 = move %0 * 10.0
     return move %1
 
 async fn later (FuncId(2)) -> Float
@@ -22,7 +22,7 @@ async fn later (FuncId(2)) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 + 1.0
+    %1 = move %0 + 1.0
     return move %1
 
 fn lastly (FuncId(3)) -> Float
@@ -39,7 +39,7 @@ fn outer (FuncId(4)) -> Float
     %1 temp: Float
     %2 temp: Float
   bb0:
-    %1 = call fn1(copy %0) -> bb1
+    %1 = call fn1(move %0) -> bb1
   bb1:
     %2 = move %1 + 1.0
     return move %2
@@ -52,7 +52,7 @@ async fn twice (FuncId(5)) -> Float
     %3 temp: Float
     %4 temp: Float
   bb0:
-    %2 = call fn2(copy %0) -> bb1
+    %2 = call fn2(move %0) -> bb1
   bb1:
     %1 = await move %2
     %4 = move %1 * 2.0

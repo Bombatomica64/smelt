@@ -19,8 +19,8 @@ Liveness is a backward dataflow over the CFG of every function **and every closu
   spells (`gen.throw()` resumes in `catch`, `gen.return()` runs `finally`);
 * loop back-edges (a value read by the next iteration stays live).
 
-A local is never moved when it is a parameter (its Rust ABI may be a borrow, see below),
-a closure capture source in the creating body, or a capture of a closure body (the
+A parameter is convertible like any other local. A local is never moved when it is a
+closure capture source in the creating body, or a capture of a closure body (the
 environment outlives one call: the next call reads it again). The operand must be a bare
 local read exactly once in its statement.
 
@@ -34,7 +34,9 @@ local read exactly once in its statement.
   (`x.is_none()`, `matches!(x, ..)`), `== Some(..)`, the borrowed right side of a string
   `+` (`a + &b`);
 * a `move` Rust cannot take still copies: a place behind a shared capture cell, a
-  possibly-unbound binding, a parameter spelled `name: &T`.
+  possibly-unbound binding, a binding the function only borrows (a `&self` receiver, a
+  parameter spelled `name: &T` or `name: &mut T`). An owned parameter (`name: T`) moves at
+  its last read like a local.
 
 ## Requirements
 
@@ -56,7 +58,7 @@ compared, never borrowed twice.
 * `smelt-mir` unit tests (`move_on_last_use_*` in `crates/smelt-mir/src/lib.rs`): earlier
   reads stay copies, loop-carried values stay copies, a closure temporary moves, a closure
   capture never moves, a call argument its `catch` reads stays a copy, a value a `yield`'s
-  `catch` reads stays a copy.
+  `catch` reads stays a copy, a parameter moves at its last read.
 * Planted defect (2026-12-04): dropping the `yield` catch/finally edges from liveness makes
   `move_on_last_use_keeps_a_value_a_yields_catch_block_reads` fail (`len move %0` before
   the yield); restored, it passes.
@@ -68,8 +70,8 @@ compared, never borrowed twice.
 
 ## Not covered yet
 
-Parameters are never moved (a `&self` receiver, a `&T` closure parameter or a `&mut`
-collection parameter cannot be moved out of; owned parameters could). A narrowed
+A borrowed parameter (`&self`, `&T`, `&mut T`) is still copied at its last read; a hand
+port would pass the borrow on where the callee takes one. A narrowed
 optional read several times is copied at every read but the last; a hand port binds it
 once (`if let Some(current) = current`). Field and element projections are never moved
 (Rust cannot move out of a borrowed place).

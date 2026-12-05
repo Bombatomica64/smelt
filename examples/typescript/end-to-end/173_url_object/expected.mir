@@ -11,7 +11,7 @@ fn trim_trailing_slash (FuncId(0)) -> String throws
     %8 temp: String
     %9 temp: String
   bb0:
-    %2 = call @url_new(copy %0) -> bb1
+    %2 = call @url_new(move %0) -> bb1
   bb1:
     %1 = move %2
     %3 = url_Get(Pathname) copy %1
@@ -33,7 +33,7 @@ fn append_slash (FuncId(1)) -> URL
     %1 = url_Get(Pathname) copy %0
     %2 = move %1 + "/"
     %3 = url_Set(Pathname) copy %0, move %2
-    return copy %0
+    return move %0
 
 fn move_through_alias (FuncId(2)) -> None
   locals
@@ -44,7 +44,7 @@ fn move_through_alias (FuncId(2)) -> None
   bb0:
     %1 = copy %0
     %2 = url_Set(Pathname) copy %0, "/moved"
-    %3 = url_Set(Hash) copy %0, ""
+    %3 = url_Set(Hash) move %0, ""
     return none
 
 fn main (FuncId(3)) -> None throws

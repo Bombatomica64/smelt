@@ -5,7 +5,7 @@ fn via_alias (FuncId(0)) -> String
     %0 param c: GCtx<String>
     %1 temp: String
   bb0:
-    %1 = call fn3(copy %0, "alias") -> bb1
+    %1 = call fn3(move %0, "alias") -> bb1
   bb1:
     return move %1
 
@@ -14,7 +14,7 @@ fn via_id_alias (FuncId(1)) -> String
     %0 param c: GCtx<String>
     %1 temp: String
   bb0:
-    %1 = call fn3(copy %0, "id") -> bb1
+    %1 = call fn3(move %0, "id") -> bb1
   bb1:
     return move %1
 
@@ -24,7 +24,7 @@ fn new (FuncId(2)) -> GCtx<P>
     %1 param path: P
   bb0:
     %0 = struct0 {}
-    %0.field4 = copy %1
+    %0.field4 = move %1
     return move %0
 
 fn text (FuncId(3)) -> String
@@ -33,7 +33,7 @@ fn text (FuncId(3)) -> String
     %1 param value: String
     %2 temp: String
   bb0:
-    %2 = copy %1 + "!"
+    %2 = move %1 + "!"
     return move %2
 
 fn main (FuncId(4)) -> None

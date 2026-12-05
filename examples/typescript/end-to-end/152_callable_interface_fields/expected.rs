@@ -5205,7 +5205,7 @@ impl Context {
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move |closure_arg_0: JsString, closure_arg_1: SmeltUnion15| {
     let _smelt_tmp_3: JsString = match &closure_arg_1 { SmeltUnion15::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion15::M1(smelt_union_arm) => smelt_union_arm.clone() };
-    let _smelt_tmp_4: SmeltJsMap<JsString, JsString> = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).insert(closure_arg_0.clone(), _smelt_tmp_3); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).clone() };
+    let _smelt_tmp_4: SmeltJsMap<JsString, JsString> = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).insert(closure_arg_0, _smelt_tmp_3); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().store).clone() };
     ()
     }
 });
@@ -5231,7 +5231,7 @@ impl Context {
     ()
     } else {
     previous = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().headers).clone().get(&closure_arg_0);
-    _smelt_tmp_8 = closure_arg_2.clone().as_ref().and_then(|_smelt_value| _smelt_value.append.clone());
+    _smelt_tmp_8 = closure_arg_2.as_ref().and_then(|_smelt_value| _smelt_value.append.clone());
     _smelt_tmp_9 = _smelt_tmp_8.clone().unwrap_or(false);
     if _smelt_tmp_9 {
     _smelt_tmp_10 = !(previous.is_none());
@@ -5241,13 +5241,13 @@ impl Context {
     if _smelt_tmp_10 {
     _smelt_tmp_12 = previous.expect("optional value was absent after narrowing");
     _smelt_tmp_13 = _smelt_tmp_12 + &JsString::from(", ");
-    _smelt_tmp_14 = closure_arg_1.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_14 = closure_arg_1.expect("optional value was absent after narrowing");
     _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_14;
-    _smelt_tmp_16 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_15); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
+    _smelt_tmp_16 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0, _smelt_tmp_15); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
     ()
     } else {
-    _smelt_tmp_17 = closure_arg_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_18 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0.clone(), _smelt_tmp_17); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
+    _smelt_tmp_17 = closure_arg_1.expect("optional value was absent after narrowing");
+    _smelt_tmp_18 = { ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).insert(closure_arg_0, _smelt_tmp_17); ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().headers).clone() };
     ()
     }
     }
@@ -5255,7 +5255,7 @@ impl Context {
 });
     (*smelt_capture_this.borrow()).0.borrow_mut().header = SetHeader { __smelt_call: _smelt_tmp_5.clone() };
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    closure_arg_0.clone()
+    closure_arg_0
     });
     (*smelt_capture_this.borrow()).0.borrow_mut().echo = Echo { __smelt_call: _smelt_tmp_6.clone() };
     return ((*smelt_capture_this.borrow())).clone();

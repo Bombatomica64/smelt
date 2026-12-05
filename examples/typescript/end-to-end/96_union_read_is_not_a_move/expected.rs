@@ -4793,11 +4793,11 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match value.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match value { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("direct:") + &_smelt_tmp_2;
     return Ok(_smelt_tmp_3);
     } else {
-    let _smelt_tmp_4: SmeltFuture<JsString> = match value.clone() { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
+    let _smelt_tmp_4: SmeltFuture<JsString> = match value { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_5 = _smelt_tmp_4.await?;
     _smelt_tmp_6 = JsString::from("deferred:") + &_smelt_tmp_5;
     return Ok(_smelt_tmp_6);

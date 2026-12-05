@@ -4774,7 +4774,7 @@ pub(crate) fn range(start: f64, end: f64, step: Option<f64>) -> SmeltGenerator<f
     let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_8: ();
-    let step_1: f64 = step.clone().unwrap_or(1.0);
+    let step_1: f64 = step.unwrap_or(1.0);
     let mut i: f64 = start;
     loop {
     _smelt_tmp_6 = i <= end;

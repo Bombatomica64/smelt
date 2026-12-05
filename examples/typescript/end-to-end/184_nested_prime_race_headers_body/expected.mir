@@ -163,7 +163,7 @@ fn sleep__module_main (FuncId(8)) -> Future<None>
     %0 param ms: Float
     %1 temp: Future<None>
   bb0:
-    %1 = async_sleep(copy %0)
+    %1 = async_sleep(move %0)
     return move %1
 
 async fn main (FuncId(9)) -> None throws

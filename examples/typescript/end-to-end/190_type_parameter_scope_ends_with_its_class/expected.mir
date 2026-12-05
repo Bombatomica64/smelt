@@ -5,7 +5,7 @@ fn twice (FuncId(0)) -> Float
     %0 param v: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 fn new (FuncId(1)) -> Holder<T>
@@ -18,7 +18,7 @@ fn new (FuncId(1)) -> Holder<T>
     %0 = struct0 {}
     %2 = closure ClosureId(0) [copy %0]
     %0.field2 = move %2
-    %0.field3 = copy %1
+    %0.field3 = move %1
     %3 = closure ClosureId(1) [copy %0]
     %0.field2 = move %3
     return move %0

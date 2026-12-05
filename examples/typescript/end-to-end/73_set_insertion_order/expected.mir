@@ -162,7 +162,7 @@ closure ClosureId(0) -> String
     %0 param flag: Bool
     %1 temp: String
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %1 = "t"
     goto bb3

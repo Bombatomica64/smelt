@@ -4932,7 +4932,7 @@ fn main() {
 use super::*;
 
 pub(crate) fn content_type_of(init: SmeltUnion5) -> JsString {
-    let _smelt_tmp_1: SmeltHeaders = match init.clone() { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
+    let _smelt_tmp_1: SmeltHeaders = match init { SmeltUnion5::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion5::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion5::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
     let _smelt_tmp_2: Option<JsString> = (_smelt_tmp_1.get(&JsString::from("content-type"))).map(JsString::from);
     let _smelt_tmp_3: JsString = _smelt_tmp_2.unwrap_or(JsString::from("none"));
     return _smelt_tmp_3;

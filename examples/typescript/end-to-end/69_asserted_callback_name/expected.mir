@@ -6,7 +6,7 @@ fn is_long (FuncId(0)) -> Bool
     %1 temp: Float
     %2 temp: Bool
   bb0:
-    %1 = len copy %0
+    %1 = len move %0
     %2 = move %1 > 2.0
     return move %2
 
@@ -20,7 +20,7 @@ fn matches (FuncId(1)) -> Bool
   bb0:
     %2 = copy %1
     %3 = "ab"
-    %4 = string_starts_with copy %1, move %3
+    %4 = string_starts_with move %1, move %3
     return move %4
 
 fn new (FuncId(2)) -> Checker
@@ -114,7 +114,7 @@ closure ClosureId(0) -> Bool
     %2 param __callback_param_2: List<String>
     %3 temp: Bool
   bb0:
-    %3 = call fn0(copy %0) -> bb1
+    %3 = call fn0(move %0) -> bb1
   bb1:
     return move %3
 
@@ -125,7 +125,7 @@ closure ClosureId(1) -> Bool
     %2 param __callback_param_2: List<String>
     %3 temp: Bool
   bb0:
-    %3 = call fn0(copy %0) -> bb1
+    %3 = call fn0(move %0) -> bb1
   bb1:
     return move %3
 
@@ -136,7 +136,7 @@ closure ClosureId(2) -> Bool
     %2 param __callback_param_2: List<String>
     %3 temp: Bool
   bb0:
-    %3 = call fn0(copy %0) -> bb1
+    %3 = call fn0(move %0) -> bb1
   bb1:
     return move %3
 
@@ -147,7 +147,7 @@ closure ClosureId(3) -> Bool
     %2 param __callback_param_2: List<String>
     %3 temp: Bool
   bb0:
-    %3 = call fn0(copy %0) -> bb1
+    %3 = call fn0(move %0) -> bb1
   bb1:
     return move %3
 
@@ -156,7 +156,7 @@ closure ClosureId(4) -> Bool
     %0 param value: String
     %1 temp: Bool
   bb0:
-    %1 = call fn0(copy %0) -> bb1
+    %1 = call fn0(move %0) -> bb1
   bb1:
     return move %1
 
@@ -165,7 +165,7 @@ closure ClosureId(5) -> Float
     %0 param value: String
     %1 temp: Float
   bb0:
-    %1 = len copy %0
+    %1 = len move %0
     return move %1
 
 closure ClosureId(6) -> Bool
@@ -174,7 +174,7 @@ closure ClosureId(6) -> Bool
     %1 user checker: Checker
     %2 temp: Bool
   bb0:
-    %2 = call fn1(copy %1, copy %0) -> bb1
+    %2 = call fn1(copy %1, move %0) -> bb1
   bb1:
     return move %2
 

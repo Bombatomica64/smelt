@@ -4788,7 +4788,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 impl Reply {
     fn new(body: JsString) -> Self {
     let mut this: Self = Reply { body: JsString::new() };
-    this.body = body.clone();
+    this.body = body;
     return this;
     }
 }
@@ -4885,7 +4885,7 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {}", match &present { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16); };
     _smelt_tmp_18 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let _smelt_tmp_2: JsString = JsString::from("hello ") + &closure_arg_0;
-    let _smelt_tmp_3: JsString = closure_arg_1.clone().unwrap_or(JsString::from("!"));
+    let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(JsString::from("!"));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });

@@ -27,7 +27,7 @@ fn describe (FuncId(0)) -> String
     %1 = move %8
     %9 = this
     %9.field3 = move %1
-    %10 = copy %0 + " "
+    %10 = move %0 + " "
     %11 = move %10 + copy %2
     %12 = move %11 + " (built)"
     return move %12
@@ -42,7 +42,7 @@ fn new (FuncId(1)) -> Tally
     %0.field2 = 0.0
     %2 = closure ClosureId(1) []
     %0.field3 = move %2
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 fn main (FuncId(2)) -> None throws
@@ -102,7 +102,7 @@ closure ClosureId(0) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = copy %0 + " "
+    %2 = move %0 + " "
     %3 = move %2 + copy %1
     %4 = move %3 + " (cached)"
     return move %4
@@ -112,7 +112,7 @@ closure ClosureId(1) -> String
     %0 param prefix: String
     %1 temp: String
   bb0:
-    %1 = call fn0(copy %0) -> bb1
+    %1 = call fn0(move %0) -> bb1
   bb1:
     return move %1
 

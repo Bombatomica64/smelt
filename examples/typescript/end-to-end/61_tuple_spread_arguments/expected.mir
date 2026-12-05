@@ -10,10 +10,10 @@ fn record (FuncId(0)) -> String
     %5 temp: String
     %6 temp: String
   bb0:
-    %3 = copy %0 + " "
-    %4 = move %3 + copy %1
+    %3 = move %0 + " "
+    %4 = move %3 + move %1
     %5 = move %4 + " @"
-    %6 = move %5 + copy %2
+    %6 = move %5 + move %2
     return move %6
 
 fn make_route (FuncId(1)) -> (String, String, Float)
@@ -38,7 +38,7 @@ fn take (FuncId(2)) -> String
     %4 temp: String
     %5 temp: String
   bb0:
-    %4 = call fn0(copy %1, copy %2, copy %3) -> bb1
+    %4 = call fn0(move %1, move %2, move %3) -> bb1
   bb1:
     %5 = "method " + move %4
     return move %5
@@ -160,7 +160,7 @@ closure ClosureId(0) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = call fn0(copy %0, copy %1, copy %2) -> bb1
+    %3 = call fn0(move %0, move %1, move %2) -> bb1
   bb1:
     %4 = "closure " + move %3
     return move %4

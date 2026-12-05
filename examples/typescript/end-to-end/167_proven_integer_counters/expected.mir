@@ -236,7 +236,7 @@ fn flip (FuncId(6)) -> Float
     %2 = move %2 + 1
     goto bb1
   bb4:
-    %7 = move %1 + copy %0
+    %7 = move %1 + move %0
     return move %7
 
 fn halve (FuncId(7)) -> Float
@@ -297,7 +297,7 @@ fn from_start (FuncId(9)) -> Float
     %7 temp: Float
     %8 temp: Float
   bb0:
-    %2 = copy %0
+    %2 = move %0
     %3 = 0.0
     goto bb1
   bb1:

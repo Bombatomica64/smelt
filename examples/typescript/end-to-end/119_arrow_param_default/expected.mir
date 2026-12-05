@@ -19,7 +19,7 @@ fn cluster (FuncId(0)) -> List<List<Float>>
     %16 temp: Float
     %17 temp: Float
   bb0:
-    %2 = copy %1 ?? 2.0
+    %2 = move %1 ?? 2.0
     %7 = len copy %0
     %8 = move %7 / copy %2
     %3 = numeric_ceil move %8
@@ -105,10 +105,10 @@ closure ClosureId(0) -> String
     %5 temp: String
     %6 temp: String
   bb0:
-    %2 = copy %1 ?? "hello"
+    %2 = move %1 ?? "hello"
     %4 = "" + move %2
     %5 = move %4 + ", "
-    %6 = move %5 + copy %0
+    %6 = move %5 + move %0
     return move %6
 
 closure ClosureId(1) -> Float
@@ -121,7 +121,7 @@ closure ClosureId(1) -> Float
     %5 temp: Float
   bb0:
     %3 = copy %0 * 2.0
-    %2 = copy %1 ?? move %3
-    %5 = copy %0 * move %2
+    %2 = move %1 ?? move %3
+    %5 = move %0 * move %2
     return move %5
 

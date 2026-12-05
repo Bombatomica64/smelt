@@ -37,7 +37,7 @@ let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(en_number));
 let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, true, |smelt_match: &SmeltMatch| ({
 let suffix = suffix.clone();
 move |closure_arg_0: JsString| {
-let _smelt_tmp_2: JsString = closure_arg_0.clone() + &suffix;
+let _smelt_tmp_2: JsString = closure_arg_0 + &suffix;
 _smelt_tmp_2
 }
 })(smelt_match.group_owned(0).unwrap_or_default()));
@@ -61,7 +61,7 @@ export function replaceAll(str: string, table: unknown): string {
         rust_fn(&source, "replace_all"),
         r#"fn replace_all(str: JsString, table: SmeltUnknown) -> JsString {
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("[&<>\"']"), JsString::from("g"));
-let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str.clone(), true, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
+let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, true, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
 let table = table.clone();
 move |closure_arg_0: JsString| {
 let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (table.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => SmeltRecord::from([(JsString::from("__smelt_call"), SmeltUnknown::Function(smelt_value))]), _ => SmeltRecord::new() };
@@ -96,7 +96,7 @@ function matchUnknown(value: unknown): string[] | undefined {
         "{function}"
     );
     assert!(
-        function.contains(r#"smelt_erased_pattern_call(&value.clone(), "match", _smelt_tmp_1.clone().into_smelt_unknown(), "value.match")?"#),
+        function.contains(r#"smelt_erased_pattern_call(&value, "match", _smelt_tmp_1.clone().into_smelt_unknown(), "value.match")?"#),
         "{function}"
     );
 }
@@ -117,7 +117,7 @@ function parts(value: string): string[] | undefined {
         rust_fn(&source, "parts"),
         r#"fn parts(value: JsString) -> Option<SmeltList<JsString>> {
 let tokens: SmeltRegExp = SmeltRegExp::new(JsString::from("a+|b"), JsString::from("g"));
-let _smelt_tmp_3: Option<SmeltMatch> = tokens.match_string(&value.clone());
+let _smelt_tmp_3: Option<SmeltMatch> = tokens.match_string(&value);
 return _smelt_tmp_3.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
 }"#
     );
@@ -142,7 +142,7 @@ let _smelt_tmp_6: SmeltList<JsString>;
 let _smelt_tmp_7: f64;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_1: SmeltRegExp = SmeltRegExp::new(JsString::from("[a-z]+"), JsString::from("g"));
-let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text.clone()).map(SmeltList::from);
+let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text).map(SmeltList::from);
 let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 let mut _smelt_tmp_5: Option<f64> = None::<f64>;
@@ -470,7 +470,7 @@ function inner(value: string): string[] | undefined {
         rust_fn(&source, "inner"),
         r#"fn inner(value: JsString) -> Option<SmeltList<JsString>> {
 let _smelt_tmp_1: SmeltRegExp = SmeltRegExp::new(JsString::from("^'([^]*?)'?$"), JsString::new());
-let _smelt_tmp_2: Option<SmeltMatch> = _smelt_tmp_1.match_string(&value.clone());
+let _smelt_tmp_2: Option<SmeltMatch> = _smelt_tmp_1.match_string(&value);
 return _smelt_tmp_2.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
 }"#
     );

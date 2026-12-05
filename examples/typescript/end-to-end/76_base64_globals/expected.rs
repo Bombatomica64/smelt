@@ -4618,12 +4618,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 use super::*;
 
 pub(crate) fn encode(value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = smelt_btoa_throwing(&value.clone()).map(JsString::from)?;
+    let _smelt_tmp_1: JsString = smelt_btoa_throwing(&value).map(JsString::from)?;
     return Ok(_smelt_tmp_1);
 }
 
 pub(crate) fn decode(value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = smelt_atob_throwing(&value.clone()).map(JsString::from)?;
+    let _smelt_tmp_1: JsString = smelt_atob_throwing(&value).map(JsString::from)?;
     return Ok(_smelt_tmp_1);
 }
 
@@ -4632,7 +4632,7 @@ pub(crate) fn safe_encode(value: JsString) -> JsString {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_btoa_throwing(&value.clone()).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_btoa_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_2: JsString = __smelt_value;
     return _smelt_tmp_2;
@@ -4670,7 +4670,7 @@ pub(crate) fn safe_decode(value: JsString) -> JsString {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value.clone()).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_2: JsString = __smelt_value;
     return _smelt_tmp_2;
@@ -4705,7 +4705,7 @@ pub(crate) fn safe_decode(value: JsString) -> JsString {
 
 pub(crate) fn decoded_brand(value: JsString) -> bool {
     let _smelt_tmp_3: bool;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value.clone()).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_atob_throwing(&value).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_2: JsString = __smelt_value;
     return false;

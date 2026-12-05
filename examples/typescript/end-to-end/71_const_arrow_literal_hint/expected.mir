@@ -93,7 +93,7 @@ closure ClosureId(0) -> String
     %2 = move %1 ?? 0.0
     %3 = "optional " + move %2
     %4 = move %3 + " "
-    %5 = copy %0?.field4
+    %5 = move %0?.field4
     %6 = move %5 ?? "-"
     %7 = move %4 + move %6
     return move %7

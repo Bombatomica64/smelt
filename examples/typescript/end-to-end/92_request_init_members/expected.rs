@@ -1065,7 +1065,7 @@ pub(crate) fn describe(request: SmeltRequest) -> JsString {
     let _smelt_tmp_6: JsString = JsString::from(request.clone().mode());
     let _smelt_tmp_7: JsString = JsString::from(request.clone().redirect());
     let _smelt_tmp_8: JsString = JsString::from(request.clone().referrer());
-    let _smelt_tmp_9: JsString = JsString::from(request.clone().referrer_policy());
+    let _smelt_tmp_9: JsString = JsString::from(request.referrer_policy());
     let _smelt_tmp_10: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone(), _smelt_tmp_3.clone(), _smelt_tmp_5.clone(), _smelt_tmp_6.clone(), _smelt_tmp_7.clone(), _smelt_tmp_8.clone(), _smelt_tmp_9.clone()]; smelt_list_items }));
     let _smelt_tmp_11: JsString = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
     return _smelt_tmp_11;

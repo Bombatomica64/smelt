@@ -6,7 +6,7 @@ fn encoded_length (FuncId(0)) -> Float
     %3 temp: Float
   bb0:
     %1 = global_get #0
-    %2 = text_encoder_encode move %1 copy %0
+    %2 = text_encoder_encode move %1 move %0
     %3 = byte_array_length move %2
     return move %3
 
@@ -20,7 +20,7 @@ fn round_trip (FuncId(1)) -> String
   bb0:
     %1 = global_get #1
     %2 = global_get #0
-    %3 = text_encoder_encode move %2 copy %0
+    %3 = text_encoder_encode move %2 move %0
     %4 = text_decoder_decode move %1 move %3
     return move %4
 

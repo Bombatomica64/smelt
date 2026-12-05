@@ -730,7 +730,7 @@ fn main() {
 impl Box_ {
     fn new(value: JsString) -> Self {
     let mut this: Self = Box_ { value: JsString::new() };
-    this.value = value.clone();
+    this.value = value;
     return this;
     }
 }

@@ -5136,7 +5136,7 @@ impl HTTPException {
     fn new(status: f64, options: Option<HTTPExceptionOptions>) -> Self {
     let mut this: Self = HTTPException { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Null, status: 0.0 };
     this.name = JsString::from("Error");
-    let _smelt_tmp_3: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
+    let _smelt_tmp_3: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
     let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
     this.message = _smelt_tmp_4;
     this.stack = Some(JsString::new());
@@ -5148,14 +5148,14 @@ impl HTTPException {
 impl GatewayError {
     fn new(options: Option<HTTPExceptionOptions>) -> Self {
     let mut this: Self = GatewayError { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Null, status: 0.0 };
-    let _smelt_tmp_2: Self = Self::__smelt_init_HTTPException(this, 502.0, options.clone());
+    let _smelt_tmp_2: Self = Self::__smelt_init_HTTPException(this, 502.0, options);
     this = _smelt_tmp_2;
     return this;
     }
     fn __smelt_init_HTTPException(smelt_receiver: Self, status: f64, options: Option<HTTPExceptionOptions>) -> Self {
     let mut this: Self = smelt_receiver;
     this.name = JsString::from("Error");
-    let _smelt_tmp_3: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
+    let _smelt_tmp_3: Option<JsString> = options.as_ref().and_then(|_smelt_value| _smelt_value.message.clone());
     let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::new());
     this.message = _smelt_tmp_4;
     this.stack = Some(JsString::new());

@@ -4,7 +4,7 @@ fn label (FuncId(0)) -> String
     %1 param value: Optional<String>
     %2 temp: String
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 fn main (FuncId(1)) -> None

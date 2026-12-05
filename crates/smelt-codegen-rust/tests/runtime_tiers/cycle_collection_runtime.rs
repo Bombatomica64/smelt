@@ -252,7 +252,18 @@ mod smelt_cycle_collection_probe {
     static COUNTING: Counting = Counting;
 
     /// The peak live bytes above the starting point while `run(n)` runs.
+    ///
+    /// Each measurement starts with a collection, so both runs begin at the
+    /// same phase of the collector's period. Garbage waits for up to one
+    /// threshold of candidate events; without the reset, the peak of a run
+    /// depended on how much work earlier code had left pending, and a change
+    /// that only drops one release (a parameter moved instead of cloned and
+    /// dropped) flipped a collected shape between "flat" and "grows" (erased
+    /// pair: 213 KB at 5,000 vs 645 KB at 20,000 when run alone, 697 KB at
+    /// both with the reset). A leak still grows with N: removing the erased
+    /// object's release makes it 5.8 MB at 5,000 and 23 MB at 20,000.
     fn peak_growth(run: &dyn Fn(f64) -> f64, n: f64) -> isize {
+        let _ = smelt_cc_collect();
         let start = LIVE.with(Cell::get);
         PEAK.with(|peak| peak.set(start));
         let _ = run(n);

@@ -1332,7 +1332,7 @@ impl Bag {
     headers = Some(__smelt_logical_3);
     }
     _smelt_tmp_11 = headers.expect("optional value was absent after narrowing");
-    _smelt_tmp_12 = _smelt_tmp_11.set(&name.clone(), &value.clone());
+    _smelt_tmp_12 = _smelt_tmp_11.set(&name, &value);
     return;
     }
     fn peek(&self, name: JsString) -> JsString {
@@ -1347,7 +1347,7 @@ impl Bag {
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
     _smelt_tmp_7 = headers.expect("optional value was absent after narrowing");
-    _smelt_tmp_8 = (_smelt_tmp_7.get(&name.clone())).map(JsString::from);
+    _smelt_tmp_8 = (_smelt_tmp_7.get(&name)).map(JsString::from);
     _smelt_tmp_6 = _smelt_tmp_8.unwrap_or(JsString::from("absent"));
     } else {
     _smelt_tmp_6 = JsString::from("none");
@@ -1360,18 +1360,18 @@ impl Bag {
     let _smelt_tmp_3: bool = !(self.0.borrow().prepared.clone().is_none());
     if _smelt_tmp_3 {
     _smelt_tmp_4 = self.0.borrow().prepared.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_5 = _smelt_tmp_4.append(&name.clone(), &value.clone());
+    _smelt_tmp_5 = _smelt_tmp_4.append(&name, &value);
     }
     return;
     }
     fn read(&self, name: JsString) -> JsString {
     let _smelt_tmp_2: SmeltHeaders = self.0.borrow().prepared.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_3: Option<JsString> = (_smelt_tmp_2.get(&name.clone())).map(JsString::from);
+    let _smelt_tmp_3: Option<JsString> = (_smelt_tmp_2.get(&name)).map(JsString::from);
     let _smelt_tmp_4: JsString = _smelt_tmp_3.unwrap_or(JsString::from("absent"));
     return _smelt_tmp_4;
     }
     fn adopt(&self, headers: SmeltHeaders) -> () {
-    self.0.borrow_mut().current = Some(headers.clone());
+    self.0.borrow_mut().current = Some(headers);
     return;
     }
 }

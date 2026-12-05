@@ -40,7 +40,7 @@ fn describe_maybe (FuncId(1)) -> String
   bb1:
     return "absent"
   bb2:
-    %2 = copy %0
+    %2 = move %0
     %3 = call fn0(move %2) -> bb3
   bb3:
     return move %3

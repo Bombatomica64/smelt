@@ -4652,8 +4652,8 @@ fn main() {
     let mut _smelt_tmp_43: JsString;
     let mut _smelt_tmp_44: bool;
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
-    let _smelt_tmp_2: JsString = closure_arg_1.clone().unwrap_or(JsString::from("-"));
-    let _smelt_tmp_3: JsString = closure_arg_0.clone() + &_smelt_tmp_2;
+    let _smelt_tmp_2: JsString = closure_arg_1.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_3: JsString = closure_arg_0 + &_smelt_tmp_2;
     _smelt_tmp_3
     });
     let join = _smelt_tmp_4.clone();
@@ -4696,7 +4696,7 @@ fn main() {
     _smelt_tmp_9 = closure_arg_0.is_none();
     _smelt_tmp_10 = !(_smelt_tmp_9);
     if _smelt_tmp_10 {
-    _smelt_tmp_12 = closure_arg_0.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_12 = closure_arg_0.expect("optional value was absent after narrowing");
     _smelt_tmp_13 = -1.0;
     _smelt_tmp_11 = ({ let smelt_len = _smelt_tmp_12.len() as i64; let smelt_index = _smelt_tmp_13 as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| _smelt_tmp_12.char_at(smelt_index));
     } else {
@@ -4712,11 +4712,11 @@ fn main() {
     _smelt_tmp_18 = closure_arg_1.clone().as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
     _smelt_tmp_19 = _smelt_tmp_18 == Some(JsString::from("/"));
     if _smelt_tmp_19 {
-    _smelt_tmp_21 = closure_arg_1.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_21 = closure_arg_1.expect("optional value was absent after narrowing");
     _smelt_tmp_22 = { let smelt_len_units = _smelt_tmp_21.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; _smelt_tmp_21.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
     _smelt_tmp_20 = Some(_smelt_tmp_22);
     } else {
-    _smelt_tmp_20 = closure_arg_1.clone();
+    _smelt_tmp_20 = closure_arg_1;
     }
     _smelt_tmp_8 = _smelt_tmp_17 + &_smelt_tmp_20.unwrap_or_else(|| JsString::from("undefined"));
     }

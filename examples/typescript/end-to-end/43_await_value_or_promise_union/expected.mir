@@ -8,7 +8,7 @@ fn pick (FuncId(0)) -> Cell | Future<Cell>
     %3 temp: Cell
     %4 temp: Future<Cell>
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %2 = call fn3(1.0) -> bb3
   bb2:
@@ -29,7 +29,7 @@ fn pick_number (FuncId(1)) -> Float | Future<Float>
     %1 temp: Float | Future<Float>
     %2 temp: Future<Float>
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %1 = 10.0
     goto bb3
@@ -93,7 +93,7 @@ fn new (FuncId(3)) -> Cell
     %1 param value: Float
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(4)) -> None throws

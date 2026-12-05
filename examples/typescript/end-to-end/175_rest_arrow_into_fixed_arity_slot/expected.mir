@@ -21,15 +21,15 @@ fn #respond (FuncId(0)) -> String
     %3 = unknown_is Number copy %2
     switch move %3 ? bb1 : bb2
   bb1:
-    %5 = "" + copy %1
+    %5 = "" + move %1
     %6 = move %5 + ":"
-    %7 = unknown_cast copy %2 as t1
+    %7 = unknown_cast move %2 as t1
     %4 = move %6 + move %7
     goto bb3
   bb2:
-    %9 = "" + copy %1
+    %9 = "" + move %1
     %10 = move %9 + ":"
-    %11 = unknown_cast copy %2 as t0
+    %11 = unknown_cast move %2 as t0
     %12 = string_upper move %11
     %4 = move %10 + move %12
     goto bb3
@@ -46,9 +46,9 @@ fn direct (FuncId(1)) -> String
     %5 temp: String
     %6 temp: String
   bb0:
-    %3 = "" + copy %1
+    %3 = "" + move %1
     %4 = move %3 + "/"
-    %5 = copy %2 ?? "-"
+    %5 = move %2 ?? "-"
     %6 = move %4 + move %5
     return move %6
 
@@ -119,7 +119,7 @@ closure ClosureId(0) -> String
     %5 temp: (String, String | Float)
     %6 temp: String
   bb0:
-    %2 = (copy %0, copy %1)
+    %2 = (move %0, move %1)
     %4 = move %2
     %6 = call fn0(copy %3, copy %4[0], copy %4[1]) -> bb1
   bb1:

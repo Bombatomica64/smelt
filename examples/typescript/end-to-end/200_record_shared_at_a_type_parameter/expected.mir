@@ -4,7 +4,7 @@ fn identity (FuncId(0)) -> T
   locals
     %0 param value: T
   bb0:
-    return copy %0
+    return move %0
 
 fn pair (FuncId(1)) -> List<T>
   locals

@@ -123,12 +123,12 @@ async fn get_key__module_main (FuncId(1)) -> CryptoKey
     switch move %2 ? bb1 : bb2
   bb1:
     %4 = text_encoder_new
-    %5 = unknown_cast copy %0 as t0
+    %5 = unknown_cast move %0 as t0
     %6 = text_encoder_encode move %4 move %5
     %1 = move %6
     goto bb3
   bb2:
-    %1 = unknown_cast copy %0 as t6
+    %1 = unknown_cast move %0 as t6
     goto bb3
   bb3:
     %8 = global_get #0
@@ -154,12 +154,12 @@ async fn sign__module_main (FuncId(2)) -> String throws
     %12 temp: String
     %13 temp: String
   bb0:
-    %4 = call fn1(copy %1) -> bb1
+    %4 = call fn1(move %1) -> bb1
   bb1:
     %2 = await move %4
     %6 = global_get #0
     %7 = text_encoder_new
-    %8 = text_encoder_encode move %7 copy %0
+    %8 = text_encoder_encode move %7 move %0
     %9 = crypto_sign copy %6.field9, move %2, move %8
     %3 = await move %9
     %11 = typed_array_new Uint8Array move %3
@@ -188,14 +188,14 @@ async fn verify__module_main (FuncId(3)) -> Bool
   bb0:
     %4 = global_get #0
     %5 = text_encoder_new
-    %6 = text_encoder_encode move %5 copy %1
+    %6 = text_encoder_encode move %5 move %1
     %7 = crypto_sign copy %4.field9, copy %2, move %6
     %3 = await move %7
     %9 = global_get #0
     %10 = typed_array_new Uint8Array move %3
     %11 = text_encoder_new
-    %12 = text_encoder_encode move %11 copy %0
-    %13 = crypto_verify copy %9.field9, copy %2, move %10, move %12
+    %12 = text_encoder_encode move %11 move %0
+    %13 = crypto_verify copy %9.field9, move %2, move %10, move %12
     %14 = await move %13
     return move %14
 
@@ -223,7 +223,7 @@ async fn cleanup_after__module_main (FuncId(4)) -> String
     %6 = "rejected, cleaned up: " + move %1
     return move %6
   bb4:
-    %4 = closure_call copy %0()
+    %4 = closure_call move %0()
     %5 = await move %4 -> bb8 unwind bb7
   bb5:
     goto bb2
@@ -264,7 +264,7 @@ fn rethrow_through__module_main (FuncId(6)) -> String
   bb2:
     return none
   bb3:
-    %6 = "kind " + copy %0
+    %6 = "kind " + move %0
     %7 = move %6 + " caught, finally ran "
     %9 = primitive_cast_float copy %1
     %8 = move %7 + move %9

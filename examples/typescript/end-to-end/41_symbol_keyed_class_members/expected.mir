@@ -12,7 +12,7 @@ fn __smelt_symbol_unique_described_at_841 (FuncId(1)) -> Float
     %1 param offset: Float
     %2 temp: Float
   bb0:
-    %2 = 1.0 + copy %1
+    %2 = 1.0 + move %1
     return move %2
 
 fn __smelt_symbol_for_shared (FuncId(2)) -> String

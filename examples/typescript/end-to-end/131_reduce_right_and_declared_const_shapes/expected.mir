@@ -12,7 +12,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
     %9 temp: Dict<String, Float>
   bb0:
     %3 = global_get #0
-    %1 = move %3?.[copy %0]
+    %1 = move %3?.[move %0]
     %2 = {}
     %6 = copy %1
     %7 = tuple_index move %6, 1
@@ -27,7 +27,7 @@ fn visit_order (FuncId(1)) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(1) []
-    %2 = list_reduce_right copy %0, "", move %1
+    %2 = list_reduce_right move %0, "", move %1
     return move %2
 
 fn forward_order (FuncId(2)) -> String
@@ -37,7 +37,7 @@ fn forward_order (FuncId(2)) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(2) []
-    %2 = list_reduce copy %0, "", move %1
+    %2 = list_reduce move %0, "", move %1
     return move %2
 
 fn last_minus_rest (FuncId(3)) -> Float
@@ -47,7 +47,7 @@ fn last_minus_rest (FuncId(3)) -> Float
     %2 temp: Float
   bb0:
     %1 = closure ClosureId(3) []
-    %2 = list_reduce_right copy %0, _, move %1
+    %2 = list_reduce_right move %0, _, move %1
     return move %2
 
 fn handler_index (FuncId(4)) -> Float
@@ -59,7 +59,7 @@ fn handler_index (FuncId(4)) -> Float
     %4 temp: Float
   bb0:
     %1 = global_get #0
-    %2 = move %1?.[copy %0]
+    %2 = move %1?.[move %0]
     %3 = move %2
     %4 = tuple_index move %3, 0
     return move %4
@@ -180,15 +180,15 @@ closure ClosureId(0) -> Dict<String, Float>
     %10 temp: Float
     %11 temp: Float
   bb0:
-    %2 = tuple_index copy %1, 0
+    %2 = tuple_index move %1, 0
     %6 = [3.0, 1.0, 2.0]
     %7 = copy %4
     %8 = tuple_index move %7, 1
     %9 = tuple_index copy %8[copy %3], 1
     %10 = copy %6[copy %9] * 10.0
-    %11 = move %10 + copy %3
+    %11 = move %10 + move %3
     %0[copy %2] = move %11
-    return copy %0
+    return move %0
 
 closure ClosureId(1) -> String
   locals
@@ -198,8 +198,8 @@ closure ClosureId(1) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = copy %0 + copy %1
-    %4 = move %3 + copy %2
+    %3 = move %0 + move %1
+    %4 = move %3 + move %2
     return move %4
 
 closure ClosureId(2) -> String
@@ -210,8 +210,8 @@ closure ClosureId(2) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = copy %0 + copy %1
-    %4 = move %3 + copy %2
+    %3 = move %0 + move %1
+    %4 = move %3 + move %2
     return move %4
 
 closure ClosureId(3) -> Float
@@ -220,7 +220,7 @@ closure ClosureId(3) -> Float
     %1 param value: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 - copy %1
+    %2 = move %0 - move %1
     return move %2
 
 closure ClosureId(4) -> Float
@@ -229,6 +229,6 @@ closure ClosureId(4) -> Float
     %1 param i: Int
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 

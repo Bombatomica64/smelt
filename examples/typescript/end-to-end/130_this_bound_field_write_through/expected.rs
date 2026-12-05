@@ -4916,7 +4916,7 @@ impl Tally {
     this.0.borrow_mut().builds = 0.0;
     let _smelt_tmp_2 = __smelt_fn_typed_0_0();
     this.0.borrow_mut().describe = _smelt_tmp_2.clone();
-    this.0.borrow_mut().label = label.clone();
+    this.0.borrow_mut().label = label;
     return this;
     }
     /// Assign an own-property field from a write through this instance's erased view.
@@ -4943,7 +4943,7 @@ type SmeltFnTyped0_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
 fn __smelt_fn_typed_0_0() -> SmeltFnTyped0_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped0_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped0_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = describe(closure_arg_0.clone());
+    let _smelt_tmp_1: JsString = describe(closure_arg_0);
     _smelt_tmp_1
     }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_0()); smelt_function }).clone())
 }
@@ -4966,7 +4966,7 @@ pub(crate) fn describe(prefix: JsString) -> JsString {
     let _smelt_tmp_8 = ::std::rc::Rc::new({
     let label = label.clone();
     move |closure_arg_0: JsString| { smelt_reset_this();
-    let _smelt_tmp_2: JsString = closure_arg_0.clone() + &JsString::from(" ");
+    let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from(" ");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &label;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" (cached)");
     _smelt_tmp_4
@@ -4975,7 +4975,7 @@ pub(crate) fn describe(prefix: JsString) -> JsString {
     let fast = _smelt_tmp_8.clone();
     let mut _smelt_tmp_9: SmeltUnknown = smelt_frame_this.clone();
     { let smelt_value = SmeltUnknown::Function({ let smelt_source_fn = fast.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }); match &mut _smelt_tmp_9 { SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, "describe".to_owned(), smelt_value.clone()); smelt_object_write_through(smelt_map, "describe", &smelt_value); }, SmeltUnknown::Array(smelt_values) => { smelt_values.set_named_property("describe".to_owned(), smelt_value); }, SmeltUnknown::Function(smelt_function) => { smelt_set_function_property(smelt_function, "describe", smelt_value); }, other => { *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([("describe".to_owned(), smelt_value)]))); } } }
-    let _smelt_tmp_10: JsString = prefix.clone() + &JsString::from(" ");
+    let _smelt_tmp_10: JsString = prefix + &JsString::from(" ");
     let _smelt_tmp_11: JsString = _smelt_tmp_10 + &label;
     let _smelt_tmp_12: JsString = _smelt_tmp_11 + &JsString::from(" (built)");
     return _smelt_tmp_12;

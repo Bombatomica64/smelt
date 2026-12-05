@@ -6188,7 +6188,7 @@ pub(crate) fn widen(mut sizes: &mut SmeltRecord<JsString, f64>) -> f64 {
 }
 
 pub(crate) fn keep(sizes: SmeltRecord<JsString, f64>) -> () {
-    let _smelt_tmp_1: SmeltRecord<JsString, f64> = { let smelt_global_value = sizes.clone(); SMELT_GLOBAL_KEPT_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
+    let _smelt_tmp_1: SmeltRecord<JsString, f64> = { let smelt_global_value = sizes; SMELT_GLOBAL_KEPT_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
     return;
 }
 

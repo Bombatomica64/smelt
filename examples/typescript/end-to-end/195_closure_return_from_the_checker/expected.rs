@@ -5241,7 +5241,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2: f64 = closure_arg_1.len() as f64;
     let _smelt_tmp_3: f64 = _smelt_tmp_2 * 2.0;
     closure_arg_0.insert(closure_arg_1.clone(), _smelt_tmp_3);
-    closure_arg_0.clone()
+    closure_arg_0
         };
         Ok::<SmeltRecord<JsString, f64>, Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<SmeltRecord<JsString, f64>, Box<dyn std::error::Error>>>>>) });

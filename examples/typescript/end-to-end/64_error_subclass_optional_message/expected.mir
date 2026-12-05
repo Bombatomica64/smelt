@@ -12,11 +12,11 @@ fn new (FuncId(0)) -> HTTPException
   bb0:
     %0 = struct0 {}
     %0.field9 = "Error"
-    %3 = copy %2?.field4
+    %3 = move %2?.field4
     %4 = move %3 ?? ""
     %0.field4 = move %4
     %0.field10 = ""
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 fn new (FuncId(1)) -> GatewayError
@@ -26,7 +26,7 @@ fn new (FuncId(1)) -> GatewayError
     %2 temp: GatewayError
   bb0:
     %0 = struct2 {}
-    %2 = call init fn0(move %0, 502.0, copy %1) -> bb1
+    %2 = call init fn0(move %0, 502.0, move %1) -> bb1
   bb1:
     %0 = move %2
     return move %0

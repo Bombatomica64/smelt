@@ -5322,7 +5322,7 @@ fn main() {
     modes = Into::<SmeltList<_>>::into(_smelt_tmp_18);
     _smelt_tmp_19 = __smelt_fn_typed_13_0();
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = describe(closure_arg_0.clone());
+    let _smelt_tmp_1: JsString = describe(closure_arg_0);
     _smelt_tmp_1
     }); modes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
@@ -5382,7 +5382,7 @@ type SmeltFnTyped13_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
 fn __smelt_fn_typed_13_0() -> SmeltFnTyped13_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped13_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped13_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = describe(closure_arg_0.clone());
+    let _smelt_tmp_1: JsString = describe(closure_arg_0);
     _smelt_tmp_1
     }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_13()); smelt_function }).clone())
 }
@@ -5395,12 +5395,12 @@ fn __smelt_fn_typed_13_0() -> SmeltFnTyped13_0 {
 use super::*;
 
 pub(crate) fn echo(text: JsString) -> JsString {
-    return text.clone();
+    return text;
 }
 
 pub(crate) fn pick(first: JsString, second: JsString, use_first: bool) -> JsString {
     let mut _smelt_tmp_3: JsString;
-    let _smelt_tmp_3: JsString = if use_first { first.clone() } else { second.clone() };
+    let _smelt_tmp_3: JsString = if use_first { first } else { second };
     return _smelt_tmp_3;
 }
 
@@ -5411,7 +5411,7 @@ pub(crate) fn wrap(text: JsString) -> SmeltList<JsString> {
 
 pub(crate) fn tagged(tag: JsString) -> SmeltRecord55750ecd7df14898 {
     let _smelt_tmp_1: f64 = tag.len() as f64;
-    let _smelt_tmp_2: SmeltRecord55750ecd7df14898 = SmeltRecord55750ecd7df14898 { tag: tag.clone(), size: _smelt_tmp_1 };
+    let _smelt_tmp_2: SmeltRecord55750ecd7df14898 = SmeltRecord55750ecd7df14898 { tag: tag, size: _smelt_tmp_1 };
     return _smelt_tmp_2;
 }
 
@@ -5454,7 +5454,7 @@ pub(crate) fn rank(level: f64) -> JsString {
 pub(crate) fn with_default(text: Option<JsString>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_1: bool = text.is_none();
-    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("none") } else { text.clone().expect("optional value was absent after narrowing") };
+    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("none") } else { text.expect("optional value was absent after narrowing") };
     return _smelt_tmp_2;
 }
 
@@ -5478,7 +5478,7 @@ pub(crate) fn counts(keys: SmeltList<JsString>) -> SmeltPropKeyRecord<f64> {
 }
 
 pub(crate) fn shout(text: JsString) -> JsString {
-    let _smelt_tmp_1: JsString = text.clone().to_upper_case();
+    let _smelt_tmp_1: JsString = text.to_upper_case();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("!");
     return _smelt_tmp_2;
 }
@@ -5514,6 +5514,6 @@ pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_1 as f64));
     _smelt_tmp_4
     }
-}); let smelt_array = items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
 }

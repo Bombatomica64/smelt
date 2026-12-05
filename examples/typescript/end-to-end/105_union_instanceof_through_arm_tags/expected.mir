@@ -10,12 +10,12 @@ async fn label (FuncId(0)) -> String
     %1 = instanceof copy %0, class5
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = copy %0
+    %2 = move %0
     %3 = await move %2
     %4 = "deferred:" + move %3
     return move %4
   bb2:
-    %5 = "direct:" + copy %0
+    %5 = "direct:" + move %0
     return move %5
 
 fn size (FuncId(1)) -> String
@@ -47,7 +47,7 @@ fn lookup (FuncId(2)) -> String
     %2 = "map:" + copy %0.field1
     return move %2
   bb2:
-    %3 = "num:" + copy %0
+    %3 = "num:" + move %0
     return move %3
 
 async fn run (FuncId(3)) -> None

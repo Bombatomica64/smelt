@@ -571,7 +571,7 @@ export function same(data: unknown, other: unknown): boolean {
         r"fn same(data: SmeltUnknown, other: SmeltUnknown) -> bool {
 let mut _smelt_tmp_3: bool;
 let _smelt_tmp_2: bool = data.clone().js_strict_eq(&other);
-let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { smelt_js_same_value(&data.clone(), &other) };
+let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { smelt_js_same_value(&data, &other) };
 return _smelt_tmp_3;
 }"
     );
@@ -605,7 +605,7 @@ let _smelt_tmp_2: bool = !(match (left.clone().as_ref(), right.clone().as_ref())
 if _smelt_tmp_2 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));
 }
-_smelt_tmp_3 = match (left.clone().as_ref(), right.clone().as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false };
+_smelt_tmp_3 = match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false };
 if _smelt_tmp_3 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).not.toBe(right) (<memory>:6:3)".into())));
 }
@@ -786,7 +786,7 @@ function compare(left?: Map<number, string>, right?: Map<number, string>): void 
     assert_eq!(
         rust_items(&source, &["fn compare"]),
         r#"fn compare(left: Option<SmeltJsMap<f64, JsString>>, right: Option<SmeltJsMap<f64, JsString>>) -> Result<(), Box<dyn std::error::Error>> {
-let _smelt_tmp_2: bool = !(match (left.clone().as_ref(), right.clone().as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
+let _smelt_tmp_2: bool = !(match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
 return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));
 }

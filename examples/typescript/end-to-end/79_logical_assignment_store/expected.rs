@@ -1332,7 +1332,7 @@ fn main() {
 impl Leaf {
     fn new(tag: JsString) -> Self {
     let mut this: Self = Leaf { tag: JsString::new() };
-    this.tag = tag.clone();
+    this.tag = tag;
     return this;
     }
 }

@@ -5563,7 +5563,7 @@ fn main() {
     let _smelt_tmp_44: SmeltRegExp;
     let _smelt_tmp_45: JsString;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion4| {
-    let _smelt_tmp_1: bool = matches!(closure_arg_0.clone(), SmeltUnion4::M0(_));
+    let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnion4::M0(_));
     _smelt_tmp_1
     });
     let is_raw = _smelt_tmp_2.clone();
@@ -5618,7 +5618,7 @@ impl Wrapper {
     fn new(raw: SmeltRequest) -> Self {
     let mut this: Self = Wrapper(::std::rc::Rc::new(::std::cell::RefCell::new(WrapperInner { raw: SmeltRequest::from_parts("about:blank", "GET".to_owned(), SmeltHeaders::new(), SmeltBody::empty()), count: 0.0 })));
     this.0.borrow_mut().count = 0.0;
-    this.0.borrow_mut().raw = raw.clone();
+    this.0.borrow_mut().raw = raw;
     return this;
     }
     fn header(&self) -> JsString {
@@ -5652,7 +5652,7 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_15: JsString;
     let mut _smelt_tmp_16: JsString;
     let mut _smelt_tmp_18: f64;
-    let parts: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = path.clone(); let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let parts: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let mut i: f64 = 0.0;
     let mut _smelt_tmp_9: usize = 0;
@@ -5679,7 +5679,7 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
 }
 
 pub(crate) fn pick(node_params: SmeltRecord<JsString, JsString>, params: Option<SmeltRecord<JsString, JsString>>, key: JsString) -> JsString {
-    let _smelt_tmp_3: Option<JsString> = params.clone().as_ref().and_then(|_smelt_value| _smelt_value.get(&key.clone()));
+    let _smelt_tmp_3: Option<JsString> = params.as_ref().and_then(|_smelt_value| _smelt_value.get(&key.clone()));
     let _smelt_tmp_4: Option<JsString> = match node_params.get(&key) { Some(smelt_value) => Some(smelt_value), None => _smelt_tmp_3 };
     return _smelt_tmp_4.clone().unwrap_or_else(|| JsString::new());
 }
@@ -5739,6 +5739,6 @@ pub(crate) fn buckets() -> JsString {
 pub(crate) fn matches(matcher: SmeltUnion15, part: JsString) -> bool {
     let mut _smelt_tmp_3: bool;
     let _smelt_tmp_2: bool = matcher.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::Bool(true));
-    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.clone().into_smelt_unknown())).test(&part.clone()) };
+    let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { (<SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(matcher.clone().into_smelt_unknown())).test(&part) };
     return _smelt_tmp_3;
 }

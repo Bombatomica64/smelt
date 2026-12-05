@@ -16,7 +16,7 @@ fn pick (FuncId(0)) -> String
     %13 temp: String
     %14 temp: List<String>
   bb0:
-    %4 = copy %0 == "*"
+    %4 = move %0 == "*"
     switch move %4 ? bb1 : bb2
   bb1:
     %6 = copy %1[0.0] != "/"
@@ -28,7 +28,7 @@ fn pick (FuncId(0)) -> String
     %7 = none
     goto bb8
   bb4:
-    %8 = copy %2 == "/"
+    %8 = move %2 == "/"
     switch move %8 ? bb5 : bb6
   bb5:
     %9 = ["", "", "label"]

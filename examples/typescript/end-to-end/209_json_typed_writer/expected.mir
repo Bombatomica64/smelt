@@ -22,13 +22,13 @@ fn to_row (FuncId(0)) -> Row
   bb1:
     %5 = copy %0 % 2.0
     %6 = move %5 == 0.0
-    %7 = {"id": copy %0, "title": copy %1, "done": move %6, "createdAt": "2026-12-04 10:00:00", "owner": copy %2}
+    %7 = {"id": move %0, "title": move %1, "done": move %6, "createdAt": "2026-12-04 10:00:00", "owner": move %2}
     return move %7
   bb2:
     %8 = copy %0 % 2.0
     %9 = move %8 == 0.0
-    %10 = copy %3
-    %11 = {"id": copy %0, "title": copy %1, "done": move %9, "createdAt": "2026-12-04 10:00:00", "owner": copy %2, "due": move %10}
+    %10 = move %3
+    %11 = {"id": move %0, "title": move %1, "done": move %9, "createdAt": "2026-12-04 10:00:00", "owner": move %2, "due": move %10}
     return move %11
 
 fn encode (FuncId(1)) -> Optional<String>
@@ -36,7 +36,7 @@ fn encode (FuncId(1)) -> Optional<String>
     %0 param value: T
     %1 temp: Optional<String>
   bb0:
-    %1 = json_stringify copy %0
+    %1 = json_stringify move %0
     return move %1
 
 fn smelt_global_init__plain__0 (FuncId(2)) -> Todo

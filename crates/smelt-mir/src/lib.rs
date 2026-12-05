@@ -581,15 +581,20 @@ async function run(): Promise<number> {
     }
 
     #[test]
-    fn move_on_last_use_does_not_move_function_parameters() {
-        // Parameters are excluded; the final read of `a` keeps its copy so a
-        // later borrow pass (not this one) can decide the calling convention.
+    fn move_on_last_use_moves_a_parameter_at_its_last_read() {
+        // Old requirement: parameters were never moved ("a later borrow pass
+        // decides the calling convention"), so `return a` stayed `return copy`.
+        // New requirement: a parameter is a local like any other; its last read
+        // moves. The calling convention is still the emitter's: it copies a
+        // move out of a binding that is a borrow (`&self`, `&T`, `&mut T`),
+        // which is what made the exclusion necessary, so the guarantee (no
+        // move out of a borrow) holds where the borrow is known.
         let output = optimized_mir(
             "function identity(a: string): string {\n  return a;\n}\nconsole.log(identity(\"x\"));\n",
         );
         assert!(
-            output.contains("return copy"),
-            "a returned parameter must remain a copy:\n{output}"
+            output.contains("return move %0"),
+            "a returned parameter's last read moves:\n{output}"
         );
     }
 

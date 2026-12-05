@@ -9,7 +9,7 @@ fn new (FuncId(0)) -> Chain<T>
   bb0:
     %0 = struct0 {}
     %0.field2 = copy %1
-    %2 = [copy %1]
+    %2 = [move %1]
     %0.field4 = move %2
     %3 = closure ClosureId(0) [copy %0]
     %0.field3 = move %3
@@ -70,7 +70,7 @@ closure ClosureId(0) -> Chain<T>
   bb0:
     %1.field2 = copy %0
     %2 = copy %1.field4
-    %3 = list_push copy %2, copy %0
+    %3 = list_push copy %2, move %0
     %1.field4 = move %2
     return copy %1
 

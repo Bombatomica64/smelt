@@ -5042,13 +5042,13 @@ pub(crate) fn describe(maker: SmeltUnion4) -> JsString {
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_2: bool = matches!(maker, SmeltUnion4::M1(_));
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = (match maker.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
+    _smelt_tmp_3 = (match maker { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
     buffer = (_smelt_tmp_3)(4.0);
     _smelt_tmp_5 = buffer.byte_length();
     _smelt_tmp_6 = JsString::from("bytes=") + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     return _smelt_tmp_6;
     } else {
-    _smelt_tmp_7 = match maker.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_7 = match maker { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_8 = JsString::from("flag=") + &JsString::from(_smelt_tmp_7.to_string());
     return _smelt_tmp_8;
     }

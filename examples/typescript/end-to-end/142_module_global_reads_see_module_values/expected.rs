@@ -1108,7 +1108,7 @@ pub(crate) fn zero() -> f64 {
 
 pub(crate) fn read_p(key: JsString) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)> = SMELT_GLOBAL_P_2.with(|smelt_value| smelt_value.borrow().clone());
-    let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(&key.clone());
+    let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(&key);
     let _smelt_tmp_4: (f64, JsString) = entry.clone().expect("optional value was absent after narrowing");
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));

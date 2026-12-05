@@ -6,7 +6,7 @@ fn new (FuncId(0)) -> Box
     %1 param value: String
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 fn main (FuncId(1)) -> None

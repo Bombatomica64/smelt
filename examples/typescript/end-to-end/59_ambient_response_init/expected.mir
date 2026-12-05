@@ -137,6 +137,6 @@ closure ClosureId(0) -> Response
     %1 param init: Optional<globalThis.ResponseInit>
     %2 temp: Response
   bb0:
-    %2 = response_new body=copy %0 status=copy %1.field1 status_text=copy %1.field2 headers=copy %1.field4
+    %2 = response_new body=move %0 status=copy %1.field1 status_text=copy %1.field2 headers=copy %1.field4
     return move %2
 

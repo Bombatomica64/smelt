@@ -768,6 +768,6 @@ fn main() {
 use super::*;
 
 pub(crate) fn label(prefix: JsString, value: Option<JsString>) -> JsString {
-    let _smelt_tmp_2: JsString = prefix.clone() + &value.clone().unwrap_or_else(|| JsString::from("undefined"));
+    let _smelt_tmp_2: JsString = prefix + &value.unwrap_or_else(|| JsString::from("undefined"));
     return _smelt_tmp_2;
 }

@@ -5,7 +5,7 @@ fn joined (FuncId(0)) -> List<String>
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(0) []
-    %2 = list_map copy %0, move %1
+    %2 = list_map move %0, move %1
     return move %2
 
 fn shouted (FuncId(1)) -> List<String>
@@ -15,7 +15,7 @@ fn shouted (FuncId(1)) -> List<String>
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(1) []
-    %2 = list_map copy %0, move %1
+    %2 = list_map move %0, move %1
     return move %2
 
 fn upper (FuncId(2)) -> List<String>
@@ -25,7 +25,7 @@ fn upper (FuncId(2)) -> List<String>
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(2) []
-    %2 = list_map copy %0, move %1
+    %2 = list_map move %0, move %1
     return move %2
 
 fn classified (FuncId(3)) -> List<String>
@@ -35,7 +35,7 @@ fn classified (FuncId(3)) -> List<String>
     %2 temp: List<String>
   bb0:
     %1 = closure ClosureId(3) []
-    %2 = list_map copy %0, move %1
+    %2 = list_map move %0, move %1
     return move %2
 
 fn widths (FuncId(4)) -> List<Float>
@@ -45,7 +45,7 @@ fn widths (FuncId(4)) -> List<Float>
     %2 temp: List<Float>
   bb0:
     %1 = closure ClosureId(4) []
-    %2 = list_map copy %0, move %1
+    %2 = list_map move %0, move %1
     return move %2
 
 fn main (FuncId(5)) -> None
@@ -186,7 +186,7 @@ closure ClosureId(1) -> String
     %1 user out: String
     %2 temp: String
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %1 = move %1 + "!"
     return move %1
 
@@ -197,7 +197,7 @@ closure ClosureId(2) -> String
   bb0:
     goto bb1
   bb1:
-    %1 = copy %0 + "?"
+    %1 = move %0 + "?"
     return move %1
 
 closure ClosureId(3) -> String
@@ -208,7 +208,7 @@ closure ClosureId(3) -> String
   bb1:
     return "A"
   bb2:
-    return copy %0
+    return move %0
 
 closure ClosureId(4) -> Float
   locals
@@ -247,7 +247,7 @@ closure ClosureId(5) -> Float
     %1 param value: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 closure ClosureId(6) -> String
@@ -255,7 +255,7 @@ closure ClosureId(6) -> String
     %0 param key: String
     %1 temp: String
   bb0:
-    %1 = copy %0 + "-"
+    %1 = move %0 + "-"
     return move %1
 
 closure ClosureId(7) -> Float
@@ -264,7 +264,7 @@ closure ClosureId(7) -> Float
     %1 user step: Float
     %2 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 closure ClosureId(8) -> Float
@@ -273,6 +273,6 @@ closure ClosureId(8) -> Float
     %1 param value: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 

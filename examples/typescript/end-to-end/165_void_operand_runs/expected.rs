@@ -4844,6 +4844,6 @@ pub(crate) fn bump() -> f64 {
 pub(crate) async fn later(label: JsString) -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_1: SmeltFuture<()> = SmeltFuture::resolved(());
     let _smelt_tmp_2: () = _smelt_tmp_1.await?;
-    let _ = { println!("{} {}", JsString::from("async ran"), label.clone()); };
+    let _ = { println!("{} {}", JsString::from("async ran"), label); };
     return Ok(());
 }

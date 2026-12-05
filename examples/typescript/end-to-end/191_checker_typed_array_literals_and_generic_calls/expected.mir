@@ -38,7 +38,7 @@ fn swap (FuncId(1)) -> (B, A)
     %3 temp: (B, A)
   bb0:
     %1 = tuple_index copy %0, 1
-    %2 = tuple_index copy %0, 0
+    %2 = tuple_index move %0, 0
     %3 = (move %1, move %2)
     return move %3
 
@@ -199,7 +199,7 @@ closure ClosureId(0) -> Bool
     %0 param v: Float
     %1 temp: Bool
   bb0:
-    %1 = copy %0 > 9.0
+    %1 = move %0 > 9.0
     return move %1
 
 closure ClosureId(1) -> Float | String
@@ -215,12 +215,12 @@ closure ClosureId(1) -> Float | String
     %1 = unknown_is Number copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast copy %0 as t1
+    %3 = unknown_cast move %0 as t1
     %4 = move %3 + 1.0
     %2 = move %4
     goto bb3
   bb2:
-    %5 = unknown_cast copy %0 as t2
+    %5 = unknown_cast move %0 as t2
     %6 = move %5 + "!"
     %2 = move %6
     goto bb3

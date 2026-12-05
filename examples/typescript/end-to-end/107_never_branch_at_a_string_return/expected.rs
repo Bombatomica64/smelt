@@ -4973,7 +4973,7 @@ fn main() {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: bool = !closure_arg_0.clone().is_shared();
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = closure_arg_0.clone().byte_length();
+    _smelt_tmp_2 = closure_arg_0.byte_length();
     _smelt_tmp_3 = JsString::from("bytes:") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_3
     } else {
@@ -5002,7 +5002,7 @@ pub(crate) fn describe_block(buffer: SmeltArrayBuffer) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: bool = !buffer.clone().is_shared();
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = buffer.clone().byte_length();
+    _smelt_tmp_2 = buffer.byte_length();
     _smelt_tmp_3 = JsString::from("block:") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {

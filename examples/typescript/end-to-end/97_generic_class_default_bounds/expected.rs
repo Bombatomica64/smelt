@@ -992,7 +992,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
     let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().history.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = next.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut().history = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    self.0.borrow_mut().value = next.clone();
+    self.0.borrow_mut().value = next;
     return self.clone();
     }
 }
@@ -1000,7 +1000,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
 impl<T: Clone + Default + 'static> Track<T> {
     fn new(chain: Chain<T>) -> Self {
     let mut this: Self = Track { chain: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.chain = chain.clone();
+    this.chain = chain;
     return this;
     }
     fn latest(&self) -> T {

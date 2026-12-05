@@ -3,7 +3,7 @@ fn encode (FuncId(0)) -> String throws
     %0 param value: String
     %1 temp: String
   bb0:
-    %1 = call @btoa(copy %0) -> bb1
+    %1 = call @btoa(move %0) -> bb1
   bb1:
     return move %1
 
@@ -12,7 +12,7 @@ fn decode (FuncId(1)) -> String throws
     %0 param value: String
     %1 temp: String
   bb0:
-    %1 = call @atob(copy %0) -> bb1
+    %1 = call @atob(move %0) -> bb1
   bb1:
     return move %1
 
@@ -28,7 +28,7 @@ fn safe_encode (FuncId(2)) -> String
   bb0:
     goto bb1
   bb1:
-    %2 = call @btoa(copy %0) -> bb3 unwind bb2
+    %2 = call @btoa(move %0) -> bb3 unwind bb2
   bb2:
     %3 = instanceof copy %1, class7
     switch move %3 ? bb4 : bb5
@@ -54,7 +54,7 @@ fn safe_decode (FuncId(3)) -> String
   bb0:
     goto bb1
   bb1:
-    %2 = call @atob(copy %0) -> bb3 unwind bb2
+    %2 = call @atob(move %0) -> bb3 unwind bb2
   bb2:
     %3 = instanceof copy %1, class7
     switch move %3 ? bb4 : bb5
@@ -77,7 +77,7 @@ fn decoded_brand (FuncId(4)) -> Bool
   bb0:
     goto bb1
   bb1:
-    %2 = call @atob(copy %0) -> bb3 unwind bb2
+    %2 = call @atob(move %0) -> bb3 unwind bb2
   bb2:
     %3 = instanceof move %1, class7
     return move %3

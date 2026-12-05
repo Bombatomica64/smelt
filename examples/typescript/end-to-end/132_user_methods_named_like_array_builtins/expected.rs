@@ -965,7 +965,7 @@ fn main() {
 impl Bag {
     fn new(items: SmeltList<f64>) -> Self {
     let mut this: Self = Bag { items: SmeltList::new(Vec::<f64>::new()) };
-    this.items = Into::<SmeltList<_>>::into(items.clone());
+    this.items = Into::<SmeltList<_>>::into(items);
     return this;
     }
     fn reduce(&self, cb: &dyn Fn(f64, f64) -> f64, init: f64) -> f64 {
@@ -1072,7 +1072,7 @@ impl Stack {
     }
     fn push(&self, x: JsString, y: JsString) -> f64 {
     let mut _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_4: JsString = x.clone() + &y;
+    let _smelt_tmp_4: JsString = x + &y;
     let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
     let _smelt_tmp_6: f64 = self.0.borrow().items.clone().len() as f64;

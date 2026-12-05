@@ -26,7 +26,7 @@ closure ClosureId(0) -> None
     %0 param cb: fn(Float) -> None
     %1 temp: None
   bb0:
-    %1 = closure_call copy %0(5.0)
+    %1 = closure_call move %0(5.0)
     return move %1
 
 closure ClosureId(1) -> None
@@ -34,7 +34,7 @@ closure ClosureId(1) -> None
     %0 param v: Float
     %1 temp: None
   bb0:
-    %1 = call @console_log("value", copy %0) -> bb1
+    %1 = call @console_log("value", move %0) -> bb1
   bb1:
     return move %1
 
@@ -71,7 +71,7 @@ closure ClosureId(3) -> None
     %1 param index: Float
     %2 temp: None
   bb0:
-    %2 = call @console_log(copy %1, copy %0) -> bb1
+    %2 = call @console_log(move %1, move %0) -> bb1
   bb1:
     return move %2
 

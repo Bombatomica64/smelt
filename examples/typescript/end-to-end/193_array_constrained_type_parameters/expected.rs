@@ -4711,11 +4711,11 @@ fn main() {
     let _smelt_tmp_13: SmeltList<JsString> = drop_while(_smelt_tmp_11, &mut { let _smelt_adapted_callback = _smelt_tmp_12.clone(); move |smelt_arg0: &JsString, smelt_arg1: f64, smelt_arg2: &SmeltList<JsString>| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1) });
     words = Into::<SmeltList<_>>::into(_smelt_tmp_13);
     _smelt_tmp_14 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().to_upper_case();
+    let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
     });
     _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().to_upper_case();
+    let _smelt_tmp_1: JsString = closure_arg_0.to_upper_case();
     _smelt_tmp_1
     }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from(" "));

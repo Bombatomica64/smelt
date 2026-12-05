@@ -787,7 +787,7 @@ use super::*;
 pub(crate) fn text_of(value: Option<JsString>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_1: bool = value.is_none();
-    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("undefined") } else { value.clone().expect("optional value was absent after narrowing") };
+    let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("undefined") } else { value.expect("optional value was absent after narrowing") };
     return _smelt_tmp_2;
 }
 
@@ -800,7 +800,7 @@ pub(crate) fn number_of(value: Option<f64>) -> JsString {
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("undefined");
     } else {
-    _smelt_tmp_3 = value.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_3 = value.expect("optional value was absent after narrowing");
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
     _smelt_tmp_2 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     }

@@ -5987,18 +5987,18 @@ pub(crate) fn to_row(id: f64, title: JsString, owner: Option<JsString>, due: Opt
     if _smelt_tmp_4 {
     _smelt_tmp_5 = id % 2.0;
     _smelt_tmp_6 = _smelt_tmp_5 == 0.0;
-    _smelt_tmp_7 = Row { id: id, title: title.clone(), done: _smelt_tmp_6, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner.clone(), due: None::<f64> };
+    _smelt_tmp_7 = Row { id: id, title: title, done: _smelt_tmp_6, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: None::<f64> };
     return _smelt_tmp_7;
     } else {
     _smelt_tmp_8 = id % 2.0;
     _smelt_tmp_9 = _smelt_tmp_8 == 0.0;
-    _smelt_tmp_10 = due.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = Row { id: id, title: title.clone(), done: _smelt_tmp_9, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner.clone(), due: Some(_smelt_tmp_10) };
+    _smelt_tmp_10 = due.expect("optional value was absent after narrowing");
+    _smelt_tmp_11 = Row { id: id, title: title, done: _smelt_tmp_9, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: Some(_smelt_tmp_10) };
     return _smelt_tmp_11;
     }
 }
 
 pub(crate) fn encode<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> Option<JsString> {
-    let _smelt_tmp_1: Option<JsString> = smelt_json_text_value(&value.clone()).expect("JSON serialization failed").map(|smelt_text| JsString::from(smelt_text));
+    let _smelt_tmp_1: Option<JsString> = smelt_json_text_value(&value).expect("JSON serialization failed").map(|smelt_text| JsString::from(smelt_text));
     return _smelt_tmp_1;
 }

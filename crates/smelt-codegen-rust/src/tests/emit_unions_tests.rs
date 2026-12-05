@@ -620,10 +620,11 @@ export function clampFrom(guard: boolean, fromIndex?: number): number {
     );
     // The post-join read of `fromIndex` must be NARROWED to `f64`. Narrowing an
     // optional local is rendered as the checked read
-    // `x.clone().expect("optional value was absent after narrowing")` (the same
-    // read the else arm's `fromIndex + 1` gets from its truthiness guard); the
+    // `x.expect("optional value was absent after narrowing")` (the same
+    // read the else arm's `fromIndex + 1` gets from its truthiness guard; each
+    // is the parameter's last read on its path, so it moves); the
     // un-narrowed read defaults the absent case instead
-    // (`from_index.clone().unwrap_or(0.0)`).
+    // (`from_index.unwrap_or(0.0)`).
     //
     // Corrected requirement. This test used to assert the ABSENCE of
     // `from_index.clone().expect`, but that only held because the narrowed read
@@ -636,10 +637,12 @@ export function clampFrom(guard: boolean, fromIndex?: number): number {
     // `types_iface.rs` turns the post-join read into `unwrap_or(0.0)` and fails
     // both checks.
     let narrowed_reads = source
-        .matches("from_index.clone().expect(\"optional value was absent after narrowing\")")
+        .matches("from_index.expect(\"optional value was absent after narrowing\")")
         .count();
     assert!(
-        narrowed_reads == 2 && !source.contains("from_index.clone().unwrap_or("),
+        narrowed_reads == 2
+            && !source.contains("from_index.unwrap_or(")
+            && !source.contains("from_index.clone().unwrap_or("),
         "branch-join narrowing should read fromIndex as a narrowed f64 after the join: {source}"
     );
 }

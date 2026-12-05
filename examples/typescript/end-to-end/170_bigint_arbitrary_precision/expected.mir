@@ -37,7 +37,7 @@ fn quotient (FuncId(1)) -> BigInt throws
     %1 param b: BigInt
     %2 temp: BigInt
   bb0:
-    %2 = call @bigint_div(copy %0, copy %1) -> bb1
+    %2 = call @bigint_div(move %0, move %1) -> bb1
   bb1:
     return move %2
 
@@ -47,7 +47,7 @@ fn power (FuncId(2)) -> BigInt throws
     %1 param exponent: BigInt
     %2 temp: BigInt
   bb0:
-    %2 = call @bigint_pow(copy %0, copy %1) -> bb1
+    %2 = call @bigint_pow(move %0, move %1) -> bb1
   bb1:
     return move %2
 
@@ -57,7 +57,7 @@ fn both (FuncId(3)) -> List<T>
     %1 param second: T
     %2 temp: List<T>
   bb0:
-    %2 = [copy %0, copy %1]
+    %2 = [move %0, move %1]
     return move %2
 
 fn main (FuncId(4)) -> None throws
@@ -499,7 +499,7 @@ closure ClosureId(0) -> Float
     %3 = -1.0
     goto bb6
   bb2:
-    %5 = copy %0 > copy %1
+    %5 = move %0 > move %1
     switch move %5 ? bb3 : bb4
   bb3:
     %6 = 1.0
@@ -519,6 +519,6 @@ closure ClosureId(1) -> BigInt
     %1 param value: BigInt
     %2 temp: BigInt
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 

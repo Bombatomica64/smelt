@@ -5527,7 +5527,7 @@ fn main() {
 impl Doc {
     fn new(name: JsString) -> Self {
     let mut this: Self = Doc { name: JsString::new() };
-    this.name = name.clone();
+    this.name = name;
     return this;
     }
 }
@@ -5570,11 +5570,11 @@ pub(crate) fn label(value: SmeltUnion2) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match value.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match value { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("text:") + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match value.clone() { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match value { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_5 = JsString::from("doc:") + &_smelt_tmp_4.name;
     return _smelt_tmp_5;
     }

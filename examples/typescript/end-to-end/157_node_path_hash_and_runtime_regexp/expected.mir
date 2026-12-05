@@ -8,9 +8,9 @@ fn own_join (FuncId(0)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = "" + copy %0
+    %2 = "" + move %0
     %3 = move %2 + "+"
-    %4 = move %3 + copy %1
+    %4 = move %3 + move %1
     return move %4
 
 fn hex_of (FuncId(1)) -> String
@@ -24,11 +24,11 @@ fn hex_of (FuncId(1)) -> String
   bb0:
     goto bb1
   bb1:
-    %3 = call @crypto.createHash(copy %0) -> bb3 unwind bb2
+    %3 = call @crypto.createHash(move %0) -> bb3 unwind bb2
   bb2:
     return "unsupported"
   bb3:
-    %4 = call @hash.update(move %3, copy %1) -> bb4 unwind bb2
+    %4 = call @hash.update(move %3, move %1) -> bb4 unwind bb2
   bb4:
     %5 = call @hash.digest_text(move %4, "hex") -> bb5 unwind bb2
   bb5:
@@ -76,7 +76,7 @@ fn compile_route (FuncId(3)) -> RegExp throws
   bb0:
     goto bb1
   bb1:
-    %1 = "^" + copy %0
+    %1 = "^" + move %0
     %2 = move %1 + "$"
     %3 = call @regexp_compile(move %2, "") -> bb3 unwind bb2
   bb2:
@@ -101,7 +101,7 @@ fn describe_compile (FuncId(4)) -> String
   bb0:
     goto bb1
   bb1:
-    %3 = call fn3(copy %0) -> bb3 unwind bb2
+    %3 = call fn3(move %0) -> bb3 unwind bb2
   bb2:
     %8 = instanceof move %2, class0
     %9 = "rejected " + move %8
@@ -121,7 +121,7 @@ fn try_flags (FuncId(5)) -> String
   bb0:
     goto bb1
   bb1:
-    %1 = call @regexp_compile("a", copy %0) -> bb3 unwind bb2
+    %1 = call @regexp_compile("a", move %0) -> bb3 unwind bb2
   bb2:
     return "bad flags"
   bb3:
@@ -135,7 +135,7 @@ fn new (FuncId(6)) -> UnsupportedPathError
   bb0:
     %0 = struct0 {}
     %0.field37 = "Error"
-    %2 = copy %1 ?? ""
+    %2 = move %1 ?? ""
     %0.field36 = move %2
     %0.field38 = ""
     return move %0

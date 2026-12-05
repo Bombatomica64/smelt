@@ -5021,7 +5021,7 @@ impl Memo {
     } else {
     _smelt_tmp_7 = key.len() as f64;
     let fresh: SmeltFuture<f64> = SmeltFuture::resolved(_smelt_tmp_7);
-    _smelt_tmp_9 = { (self.0.borrow_mut().entries).insert(key.clone(), fresh.clone()); (self.0.borrow_mut().entries).clone() };
+    _smelt_tmp_9 = { (self.0.borrow_mut().entries).insert(key, fresh.clone()); (self.0.borrow_mut().entries).clone() };
     return fresh;
     }
     }
@@ -5045,7 +5045,7 @@ pub(crate) fn remember(key: JsString) -> SmeltFuture<JsString> {
     let _smelt_tmp_2: JsString = JsString::from("value of ") + &key;
     let pending: SmeltFuture<JsString> = SmeltFuture::resolved(_smelt_tmp_2);
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = key.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
-    let _smelt_tmp_4: JsString = key.clone() + &JsString::from("!");
+    let _smelt_tmp_4: JsString = key + &JsString::from("!");
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = _smelt_tmp_4.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     return pending;
 }

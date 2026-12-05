@@ -763,11 +763,11 @@ fn main() {
 impl<P: Clone + Default + 'static> GCtx<P> {
     fn new(path: P) -> Self {
     let mut this: Self = GCtx { path: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.path = path.clone();
+    this.path = path;
     return this;
     }
     fn text(&self, value: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = value.clone() + &JsString::from("!");
+    let _smelt_tmp_2: JsString = value + &JsString::from("!");
     return _smelt_tmp_2;
     }
 }

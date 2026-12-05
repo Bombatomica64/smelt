@@ -508,7 +508,7 @@ export function sortKeysLike(keys: string[], compare?: (a: string, b: string) =>
         rust_items(&source, &["fn sort_keys_like"]),
         r"fn sort_keys_like(keys: SmeltList<JsString>, compare: Option<::std::rc::Rc<dyn Fn(JsString, JsString) -> f64>>) -> SmeltList<JsString> {
 let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(keys.borrow().iter().skip(0usize).take(keys.len().saturating_sub(0usize)).cloned().collect::<Vec<_>>());
-let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare.clone() { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2.clone() });
+let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2.clone() });
 return _smelt_tmp_3;
 }"
     );
@@ -530,7 +530,7 @@ export function collate(a: string, b: string): number {
         r"fn collate(a: JsString, b: JsString) -> f64 {
 let _smelt_tmp_2: JsString = a.clone();
 let _smelt_tmp_3: JsString = b.clone();
-let _smelt_tmp_4: f64 = smelt_locale_compare(&a.clone(), &b.clone());
+let _smelt_tmp_4: f64 = smelt_locale_compare(&a, &b);
 return _smelt_tmp_4;
 }"
     );
@@ -839,7 +839,7 @@ export function run(options?: Options): void {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
-let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
+let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
 let _ = consume(_smelt_tmp_1.map(|smelt_value| { let smelt_callback = smelt_value.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (smelt_callback)(&(smelt_arg0.clone().into_smelt_unknown()))); smelt_adapted }));
 return;
 }"
@@ -1157,7 +1157,7 @@ _smelt_tmp_2 = _smelt_tmp_3.tag == "c";
 _smelt_tmp_2 = false;
 }
 if _smelt_tmp_2 {
-_smelt_tmp_5 = match shape.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+_smelt_tmp_5 = match shape { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
 return _smelt_tmp_5.radius;
 } else {
 return 0.0;
@@ -1233,7 +1233,7 @@ export function lastMinusRest(values: number[]): number {
         rust_items(&source, &["fn order", "fn last_minus_rest"]),
         r#"fn order(values: SmeltList<JsString>) -> JsString {
 let _smelt_tmp_2: JsString = values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
-let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1;
+let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
 let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
 _smelt_tmp_4
 }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
@@ -1268,7 +1268,7 @@ export function firstGroup(input: string): string | undefined {
         rust_items(&source, &["fn first_group"]),
         r#"fn first_group(input: JsString) -> Option<JsString> {
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<result>\\w+)"), JsString::new());
-let m: Option<SmeltMatch> = _smelt_tmp_2.exec(&input.clone());
+let m: Option<SmeltMatch> = _smelt_tmp_2.exec(&input);
 let _smelt_tmp_4: Option<SmeltMatch> = m.as_ref().map(|_smelt_value| _smelt_value.clone());
 let _smelt_tmp_5: Option<JsString> = _smelt_tmp_4.as_ref().and_then(|_smelt_value| _smelt_value.named_group_owned("result"));
 return _smelt_tmp_5;
@@ -1426,7 +1426,7 @@ size: f64,
 impl Sized_ {
 fn new(size: Option<f64>) -> Self {
 let mut this: Self = Sized_ { size: 0.0 };
-let size_1: f64 = size.clone().unwrap_or(10.0);
+let size_1: f64 = size.unwrap_or(10.0);
 this.size = size_1;
 return this;
 }
@@ -1470,7 +1470,7 @@ export function clearSlot(handle: unknown): number {
         rust_items(&source, &["fn clear_slot"]),
         r"fn clear_slot(handle: SmeltUnknown) -> f64 {
 let mut slot: Option<SmeltUnknown> = None::<SmeltUnknown>;
-slot = { let smelt_optional_source = handle.clone(); if smelt_unknown_is_null(&smelt_optional_source) { None } else { Some(smelt_optional_source) } };
+slot = { let smelt_optional_source = handle; if smelt_unknown_is_null(&smelt_optional_source) { None } else { Some(smelt_optional_source) } };
 slot = None::<SmeltUnknown>;
 let _smelt_tmp_2: bool = !(slot.as_ref().map_or(true, |smelt_value| matches!(smelt_value, SmeltUnknown::Null)));
 if _smelt_tmp_2 {
@@ -2073,7 +2073,7 @@ export function pick(flag: boolean, value: string): string | boolean {
         "`boolean && string` is the union of its operand types:\n{source}"
     );
     assert!(
-        source.contains("{ SmeltUnion2::M1(value.clone()) } else { SmeltUnion2::M0(flag) }"),
+        source.contains("{ SmeltUnion2::M1(value) } else { SmeltUnion2::M0(flag) }"),
         "each arm must carry the operand JavaScript selects, not a boolean:\n{source}"
     );
 }
@@ -2170,8 +2170,8 @@ def combine(left: Vector, right: Vector) -> Vector:
         "the Rust adapter must preserve the concrete operand and output types:\n{source}"
     );
     assert!(
-        source.contains("left.clone() + right.clone()"),
-        "Python + must use the typed Rust operator without consuming source bindings:\n{source}"
+        source.contains("left + right"),
+        "Python + must use the typed Rust operator, moving each parameter at its last read:\n{source}"
     );
 }
 

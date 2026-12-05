@@ -38,7 +38,7 @@ fn write (FuncId(0)) -> None
     goto bb6
   bb6:
     %11 = move %5
-    %12 = headers_set move %11, copy %1, copy %2
+    %12 = headers_set move %11, move %1, move %2
     return none
 
 fn peek (FuncId(1)) -> String
@@ -67,7 +67,7 @@ fn peek (FuncId(1)) -> String
     switch move %5 ? bb4 : bb5
   bb4:
     %7 = move %2
-    %8 = headers_get move %7, copy %1
+    %8 = headers_get move %7, move %1
     %6 = move %8 ?? "absent"
     goto bb6
   bb5:
@@ -89,7 +89,7 @@ fn append_to (FuncId(2)) -> None
     switch move %3 ? bb1 : bb2
   bb1:
     %4 = copy %0.field10
-    %5 = headers_append move %4, copy %1, copy %2
+    %5 = headers_append move %4, move %1, move %2
     goto bb2
   bb2:
     return none
@@ -103,7 +103,7 @@ fn read (FuncId(3)) -> String
     %4 temp: String
   bb0:
     %2 = copy %0.field10
-    %3 = headers_get move %2, copy %1
+    %3 = headers_get move %2, move %1
     %4 = move %3 ?? "absent"
     return move %4
 
@@ -112,7 +112,7 @@ fn adopt (FuncId(4)) -> None
     %0 param this: Bag
     %1 param headers: Headers
   bb0:
-    %0.field11 = copy %1
+    %0.field11 = move %1
     return none
 
 fn new (FuncId(5)) -> Bag

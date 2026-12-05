@@ -5116,7 +5116,7 @@ pub(crate) fn nudge(mut target: &mut SmeltRecord<JsString, f64>) -> () {
 
 pub(crate) fn remember(target: SmeltRecord<JsString, f64>) -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_1: SmeltRecord<JsString, f64> = { let smelt_global_value = target.clone(); SMELT_GLOBAL_LAST_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
-    return target.clone();
+    return target;
 }
 
 pub(crate) fn main__2() -> () {

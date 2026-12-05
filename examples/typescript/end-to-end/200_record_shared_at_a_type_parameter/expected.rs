@@ -5585,7 +5585,7 @@ fn main() {
 use super::*;
 
 pub(crate) fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> T {
-    return value.clone();
+    return value;
 }
 
 pub(crate) fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> SmeltList<T> {

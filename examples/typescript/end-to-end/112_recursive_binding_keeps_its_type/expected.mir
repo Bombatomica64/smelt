@@ -7,7 +7,7 @@ fn total_down (FuncId(0)) -> Float
   bb0:
     %2 = closure ClosureId(0) [copy %1]
     %1 = move %2
-    %3 = closure_call copy %1(copy %0)
+    %3 = closure_call copy %1(move %0)
     return move %3
 
 fn banner (FuncId(1)) -> String
@@ -20,7 +20,7 @@ fn banner (FuncId(1)) -> String
   bb0:
     %3 = closure ClosureId(1) [copy %2, copy %0]
     %2 = move %3
-    %4 = closure_call copy %2(copy %1, "")
+    %4 = closure_call copy %2(move %1, "")
     return move %4
 
 fn trim (FuncId(2)) -> String
@@ -34,7 +34,7 @@ fn trim (FuncId(2)) -> String
     %2 = "!"
     %3 = closure ClosureId(2) [copy %1, copy %2]
     %1 = move %3
-    %4 = closure_call copy %1(copy %0)
+    %4 = closure_call copy %1(move %0)
     return move %4
 
 fn main (FuncId(3)) -> None
@@ -76,7 +76,7 @@ closure ClosureId(0) -> Float
   bb2:
     %3 = copy %0 - 1.0
     %4 = closure_call copy %1(move %3)
-    %5 = copy %0 + move %4
+    %5 = move %0 + move %4
     return move %5
 
 closure ClosureId(1) -> String
@@ -93,10 +93,10 @@ closure ClosureId(1) -> String
     %4 = copy %0 <= 0.0
     switch move %4 ? bb1 : bb2
   bb1:
-    return copy %1
+    return move %1
   bb2:
-    %5 = copy %0 - 1.0
-    %6 = copy %1 + copy %3
+    %5 = move %0 - 1.0
+    %6 = move %1 + copy %3
     %7 = closure_call copy %2(move %5, move %6)
     return move %7
 
@@ -118,11 +118,11 @@ closure ClosureId(2) -> String
     %6 = !move %5
     switch move %6 ? bb1 : bb2
   bb1:
-    return copy %0
+    return move %0
   bb2:
     %7 = len copy %0
     %8 = move %7 - 1.0
-    %9 = string_slice copy %0, 0.0, move %8
+    %9 = string_slice move %0, 0.0, move %8
     %10 = closure_call copy %1(move %9)
     return move %10
 

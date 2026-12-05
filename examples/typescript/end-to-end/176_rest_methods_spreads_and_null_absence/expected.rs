@@ -5486,7 +5486,7 @@ impl Bag {
     fn add(&self, first: f64, more: SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![first]; smelt_list_items }));
-    let _smelt_tmp_5: SmeltList<f64> = Into::<SmeltList<_>>::into(_smelt_tmp_4.borrow().iter().cloned().chain(more.clone().borrow().iter().cloned()).collect::<Vec<_>>());
+    let _smelt_tmp_5: SmeltList<f64> = Into::<SmeltList<_>>::into(_smelt_tmp_4.borrow().iter().cloned().chain(more.borrow().iter().cloned()).collect::<Vec<_>>());
     let _smelt_tmp_6: f64 = { let smelt_extend_list = _smelt_tmp_5; let smelt_extend_from: Vec<_> = smelt_extend_list.borrow().iter().cloned().collect(); _smelt_tmp_3.borrow_mut().extend(smelt_extend_from); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
     let _smelt_tmp_7: f64 = self.0.borrow().items.clone().len() as f64;
@@ -5495,14 +5495,14 @@ impl Bag {
     fn __smelt_get_label(&self) -> Label {
     let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
-    let _smelt_tmp_3: JsString = closure_arg_1.clone().unwrap_or(JsString::from("."));
+    let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(JsString::from("."));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });
     return Label { __smelt_call: _smelt_tmp_1.clone() };
     }
     fn join(sep: JsString, parts: SmeltList<JsString>) -> JsString {
-    let _smelt_tmp_3: JsString = JsString::join(parts.clone().borrow().iter(), &sep.clone());
+    let _smelt_tmp_3: JsString = JsString::join(parts.borrow().iter(), &sep);
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -5540,7 +5540,7 @@ pub(crate) fn describe(value: Option<JsString>) -> JsString {
     let _smelt_tmp_1: JsString = value.clone().unwrap_or(JsString::from("null"));
     let _smelt_tmp_2: JsString = _smelt_tmp_1;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("|");
-    let _smelt_tmp_4: JsString = value.clone().unwrap_or(JsString::from("null"));
+    let _smelt_tmp_4: JsString = value.unwrap_or(JsString::from("null"));
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     return _smelt_tmp_5;
 }

@@ -5381,8 +5381,8 @@ impl Table {
     }
     fn add(&self, method: JsString, handler: JsString, score: f64) -> () {
     let mut _smelt_tmp_4: SmeltList<SmeltRecord<JsString, HandlerSet>> = Into::<SmeltList<_>>::into(self.0.borrow().methods.clone());
-    let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: handler.clone(), score: score })));
-    let _smelt_tmp_6: SmeltRecord<JsString, HandlerSet> = SmeltRecord::from([(method.clone(), _smelt_tmp_5)]);
+    let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: handler, score: score })));
+    let _smelt_tmp_6: SmeltRecord<JsString, HandlerSet> = SmeltRecord::from([(method, _smelt_tmp_5)]);
     let _smelt_tmp_7: f64 = { let smelt_push_item = _smelt_tmp_6; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     self.0.borrow_mut().methods = Into::<SmeltList<_>>::into(_smelt_tmp_4);
     return;

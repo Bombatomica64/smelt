@@ -13,13 +13,13 @@ fn describe (FuncId(0)) -> String
     %2 = unknown_is Function copy %0
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast copy %0 as t3
+    %3 = unknown_cast move %0 as t3
     %1 = closure_call move %3(4.0)
     %5 = byte_array_byte_length move %1
     %6 = "bytes=" + move %5
     return move %6
   bb2:
-    %7 = unknown_cast copy %0 as t0
+    %7 = unknown_cast move %0 as t0
     %8 = "flag=" + move %7
     return move %8
 
@@ -29,7 +29,7 @@ fn label (FuncId(1)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = typeof copy %0
+    %1 = typeof move %0
     %2 = "" + move %1
     return move %2
 
@@ -65,6 +65,6 @@ closure ClosureId(0) -> ArrayBuffer
     %0 param size: Float
     %1 temp: ArrayBuffer
   bb0:
-    %1 = typed_array_new ArrayBuffer copy %0
+    %1 = typed_array_new ArrayBuffer move %0
     return move %1
 

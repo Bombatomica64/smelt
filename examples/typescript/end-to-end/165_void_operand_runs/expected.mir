@@ -20,7 +20,7 @@ async fn later (FuncId(1)) -> None
   bb0:
     %1 = async_resolve(0.0)
     %2 = await move %1
-    %3 = call @console_log("async ran", copy %0) -> bb1
+    %3 = call @console_log("async ran", move %0) -> bb1
   bb1:
     return none
 

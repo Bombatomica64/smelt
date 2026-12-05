@@ -4668,7 +4668,7 @@ pub(crate) fn pick(path: JsString) -> JsString {
     let mut _smelt_tmp_18: JsString;
     let _smelt_tmp_19: JsString;
     let _smelt_tmp_3: SmeltRegExp = SmeltRegExp::new(JsString::from("^\\/a(?:\\/b()|\\/c())$"), JsString::new());
-    let m: Option<SmeltMatch> = _smelt_tmp_3.match_string(&path.clone());
+    let m: Option<SmeltMatch> = _smelt_tmp_3.match_string(&path);
     let _smelt_tmp_5: bool = !(m.clone().is_some());
     if _smelt_tmp_5 {
     return JsString::from("none");
@@ -4724,7 +4724,7 @@ pub(crate) fn describe(text: JsString) -> () {
     let mut _smelt_tmp_41: SmeltMatch;
     let mut _smelt_tmp_42: bool;
     let _smelt_tmp_6: SmeltRegExp = SmeltRegExp::new(JsString::from("(\\d+)-(\\d+)?"), JsString::new());
-    let m: Option<SmeltMatch> = _smelt_tmp_6.match_string(&text.clone());
+    let m: Option<SmeltMatch> = _smelt_tmp_6.match_string(&text);
     let _smelt_tmp_8: bool = !(m.clone().is_some());
     if _smelt_tmp_8 {
     let _ = { println!("{}", JsString::from("no match")); };
@@ -4740,11 +4740,11 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_17 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_18 = Into::<SmeltList<_>>::into((_smelt_tmp_17).to_array_view());
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: i64, _arg1: &SmeltList<Option<JsString>>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().unwrap_or(JsString::from("U"));
+    let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("U"));
     _smelt_tmp_1
     });
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: i64, _arg1: &SmeltList<Option<JsString>>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().unwrap_or(JsString::from("U"));
+    let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("U"));
     _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_18; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
@@ -4814,7 +4814,7 @@ pub(crate) fn digits(text: JsString) -> JsString {
     joined = JsString::from("none");
     }
     _smelt_tmp_10 = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
-    _smelt_tmp_11 = _smelt_tmp_10.match_all_strings(&text.clone()).map(SmeltList::from);
+    _smelt_tmp_11 = _smelt_tmp_10.match_all_strings(&text).map(SmeltList::from);
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(_smelt_tmp_11.unwrap_or(_smelt_tmp_12));
     _smelt_tmp_14 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
@@ -4848,17 +4848,17 @@ pub(crate) fn digits(text: JsString) -> JsString {
 }
 
 pub(crate) fn first_two(text: JsString, pattern: SmeltRegExp) -> JsString {
-    let _smelt_tmp_3: Option<SmeltMatch> = pattern.clone().match_string(&text.clone());
+    let _smelt_tmp_3: Option<SmeltMatch> = pattern.match_string(&text);
     let _smelt_tmp_4: Option<SmeltList<Option<JsString>>> = _smelt_tmp_3.map(|smelt_value| (smelt_value).to_array_view());
     let _smelt_tmp_5: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items }));
     let groups: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(_smelt_tmp_4.unwrap_or(_smelt_tmp_5));
     let _smelt_tmp_7: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(groups.borrow().iter().skip({ let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take({ let smelt_len = groups.len() as i64; let smelt_index = 2.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
     let _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: i64, _arg1: &SmeltList<Option<JsString>>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("-"));
     _smelt_tmp_1
     });
     let _smelt_tmp_9: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: i64, _arg1: &SmeltList<Option<JsString>>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("-"));
     _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_7; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_10: JsString = JsString::join(_smelt_tmp_9.borrow().iter(), &JsString::from("|"));

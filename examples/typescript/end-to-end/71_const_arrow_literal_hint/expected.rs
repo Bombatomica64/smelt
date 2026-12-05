@@ -791,7 +791,7 @@ fn main() {
     let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(0.0);
     let _smelt_tmp_3: JsString = JsString::from("optional ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");
-    let _smelt_tmp_5: Option<JsString> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
+    let _smelt_tmp_5: Option<JsString> = closure_arg_0.as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
     let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &_smelt_tmp_6;
     _smelt_tmp_7

@@ -358,7 +358,7 @@ fn finally_throw_skips_own_catch (FuncId(5)) -> String
   bb2:
     return "outer catch"
   bb3:
-    switch copy %0 ? bb4 : bb5
+    switch move %0 ? bb4 : bb5
   bb4:
     goto bb2
   bb5:

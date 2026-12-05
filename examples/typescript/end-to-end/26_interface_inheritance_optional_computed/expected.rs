@@ -741,7 +741,7 @@ fn main() {
 impl User {
     fn new(id: JsString) -> Self {
     let mut this: Self = User { id: JsString::new() };
-    this.id = id.clone();
+    this.id = id;
     return this;
     }
 }

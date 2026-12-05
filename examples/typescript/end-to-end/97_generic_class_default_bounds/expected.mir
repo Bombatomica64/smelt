@@ -10,7 +10,7 @@ fn new (FuncId(0)) -> Chain<T>
   bb0:
     %0 = struct0 {}
     %0.field4 = copy %1
-    %2 = [copy %1]
+    %2 = [move %1]
     %0.field5 = move %2
     %3 = closure ClosureId(0) [copy %0]
     %0.field6 = move %3
@@ -26,8 +26,8 @@ fn push (FuncId(1)) -> Chain<T>
     %2 = copy %0.field5
     %3 = list_push copy %2, copy %1
     %0.field5 = move %2
-    %0.field4 = copy %1
-    return copy %0
+    %0.field4 = move %1
+    return move %0
 
 fn new (FuncId(2)) -> Track<T>
   locals
@@ -35,7 +35,7 @@ fn new (FuncId(2)) -> Track<T>
     %1 param chain: Chain<T>
   bb0:
     %0 = struct7 {}
-    %0.field10 = copy %1
+    %0.field10 = move %1
     return move %0
 
 fn latest (FuncId(3)) -> T

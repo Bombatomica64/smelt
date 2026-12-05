@@ -1240,7 +1240,7 @@ impl<T: Clone + Default + 'static> ListRouter<T> {
     }
     fn add(&self, method: JsString, path: JsString, handler: T) -> () {
     let mut _smelt_tmp_4: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_5: f64 = { let smelt_push_item = handler.clone(); _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
+    let _smelt_tmp_5: f64 = { let smelt_push_item = handler; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_4);
     return;
     }
@@ -1260,7 +1260,7 @@ impl<E: Clone + Default + 'static> App<E> {
     _smelt_tmp_4 = Some(_smelt_tmp_2.unwrap_or({ let smelt_struct_value = _smelt_tmp_3.clone(); Router { name: smelt_struct_value.0.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: JsString| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: &JsString| (smelt_slot_callback)(smelt_arg0, smelt_arg1, smelt_arg2.clone())); smelt_slot_adapted }, match_: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.match_(smelt_arg0.clone(), smelt_arg1.clone()) }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData } }));
     this.router = _smelt_tmp_4.expect("optional value was absent after narrowing");
     _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    closure_arg_0.clone()
+    closure_arg_0
     });
     _smelt_tmp_6 = options.get_path.clone().unwrap_or(::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_5.clone(); move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord<JsString, Option<E>>>| (_smelt_adapted_callback)(smelt_arg0) }));
     this.get_path = _smelt_tmp_6.clone();

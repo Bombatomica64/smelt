@@ -5712,7 +5712,7 @@ impl UnsupportedPathError {
     fn new(message: Option<JsString>) -> Self {
     let mut this: Self = UnsupportedPathError(::std::rc::Rc::new(::std::cell::RefCell::new(UnsupportedPathErrorInner { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Null })));
     this.0.borrow_mut().name = JsString::from("Error");
-    let _smelt_tmp_2: JsString = message.clone().unwrap_or(JsString::new());
+    let _smelt_tmp_2: JsString = message.unwrap_or(JsString::new());
     this.0.borrow_mut().message = _smelt_tmp_2;
     this.0.borrow_mut().stack = Some(JsString::new());
     return this;
@@ -5734,10 +5734,10 @@ pub(crate) fn own_join(first: JsString, second: JsString) -> JsString {
 }
 
 pub(crate) fn hex_of(algorithm: JsString, data: JsString) -> JsString {
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_create(&algorithm.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_create(&algorithm))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_3: SmeltHash = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_update_text(&_smelt_tmp_3, &data.clone(), &"utf8".to_owned()))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_update_text(&_smelt_tmp_3, &data, &"utf8".to_owned()))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_4: SmeltHash = __smelt_value;
     match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_digest_text(&_smelt_tmp_4, &JsString::from("hex")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
@@ -5843,7 +5843,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: bool;
     let _smelt_tmp_9: JsString;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| compile_route(route.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| compile_route(route))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_3: SmeltRegExp = __smelt_value;
     compiled = _smelt_tmp_3;
@@ -5870,7 +5870,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
 }
 
 pub(crate) fn try_flags(flags: JsString) -> JsString {
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(JsString::from("a"), flags.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(JsString::from("a"), flags))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_1: SmeltRegExp = __smelt_value;
     return JsString::from(&*_smelt_tmp_1.flags).clone();

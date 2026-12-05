@@ -8,7 +8,7 @@ async fn body_text (FuncId(0)) -> String
     %2 temp: Future<String>
     %3 temp: String
   bb0:
-    %1 = response_new body=copy %0
+    %1 = response_new body=move %0
     %2 = response_text move %1
     %3 = await move %2
     return move %3
@@ -18,7 +18,7 @@ fn retag (FuncId(1)) -> String
     %0 param value: Keyed | Noted
     %1 param next: String
   bb0:
-    %0.field12 = copy %1
+    %0.field12 = move %1
     return copy %0.field12
 
 async fn run (FuncId(2)) -> None

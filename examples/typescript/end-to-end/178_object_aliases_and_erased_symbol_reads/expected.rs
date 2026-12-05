@@ -4878,8 +4878,8 @@ fn main() {
 impl Request {
     fn new(routes: SmeltList<(JsString, JsString)>, context: Option<JsString>) -> Self {
     let mut this: Self = Request { _routes: SmeltList::new(Vec::<(JsString, JsString)>::new()), _context: None::<JsString> };
-    this._routes = Into::<SmeltList<_>>::into(routes.clone());
-    this._context = context.clone();
+    this._routes = Into::<SmeltList<_>>::into(routes);
+    this._context = context;
     return this;
     }
     fn __smelt_get___smelt_symbol_unique__at_663(&self) -> (SmeltList<(JsString, JsString)>,) {
@@ -4917,7 +4917,7 @@ pub(crate) fn configure(options: Option<Options>) -> JsString {
     let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("default"));
     let _smelt_tmp_3: JsString = JsString::new() + &_smelt_tmp_2;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
-    let _smelt_tmp_5: Option<f64> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.limit.clone());
+    let _smelt_tmp_5: Option<f64> = options.as_ref().and_then(|_smelt_value| _smelt_value.limit.clone());
     let _smelt_tmp_6: f64 = _smelt_tmp_5.unwrap_or(3.0);
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
@@ -4933,11 +4933,11 @@ pub(crate) fn first(tagged: Tagged<JsString, f64>) -> JsString {
 pub(crate) fn paths(req: Request) -> JsString {
     let _smelt_tmp_1: SmeltList<(JsString, JsString)> = Into::<SmeltList<_>>::into(req.__smelt_get___smelt_symbol_unique__at_663().clone().0.clone());
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: i64, _arg1: &SmeltList<(JsString, JsString)>| {
-    let path: JsString = closure_arg_0.clone().1.clone();
+    let path: JsString = closure_arg_0.1.clone();
     path
     });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: i64, _arg1: &SmeltList<(JsString, JsString)>| {
-    let path: JsString = closure_arg_0.clone().1.clone();
+    let path: JsString = closure_arg_0.1.clone();
     path
     }); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from(","));

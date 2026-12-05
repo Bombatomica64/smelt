@@ -1510,7 +1510,7 @@ impl App {
     let mut this: Self = App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner { __smelt_base: AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } } })));
     let _smelt_tmp_2: Self = Self::__smelt_init_AppBase(this, JsString::from("app"));
     this = _smelt_tmp_2;
-    this.0.borrow_mut().prefix = prefix.clone();
+    this.0.borrow_mut().prefix = prefix;
     return this;
     }
     fn __smelt_init_AppBase(smelt_receiver: Self, label: JsString) -> Self {
@@ -1678,7 +1678,7 @@ impl Point4 {
     let _smelt_tmp_2: Self = Self::__smelt_init_Point3(this, 1.0, 2.0, 3.0);
     this = _smelt_tmp_2;
     this.w = 9.0;
-    this.tag = tag.clone();
+    this.tag = tag;
     _smelt_tmp_3 = this.w + this.z;
     this.w = _smelt_tmp_3;
     return this;
@@ -1732,7 +1732,7 @@ impl FromThree {
 impl Labelled {
     fn new(label: JsString) -> Self {
     let mut this: Self = Labelled { label: JsString::new() };
-    this.label = label.clone();
+    this.label = label;
     return this;
     }
 }
@@ -1740,13 +1740,13 @@ impl Labelled {
 impl Named {
     fn new(label: JsString) -> Self {
     let mut this: Self = Named { label: JsString::new() };
-    let _smelt_tmp_2: Self = Self::__smelt_init_Labelled(this, label.clone());
+    let _smelt_tmp_2: Self = Self::__smelt_init_Labelled(this, label);
     this = _smelt_tmp_2;
     return this;
     }
     fn __smelt_init_Labelled(smelt_receiver: Self, label: JsString) -> Self {
     let mut this: Self = smelt_receiver;
-    this.label = label.clone();
+    this.label = label;
     return this;
     }
 }
@@ -1759,7 +1759,7 @@ impl Router {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move |closure_arg_0: JsString| {
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().handler = closure_arg_0.clone();
+    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().handler = closure_arg_0;
     ((*smelt_capture_this.smelt_receiver_cell().borrow())).clone()
     }
 });
@@ -1788,7 +1788,7 @@ impl RoutedApp {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move |closure_arg_0: JsString| {
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().handler = closure_arg_0.clone();
+    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().handler = closure_arg_0;
     Router(((*smelt_capture_this.smelt_receiver_cell().borrow())).clone().0.clone())
     }
 });

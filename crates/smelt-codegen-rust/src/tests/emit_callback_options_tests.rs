@@ -204,10 +204,7 @@ function invokeAll(callbacks: RestCallback[], args: unknown[]): unknown[] {
         "{source}"
     );
     assert!(source.contains("args.clone()"), "{source}");
-    assert!(
-        source.contains("let smelt_array = callbacks.clone();"),
-        "{source}"
-    );
+    assert!(source.contains("let smelt_array = callbacks;"), "{source}");
     assert!(!source.contains("callback.clone().clone()"), "{source}");
 }
 
