@@ -1,0 +1,50 @@
+name: Check out a corpus library
+description: >-
+  Clone a corpus library at its pin (checkout-library), restore or install its
+  npm dependencies, and make the clone ready to transpile
+  (scripts/ci_corpus.py prepare). The regression jobs and the corpus-gen
+  matrix of ci.yml all start here, so they generate the same corpus.
+
+inputs:
+  name:
+    description: Library name in scripts/ci_corpus.py and .github/compat/libraries.json.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Clone at the pinned ref
+      id: clone
+      uses: ./.github/actions/checkout-library
+      with:
+        name: ${{ inputs.name }}
+
+    - name: Does the library install npm dependencies?
+      id: deps
+      shell: bash
+      env:
+        LIBRARY: ${{ inputs.name }}
+      run: echo "deps=$(python3 scripts/ci_corpus.py needs-deps "$LIBRARY")" >> "$GITHUB_OUTPUT"
+
+    # Keyed by the pinned ref, which fixes the lockfile; only main writes it,
+    # so pull requests restore main's copy instead of each saving their own.
+    - name: Restore node_modules
+      id: modules
+      if: ${{ steps.deps.outputs.deps == 'true' }}
+      uses: actions/cache/restore@v6
+      with:
+        path: target/compat-repos/${{ inputs.name }}/node_modules
+        key: node-modules-${{ inputs.name }}-${{ steps.clone.outputs.ref }}-${{ runner.os }}
+
+    - name: Prepare the clone (scripts/ci_corpus.py prepare)
+      shell: bash
+      env:
+        LIBRARY: ${{ inputs.name }}
+      run: python3 scripts/ci_corpus.py prepare "$LIBRARY"
+
+    - name: Save node_modules
+      if: ${{ steps.deps.outputs.deps == 'true' && steps.modules.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@v6
+      with:
+        path: target/compat-repos/${{ inputs.name }}/node_modules
+        key: node-modules-${{ inputs.name }}-${{ steps.clone.outputs.ref }}-${{ runner.os }}

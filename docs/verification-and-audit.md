@@ -32,6 +32,16 @@ qualifier, erasing a generic parameter, or breaking a union-narrowing branch. Re
 implementation before committing. Record which defect the check detects; a passing suite
 alone does not demonstrate that it would catch that defect.
 
+Corpus generation byte-identity is checked by CI on every pull request, labelled or not: the
+`corpus-gen` jobs of `.github/workflows/ci.yml` regenerate each library corpus (remeda,
+radash, ts-pattern, date-fns, hono, es-toolkit) with the change's `smelt`, transpile only,
+and compare it file by file with the output main's CI uploaded for the change's base
+(`scripts/ci_corpus.py`). `corpus-identity` lists the corpora and files that differ in the
+job summary and a pull request comment, and fails when one differs and the pull request
+lacks the `run-regressions` label, so a change to generated output cannot merge without the
+corpus compile-and-run jobs. There is nothing to repeat locally; when main has no output to
+compare with yet (its run on the base is still going), the check reports `skipped`.
+
 ## Audit evidence
 
 Review behavioral equivalence, type preservation, and weakened checks or stale generated

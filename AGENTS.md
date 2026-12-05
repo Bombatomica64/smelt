@@ -107,7 +107,8 @@ Each row is a rule that used to be prose here. The check's error names the fix; 
 | Rule | Enforced by |
 | --- | --- |
 | Every module and function has a docstring | `missing_docs` and `clippy::missing_docs_in_private_items` in `Cargo.toml` `[workspace.lints]`, counted by `blocker-logs/clippy-baseline.json` |
-| No clippy lint count rises | `scripts/check_clippy_ratchet.py` against `blocker-logs/clippy-baseline.json`, CI `build` job |
+| No clippy lint count rises | `scripts/check_clippy_ratchet.py` against `blocker-logs/clippy-baseline.json`, CI `lint` job |
+| A pull request that changes any library corpus's generated output carries the `run-regressions` label (so the corpus compile-and-run jobs check it) | CI `corpus-gen` regenerates each corpus and compares it with main's; `corpus-identity` fails an unlabelled difference (`scripts/ci_corpus.py`) |
 | Every non-`.rs` file read with `include_str!` is declared in `corgi.toml` `[extra-inputs]` | `scripts/check_source_rules.py` (`corgi-inputs`), CI `ci-gates` job |
 | A frontend never interns `Type::Unknown` bare: it calls `erase(reason)` (`docs/erasure-reasons.md`), or `unknown_type(NotNewErasure::..)` for a comparison or an already-erased value | `scripts/check_source_rules.py` (`bare-erasure`); the `NotNewErasure` enum in `crates/smelt-frontend-ts/src/lowering/erasure.rs` is the allowlist |
 | The emitter writes a generated file only when its bytes change | `identical_bytes_leave_the_file_untouched_and_changed_bytes_rewrite_it` in `crates/smelt-codegen-rust/src/crate_writer.rs` |

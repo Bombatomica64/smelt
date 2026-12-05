@@ -19,6 +19,7 @@ import publish_order
 import check_clippy_ratchet
 import check_library_gate
 import ci_affected_packages
+import ci_corpus
 from pathlib import Path
 import readme_results
 
@@ -326,10 +327,13 @@ jobs:
   ci-gates:
     steps:
       - run: cargo fmt --all -- --check
+  lint:
+    steps:
+      - run: cargo clippy --workspace --all-targets > c.json; python3 scripts/check_clippy_ratchet.py
+      - run: cargo check -p smelt-transpiler --lib --no-default-features --features ts7
   build:
     steps:
       - run: cargo nextest archive --workspace --archive-file t.tar.zst
-      - run: cargo clippy --workspace --all-targets > c.json; python3 scripts/check_clippy_ratchet.py
       - run: cargo test --doc --workspace
   sandbox:
     env: {SMELT_REQUIRE_SANDBOX: "1"}
@@ -344,8 +348,30 @@ jobs:
   package:
     steps:
       - run: scripts/publish-crates.sh
+  corpus-gen:
+    steps:
+      - run: python3 scripts/ci_corpus.py generate "$LIBRARY"
+      - with:
+          name: corpus-gen-${{ matrix.library }}
+      - run: python3 scripts/ci_corpus.py diff "$LIBRARY" --base "$base" --out r.json
+  corpus-identity:
+    steps:
+      - run: python3 scripts/ci_corpus.py report corpus-diff --labelled false --comment
+  remeda-regression:
+    steps:
+      - run: python3 scripts/ci_corpus.py generate remeda
+  radash-regression:
+    steps:
+      - run: python3 scripts/ci_corpus.py generate radash
+  ts-pattern-build:
+    steps:
+      - run: python3 scripts/ci_corpus.py generate ts-pattern
+  date-fns-build:
+    steps:
+      - run: python3 scripts/ci_corpus.py generate date-fns
   es-toolkit-regression:
     steps:
+      - run: python3 scripts/ci_corpus.py generate es-toolkit
       - name: Generated tests compile (cargo test --no-run)
         run: |
           RUSTFLAGS=-Awarnings cargo test --no-run \\
@@ -354,6 +380,7 @@ jobs:
       - run: python3 scripts/check_library_gate.py runtime-ratchet
   hono:
     steps:
+      - run: python3 scripts/ci_corpus.py generate hono
       - run: python3 scripts/check_library_gate.py compile-pin
 """
 
@@ -463,7 +490,8 @@ class CiGates(unittest.TestCase):
     def test_removing_a_gate_step_is_refused(self):
         for gate in ("check_clippy_ratchet.py", "publish-crates.sh", "runtime-ratchet", "compile-pin",
                      "cargo test --doc", "ci_test_shard.py serial",
-                     "cargo fmt --all -- --check"):
+                     "cargo fmt --all -- --check", "--features ts7", "ci_corpus.py report",
+                     "ci_corpus.py diff", "name: corpus-gen-", "ci_corpus.py generate radash"):
             found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(gate, "true"))
             self.assertEqual(len(found), 1, (gate, found))
 
@@ -475,6 +503,20 @@ class CiGates(unittest.TestCase):
             found = check_ci_gates.workflow_violations("ci.yml", text)
             self.assertEqual(len(found), 1, (command, found))
             self.assertIn("job `package` compiles the workspace", found[0])
+
+    def test_lint_waiting_on_build_is_refused(self):
+        text = GOOD_CI.replace("  lint:\n", "  lint:\n    needs: build\n")
+        found = check_ci_gates.workflow_violations("ci.yml", text)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("runs beside `build`", found[0])
+
+    def test_clippy_back_in_build_is_refused(self):
+        clippy = "      - run: cargo clippy --workspace --all-targets > c.json; python3 scripts/check_clippy_ratchet.py\n"
+        text = GOOD_CI.replace(clippy, "").replace(
+            "      - run: cargo test --doc --workspace\n", "      - run: cargo test --doc --workspace\n" + clippy)
+        found = check_ci_gates.workflow_violations("ci.yml", text)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("job `lint` no longer runs the clippy ratchet", found[0])
 
     def test_a_nextest_run_outside_the_archive_is_refused(self):
         text = GOOD_CI.replace("--run-ignored only", "").replace("run $NEXTEST_META", "run", 1)
@@ -523,6 +565,100 @@ class CiGates(unittest.TestCase):
         source = ('    if !node_runs_typescript() {\n'
                   '        return missing_prerequisite("t", "node");\n    }\n')
         self.assertEqual(check_ci_gates.test_source_violations("t.rs", source), [])
+
+
+class CiCorpus(unittest.TestCase):
+    """`ci_corpus.py`."""
+
+    def test_compare_names_each_added_removed_and_changed_file(self):
+        base = {"src/a.rs": b"a", "src/b.rs": b"b", "Cargo.toml": b"t"}
+        new = {"src/a.rs": b"a", "src/b.rs": b"B", "src/c.rs": b"c"}
+        self.assertEqual(ci_corpus.compare(base, new),
+                         {"added": ["src/c.rs"], "removed": ["Cargo.toml"], "changed": ["src/b.rs"]})
+        self.assertEqual(ci_corpus.compare(base, dict(base)), {"added": [], "removed": [], "changed": []})
+
+    def test_cargo_output_is_not_generated_output(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("src/lib.rs", "target/debug/x", "Cargo.lock", ".hidden"):
+                path = Path(root) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"x")
+            self.assertEqual(sorted(ci_corpus.generated_files(Path(root))), [".hidden", "src/lib.rs"])
+            self.assertEqual(ci_corpus.generated_files(Path(root) / "absent"), {})
+
+    def test_base_walks_past_commits_no_run_saw(self):
+        runs = {"c2": ["success"], "c3": ["success"]}.get
+        self.assertEqual(ci_corpus.select_base(["c1", "c2", "c3"], runs, {"c2": 7})[:2], ("c2", 7))
+        self.assertEqual(ci_corpus.select_base(["c1", "c2"], lambda _: [], {"c2": 7})[:2], ("c2", 7))
+
+    def test_base_stops_at_a_run_without_output(self):
+        runs = {"c1": ["in_progress"], "c2": ["success"]}.get
+        commit, run, reason = ci_corpus.select_base(["c1", "c2"], runs, {"c2": 7})
+        self.assertEqual((commit, run), (None, None))
+        self.assertIn("in_progress", reason)
+
+    def test_no_output_on_main_yet_is_a_skip(self):
+        commit, _, reason = ci_corpus.select_base(["c1", "c2"], lambda _: [], {})
+        self.assertIsNone(commit)
+        self.assertIn("first runs", reason)
+
+    def results(self, **statuses):
+        """One result per library: identical unless `statuses` says otherwise."""
+        rows = []
+        for library in ci_corpus.LIBRARIES:
+            status = statuses.get(library.replace("-", "_"), "identical")
+            row = {"library": library, "status": status, "reason": "main's output at abc",
+                   "added": [], "removed": [], "changed": []}
+            if status == "differs":
+                row["changed"] = ["src/lib.rs"]
+            rows.append(row)
+        return rows
+
+    def test_identical_and_skipped_pass(self):
+        expected = list(ci_corpus.LIBRARIES)
+        self.assertEqual(ci_corpus.render(self.results(), expected, False)[1], [])
+        self.assertEqual(ci_corpus.render(self.results(hono="skipped"), expected, False)[1], [])
+
+    def test_a_difference_fails_only_without_the_label(self):
+        expected = list(ci_corpus.LIBRARIES)
+        body, failures = ci_corpus.render(self.results(hono="differs"), expected, False)
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("hono", failures[0])
+        self.assertIn("run-regressions", failures[0])
+        self.assertIn("changed: `src/lib.rs`", body)
+        self.assertEqual(ci_corpus.render(self.results(hono="differs"), expected, True)[1], [])
+
+    def test_a_missing_result_fails_even_with_the_label(self):
+        expected = list(ci_corpus.LIBRARIES)
+        failures = ci_corpus.render(self.results()[1:], expected, True)[1]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn(expected[0], failures[0])
+
+    def test_prepare_edits_the_clones_like_the_jobs_did(self):
+        with tempfile.TemporaryDirectory() as root:
+            cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                typed = Path("target/compat-repos/radash") / ci_corpus.RADASH_TYPED_TEST
+                typed.parent.mkdir(parents=True)
+                typed.write_text("import { assert } from 'chai'\nassert(1)\n")
+                ci_corpus.prepare("radash")
+                self.assertEqual(typed.read_text().splitlines()[1], ci_corpus.RADASH_IMPORT)
+                core = Path("target/compat-repos/date-fns/pkgs/core/src")
+                for index in range(ci_corpus.DATE_FNS_TZ_SPECS):
+                    spec = core / f"tz{index}" / "test.ts"
+                    spec.parent.mkdir(parents=True)
+                    spec.write_text("import { TZDate } from '@date-fns/tz'\n")
+                (core / "plain").mkdir()
+                (core / "plain" / "test.ts").write_text("import { x } from '../x'\n")
+                ci_corpus.prepare("date-fns")
+                self.assertEqual([p.parent.name for p in core.rglob("test.ts")], ["plain"])
+                (core / "tz0").mkdir(exist_ok=True)
+                (core / "tz0" / "test.ts").write_text("'@date-fns/utc'\n")
+                with self.assertRaises(SystemExit):
+                    ci_corpus.prepare("date-fns")
+            finally:
+                os.chdir(cwd)
 
 
 class TestShards(unittest.TestCase):

@@ -6,9 +6,12 @@ permissions:
 # One run per head, two depths.
 #
 # * QUICK (an ordinary pull request push): `build` compiles the workspace's test
-#   binaries ONCE, archives them with nextest, and runs clippy and the doctests
-#   on that same target dir; the `test` shards run the archive. Nothing else
-#   compiles the workspace.
+#   binaries ONCE, archives them with nextest, and runs the doctests on that
+#   same target dir; the `test` shards run the archive. `lint` (clippy and the
+#   feature sets) compiles in check mode beside it, off the critical path.
+#   `corpus-gen` regenerates every library corpus with this change's smelt and
+#   `corpus-identity` fails a change to their output that lacks the
+#   `run-regressions` label. Nothing else compiles the workspace.
 # * FULL (push to main, the nightly schedule, workflow_dispatch, or a pull
 #   request labelled `run-regressions`): the same, plus every slow gate below,
 #   each consuming `build`'s archive or smelt binary rather than rebuilding.
@@ -99,7 +102,58 @@ jobs:
       - name: Formatting (cargo fmt --check)
         run: cargo fmt --all -- --check
 
-  # The only job that compiles the workspace.
+  # Lint gate, beside `build` rather than inside it: clippy and the feature
+  # sets compile in check mode, which none of the test jobs need, so they used
+  # to sit on the critical path for nothing (~70 s of every run).
+  #
+  # Cache: its own lane, `ci-lint`, written only by main's runs, for the same
+  # reason as build's: check-mode metadata is not what `build` compiles, so
+  # sharing build's lane made each job save over the other's artifacts.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-lint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The lint policy itself lives in the repo, not here:
+      # `[workspace.lints.rust]` / `[workspace.lints.clippy]` in Cargo.toml set
+      # clippy::{all,pedantic,nursery} to "deny" plus a large hand-picked
+      # restriction set, `crates/smelt-runtime/Cargo.toml` demotes the style
+      # groups for text that is emitted verbatim, and clippy.toml tightens the
+      # thresholds. This step runs that policy over every target of every
+      # workspace member, in QUICK and FULL mode alike.
+      #
+      # Deny-level lints fail through cargo's exit code. Warn-level lints are a
+      # ratchet: a count per crate and lint in blocker-logs/clippy-baseline.json
+      # that may only fall. See scripts/check_clippy_ratchet.py for why
+      # `-D warnings` is not the form of this gate.
+      - name: Clippy (deny-level fails, warn-level may only fall)
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets --keep-going --message-format=json > clippy.json
+          status=$?
+          set -e
+          python3 scripts/check_clippy_ratchet.py \
+            --baseline blocker-logs/clippy-baseline.json \
+            --messages clippy.json --cargo-status "$status"
+
+      # The feature sets AGENTS.md and README.md recommend besides the default:
+      # a TypeScript-only CLI (`--no-default-features --features ts7`), and the
+      # build with no checker at all (`--no-default-features`). Deny-level
+      # lints (dead code behind a feature) fail them; nothing else builds them.
+      - name: Feature sets compile (no `ty`; no checker)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo check -p smelt-transpiler --lib --no-default-features --features ts7
+          cargo check -p smelt-transpiler --lib --no-default-features
+
+  # The only job that compiles the workspace for its tests (`lint` checks it).
   #
   # Package selection (QUICK mode) is scripts/ci_affected_packages.py: the
   # packages that own a changed file plus every package that depends on them,
@@ -122,6 +176,13 @@ jobs:
       # doctest failure later in this job fails `build` without hiding the
       # tests and gates that the archive feeds.
       archived: ${{ steps.archived.outputs.archived }}
+      # Set when target/debug/smelt was built and uploaded: always in FULL
+      # mode, and in QUICK mode when the selection includes smelt-transpiler
+      # (whose integration tests build the binary). A QUICK change that does
+      # not select it cannot change smelt, so corpus-gen has nothing to check.
+      smelt: ${{ steps.smelt.outputs.smelt }}
+      # The corpus libraries (scripts/ci_corpus.py), as corpus-gen's matrix.
+      libraries: ${{ steps.plan.outputs.libraries }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -133,6 +194,7 @@ jobs:
         env:
           FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-regressions') }}
         run: |
+          echo "libraries=$(python3 scripts/ci_corpus.py libraries)" >> "$GITHUB_OUTPUT"
           if [ "$FULL" = "true" ]; then
             {
               echo "full=true"
@@ -172,8 +234,23 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+      - name: Was smelt built?
+        id: smelt
+        if: ${{ steps.plan.outputs.mode != 'none' }}
+        # Decided by the selection, not by the file: the restored cache may
+        # hold an older smelt.
+        env:
+          ARGS: ${{ steps.plan.outputs.args }}
+        run: |
+          case " $ARGS " in
+            *" --workspace "*|*" -p smelt-transpiler "*)
+              test -x target/debug/smelt
+              echo "smelt=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "smelt-transpiler is not selected: this change cannot change smelt." ;;
+          esac
+
       - name: Upload smelt
-        if: ${{ steps.plan.outputs.full == 'true' }}
+        if: ${{ steps.smelt.outputs.smelt == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: smelt-bin
@@ -186,41 +263,11 @@ jobs:
         if: ${{ steps.plan.outputs.mode != 'none' }}
         run: echo "archived=true" >> "$GITHUB_OUTPUT"
 
-      # Lint gate. The lint policy itself lives in the repo, not here:
-      # `[workspace.lints.rust]` / `[workspace.lints.clippy]` in Cargo.toml set
-      # clippy::{all,pedantic,nursery} to "deny" plus a large hand-picked
-      # restriction set, `crates/smelt-runtime/Cargo.toml` demotes the style
-      # groups for text that is emitted verbatim, and clippy.toml tightens the
-      # thresholds. This step runs that policy over every target of every
-      # workspace member, in QUICK and FULL mode alike.
-      #
-      # Deny-level lints fail through cargo's exit code. Warn-level lints are a
-      # ratchet: a count per crate and lint in blocker-logs/clippy-baseline.json
-      # that may only fall. See scripts/check_clippy_ratchet.py for why
-      # `-D warnings` is not the form of this gate.
-      - name: Clippy (deny-level fails, warn-level may only fall)
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          cargo clippy --workspace --all-targets --keep-going --message-format=json > clippy.json
-          status=$?
-          set -e
-          python3 scripts/check_clippy_ratchet.py \
-            --baseline blocker-logs/clippy-baseline.json \
-            --messages clippy.json --cargo-status "$status"
-
-      # The feature sets AGENTS.md and README.md recommend besides the default:
-      # a TypeScript-only CLI (`--no-default-features --features ts7`), and the
-      # build with no checker at all (`--no-default-features`). Deny-level
-      # lints (dead code behind a feature) fail them; nothing else builds them.
-      - name: Feature sets compile (no `ty`; no checker)
-        if: ${{ !cancelled() }}
-        run: |
-          cargo check -p smelt-transpiler --lib --no-default-features --features ts7
-          cargo check -p smelt-transpiler --lib --no-default-features
-
       # nextest does not run doctests; `cargo test` did. Same packages, same
-      # target dir as the archive above.
+      # target dir as the archive above. They stay in this job rather than in
+      # `lint`: a doctest links against the full (not check-mode) libraries,
+      # which only this target dir already holds, so here they cost seconds
+      # and in `lint` they would cost a second full build.
       - name: Doctests of the selected packages
         if: ${{ !cancelled() && steps.plan.outputs.mode != 'none' }}
         run: cargo test --doc ${{ steps.plan.outputs.args }}
@@ -537,6 +584,142 @@ jobs:
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
+  # Corpus generation byte-identity, on every run: each library corpus is
+  # regenerated with this change's smelt (transpile only: no compile, no run),
+  # by the same scripts/ci_corpus.py steps the regression jobs below use.
+  #
+  # * On main, each leg uploads its generated sources as `corpus-gen-<lib>`
+  #   (cargo's `target/` excluded): the reference later pull requests compare
+  #   with.
+  # * Elsewhere, each leg compares its output with main's at the change's base
+  #   (scripts/ci_corpus.py diff) and `corpus-identity` reports the result.
+  #   Until main has uploaded once, there is nothing to compare with: the
+  #   legs report `skipped`, never a failure.
+  #
+  # Skipped when the build did not produce smelt: a QUICK change that selects
+  # no smelt-transpiler test cannot change smelt.
+  corpus-gen:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.smelt == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        library: ${{ fromJSON(needs.build.outputs.libraries) }}
+    name: corpus generation (${{ matrix.library }})
+    steps:
+      # Whole history (blobless): the comparison walks main's first-parent
+      # history back to the newest commit main's CI ran on.
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Get smelt from the build job
+        uses: ./.github/actions/smelt-artifact
+
+      - name: Check out the library
+        uses: ./.github/actions/corpus-checkout
+        with:
+          name: ${{ matrix.library }}
+
+      - name: Generate the corpus
+        env:
+          LIBRARY: ${{ matrix.library }}
+        run: python3 scripts/ci_corpus.py generate "$LIBRARY"
+
+      - name: Upload main's generated corpus
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: corpus-gen-${{ matrix.library }}
+          path: |
+            target/compat-repos/${{ matrix.library }}/dist-smelt
+            !target/compat-repos/${{ matrix.library }}/dist-smelt/target
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+
+      # A pull request applies to its merge commit's first parent; a FULL run
+      # dispatched on a branch (the label) to its merge base with main.
+      - name: Compare with main's generated corpus
+        if: ${{ github.ref != 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIBRARY: ${{ matrix.library }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$(git rev-parse HEAD^1)"
+          else
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          python3 scripts/ci_corpus.py diff "$LIBRARY" --base "$base" --out "corpus-diff-$LIBRARY.json"
+
+      - name: Upload the comparison
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: corpus-diff-${{ matrix.library }}
+          path: corpus-diff-${{ matrix.library }}.json
+          retention-days: 3
+          if-no-files-found: error
+
+  # The verdict over corpus-gen's legs: which corpora this change regenerates
+  # differently from main, in the job summary and in one pull request comment
+  # (created when a corpus differs, kept up to date after). It FAILS when a
+  # corpus differs and the run is QUICK, that is, the pull request lacks the
+  # `run-regressions` label: a change to generated output never merges
+  # without the corpus compile-and-run jobs. A leg that failed to generate
+  # fails it too.
+  corpus-identity:
+    needs: [ build, corpus-gen ]
+    if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download the comparisons
+        if: ${{ needs.corpus-gen.result != 'skipped' }}
+        uses: actions/download-artifact@v7
+        with:
+          pattern: corpus-diff-*
+          merge-multiple: true
+          path: corpus-diff
+
+      - name: Report (fails an unlabelled change to generated output)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMELT: ${{ needs.build.outputs.smelt }}
+          BUILD: ${{ needs.build.result }}
+          LABELLED: ${{ needs.build.outputs.full }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          skip=()
+          if [ "$SMELT" != "true" ]; then
+            if [ "$BUILD" != "success" ]; then
+              echo "::error::build produced no smelt binary, so no corpus could be generated"
+              exit 1
+            fi
+            skip=(--skip "this change selects no smelt-transpiler test, so it cannot change smelt")
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" \
+              --json number --jq '.[0].number // empty')"
+            export PR_NUMBER
+          fi
+          mkdir -p corpus-diff
+          python3 scripts/ci_corpus.py report corpus-diff --labelled "${LABELLED:-false}" --comment "${skip[@]}"
+
   # Regression gate: transpile the Remeda library at the ref pinned in
   # .github/compat/libraries.json with the smelt
   # built from THIS commit, then compile and run its generated Rust test suite.
@@ -555,8 +738,10 @@ jobs:
   # every later push to the labelled PR runs full mode again.
   #
   # If your PR touches the frontend, HIR, MIR, specializer, or the Rust emitter,
-  # add the `run-regressions` label and wait for these. A failure that lands
-  # anyway turns main's CI red on the very next push and nightly.
+  # add the `run-regressions` label and wait for these. `corpus-identity`
+  # enforces it: an unlabelled PR whose generated corpus output differs from
+  # main's fails there. A failure that lands anyway turns main's CI red on the
+  # very next push and nightly.
   # ==========================================================================
   remeda-regression:
     needs: build
@@ -581,22 +766,20 @@ jobs:
         with:
           lane: libs
 
-      - name: Check out Remeda
-        uses: ./.github/actions/checkout-library
+      # Remeda's types import `type-fest` (a type-only dependency): without it
+      # every such import is unresolved and its uses cascade into ~280
+      # checker errors. With the lockfile's dependencies installed
+      # (corpus-checkout restores or installs them) the checker sees what the
+      # library's own `tsc` sees and Remeda type-checks, so the build runs
+      # under the default type gate.
+      - name: Check out Remeda with its locked dependencies
+        uses: ./.github/actions/corpus-checkout
         with:
           name: remeda
 
-      # Remeda's types import `type-fest` (a type-only dependency): without it
-      # every such import is unresolved and its uses cascade into ~280
-      # checker errors. With the lockfile's dependencies installed the
-      # checker sees what the library's own `tsc` sees and Remeda type-checks,
-      # so the build runs under the default type gate.
-      - name: Install Remeda's locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: target/compat-repos/remeda
-
+      # Generation is scripts/ci_corpus.py's, shared with `corpus-gen`.
       - name: Transpile Remeda to Rust
-        run: target/debug/smelt --manifest-path target/compat-repos/remeda/Smelt.toml build
+        run: python3 scripts/ci_corpus.py generate remeda
 
       - name: Compile and run generated Remeda tests (regression gate)
         # All 1789 pass. The four `randomBigInt` tests that used to fail
@@ -694,24 +877,21 @@ jobs:
         with:
           lane: libs
 
+      # corpus-checkout adds the Vitest import that exposes the ambient
+      # `typed.test.ts` to Smelt discovery (scripts/ci_corpus.py prepare).
       - name: Check out Radash
-        uses: ./.github/actions/checkout-library
+        uses: ./.github/actions/corpus-checkout
         with:
           name: radash
 
-      - name: Expose ambient Radash tests to Smelt discovery
-        run: |
-          test_file="target/compat-repos/radash/src/tests/typed.test.ts"
-          sed -i "/import { assert } from 'chai'/a import { describe, test } from 'vitest'" "$test_file"
-          test "$(grep -Fc "import { describe, test } from 'vitest'" "$test_file")" -eq 1
-
-      # The opt-out is for one genuine type error in Radash itself:
-      # `src/async.ts:313` (TS2322, a `Promise<any>` returned where the
-      # conditional return type is expected; `tsc` 5.9.3 and TypeScript 7
-      # report it too). The tests' `chai` import, not installed here, is an
-      # untyped module to the checker (as to lowering) and adds no error.
+      # `--allow-type-errors` (scripts/ci_corpus.py) is for one genuine type
+      # error in Radash itself: `src/async.ts:313` (TS2322, a `Promise<any>`
+      # returned where the conditional return type is expected; `tsc` 5.9.3
+      # and TypeScript 7 report it too). The tests' `chai` import, not
+      # installed here, is an untyped module to the checker (as to lowering)
+      # and adds no error.
       - name: Transpile Radash to Rust
-        run: target/debug/smelt --manifest-path target/compat-repos/radash/Smelt.toml build --allow-type-errors
+        run: python3 scripts/ci_corpus.py generate radash
 
       - name: Compile and run generated Radash tests (regression gate)
         run: |
@@ -770,16 +950,17 @@ jobs:
           lane: libs
 
       - name: Check out ts-pattern
-        uses: ./.github/actions/checkout-library
+        uses: ./.github/actions/corpus-checkout
         with:
           name: ts-pattern
 
-      # The opt-out is for one type error TypeScript 7 reports in ts-pattern's
-      # own tests: `tests/distribute-unions.test.ts:240` (TS2344, a type-level
+      # `--allow-type-errors` (scripts/ci_corpus.py) is for one type error
+      # TypeScript 7 reports in ts-pattern's own tests:
+      # `tests/distribute-unions.test.ts:240` (TS2344, a type-level
       # `Expect<Equal<...>>` that is `false`); `tsgo` 7.0 reports it, `tsc`
       # 5.9 does not, and Smelt checks with TypeScript 7's checker.
       - name: Transpile ts-pattern (a refused corpus fails here)
-        run: target/debug/smelt --manifest-path target/compat-repos/ts-pattern/Smelt.toml build --allow-type-errors
+        run: python3 scripts/ci_corpus.py generate ts-pattern
 
       - name: Compile and run generated ts-pattern tests (regression gate)
         run: |
@@ -823,19 +1004,15 @@ jobs:
         with:
           lane: libs
 
+      # corpus-checkout drops the 194 specs that need @date-fns/tz or
+      # @date-fns/utc (scripts/ci_corpus.py prepare).
       - name: Check out date-fns
-        uses: ./.github/actions/checkout-library
+        uses: ./.github/actions/corpus-checkout
         with:
           name: date-fns
 
-      - name: Drop the specs that need @date-fns/tz or @date-fns/utc
-        run: |
-          specs="$(grep -rlE '@date-fns/(tz|utc)' target/compat-repos/date-fns/pkgs/core/src --include=test.ts)"
-          test "$(echo "$specs" | wc -l)" -eq 194
-          echo "$specs" | xargs rm
-
       - name: Transpile date-fns (a refused corpus fails here)
-        run: target/debug/smelt --manifest-path target/compat-repos/date-fns/Smelt.toml build
+        run: python3 scripts/ci_corpus.py generate date-fns
 
       - name: Compile and run generated date-fns tests (regression gate)
         run: |
@@ -874,7 +1051,7 @@ jobs:
           lane: libs
 
       - name: Check out Hono
-        uses: ./.github/actions/checkout-library
+        uses: ./.github/actions/corpus-checkout
         with:
           name: hono
 
@@ -896,7 +1073,7 @@ jobs:
         # HARD: the non-test Hono crate is at 0 cargo check errors and links
         # (blocker-logs/hono-current.md), same bar as radash/remeda.
         run: |
-          target/debug/smelt --manifest-path target/compat-repos/hono/Smelt.toml build
+          python3 scripts/ci_corpus.py generate hono
           cargo check --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml
 
       - name: Generated Hono test build (pinned error count)
@@ -972,22 +1149,22 @@ jobs:
           lane: libs
 
       - name: Check out es-toolkit
-        uses: ./.github/actions/checkout-library
+        uses: ./.github/actions/corpus-checkout
         with:
           name: es-toolkit
 
       # G1: probe how far es-toolkit transpiles and gate the blocker count.
-      # `smelt probe` runs the whole-crate build itself, so dist-smelt exists
-      # afterwards for the compile gates and rust-diagnostics below.
-      # The opt-out is for one type error TypeScript 7 reports in es-toolkit's
-      # tests: `src/function/partial.spec.ts:104` (TS2554, overload
+      # `smelt probe` (es-toolkit's generation in scripts/ci_corpus.py) runs
+      # the whole-crate build itself, so dist-smelt exists afterwards for the
+      # compile gates and rust-diagnostics below, and writes probe.json.
+      # Its `--allow-type-errors` is for one type error TypeScript 7 reports in
+      # es-toolkit's tests: `src/function/partial.spec.ts:104` (TS2554, overload
       # resolution of `partial(curried, placeholder, ...)`; `tsgo` 7.0 reports
       # it, `tsc` 5.9 does not). The `fast-check` dev dependency, not
       # installed here, is an untyped module to the checker and adds none.
       - name: Probe es-toolkit (JSON report)
         run: |
-          target/debug/smelt --manifest-path target/compat-repos/es-toolkit/Smelt.toml \
-            probe --allow-type-errors --format json --output probe.json
+          python3 scripts/ci_corpus.py generate es-toolkit
           cat probe.json
 
       - name: Probe blocker gate (blockers <= baseline)

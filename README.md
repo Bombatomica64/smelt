@@ -350,7 +350,9 @@ the quality gate: anything that lands has to build, pass `cargo test` and
 
 Fork the repository and open a pull request. If it touches a frontend, HIR,
 MIR, the specializer or the Rust emitter, add the `run-regressions` label so
-the library gates run on it.
+the library gates run on it. CI regenerates every library corpus on each pull
+request and fails one whose generated output differs from main's without that
+label.
 
 <!-- COVERAGE:START -->
 ## Coverage
