@@ -146,8 +146,17 @@ impl ModuleBuilder<'_> {
         let decode_facts = self.alias_decode_facts_of(&alias.type_annotation);
         let fields = self.type_fields_from_ts(&alias.type_annotation).ok();
         let is_callable_object = Self::ts_type_is_callable_object_surface(&alias.type_annotation);
+        // An alias of a class intersected with type-only brands names the
+        // class (decision G): its brand fields are no record of its own.
+        let names_brand_class = match alias.type_annotation.without_parenthesized() {
+            oxc::ast::ast::TSType::TSIntersectionType(intersection) => self
+                .type_only_brand_class(intersection)
+                .map(|class| class.is_some()),
+            _ => Ok(false),
+        };
         self.pop_type_parameter_scope();
         let ty = result?;
+        let names_brand_class = names_brand_class?;
         if is_callable_object {
             self.types.mark_callable_object_alias(name);
             self.ctx.callable_object_aliases.write().insert(name);
@@ -192,6 +201,7 @@ impl ModuleBuilder<'_> {
         if let Some(fields) = fields
             && !fields.is_empty()
             && !names_nominal_type
+            && !names_brand_class
         {
             self.types.set_alias_fields(name, fields.clone());
             self.ctx.type_alias_fields.write().insert(name, fields);

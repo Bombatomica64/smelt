@@ -51,7 +51,6 @@
 //! is lowered, so the method takes the whole method pipeline (generic
 //! parameters, `this` as the receiver, checker types at the arrow's own spans).
 
-mod classes;
 mod flows;
 
 use std::collections::{HashMap, HashSet};
@@ -68,7 +67,7 @@ use oxc::parser::{ParseOptions, Parser};
 use oxc::span::{GetSpan, SourceType};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
-use classes::ClassFacts;
+use super::classes::{self, ClassFacts, ClassKey, collect_classes};
 use flows::{Flow, FlowKind, Write, Yields};
 
 /// The qualifying fields of a crate, by source path and the start offset of
@@ -89,11 +88,6 @@ impl OwnMethodFields {
             .is_some_and(|starts| starts.contains(&start))
     }
 }
-
-/// A class's identity: the location of its declaration as the checker
-/// reports it (`TsSymbolRef::declaration`), the same for the declaration
-/// itself and every instance type.
-type ClassKey = (String, u32);
 
 /// Decides which arrow-valued fields of `sources` (path, text) lower as
 /// methods; see the module documentation for the rule.
@@ -127,7 +121,7 @@ pub fn analyze_own_method_fields(
         if !parsed.diagnostics.is_empty() {
             return OwnMethodFields::default();
         }
-        classes::collect_classes(&parsed.program, path, facts, &mut classes);
+        collect_classes(&parsed.program, path, facts, &mut classes);
         flows::Collector::new(facts, path, &mut writes, &mut flows).visit_program(&parsed.program);
     }
     decide(&classes, &writes, &flows, &mut Yields::new(facts))

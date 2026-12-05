@@ -6,6 +6,7 @@
 //! child module for their concern; type reference name resolution is
 //! `type_references`.
 
+mod brand_intersections;
 mod callables;
 mod derived_records;
 mod fetch_init;
@@ -274,6 +275,11 @@ impl ModuleBuilder<'_> {
                 }
                 if Self::ts_type_is_callable_object_surface(ty) {
                     return Ok(self.erase(ErasureReason::UnmodeledType));
+                }
+                // A class intersected with type-only brands is the class
+                // (decision G, module `brand_intersections`).
+                if let Some(class_ty) = self.type_only_brand_class(intersection)? {
+                    return Ok(class_ty);
                 }
                 if Self::ts_type_is_opaque_object_intersection_surface(ty) {
                     return Ok(self.erase(ErasureReason::TypeLevel));
