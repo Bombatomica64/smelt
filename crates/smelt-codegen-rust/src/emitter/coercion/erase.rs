@@ -39,8 +39,7 @@ impl FunctionEmitter<'_> {
                 *element,
                 &mut params,
             );
-            params.is_empty()
-                && record::type_supports_from_unknown(self.mir, self.context, *element)
+            params.is_empty() && record::type_round_trips_unknown(self.mir, self.context, *element)
         })
     }
 
@@ -79,13 +78,13 @@ impl FunctionEmitter<'_> {
     /// caller writes after the call is read through the erased handle. The
     /// view converts each value it touches back through `SmeltFromUnknown`, so
     /// it is chosen for the value types that have that impl in this scope
-    /// (`record::type_supports_from_unknown`; a type parameter carries it as a
+    /// (`record::type_round_trips_unknown`; a type parameter carries it as a
     /// lifted bound, or renders as the carrier). Anything else keeps the copy.
     pub(in crate::emitter) fn dict_erases_live(&self, item: TypeId) -> bool {
         self.context.demand().has(Need::LiveDicts)
             && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
             && !matches!(self.mir.types.get(item), Some(Type::Unknown))
-            && record::type_supports_from_unknown(self.mir, self.context, item)
+            && record::type_round_trips_unknown(self.mir, self.context, item)
     }
 
     /// [`Self::dict_erases_live`] for the dictionary `operand` holds: `false`

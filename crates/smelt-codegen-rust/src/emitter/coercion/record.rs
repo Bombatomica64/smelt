@@ -240,6 +240,37 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
 /// emit `SmeltFromUnknown for SmeltRegExp`) are left out of this whitelist
 /// because the program does not generate them.
 pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
+    rebuilds_from_unknown(mir, context, ty, false)
+}
+
+/// Whether a value of `ty` comes back from its erasure as the SAME value: the
+/// element test of a live container view (a list, dictionary, `Map` or `Set`
+/// whose erased form reads and writes the typed store, `erase::list_erases_live`).
+///
+/// [`type_supports_from_unknown`] plus every reference record (a class or
+/// object shape stored as `Rc<RefCell<..>>`, non-generic or instantiated
+/// with arguments that themselves round trip). Such a record erases to a view
+/// keyed by its cell (a live record's `SmeltLiveObject` view, or a class's
+/// origin-stamped object) and its `SmeltFromUnknown` impl
+/// (`reference_origin::emit_reference_from_smelt_unknown_impl`, emitted for
+/// every reference record of a program that carries the erased runtime) hands
+/// that cell back; a plain object written through the view is rebuilt into a
+/// fresh cell, which is the different object JavaScript has there. So a
+/// `Point[]` handed to `any` is the caller's array: `xs[0] = { .. }` and
+/// `xs.push(p)` through the erased handle land in the typed list, and
+/// `xs[0] === p` holds.
+///
+/// The record-field whitelist keeps reference records out (a field rebuilt
+/// from an erased object would fork the cell it was read from), which is why
+/// this is a separate question.
+pub(crate) fn type_round_trips_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
+    rebuilds_from_unknown(mir, context, ty, true)
+}
+
+/// [`type_supports_from_unknown`] (`references: false`) and
+/// [`type_round_trips_unknown`] (`references: true`), one recursion.
+fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, references: bool) -> bool {
+    let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, references);
     match mir.types.get(ty) {
         Some(
             Type::Bool
@@ -262,20 +293,18 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
         // the generated `SmeltFromUnknown` type-parameter bound. This whitelist
         // still leaves it out: it decides where the EMITTER reaches for the
         // impl (record fields, prototype-method parameters).
-        Some(Type::Class { name, .. }) => {
+        Some(Type::Class { name, args }) => {
             let name = *name;
-            !context.is_reference_class(name) && (mir.has_class(name) || mir.has_interface(name))
+            let generated = mir.has_class(name) || mir.has_interface(name);
+            if context.is_reference_class(name) {
+                references && generated && args.iter().all(|arg| recurse(*arg))
+            } else {
+                generated
+            }
         }
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_supports_from_unknown(mir, context, *item)
-        }
-        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-            type_supports_from_unknown(mir, context, *key)
-                && type_supports_from_unknown(mir, context, *value)
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_supports_from_unknown(mir, context, *item)),
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => recurse(*item),
+        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => recurse(*key) && recurse(*value),
+        Some(Type::Tuple(items) | Type::Union(items)) => items.iter().all(|item| recurse(*item)),
         _ => false,
     }
 }

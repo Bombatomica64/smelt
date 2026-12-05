@@ -3370,3 +3370,47 @@ fn optional_call_receivers() -> TestResult {
 fn typed_container_erasure_adapter() -> TestResult {
     verify_node_parity("typed_container_erasure_adapter")
 }
+
+/// A typed value handed to an `any` slot (a parameter, a variable, a field,
+/// an element of `any[]`) is the caller's object, as in Node: writes of
+/// existing keys, added and deleted keys (and `in` after them), pushes,
+/// holes, `length` and element replacement through the slot reach the
+/// caller, a record list's element read back is the same object (`===`), and
+/// an optional property filled in through the slot comes last in key order.
+///
+/// Before, a list or dictionary of reference records (`Point[]`, `Pt[]`,
+/// `Record<string, Point>`, `Record<string, Point[]>`) was copied at the
+/// slot (only its own id kept): `xs[0] = {..}` and `xs.push(p)` through it
+/// were lost, and a held dictionary of records panicked reading a key added
+/// through it. `"label" in k` folded to the declaration after a delete
+/// through `any`, and a class instance pushed into a live `Pt[]` view
+/// detached it (each erasure mints the class's method hooks afresh).
+///
+/// Type preservation, on the same source: the lists keep their element type
+/// (the slot holds the live view `into_live_smelt_unknown`, not a rebuilt
+/// copy), and `in` on a live record asks its cell (`smelt_live_has`).
+#[test]
+fn any_slot_identity() -> TestResult {
+    let name = "any_slot_identity";
+    verify_node_parity(name)?;
+    let (_, project) = build_fixture(name, &[])?;
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n");
+    for typed in [
+        "replace_first(SmeltList::clone(&pts.clone()).into_live_smelt_unknown())",
+        "erased = SmeltList::clone(&classes.clone()).into_live_smelt_unknown()",
+        "smelt_live_has(&k.0, \"label\", true)",
+        "smelt_live_has(&k.0, \"extra\", false)",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    ensure(
+        !program.contains(".clone().into_smelt_unknown_with("),
+        "a typed container is copied at an erased slot",
+    )
+}

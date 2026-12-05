@@ -254,6 +254,11 @@ fn smelt_list_value_is_hole<T: 'static>(value: &T) -> bool { (value as &dyn ::st
 //~ A typed list's slot, erased by `erase`: a hole reads as `undefined`.
 fn smelt_list_slot_unknown<T: 'static>(value: T, erase: &impl Fn(T) -> SmeltUnknown) -> SmeltUnknown { if smelt_list_value_is_hole(&value) { SmeltUnknown::Undefined } else { erase(value) } }
 
+//~ Whether `key` names a class's prototype member or method hook on its
+//~ erased view (`__smelt_method:`, `__smelt_proto:`): a function value each
+//~ erasure mints afresh, which says nothing about the object's content.
+fn smelt_live_member_key(key: &JsStr) -> bool { key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") }
+
 /// Whether two erased values hold the same content, ignoring object identity.
 //~
 //~ The question `SmeltLiveList::holds` asks: a value's round trip through
@@ -269,7 +274,7 @@ fn smelt_live_same_content(left: &SmeltUnknown, right: &SmeltUnknown, depth: usi
     match (left, right) {
         (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) => left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan()),
         (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => { let (left, right) = (left.clone().into_vec(), right.clone().into_vec()); left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| smelt_live_same_content(left, right, depth + 1)) }
-        (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => { let left_entries = left.iter().collect::<Vec<_>>(); let right_count = right.iter().count(); left_entries.len() == right_count && left_entries.iter().all(|(key, value)| right.get(&*key.to_string_lossy()).is_some_and(|other| smelt_live_same_content(value, &other, depth + 1))) }
+        (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => { let left_entries = left.iter().filter(|(key, _)| !smelt_live_member_key(key)).collect::<Vec<_>>(); let right_count = right.iter().filter(|(key, _)| !smelt_live_member_key(key)).count(); left_entries.len() == right_count && left_entries.iter().all(|(key, value)| right.get(&*key.to_string_lossy()).is_some_and(|other| smelt_live_same_content(value, &other, depth + 1))) }
         (left, right) => left == right,
     }
 }

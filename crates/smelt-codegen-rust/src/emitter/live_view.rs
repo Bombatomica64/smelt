@@ -190,6 +190,53 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// `field in record` for the live record `operand` (of type `ty`), asked
+    /// of the object rather than the declaration: a view may have deleted a
+    /// declared property (`delete (r as any).label`) or added one the type does
+    /// not declare, and JavaScript's `in` sees both. `None` when `ty` is not a
+    /// live record, or for an undeclared key an object answers from its
+    /// prototype (`toString`), which no view changes.
+    pub(in crate::emitter) fn live_record_presence(
+        &self,
+        operand: &smelt_mir::Operand,
+        ty: TypeId,
+        field: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        if !self.is_live_record_type(ty) {
+            return Ok(None);
+        }
+        let mut declared = false;
+        for own in self
+            .class_or_interface_fields(*name)
+            .iter()
+            .filter(|own| own.visibility.is_own_property())
+        {
+            declared |= self.symbol_source_name(own.name)? == field;
+        }
+        if !declared && smelt_stdlib::is_object_prototype_member(field) {
+            return Ok(None);
+        }
+        let receiver = self.operand_borrow_expr(operand)?;
+        Ok(Some(RustExpr::chain(format!(
+            "smelt_live_has(&{receiver}.0, {field:?}, {declared})",
+            receiver = receiver.delimited()
+        ))))
+    }
+
+    /// `typed && live`: a present optional field is a property of the object
+    /// only while no view deleted it (see [`Self::live_record_presence`]).
+    pub(in crate::emitter) fn and_live(typed: RustExpr, live: Option<RustExpr>) -> RustExpr {
+        match live {
+            Some(check) => {
+                RustExpr::opaque(format!("{} && {}", typed.delimited(), check.delimited()))
+            }
+            None => typed,
+        }
+    }
+
     /// The field statements of [`Self::record_view_field_statements`] built
     /// from each field's type alone (`record_field_unknown_expr`), which
     /// cannot fail: the erasure a reference record's generated
