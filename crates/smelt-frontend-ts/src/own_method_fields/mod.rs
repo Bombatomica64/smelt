@@ -46,7 +46,7 @@
 //!
 //! The analysis needs checker facts for every TypeScript source of the crate
 //! that parses; without them nothing qualifies, and every field keeps today's
-//! spelling. The rewrite itself ([`rewrite_own_method_fields`]) turns each
+//! spelling. The rewrite itself ([`OwnMethodFields::rewrite`]) turns each
 //! qualifying `PropertyDefinition` into a `MethodDefinition` before the module
 //! is lowered, so the method takes the whole method pipeline (generic
 //! parameters, `this` as the receiver, checker types at the arrow's own spans).
@@ -88,30 +88,12 @@ impl OwnMethodFields {
             .get(path)
             .is_some_and(|starts| starts.contains(&start))
     }
-
-    /// Whether any field of `path` lowers as a method.
-    #[must_use]
-    pub fn has_path(&self, path: &str) -> bool {
-        self.by_path.contains_key(path)
-    }
-
-    /// The number of qualifying fields across the crate.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.by_path.values().map(HashSet::len).sum()
-    }
-
-    /// Whether no field qualifies.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.by_path.is_empty()
-    }
 }
 
 /// A class's identity: the location of its declaration as the checker
 /// reports it (`TsSymbolRef::declaration`), the same for the declaration
 /// itself and every instance type.
-pub(crate) type ClassKey = (String, u32);
+type ClassKey = (String, u32);
 
 /// Decides which arrow-valued fields of `sources` (path, text) lower as
 /// methods; see the module documentation for the rule.
@@ -135,9 +117,13 @@ pub fn analyze_own_method_fields(
             return OwnMethodFields::default();
         }
         let allocator = Allocator::default();
-        let parsed = Parser::new(&allocator, text, SourceType::default().with_typescript(true))
-            .with_options(ParseOptions::default())
-            .parse();
+        let parsed = Parser::new(
+            &allocator,
+            text,
+            SourceType::default().with_typescript(true),
+        )
+        .with_options(ParseOptions::default())
+        .parse();
         if !parsed.diagnostics.is_empty() {
             return OwnMethodFields::default();
         }
@@ -169,7 +155,6 @@ fn is_declaration_path(path: &str) -> bool {
 ///   `handler: Function`) passes its arguments to the functions that reached
 ///   such a slot, and escapes what their parameters do not carry.
 fn escapes(flows: &[Flow], yields: &mut Yields<'_>) -> HashSet<ClassKey> {
-    let debug = std::env::var_os("SMELT_DEBUG_OWN").is_some();
     let mut escaped = HashSet::new();
     let mut voided = HashSet::new();
     let mut void_cast = false;
@@ -199,15 +184,12 @@ fn escapes(flows: &[Flow], yields: &mut Yields<'_>) -> HashSet<ClassKey> {
             _ => {}
         }
         let Some(slot_id) = flow.slot else {
-            if debug && !value.classes.is_empty() {
-                eprintln!("ESCAPE {:?} into an untyped slot at {:?}", value.classes, flow.site);
-            }
             escaped.extend(value.classes.iter().cloned());
             continue;
         };
         let value_signatures = yields.signatures(flow.value);
         let slot_signatures = yields.signatures(slot_id);
-        pool_functions(flow.value, slot_id, yields, &mut pool, &flow.site, &mut HashSet::new());
+        pool_functions(flow.value, slot_id, yields, &mut pool, &mut HashSet::new());
         for slot_signature in &slot_signatures {
             for (index, given) in slot_signature.parameters.iter().enumerate() {
                 let given = yields.of(given.ty);
@@ -218,11 +200,7 @@ fn escapes(flows: &[Flow], yields: &mut Yields<'_>) -> HashSet<ClassKey> {
                 }
             }
         }
-        let lost = lose(&value.classes, slot_id, yields, &mut escaped, &mut voided);
-        if debug && lost {
-            let held = yields.of(slot_id);
-            eprintln!("ESCAPE {:?} into {slot_id:?}={:?} at {:?}", value.classes, held, flow.site);
-        }
+        lose(&value.classes, slot_id, yields, &mut escaped, &mut voided);
     }
     for (index, callee, flow) in erased_calls {
         let value = yields.of(flow.value);
@@ -231,26 +209,23 @@ fn escapes(flows: &[Flow], yields: &mut Yields<'_>) -> HashSet<ClassKey> {
         }
         // The functions that reached a slot of the callee's type, or one a
         // cast could turn into it.
-        let reachable: Vec<(TsTypeId, (String, u32))> = pool
+        let reachable: Vec<TsTypeId> = pool
             .iter()
-            .filter(|(_, slot, _)| {
+            .filter(|(_, slot)| {
                 *slot == callee
                     || (laundered.contains(&callee)
                         && matches!(
                             yields.kind(*slot),
-                            Some(TsTypeKind::Any | TsTypeKind::Unknown | TsTypeKind::NonPrimitive) | None
+                            Some(TsTypeKind::Any | TsTypeKind::Unknown | TsTypeKind::NonPrimitive)
+                                | None
                         ))
             })
-            .map(|(function, slot, site)| (*function, (format!("{}:{:?}", site.0, yields.kind(*slot).map(|kind| format!("{kind:?}").chars().take(200).collect::<String>())), site.1)))
+            .map(|(function, _)| *function)
             .collect();
-        for (function, pooled_at) in &reachable {
-            for signature in yields.signatures(*function) {
-                if let Some(taken) = parameter_at(signature, index)
-                    && lose(&value.classes, taken, yields, &mut escaped, &mut voided)
-                    && debug
-                {
-                    let held = yields.of(taken);
-                    eprintln!("ESCAPE {:?} through an erased call at {:?} into a function pooled at {pooled_at:?} param {taken:?}={held:?}", value.classes, flow.site);
+        for function in reachable {
+            for signature in yields.signatures(function) {
+                if let Some(taken) = parameter_at(signature, index) {
+                    lose(&value.classes, taken, yields, &mut escaped, &mut voided);
                 }
             }
         }
@@ -269,8 +244,7 @@ fn pool_functions(
     value: TsTypeId,
     slot: TsTypeId,
     yields: &Yields<'_>,
-    pool: &mut Vec<(TsTypeId, TsTypeId, (String, u32))>,
-    site: &(String, u32),
+    pool: &mut Vec<(TsTypeId, TsTypeId)>,
     seen: &mut HashSet<(TsTypeId, TsTypeId)>,
 ) {
     if !seen.insert((value, slot)) {
@@ -278,7 +252,7 @@ fn pool_functions(
     }
     if !yields.signatures(value).is_empty() {
         if yields.signatures(slot).is_empty() {
-            pool.push((value, slot, site.clone()));
+            pool.push((value, slot));
         }
         return;
     }
@@ -288,56 +262,58 @@ fn pool_functions(
     match (value_kind, slot_kind) {
         (TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members), _) => {
             for member in members {
-                pool_functions(*member, slot, yields, pool, site, seen);
+                pool_functions(*member, slot, yields, pool, seen);
             }
         }
         (_, TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => {
             for member in members {
-                pool_functions(value, *member, yields, pool, site, seen);
+                pool_functions(value, *member, yields, pool, seen);
             }
         }
         (TsTypeKind::Array { element, .. }, TsTypeKind::Array { element: into, .. }) => {
-            pool_functions(*element, *into, yields, pool, site, seen);
+            pool_functions(*element, *into, yields, pool, seen);
         }
         (TsTypeKind::Tuple { elements, .. }, TsTypeKind::Array { element: into, .. }) => {
             for element in elements {
-                pool_functions(element.ty, *into, yields, pool, site, seen);
+                pool_functions(element.ty, *into, yields, pool, seen);
             }
         }
         (TsTypeKind::Array { element, .. }, TsTypeKind::Tuple { elements: into, .. }) => {
             for slot_element in into {
-                pool_functions(*element, slot_element.ty, yields, pool, site, seen);
+                pool_functions(*element, slot_element.ty, yields, pool, seen);
             }
         }
         (TsTypeKind::Tuple { elements, .. }, TsTypeKind::Tuple { elements: into, .. }) => {
             for (element, slot_element) in elements.iter().zip(into) {
-                pool_functions(element.ty, slot_element.ty, yields, pool, site, seen);
+                pool_functions(element.ty, slot_element.ty, yields, pool, seen);
             }
         }
         (
-            TsTypeKind::Named {
-                type_arguments, ..
-            },
+            TsTypeKind::Named { type_arguments, .. },
             TsTypeKind::Named {
                 type_arguments: into,
                 ..
             },
         ) => {
             for (argument, slot_argument) in type_arguments.iter().zip(into) {
-                pool_functions(*argument, *slot_argument, yields, pool, site, seen);
+                pool_functions(*argument, *slot_argument, yields, pool, seen);
             }
         }
         (TsTypeKind::Object(object), TsTypeKind::Object(into)) => {
             for property in &object.properties {
-                if let Some(slot_property) = into.properties.iter().find(|slot_property| slot_property.name == property.name) {
-                    pool_functions(property.ty, slot_property.ty, yields, pool, site, seen);
+                if let Some(slot_property) = into
+                    .properties
+                    .iter()
+                    .find(|slot_property| slot_property.name == property.name)
+                {
+                    pool_functions(property.ty, slot_property.ty, yields, pool, seen);
                 }
             }
         }
         // A container reaching a slot that keeps nothing it holds typed
         // (`unknown`, `object`, `Function`): every function inside it.
         (_, TsTypeKind::Any | TsTypeKind::Unknown | TsTypeKind::NonPrimitive) => {
-            pool_nested(value, slot, yields, pool, site, &mut HashSet::new());
+            pool_nested(value, slot, yields, pool, &mut HashSet::new());
         }
         _ => {}
     }
@@ -348,33 +324,40 @@ fn pool_nested(
     value: TsTypeId,
     slot: TsTypeId,
     yields: &Yields<'_>,
-    pool: &mut Vec<(TsTypeId, TsTypeId, (String, u32))>,
-    site: &(String, u32),
+    pool: &mut Vec<(TsTypeId, TsTypeId)>,
     seen: &mut HashSet<TsTypeId>,
 ) {
     if !seen.insert(value) {
         return;
     }
     if !yields.signatures(value).is_empty() {
-        pool.push((value, slot, site.clone()));
+        pool.push((value, slot));
         return;
     }
     let children: Vec<TsTypeId> = match yields.kind(value) {
-        Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => members.clone(),
+        Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => {
+            members.clone()
+        }
         Some(TsTypeKind::Array { element, .. }) => vec![*element],
-        Some(TsTypeKind::Tuple { elements, .. }) => elements.iter().map(|element| element.ty).collect(),
+        Some(TsTypeKind::Tuple { elements, .. }) => {
+            elements.iter().map(|element| element.ty).collect()
+        }
         Some(TsTypeKind::Named { type_arguments, .. }) => type_arguments.clone(),
-        Some(TsTypeKind::Object(object)) => object.properties.iter().map(|property| property.ty).collect(),
+        Some(TsTypeKind::Object(object)) => object
+            .properties
+            .iter()
+            .map(|property| property.ty)
+            .collect(),
         _ => Vec::new(),
     };
     for child in children {
-        pool_nested(child, slot, yields, pool, site, seen);
+        pool_nested(child, slot, yields, pool, seen);
     }
 }
 
 /// The type of parameter `index` of `signature`: a rest parameter's list
 /// takes every later argument.
-fn parameter_at(signature: &smelt_ts_model::model::TsSignature, index: usize) -> Option<smelt_ts_model::TsTypeId> {
+fn parameter_at(signature: &smelt_ts_model::model::TsSignature, index: usize) -> Option<TsTypeId> {
     match signature.parameters.get(index) {
         Some(parameter) => Some(parameter.ty),
         None if signature.has_rest => signature.parameters.last().map(|rest| rest.ty),
@@ -383,17 +366,16 @@ fn parameter_at(signature: &smelt_ts_model::model::TsSignature, index: usize) ->
 }
 
 /// Records the classes among `given` that a slot of type `slot` does not
-/// yield: escaped, or voided when the slot discards them. Answers whether it
-/// lost any.
+/// yield: escaped, or voided when the slot discards them.
 fn lose(
     given: &HashSet<ClassKey>,
-    slot: smelt_ts_model::TsTypeId,
+    slot: TsTypeId,
     yields: &mut Yields<'_>,
     escaped: &mut HashSet<ClassKey>,
     voided: &mut HashSet<ClassKey>,
-) -> bool {
+) {
     if given.is_empty() || !yields.may_be_object(slot) {
-        return false;
+        return;
     }
     let held = yields.of(slot);
     let lost: Vec<ClassKey> = if held.uncertain || held.any_class {
@@ -402,20 +384,25 @@ fn lose(
         given.difference(&held.classes).cloned().collect()
     };
     if lost.is_empty() {
-        return false;
+        return;
     }
     if held.void && !held.uncertain && !held.any_class {
         voided.extend(lost);
     } else {
         escaped.extend(lost);
     }
-    true
 }
 
 /// The qualifying fields among `classes`, given every write and flow of the
 /// program.
-fn decide(classes: &[ClassFacts], writes: &[Write], flows: &[Flow], yields: &mut Yields<'_>) -> OwnMethodFields {
-    let by_key: HashMap<&ClassKey, &ClassFacts> = classes.iter().map(|class| (&class.key, class)).collect();
+fn decide(
+    classes: &[ClassFacts],
+    writes: &[Write],
+    flows: &[Flow],
+    yields: &mut Yields<'_>,
+) -> OwnMethodFields {
+    let by_key: HashMap<&ClassKey, &ClassFacts> =
+        classes.iter().map(|class| (&class.key, class)).collect();
     let escaped = escapes(flows, yields);
     let mut result = OwnMethodFields::default();
     for class in classes {
@@ -430,8 +417,13 @@ fn decide(classes: &[ClassFacts], writes: &[Write], flows: &[Flow], yields: &mut
                 .filter(|other| other.key != class.key)
                 .filter(|other| other.base_unknown || hierarchy.contains(&other.key))
                 .any(|other| other.members.iter().any(|member| member == name));
-            let declared_twice = class.members.iter().filter(|member| *member == name).count() > 1;
-            let written = writes.iter().find(|write| {
+            let declared_twice = class
+                .members
+                .iter()
+                .filter(|member| *member == name)
+                .count()
+                > 1;
+            let written = writes.iter().any(|write| {
                 write.name.as_ref().is_none_or(|written| written == name)
                     && write.receiver.is_none_or(|receiver| {
                         let held = yields.of(receiver);
@@ -440,14 +432,7 @@ fn decide(classes: &[ClassFacts], writes: &[Write], flows: &[Flow], yields: &mut
                             || (hierarchy_escaped && yields.may_be_object(receiver))
                     })
             });
-            if std::env::var_os("SMELT_DEBUG_OWN").is_some() {
-                eprintln!(
-                    "OWN {} {name}: elsewhere={declared_elsewhere} twice={declared_twice} escaped={hierarchy_escaped} write={:?}",
-                    class.path,
-                    written.map(|write| &write.site)
-                );
-            }
-            if !declared_elsewhere && !declared_twice && written.is_none() {
+            if !declared_elsewhere && !declared_twice && !written {
                 result
                     .by_path
                     .entry(class.path.clone())
@@ -513,44 +498,41 @@ fn is_descendant(
     false
 }
 
-/// Rewrites each qualifying field of `program` (declared in `path`) into a
-/// method with the arrow's signature and body; returns the names, by class
-/// span start, of the fields it rewrote, so lowering can keep them own
-/// properties of every instance.
-pub(crate) fn rewrite_own_method_fields<'a>(
-    program: &mut Program<'a>,
-    allocator: &'a Allocator,
-    path: &str,
-    fields: &OwnMethodFields,
-) {
-    if !fields.has_path(path) {
-        return;
-    }
-    let builder = AstBuilder::new(allocator);
-    for statement in &mut program.body {
-        let class = match statement {
-            Statement::ClassDeclaration(class) => class,
-            Statement::ExportDeclaration(export) => match &mut export.declaration {
-                Declaration::ClassDeclaration(class) => class,
+impl OwnMethodFields {
+    /// Rewrites each qualifying field of `program` (declared in `path`) into
+    /// a method with the arrow's signature and body, at the field's span, so
+    /// lowering finds it by [`Self::contains`] and keeps it an own property
+    /// of every instance.
+    pub fn rewrite<'a>(&self, program: &mut Program<'a>, allocator: &'a Allocator, path: &str) {
+        if !self.by_path.contains_key(path) {
+            return;
+        }
+        let builder = AstBuilder::new(allocator);
+        for statement in &mut program.body {
+            let class = match statement {
+                Statement::ClassDeclaration(class) => class,
+                Statement::ExportDeclaration(export) => match &mut export.declaration {
+                    Declaration::ClassDeclaration(class) => class,
+                    _ => continue,
+                },
+                Statement::ExportDefaultDeclaration(export) => match &mut export.declaration {
+                    ExportDefaultDeclarationKind::ClassDeclaration(class) => class,
+                    _ => continue,
+                },
                 _ => continue,
-            },
-            Statement::ExportDefaultDeclaration(export) => match &mut export.declaration {
-                ExportDefaultDeclarationKind::ClassDeclaration(class) => class,
-                _ => continue,
-            },
-            _ => continue,
-        };
-        for element in &mut class.body.body {
-            let ClassElement::PropertyDefinition(property) = element else {
-                continue;
             };
-            if !fields.contains(path, property.span.start) {
-                continue;
+            for element in &mut class.body.body {
+                let ClassElement::PropertyDefinition(property) = element else {
+                    continue;
+                };
+                if !self.contains(path, property.span.start) {
+                    continue;
+                }
+                let Some(method) = method_from_field(property, &builder, allocator) else {
+                    continue;
+                };
+                *element = ClassElement::MethodDefinition(ArenaBox::new_in(method, &allocator));
             }
-            let Some(method) = method_from_field(property, &builder, allocator) else {
-                continue;
-            };
-            *element = ClassElement::MethodDefinition(ArenaBox::new_in(method, &allocator));
         }
     }
 }

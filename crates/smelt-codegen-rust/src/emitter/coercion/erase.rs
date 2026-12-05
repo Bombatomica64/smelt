@@ -1230,7 +1230,7 @@ impl FunctionEmitter<'_> {
         };
         // Own-property methods take their field's place among the own keys
         // (`class_proto::class_own_methods_method`).
-        let proto_entries = match crate::classes::find_class(self.mir, name) {
+        let own_and_proto_entries = match crate::classes::find_class(self.mir, name) {
             Some(class) if crate::class_proto::class_has_own_methods(self.mir, class) => format!(
                 "smelt_insert_own_methods(&mut smelt_object_entries, smelt_struct_value.{method}()); {proto_entries}",
                 method = crate::class_proto::OWN_METHODS_METHOD,
@@ -1268,7 +1268,7 @@ impl FunctionEmitter<'_> {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
                 &RustExpr::chain("smelt_reference_object_identity(&smelt_struct_value.0)"),
                 &format!(
-                    "{entries} {host_markers}{class_marker}{proto_entries}{write_through}",
+                    "{entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}",
                     write_through = write_through.delimited()
                 ),
                 "smelt_struct_value",
@@ -1278,7 +1278,7 @@ impl FunctionEmitter<'_> {
             ))));
         }
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
+            "{{ let smelt_object_value = {value_text}; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); {entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}SmeltUnknown::Object({object_ctor}) }}", value_text = value_text.delimited(), write_through = write_through.delimited(), object_ctor = object_ctor.delimited()
         ))))
     }
 

@@ -887,7 +887,10 @@ pub(crate) const OWN_METHODS_METHOD: &str = "__smelt_own_methods";
 
 /// The own-property methods an instance of `class` carries, its bases' first,
 /// each with the defining class.
-fn own_methods_of<'mir>(mir: &'mir Mir, class: &'mir MirClass) -> Vec<(&'mir MirClass, smelt_hir::OwnMethod)> {
+fn own_methods_of<'mir>(
+    mir: &'mir Mir,
+    class: &'mir MirClass,
+) -> Vec<(&'mir MirClass, smelt_hir::OwnMethod)> {
     let mut chain = vec![class];
     let mut seen = HashSet::from([class.name]);
     while let Some(base) = chain
@@ -964,11 +967,26 @@ pub(crate) fn class_own_methods_method(
             .chain(
                 effective_fields
                     .iter()
-                    .skip_while(|field| defining.fields.iter().all(|own_field| own_field.name != field.name))
-                    .skip_while(|field| defining.fields.iter().any(|own_field| own_field.name == field.name)),
+                    .skip_while(|field| {
+                        defining
+                            .fields
+                            .iter()
+                            .all(|own_field| own_field.name != field.name)
+                    })
+                    .skip_while(|field| {
+                        defining
+                            .fields
+                            .iter()
+                            .any(|own_field| own_field.name == field.name)
+                    }),
             )
             .find(|field| field.visibility.is_own_property())
-            .map(|field| mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field"));
+            .map(|field| {
+                mir.names
+                    .get(field.name)
+                    .or_else(|| mir.symbols.get(field.name))
+                    .unwrap_or("field")
+            });
         let value = if method_is_proto_eligible(mir, context, class.name, function) {
             let rust_method = context
                 .names()
@@ -983,7 +1001,9 @@ pub(crate) fn class_own_methods_method(
                 member = format!("{}.{key}", class_source_name(mir, class))
             )
         };
-        out.push_str(&format!("            ({anchor:?}, {key:?}.to_owned(), {value}),\n"));
+        out.push_str(&format!(
+            "            ({anchor:?}, {key:?}.to_owned(), {value}),\n"
+        ));
     }
     out.push_str("        ])\n    }\n");
     Ok(Some(out))

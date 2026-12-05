@@ -934,7 +934,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     has_live_reads: bool,
     polymorphic: bool,
 ) -> Result<(), EmitError> {
-    let has_own_methods = crate::classes::find_class(mir, class)
+    let has_own_methods = classes::find_class(mir, class)
         .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
     // A polymorphic handle may hold an instance of a subclass, which erases as
     // that subclass (its own fields, its own class marker): the trait impl

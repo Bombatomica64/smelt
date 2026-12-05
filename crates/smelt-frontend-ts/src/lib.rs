@@ -60,8 +60,8 @@ mod own_method_fields;
 pub mod test_support;
 mod type_declarations;
 mod untyped_imports;
-pub use untyped_imports::untyped_callback_parameter_spans;
 pub use own_method_fields::{OwnMethodFields, analyze_own_method_fields};
+pub use untyped_imports::untyped_callback_parameter_spans;
 
 pub use context::{
     ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry, ObjectConstEntryValue,

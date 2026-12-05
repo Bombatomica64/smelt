@@ -1,7 +1,7 @@
 // An arrow-valued class field nothing in the program writes lowers as a
-// method (decision F, docs/design/decisions-2026-12.md); one something
-// writes, or might write through an erased view, stays a field. Each block
-// checks one guarantee against Node.
+// method (decision F, docs/design/decisions-2026-12.md). Each block checks
+// one guarantee of the method against Node; the fields something writes are
+// `arrow_fields_written_stay_fields.ts`.
 
 interface SetHeader {
   (name: string, value?: string): void;
@@ -29,39 +29,6 @@ class Ctx {
 class Sub extends Ctx {
   extra = 1;
   shout = (s: string) => s.toUpperCase() + this.extra;
-}
-
-// Written through a typed alias: stays a field.
-class Patched {
-  tag: string;
-  constructor(tag: string) {
-    this.tag = tag;
-  }
-  greet = (who: string) => this.tag + " hi " + who;
-}
-function patch(p: Patched): void {
-  p.greet = (who: string) => "patched " + who;
-}
-
-// Written through `any`: stays a field.
-class ViaAny {
-  run = () => 1;
-}
-function poke(x: any): void {
-  x.run = () => 2;
-}
-
-// Written by a computed key whose type names it: stays a field.
-class ViaKey {
-  go = () => "go";
-}
-function setKey(x: ViaKey, key: keyof ViaKey): void {
-  x[key] = () => "set";
-}
-
-// Typed by a GENERIC contextual signature: stays a field.
-class Generic {
-  json: Respond = (object, status) => JSON.stringify(object) + "@" + (status ?? 200);
 }
 
 // Calls.
@@ -103,18 +70,3 @@ const spread = { ...sub };
 console.log(Object.keys(spread).join(","), spread.shout === sub.shout, spread.text("spread"));
 const anyC: any = c;
 console.log(anyC.json === c.json, typeof anyC.text, anyC.text("any"));
-
-// Fields that something writes keep the field's behaviour.
-const p = new Patched("p");
-console.log(p.greet("q"));
-patch(p);
-console.log(p.greet("q"));
-const v = new ViaAny();
-console.log(v.run());
-poke(v);
-console.log(v.run());
-const k = new ViaKey();
-setKey(k, "go");
-console.log(k.go());
-const gen = new Generic();
-console.log(gen.json({ ok: true }), gen.json([1], 201));

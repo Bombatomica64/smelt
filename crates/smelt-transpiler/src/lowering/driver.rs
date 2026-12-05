@@ -131,7 +131,8 @@ impl SeededLowering {
             .iter()
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
-        self.ts.own_method_fields = smelt_frontend_ts::analyze_own_method_fields(&typescript, ts_facts);
+        self.ts.own_method_fields =
+            smelt_frontend_ts::analyze_own_method_fields(&typescript, ts_facts);
         // Unique-symbol consts first, for EVERY source: a class surface below
         // may key a member by a symbol another module (possibly one ordered
         // later in an import cycle) declares.

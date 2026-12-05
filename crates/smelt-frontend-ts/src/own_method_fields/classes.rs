@@ -5,8 +5,9 @@
 use std::collections::HashSet;
 
 use oxc::ast::ast::{
-    Class, ClassElement, Declaration, ExportDefaultDeclarationKind, Expression, MethodDefinitionKind,
-    Program, PropertyDefinition, PropertyDefinitionType, PropertyKey, Statement,
+    Class, ClassElement, Declaration, ExportDefaultDeclarationKind, Expression,
+    MethodDefinitionKind, Program, PropertyDefinition, PropertyDefinitionType, PropertyKey,
+    Statement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -40,7 +41,14 @@ pub(super) fn symbol_key(symbol: &smelt_ts_model::model::TsSymbolRef) -> Option<
     Some((declaration.file.clone(), declaration.start))
 }
 
-pub(super) fn class_key_at(facts: &TsTypeFacts, path: &str, start: u32, end: u32) -> Option<ClassKey> {
+/// The class a type at `start..end` of `path` names (an instance type or the
+/// class declaration itself), as a [`ClassKey`].
+pub(super) fn class_key_at(
+    facts: &TsTypeFacts,
+    path: &str,
+    start: u32,
+    end: u32,
+) -> Option<ClassKey> {
     let ty = facts.type_at(path, start, end)?;
     let symbol = match &ty.kind {
         TsTypeKind::Named { symbol, .. } => symbol,
@@ -136,10 +144,10 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
             ClassElement::MethodDefinition(method) if !method.r#static => {
                 if method.kind == MethodDefinitionKind::Constructor {
                     for param in &method.value.params.items {
-                        if param.accessibility.is_some() || param.readonly {
-                            if let Some(name) = param.pattern.get_identifier_name() {
-                                members.push(name.to_string());
-                            }
+                        if (param.accessibility.is_some() || param.readonly)
+                            && let Some(name) = param.pattern.get_identifier_name()
+                        {
+                            members.push(name.to_string());
                         }
                     }
                 } else if let Some(name) = property_name(&method.key) {
@@ -166,7 +174,9 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
 
 /// The UTF-8 name of a non-computed key.
 fn property_name(key: &PropertyKey<'_>) -> Option<String> {
-    key.static_name()?.into_cow_str().map(std::borrow::Cow::into_owned)
+    key.static_name()?
+        .into_cow_str()
+        .map(std::borrow::Cow::into_owned)
 }
 
 /// Whether a field's own spelling allows it to lower as a method.
@@ -196,11 +206,10 @@ fn qualifies(property: &PropertyDefinition<'_>, facts: &TsTypeFacts, path: &str)
         param.type_annotation.is_some()
             || param.initializer.is_some()
             || contextual_type_is_closed(&param.pattern, facts, path)
-    }) && arrow
-        .params
-        .rest
-        .as_ref()
-        .is_none_or(|rest| rest.type_annotation.is_some() || contextual_type_is_closed(&rest.rest.argument, facts, path));
+    }) && arrow.params.rest.as_ref().is_none_or(|rest| {
+        rest.type_annotation.is_some()
+            || contextual_type_is_closed(&rest.rest.argument, facts, path)
+    });
     if !params_typed {
         return false;
     }
@@ -226,20 +235,25 @@ fn contextual_type_is_closed(
 
 /// Whether the checker type `id` names a type parameter other than `this`
 /// anywhere (or is a type the facts do not spell out).
-fn mentions_type_parameter(facts: &TsTypeFacts, id: TsTypeId, seen: &mut HashSet<TsTypeId>) -> bool {
+fn mentions_type_parameter(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+    seen: &mut HashSet<TsTypeId>,
+) -> bool {
     if !seen.insert(id) {
         return false;
     }
     let Some(ty) = facts.types.get(id) else {
         return true;
     };
-    let signature = |signature: &smelt_ts_model::model::TsSignature, seen: &mut HashSet<TsTypeId>| {
+    let signature = |signature: &smelt_ts_model::model::TsSignature,
+                     visited: &mut HashSet<TsTypeId>| {
         !signature.type_parameters.is_empty()
             || signature
                 .parameters
                 .iter()
-                .any(|parameter| mentions_type_parameter(facts, parameter.ty, seen))
-            || mentions_type_parameter(facts, signature.return_type, seen)
+                .any(|parameter| mentions_type_parameter(facts, parameter.ty, visited))
+            || mentions_type_parameter(facts, signature.return_type, visited)
     };
     match &ty.kind {
         TsTypeKind::TypeParameter { is_this, .. } => !is_this,
@@ -266,7 +280,10 @@ fn mentions_type_parameter(facts: &TsTypeFacts, id: TsTypeId, seen: &mut HashSet
                 .properties
                 .iter()
                 .any(|property| mentions_type_parameter(facts, property.ty, seen))
-                || object.call_signatures.iter().any(|call| signature(call, seen))
+                || object
+                    .call_signatures
+                    .iter()
+                    .any(|call| signature(call, seen))
         }
         _ => false,
     }
@@ -302,4 +319,3 @@ impl<'a> Visit<'a> for LexicalBindingUse {
     ) {
     }
 }
-

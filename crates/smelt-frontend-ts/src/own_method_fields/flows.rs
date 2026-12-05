@@ -15,8 +15,8 @@ use std::collections::{HashMap, HashSet};
 use oxc::ast::ast::{
     Argument, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget, BindingPattern,
     CallExpression, Expression, ForOfStatement, FormalParameter, Function, NewExpression,
-    ObjectPropertyKind, PropertyDefinition, ReturnStatement, SimpleAssignmentTarget,
-    TaggedTemplateExpression, ThrowStatement, TSType, VariableDeclarator, YieldExpression,
+    ObjectPropertyKind, PropertyDefinition, ReturnStatement, SimpleAssignmentTarget, TSType,
+    TaggedTemplateExpression, ThrowStatement, VariableDeclarator, YieldExpression,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -150,7 +150,11 @@ impl<'facts> Yields<'facts> {
                     let property = self.of(property.ty);
                     out.absorb(&property);
                 }
-                for signature in object.call_signatures.iter().chain(&object.construct_signatures) {
+                for signature in object
+                    .call_signatures
+                    .iter()
+                    .chain(&object.construct_signatures)
+                {
                     let returned = self.of(signature.return_type);
                     out.absorb(&returned);
                 }
@@ -198,7 +202,9 @@ impl<'facts> Yields<'facts> {
             | TsTypeKind::BigIntLiteral(_)
             | TsTypeKind::UniqueSymbol
             | TsTypeKind::EnumMember { .. } => false,
-            TsTypeKind::Union { members, .. } => members.iter().any(|member| self.may_be_object(*member)),
+            TsTypeKind::Union { members, .. } => {
+                members.iter().any(|member| self.may_be_object(*member))
+            }
             _ => true,
         }
     }
@@ -211,8 +217,6 @@ pub(super) struct Write {
     pub(super) name: Option<String>,
     /// The checker type of the written object, `None` when it has none.
     pub(super) receiver: Option<TsTypeId>,
-    /// Where it is, for diagnostics.
-    pub(super) site: (String, u32),
 }
 
 /// One flow of a value into a slot of another type.
@@ -224,8 +228,6 @@ pub(super) struct Flow {
     pub(super) slot: Option<TsTypeId>,
     /// How the value gets there.
     pub(super) kind: FlowKind,
-    /// Where it is, for diagnostics.
-    pub(super) site: (String, u32),
 }
 
 /// How a [`Flow`] converts its value.
@@ -291,11 +293,6 @@ impl<'facts, 'out> Collector<'facts, 'out> {
             .or_else(|| self.type_of(span))
     }
 
-    /// The location of `span`, for diagnostics.
-    fn site(&self, span: oxc::span::Span) -> (String, u32) {
-        (self.path.to_owned(), span.start)
-    }
-
     /// Records the checked flow of `value` into a slot typed `slot`.
     fn flow(&mut self, value: &Expression<'_>, slot: Option<TsTypeId>) {
         self.flow_as(value, slot, FlowKind::Checked);
@@ -303,34 +300,27 @@ impl<'facts, 'out> Collector<'facts, 'out> {
 
     /// Records the flow of `value` into a slot typed `slot`.
     fn flow_as(&mut self, value: &Expression<'_>, slot: Option<TsTypeId>, kind: FlowKind) {
-        let span = value.span();
-        let Some(value) = self.type_of(span) else {
+        let Some(value_type) = self.type_of(value.span()) else {
             return;
         };
-        let site = self.site(span);
         self.flows.push(Flow {
-            value,
+            value: value_type,
             slot,
             kind,
-            site,
         });
     }
 
     /// Records a write of `names` (`None`: any name) on `object`.
     fn write(&mut self, object: &Expression<'_>, names: Option<Vec<String>>) {
-        let span = object.span();
-        let receiver = self.type_of(span);
-        let site = self.site(span);
+        let receiver = self.type_of(object.span());
         match names {
             Some(names) => self.writes.extend(names.into_iter().map(|name| Write {
                 name: Some(name),
                 receiver,
-                site: site.clone(),
             })),
             None => self.writes.push(Write {
                 name: None,
                 receiver,
-                site,
             }),
         }
     }
@@ -338,7 +328,14 @@ impl<'facts, 'out> Collector<'facts, 'out> {
     /// The names a computed key may be: `Some(names)`, or `None` for any.
     fn key_names(&self, key: &Expression<'_>) -> Option<Vec<String>> {
         if let Expression::StringLiteral(literal) = key {
-            return Some(literal.value.as_str().map(str::to_owned).into_iter().collect());
+            return Some(
+                literal
+                    .value
+                    .as_str()
+                    .map(str::to_owned)
+                    .into_iter()
+                    .collect(),
+            );
         }
         literal_names(self.facts, self.type_of(key.span())?)
     }
@@ -362,10 +359,21 @@ impl<'facts, 'out> Collector<'facts, 'out> {
     /// The parameter types a call's argument `index` may land in, one per
     /// signature of the callee (`None` when the callee's signatures are
     /// unknown).
-    fn parameter_slots(&self, callee: &Expression<'_>, index: usize, construct: bool) -> Option<Vec<Option<TsTypeId>>> {
+    fn parameter_slots(
+        &self,
+        callee: &Expression<'_>,
+        index: usize,
+        construct: bool,
+    ) -> Option<Vec<Option<TsTypeId>>> {
         let callee = self.type_of(callee.span())?;
         let mut signatures = Vec::new();
-        collect_signatures(self.facts, callee, construct, &mut signatures, &mut HashSet::new());
+        collect_signatures(
+            self.facts,
+            callee,
+            construct,
+            &mut signatures,
+            &mut HashSet::new(),
+        );
         if signatures.is_empty() {
             // `any` (or a type the facts do not spell) could be anything;
             // a signature-less object type (`Function`) is an erased call.
@@ -386,9 +394,9 @@ impl<'facts, 'out> Collector<'facts, 'out> {
                         Some(parameter) => Some(parameter.ty),
                         // Past the last parameter: the rest parameter's list,
                         // which yields what its elements do.
-                        None if signature.has_rest => {
-                            last.and_then(|last| signature.parameters.get(last)).map(|rest| rest.ty)
-                        }
+                        None if signature.has_rest => last
+                            .and_then(|last| signature.parameters.get(last))
+                            .map(|rest| rest.ty),
                         // An extra argument JavaScript ignores.
                         None => None,
                     }
@@ -447,7 +455,9 @@ pub(super) fn collect_signatures<'facts>(
         return;
     };
     match &ty.kind {
-        TsTypeKind::Named { call_signatures, .. } if !construct => out.extend(call_signatures),
+        TsTypeKind::Named {
+            call_signatures, ..
+        } if !construct => out.extend(call_signatures),
         TsTypeKind::Object(object) => out.extend(if construct {
             &object.construct_signatures
         } else {
@@ -487,7 +497,10 @@ fn literal_names(facts: &TsTypeFacts, id: TsTypeId) -> Option<Vec<String>> {
 impl<'a> Visit<'a> for Collector<'_, '_> {
     /// Member targets of assignments are writes; the assigned value flows
     /// into the target.
-    fn visit_assignment_expression(&mut self, assignment: &oxc::ast::ast::AssignmentExpression<'a>) {
+    fn visit_assignment_expression(
+        &mut self,
+        assignment: &oxc::ast::ast::AssignmentExpression<'a>,
+    ) {
         let carries_value = matches!(
             assignment.operator,
             AssignmentOperator::Assign
@@ -497,7 +510,9 @@ impl<'a> Visit<'a> for Collector<'_, '_> {
         );
         if carries_value {
             let slot = match &assignment.left {
-                AssignmentTarget::AssignmentTargetIdentifier(identifier) => self.type_of(identifier.span),
+                AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+                    self.type_of(identifier.span)
+                }
                 AssignmentTarget::StaticMemberExpression(member) => self.type_of(member.span),
                 AssignmentTarget::ComputedMemberExpression(member) => self.type_of(member.span),
                 AssignmentTarget::PrivateFieldExpression(member) => self.type_of(member.span),
@@ -542,9 +557,8 @@ impl<'a> Visit<'a> for Collector<'_, '_> {
         {
             let keyed = match (namespace.name.as_str(), callee.property.name.as_str()) {
                 ("Object", "assign" | "defineProperties") => Some(false),
-                ("Object", "defineProperty") | ("Reflect", "set" | "defineProperty" | "deleteProperty") => {
-                    Some(true)
-                }
+                ("Object", "defineProperty")
+                | ("Reflect", "set" | "defineProperty" | "deleteProperty") => Some(true),
                 _ => None,
             };
             if let Some(keyed) = keyed
@@ -681,7 +695,10 @@ impl<'a> Visit<'a> for Collector<'_, '_> {
 
     /// A `for (x.f of ..)` target is written with each element.
     fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
-        if !matches!(statement.left, oxc::ast::ast::ForStatementLeft::VariableDeclaration(_)) {
+        if !matches!(
+            statement.left,
+            oxc::ast::ast::ForStatementLeft::VariableDeclaration(_)
+        ) {
             self.flow(&statement.right, None);
         }
         walk::walk_for_of_statement(self, statement);
@@ -692,8 +709,8 @@ impl<'a> Visit<'a> for Collector<'_, '_> {
         if let Some(argument) = &statement.argument
             && let Some(Some(slot)) = self.returns.last()
         {
-            let slot = *slot;
-            self.flow(argument, Some(slot));
+            let declared = *slot;
+            self.flow(argument, Some(declared));
         }
         walk::walk_return_statement(self, statement);
     }
