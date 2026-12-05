@@ -27,4 +27,15 @@ async function main() {
   const h: unknown = JSON.parse("7");
   console.log(await valueFirst(h, true), await maybeAsync(h, false));
 }
-main();
+/** `T | Promise<T>` recovered from an erased value in the body. */
+function fromJson<T>(value: T, raw: string): T | Promise<T> {
+  const erased = JSON.parse(raw) as any;
+  return erased === 0 ? value : erased;
+}
+async function recovered() {
+  const n = fromJson(5, "9");
+  console.log(n instanceof Promise, await n);
+  const kept = fromJson("k", "0");
+  console.log(kept instanceof Promise, await kept);
+}
+main().then(recovered);

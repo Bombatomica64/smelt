@@ -118,9 +118,11 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   argument); dropping the live writer's open-shape check (the stdout
   differs from Node for the tagged, dropped and retyped records). The
   permissive direction of `type_param_reaches_rust` (answering "no" for a
-  union return) has no passing program to fail: a generic function whose
-  union return is filled from an erased value already panics at its call
-  site on main (`union guard selected an excluded member`, the call-result
-  conversion keeps one arm), a separate defect. Its return type,
+  union return) is checked by `union_return_reaches_rust` since the call-site
+  panic that hid it (`union guard selected an excluded member`, a generic
+  union return whose `T` arm holds the carrier read as narrowed away) was
+  fixed: planting that answer demotes `listOrNote<T>(..): T[] | string`, and
+  the list it hands back is a recovered copy, so the caller's push no longer
+  shows (recorded 2026-12-05). Its return type,
   `Response & TypedResponse<..>`, still renders as the erased carrier, so
   each handler recovers its `Response` from the erased value.
