@@ -1,6 +1,6 @@
 # Design decisions, December 2026
 
-Status: F decided by the project owner on 2026-12-05. Each section records the problem, the options that
+Status: F and G decided by the project owner on 2026-12-05. Each section records the problem, the options that
 were weighed, the decision, and what the implementation must guarantee, as `decisions-2026-11.md` does.
 Implementation PRs link back here.
 
@@ -26,7 +26,7 @@ porting the class to Rust by hand would write methods.
 every object (`T extends JSONValue | {} | InvalidJSONValue`) stays generic instead of resolving to the
 bound (`push_constraint_resolving_scope` in `crates/smelt-frontend-ts/src/lowering/ty/generics.rs`).
 
-**The rule** (`crates/smelt-frontend-ts/src/own_method_fields/`). It is decided once over the whole program,
+**The rule** (`crates/smelt-frontend-ts/src/program_facts/own_method_fields/`). It is decided once over the whole program,
 before lowering. It is a general rule, not one keyed to a class or a library. A field qualifies when every
 one of these holds:
 - it belongs to a top-level class;
@@ -126,3 +126,83 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   shows (recorded 2026-12-05). Its return type,
   `Response & TypedResponse<..>`, still renders as the erased carrier, so
   each handler recovers its `Response` from the erased value.
+
+## G. A class intersected with a type-only brand — decision: lower to the class
+
+**Problem.** hono's `c.json(..)` returns `JSONRespondReturn<T, U> = Response & TypedResponse<JSONParsed<T>, U,
+'json'>`. `TypedResponse` is a type-only brand: an object type whose members (`_data`, `_status`, `_format`)
+nothing ever assigns; they exist so that hono's RPC client can infer the reply type, and the value reaches the
+type through `as any`. The intersection had no Rust type: the alias recorded the brand's fields and became a
+nominal record that no struct backs, so the result was `SmeltUnknown`, and every hono_crud handler converted its
+`Response` to the carrier and back. A program class has the same problem (`Reply & { readonly __payload: T }`
+erased or became a record). A team porting the code by hand writes `Response` (or `Reply`).
+
+**Decision.** Option 1, approved by the project owner: the intersection lowers to the class when a whole-program
+check proves the brand unobservable.
+
+**Requirement.** An intersection `M1 & .. & Mn` (empty `{}` members ignored) lowers to the class `C` when:
+- exactly one member is a class: one the program declares (the checker's `Named` type, declared as a class), or
+  a modeled host class (`Response`, `Request`, `Headers`, .. with their own Rust representation);
+- every other member is a property bag: a checker object type with properties and no index, call or construct
+  signature and no symbol-keyed member (those are observed by protocols such as `for..of`), or a program
+  interface with only property and method signatures (its extended interfaces included);
+- each property of those bags is a name the program never touches at the value level, or one `C` declares
+  itself (through its base classes).
+
+A name is touched when it appears outside a type as a member access (`x.k`, `x?.k`, read, write, call or
+`delete`), a computed access or key whose key is a literal or whose checker type is a set of literals (a
+`keyof`, a type parameter bounded by literals), a key of an object literal, destructuring pattern, class member
+or constructor parameter property, or a string literal or substitution-free template anywhere else (`"k" in x`,
+`Reflect.get(x, "k")`, `Object.defineProperty(x, "k", ..)`, a helper taking the key). The scan covers every
+TypeScript source of the crate, packages included, once before lowering (`crates/smelt-frontend-ts/src/program_facts/type_only_brands.rs`, beside decision F's
+scan, which shares its table of class declarations); without checker facts for every source, or when one fails to parse, nothing qualifies.
+The lowering is `crates/smelt-frontend-ts/src/lowering/ty/annotations/brand_intersections.rs`. An alias of such
+an intersection names the class: it records no fields of its own, so a reference to it is `C` with `C`'s type
+arguments.
+
+When the check fails, the intersection keeps the lowering it had. For a program class that is a record or the
+erased carrier. A host class written inline was already the class (`intersection_object_type`) and stays so; what changes for it is an alias of the intersection (hono's
+`JSONRespondReturn<T, U>`), which recorded the brand's fields and became a nominal record no struct backs, so
+`SmeltUnknown`. An alias that passes the check names the class; one that fails keeps that fallback.
+
+**Why it holds.** The rule answers the same question as decision B's presence rule, "can the program observe
+the difference between the two representations?", with the same method: a flow-insensitive, whole-program scan
+of the constructs that observe, over-approximated (here by spelling alone, so a name used on an unrelated object
+keeps the intersection on its fallback). The two representations differ only in the brand's extra members:
+- a read of one is `undefined` in JavaScript, because no value carries it: nothing produces it (an object
+  literal key, a class member, an assignment, `Object.defineProperty` or `Object.assign` with a literal key
+  would each touch the name). The scan finds every read whose key the program spells or types as a literal;
+- a read whose key is a plain `string` cannot happen on the typed value (strict TypeScript rejects it, TS7053),
+  only on a view (`any`, a record) that sees the run-time object, and that object is the `C` instance in both
+  languages;
+- enumeration (`Object.keys`, spread, `for..in`, `JSON.stringify`, `console.log`) lists the instance's own keys,
+  which hold no brand member in either language;
+- `C`'s own members, `instanceof C`, identity and method calls are those of the instance either way.
+
+**Evidence** (checked against Node by `type_only_brand_never_read`, `type_only_brand_member_read` and
+`type_only_brand_generic_alias` in `crates/smelt-transpiler/tests/node_parity_tests.rs`, which also check the
+emitted return types):
+- never read: `Reply & Branded<T>` returns `Reply`, `JsonResponse<T> = Response & Typed<T>` returns
+  `SmeltResponse` (the carrier on main); method calls,
+  field writes, `instanceof`, `Object.keys`, `JSON.stringify` and a flow into `Reply[]` match Node;
+- read: with `branded.__payload` and `"__code" in r` in the program, `Reply & Branded<T>` keeps its fallback,
+  and the reads print `undefined`/`false` as Node does;
+- generics and aliases: `ApiReply<T> = JsonReply<T> = Reply & Brand<T>` is `Reply`, `Box<T> & Checked<T>` (an
+  interface brand extending another) is `Box_<T>`, and the value passes to generic and annotated parameters.
+- hono_crud: `Context.json<T>` returns `SmeltResponse` and each handler returns its `SmeltResponse` without
+  converting it to the carrier.
+
+Planted defect (recorded 2026-12-05): ignoring the touched names (treating every brand key as unobserved) fails
+`type_only_brand_member_read`: `reply` lowers to `Reply`, and the generated crate stops compiling at
+`branded.__payload` (E0609, no such field on `Reply`).
+
+**Not covered.**
+- An intersection whose class side is a type parameter (`type Tagged<C, T> = C & Brand<T>` used as
+  `Tagged<Reply, T>`) keeps its fallback: the rule reads the intersection where it is written, and there `C`
+  is no class.
+- A brand given as a library interface (from a `.d.ts`), or a host class's own members, are not looked up: such
+  a bag member keeps the fallback, and a touched brand key of a host class is never treated as provided by it.
+- An inline host-class intersection (`Response & {..}`) is the class whether or not the check passes, as it was
+  before this decision (above). A read of a brand member on it (`res._data`) is a lowering blocker, as it was
+  before (the generated crate does not compile: `SmeltResponse` has no such field); erasing instead loses the
+  host methods (`res.text()` fails on the erased value). Pre-existing, not changed here.

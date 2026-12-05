@@ -55,12 +55,14 @@ mod context;
 mod error;
 mod ident;
 mod lowering;
-mod own_method_fields;
+mod program_facts;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
 mod untyped_imports;
-pub use own_method_fields::{OwnMethodFields, analyze_own_method_fields};
+pub use program_facts::{
+    OwnMethodFields, TypeOnlyBrands, analyze_own_method_fields, analyze_type_only_brands,
+};
 pub use untyped_imports::untyped_callback_parameter_spans;
 
 pub use context::{

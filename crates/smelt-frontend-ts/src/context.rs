@@ -317,9 +317,13 @@ pub struct HirCtx {
     /// compared or used in arithmetic.
     pub absent_static_storage: HashSet<ItemId>,
     /// The arrow-valued class fields of the crate that lower as methods
-    /// (`crate::own_method_fields`), decided once over every module before
+    /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
     own_method_fields: crate::OwnMethodFields,
+    /// The program-wide facts of decision G (type-only brands of a class
+    /// intersection, `crate::program_facts`), decided once over every
+    /// module before any is lowered ([`Self::decide_own_method_fields`]).
+    pub(crate) type_only_brands: crate::TypeOnlyBrands,
     /// The same fact for a per-evaluation class, whose statics are fields of
     /// its statics frame: `(frame class, field)`.
     pub absent_frame_fields: HashSet<(smelt_hir::Symbol, smelt_hir::Symbol)>,
@@ -580,6 +584,7 @@ impl HirCtx {
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
             own_method_fields: crate::OwnMethodFields::default(),
+            type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             module_exports: HashMap::new(),
             item_predicates: HashMap::new(),
@@ -628,13 +633,16 @@ impl HirCtx {
 impl HirCtx {
     /// Decides, over every TypeScript `(path, source)` of the crate, which
     /// arrow-valued class fields lower as methods (decision F of
-    /// `docs/design/decisions-2026-12.md`). Without checker facts none does.
+    /// `docs/design/decisions-2026-12.md`), and which property names the
+    /// program observes, for the type-only brands of decision G. Without
+    /// checker facts no field and no brand qualifies.
     pub fn decide_own_method_fields(
         &mut self,
         sources: &[(&str, &str)],
         facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
+        self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

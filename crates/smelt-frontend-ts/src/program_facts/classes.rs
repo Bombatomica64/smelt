@@ -1,6 +1,6 @@
 //! The class declarations of a program and their candidate fields: which
 //! classes form a hierarchy, what each declares, and which of its fields have
-//! the shape that may lower as a method (see the parent module).
+//! the shape that may lower as a method (see `own_method_fields`).
 
 use std::collections::HashSet;
 
@@ -13,7 +13,10 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
-use super::ClassKey;
+/// A class's identity: the location of its declaration as the checker
+/// reports it (`TsSymbolRef::declaration`), the same for the declaration
+/// itself and every instance type.
+pub(super) type ClassKey = (String, u32);
 
 /// One class declaration of the program.
 pub(super) struct ClassFacts {

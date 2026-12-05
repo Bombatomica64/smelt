@@ -1,0 +1,7 @@
+200 {"id":1,"tags":["a","b"]} {"id":1,"tags":["a","b"]} 200
+true body,status {"body":"{\"id\":1,\"tags\":[\"a\",\"b\"]}","status":200}
+200 {"id":1,"tags":["a","b"]}
+404 null
+202 {"id":1,"tags":["a","b"]}
+201 application/json
+body [1,2,3]
