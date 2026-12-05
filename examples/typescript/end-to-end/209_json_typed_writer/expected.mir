@@ -1,0 +1,338 @@
+interface Tag
+interface Todo
+interface Row
+
+fn to_row (FuncId(0)) -> Row
+  locals
+    %0 param id: Float
+    %1 param title: String
+    %2 param owner: Nullable<String>
+    %3 param due: Optional<Float>
+    %4 temp: Bool
+    %5 temp: Float
+    %6 temp: Bool
+    %7 temp: Row
+    %8 temp: Float
+    %9 temp: Bool
+    %10 temp: Float
+    %11 temp: Row
+  bb0:
+    %4 = copy %3 == undefined
+    switch move %4 ? bb1 : bb2
+  bb1:
+    %5 = copy %0 % 2.0
+    %6 = move %5 == 0.0
+    %7 = {"id": copy %0, "title": copy %1, "done": move %6, "createdAt": "2026-12-04 10:00:00", "owner": copy %2}
+    return move %7
+  bb2:
+    %8 = copy %0 % 2.0
+    %9 = move %8 == 0.0
+    %10 = copy %3
+    %11 = {"id": copy %0, "title": copy %1, "done": move %9, "createdAt": "2026-12-04 10:00:00", "owner": copy %2, "due": move %10}
+    return move %11
+
+fn encode (FuncId(1)) -> Optional<String>
+  locals
+    %0 param value: T
+    %1 temp: Optional<String>
+  bb0:
+    %1 = json_stringify copy %0
+    return move %1
+
+fn smelt_global_init__plain__0 (FuncId(2)) -> Todo
+  locals
+    %0 temp: Tag
+    %1 temp: List<Tag>
+    %2 temp: (String, Float)
+    %3 temp: Todo
+  bb0:
+    %0 = {"name": "perf", "weight": 0.5}
+    %1 = [move %0]
+    %2 = ("a", 2.0)
+    %3 = {"id": 1.0, "title": "write the serializer", "done": false, "owner": none, "tags": move %1, "pair": move %2}
+    return move %3
+
+fn smelt_global_init__noted__1 (FuncId(3)) -> Todo
+  locals
+    %0 user __smelt_spread: Todo
+    %1 user __smelt_spread_value: Float
+    %2 user __smelt_spread_value: String
+    %3 user __smelt_spread_value: String
+    %4 temp: Todo
+    %5 temp: Todo
+  bb0:
+    %0 = global_get #0
+    %1 = 2.0
+    %2 = "has a note"
+    %3 = "lorenzo"
+    %5 = record_spread {Symbol(9): move %1, Symbol(10): copy %0.field10, Symbol(16): copy %0.field16, Symbol(11): move %3, Symbol(17): copy %0.field17, Symbol(18): copy %0.field18, Symbol(19): move %2} copies [] sources [copy %0]
+    return move %5
+
+fn smelt_global_init__cleared__2 (FuncId(4)) -> Todo
+  locals
+    %0 user __smelt_spread: Todo
+    %1 user __smelt_spread_value: Float
+    %2 user __smelt_spread_value: None
+    %3 temp: Todo
+    %4 temp: Todo
+  bb0:
+    %0 = global_get #0
+    %1 = 3.0
+    %2 = undefined
+    %4 = record_spread {Symbol(9): move %1, Symbol(10): copy %0.field10, Symbol(16): copy %0.field16, Symbol(11): copy %0.field11, Symbol(17): copy %0.field17, Symbol(18): copy %0.field18, Symbol(19): move %2} copies [] sources [copy %0]
+    return move %4
+
+fn main (FuncId(5)) -> None
+  locals
+    %0 user __smelt_spread: Todo
+    %1 user __smelt_spread_value: String
+    %2 user __smelt_spread_value: String
+    %3 user __smelt_spread_value: List<Tag>
+    %4 user strings: Todo
+    %5 user numbers: List<Float>
+    %6 user weights: List<Tag>
+    %7 user weight: Float
+    %8 user empty: List<Tag>
+    %9 user nested: List<List<Float>>
+    %10 user sparse: List<Optional<String>>
+    %11 user nullable: List<Nullable<Float>>
+    %12 user todos: List<Todo>
+    %13 user flag: Bool
+    %14 user text: String
+    %15 user maybe: Optional<String>
+    %16 user missing: Nullable<Todo>
+    %17 user rows: List<Row>
+    %18 temp: None
+    %19 temp: Todo
+    %20 temp: String
+    %21 temp: None
+    %22 temp: None
+    %23 temp: Todo
+    %24 temp: String
+    %25 temp: None
+    %26 temp: None
+    %27 temp: Todo
+    %28 temp: String
+    %29 temp: None
+    %30 temp: Todo
+    %31 temp: Tag
+    %32 temp: Tag
+    %33 temp: Tag
+    %34 temp: List<Tag>
+    %35 temp: Todo
+    %36 temp: String
+    %37 temp: None
+    %38 temp: Float
+    %39 temp: Float
+    %40 temp: Float
+    %41 temp: Float
+    %42 temp: Float
+    %43 temp: Float
+    %44 temp: Float
+    %45 temp: Float
+    %46 temp: Float
+    %47 temp: List<Float>
+    %48 temp: String
+    %49 temp: None
+    %50 temp: List<Tag>
+    %51 temp: usize
+    %52 temp: usize
+    %53 temp: Bool
+    %54 temp: Float
+    %55 temp: String
+    %56 temp: Tag
+    %57 temp: Float
+    %58 temp: String
+    %59 temp: None
+    %60 temp: List<Tag>
+    %61 temp: String
+    %62 temp: None
+    %63 temp: List<Float>
+    %64 temp: List<Float>
+    %65 temp: List<Float>
+    %66 temp: List<List<Float>>
+    %67 temp: String
+    %68 temp: None
+    %69 temp: List<Optional<String>>
+    %70 temp: String
+    %71 temp: None
+    %72 temp: List<Nullable<Float>>
+    %73 temp: String
+    %74 temp: None
+    %75 temp: Todo
+    %76 temp: Todo
+    %77 temp: Todo
+    %78 temp: List<Todo>
+    %79 temp: String
+    %80 temp: None
+    %81 temp: String
+    %82 temp: None
+    %83 temp: String
+    %84 temp: None
+    %85 temp: Optional<String>
+    %86 temp: None
+    %87 temp: String
+    %88 temp: None
+    %89 temp: Row
+    %90 temp: Row
+    %91 temp: Float
+    %92 temp: Row
+    %93 temp: List<Row>
+    %94 temp: String
+    %95 temp: None
+    %96 temp: String
+    %97 temp: None
+    %98 temp: Optional<String>
+    %99 temp: None
+    %100 temp: Todo
+    %101 temp: Optional<String>
+    %102 temp: None
+    %103 temp: Optional<String>
+    %104 temp: None
+    %105 temp: Float
+    %106 temp: Optional<String>
+    %107 temp: None
+    %108 temp: Optional<String>
+    %109 temp: None
+  bb0:
+    %18 = global_get #0
+    %19 = global_get #0
+    %20 = json_stringify move %19
+    %21 = call @console_log(move %20) -> bb1
+  bb1:
+    %22 = global_get #1
+    %23 = global_get #1
+    %24 = json_stringify move %23
+    %25 = call @console_log(move %24) -> bb2
+  bb2:
+    %26 = global_get #2
+    %27 = global_get #2
+    %28 = json_stringify move %27
+    %29 = call @console_log(move %28) -> bb3
+  bb3:
+    %0 = global_get #0
+    %1 = "quote " backslash \ tab 	 newline 
+ bell  del "
+    %2 = "é ü ß 中文 😀     </script>"
+    %31 = {"name": "\uD800", "weight": 1.0}
+    %32 = {"name": "x\uDC00y", "weight": 2.0}
+    %33 = {"name": "􏿿", "weight": 3.0}
+    %3 = [move %31, move %32, move %33]
+    %4 = record_spread {Symbol(9): copy %0.field9, Symbol(10): move %1, Symbol(16): copy %0.field16, Symbol(11): move %2, Symbol(17): move %3, Symbol(18): copy %0.field18} copies [Symbol(19): copy %0] sources [copy %0]
+    %36 = json_stringify move %4
+    %37 = call @console_log(move %36) -> bb4
+  bb4:
+    %38 = -0.0
+    %39 = -1.0
+    %40 = 0.1 + 0.2
+    %41 = 1.0 / 3.0
+    %42 = -inf
+    %43 = numeric_pow 2.0, 53.0
+    %44 = numeric_pow 2.0, 53.0
+    %45 = move %44 + 2.0
+    %46 = -0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025
+    %5 = [0.0, move %38, 1.0, move %39, 1.5, move %40, move %41, NaN, inf, move %42, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, move %43, move %45, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, move %46, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]
+    %48 = json_stringify copy %5
+    %49 = call @console_log(move %48) -> bb5
+  bb5:
+    %6 = []
+    %51 = 0
+    goto bb6
+  bb6:
+    %52 = len copy %5
+    %53 = copy %51 < move %52
+    switch move %53 ? bb7 : bb9
+  bb7:
+    %7 = copy %5[copy %51]
+    %54 = len copy %6
+    %55 = "n" + move %54
+    %56 = {"name": move %55, "weight": move %7}
+    %57 = list_push copy %6, move %56
+    goto bb8
+  bb8:
+    %51 = copy %51 + 1
+    goto bb6
+  bb9:
+    %58 = json_stringify move %6
+    %59 = call @console_log(move %58) -> bb10
+  bb10:
+    %8 = []
+    %61 = json_stringify move %8
+    %62 = call @console_log(move %61) -> bb11
+  bb11:
+    %63 = [1.0, 2.0]
+    %64 = []
+    %65 = [3.0]
+    %9 = [move %63, move %64, move %65]
+    %67 = json_stringify move %9
+    %68 = call @console_log(move %67) -> bb12
+  bb12:
+    %10 = ["a", undefined, "c"]
+    %70 = json_stringify move %10
+    %71 = call @console_log(move %70) -> bb13
+  bb13:
+    %11 = [1.0, none, 3.0]
+    %73 = json_stringify move %11
+    %74 = call @console_log(move %73) -> bb14
+  bb14:
+    %75 = global_get #0
+    %76 = global_get #1
+    %77 = global_get #2
+    %12 = [move %75, move %76, move %77]
+    %79 = json_stringify copy %12
+    %80 = call @console_log(move %79) -> bb15
+  bb15:
+    %13 = true
+    %81 = json_stringify move %13
+    %82 = call @console_log(move %81) -> bb16
+  bb16:
+    %14 = "plain"
+    %83 = json_stringify move %14
+    %84 = call @console_log(move %83) -> bb17
+  bb17:
+    %15 = undefined
+    %85 = json_stringify move %15
+    %86 = call @console_log(move %85) -> bb18
+  bb18:
+    %16 = none
+    %87 = json_stringify move %16
+    %88 = call @console_log(move %87) -> bb19
+  bb19:
+    %89 = call fn0(1.0, "first", none, undefined) -> bb20
+  bb20:
+    %90 = call fn0(2.0, "second 😀 \uD800", "me", 7.0) -> bb21
+  bb21:
+    %91 = -0.0
+    %92 = call fn0(3.0, "", "", move %91) -> bb22
+  bb22:
+    %17 = [move %89, move %90, move %92]
+    %94 = json_stringify copy %17[0.0]
+    %95 = call @console_log(move %94) -> bb23
+  bb23:
+    %96 = json_stringify copy %17
+    %97 = call @console_log(move %96) -> bb24
+  bb24:
+    %98 = call fn1(move %17) -> bb25
+  bb25:
+    %99 = call @console_log(move %98) -> bb26
+  bb26:
+    %100 = global_get #0
+    %101 = call fn1(move %100) -> bb27
+  bb27:
+    %102 = call @console_log(move %101) -> bb28
+  bb28:
+    %103 = call fn1(move %12) -> bb29
+  bb29:
+    %104 = call @console_log(move %103) -> bb30
+  bb30:
+    %105 = -0.0
+    %106 = call fn1(move %105) -> bb31
+  bb31:
+    %107 = call @console_log(move %106) -> bb32
+  bb32:
+    %108 = call fn1("\uD83D") -> bb33
+  bb33:
+    %109 = call @console_log(move %108) -> bb34
+  bb34:
+    return none
+

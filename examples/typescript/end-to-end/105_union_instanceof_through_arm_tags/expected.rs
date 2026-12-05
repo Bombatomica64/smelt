@@ -4335,7 +4335,8 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     for item in self.into_vec() { let value = item.into_smelt_unknown(); array.push(value); }
     SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow_mut().remove(&id));
     SmeltUnknown::Array(array)
-} }
+}
+}
 
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
 

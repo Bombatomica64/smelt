@@ -3,6 +3,22 @@
 // @smelt:item IntoSmeltUnknown when unknown
 pub trait IntoSmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown;
+// @smelt:if json_typed
+    //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
+    //~ contributes as the property `key`), appended to `out`: `Ok(false)`, with
+    //~ nothing written, when the value has no JSON text (`undefined`, a function,
+    //~ a symbol), which an object omits and an array writes as `null`.
+    //~
+    //~ The default is the erased path, ALWAYS correct: the value is erased and
+    //~ written by `smelt_json_write`, exactly as an erased `JSON.stringify` does.
+    //~ A type whose JSON text follows from its static shape (a scalar, a string,
+    //~ a list, a generated record) overrides it to write itself without building
+    //~ the erased object first; a generic `T` reaches the override through this
+    //~ trait, which every generated type parameter is already bounded by.
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> where Self: Clone + Sized {
+        smelt_json_write_erased(key, self.clone().into_smelt_unknown(), out)
+    }
+// @smelt:end
 }
 
 //~ A callback parameter passed by shared reference (see
@@ -17,12 +33,23 @@ impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_write_erased(key, self.clone(), out)
+    }
+// @smelt:end
 }
 
 impl IntoSmeltUnknown for bool {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Bool(self)
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push_str(if *self { "true" } else { "false" });
+        Ok(true)
+    }
+// @smelt:end
 }
 
 //~ A number hole (`smelt_number_hole`, the `undefined` a missing element of a
@@ -32,30 +59,64 @@ impl IntoSmeltUnknown for f64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
+// @smelt:if json_typed
+    //~ A hole is the `undefined` it erases to: no JSON text.
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_is_number_hole(*self) { return Ok(false); }
+        smelt_json_number(*self, out);
+        Ok(true)
+    }
+// @smelt:end
 }
 
 impl IntoSmeltUnknown for i64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Number(self as f64)
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        //~ The JavaScript number this integer stands for is its erasure's.
+        if let SmeltUnknown::Number(value) = (*self).into_smelt_unknown() { smelt_json_number(value, out); }
+        Ok(true)
+    }
+// @smelt:end
 }
 
 impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self.into())
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_quote_str(self, out);
+        Ok(true)
+    }
+// @smelt:end
 }
 
 impl IntoSmeltUnknown for JsString {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self)
     }
+// @smelt:if json_typed
+    //~ Quoted straight from its UTF-16 code units: no UTF-8 copy first.
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_quote(self, out);
+        Ok(true)
+    }
+// @smelt:end
 }
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Null
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push_str("null");
+        Ok(true)
+    }
+// @smelt:end
 }
 
 //~ Erasing a typed list yields an identity-bearing `SmeltUnknown::Array`,
@@ -72,7 +133,23 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     for item in self.into_vec() { let value = item.into_smelt_unknown(); array.push(value); }
     SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow_mut().remove(&id));
     SmeltUnknown::Array(array)
-} }
+}
+// @smelt:if json_typed
+    //~ `SerializeJSONArray`: the length is read once, and each element is
+    //~ read when it is written (cloned out, so no borrow of the buffer is held
+    //~ while an element's own `toJSON` runs); one with no JSON text is `null`.
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        for index in 0..self.len() {
+            if index > 0 { out.push(','); }
+            let written = match self.get_index(index) { Some(item) => item.smelt_json_write(SmeltJsonKey::Index(index), out)?, None => false };
+            if !written { out.push_str("null"); }
+        }
+        out.push(']');
+        Ok(true)
+    }
+// @smelt:end
+}
 
 //~ A list a callback holds by shared reference (`callback_param_is_shared_reference`)
 //~ erases as the list it borrows: the same identity-bearing array, each element
@@ -236,10 +313,18 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+// @smelt:if json_typed
+    //~ `None` is the `undefined` it erases to. A `T | null` position that
+    //~ writes `null` instead says so where it knows its type (a record field,
+    //~ the `JSON.stringify` call), not here.
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        self.as_ref().map_or(Ok(false), |value| value.smelt_json_write(key, out))
+    }
+// @smelt:end
 }
 
 impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Vec<T> {
@@ -294,16 +379,34 @@ impl SmeltUnitExt for () {
     }
 }
 
-impl<A: IntoSmeltUnknown> IntoSmeltUnknown for (A,) {
+impl<A: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for (A,) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown()].into())
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        smelt_json_element(&self.0, 0, out)?;
+        out.push(']');
+        Ok(true)
+    }
+// @smelt:end
 }
 
-impl<A: IntoSmeltUnknown, B: IntoSmeltUnknown> IntoSmeltUnknown for (A, B) {
+impl<A: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/, B: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for (A, B) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown(), self.1.into_smelt_unknown()].into())
     }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        smelt_json_element(&self.0, 0, out)?;
+        out.push(',');
+        smelt_json_element(&self.1, 1, out)?;
+        out.push(']');
+        Ok(true)
+    }
+// @smelt:end
 }
 
 impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash, T: IntoSmeltUnknown {

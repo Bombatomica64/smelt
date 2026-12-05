@@ -509,6 +509,66 @@ mod unknown_family {
         let json = serde_json::to_string(&value).expect("the value serializes");
         assert_eq!(json, "{\"a\":1,\"c\":null}", "undefined drops and NaN is null");
     }
+
+    /// A number's JSON text is `Number::toString`'s, `null` when non-finite.
+    /// Every expected text is what `node -e 'JSON.stringify(v)'` prints; the
+    /// integers between 2^63 and 1e21 used to saturate through an `i64` cast,
+    /// and `1.5e300` lost its exponent sign.
+    #[test]
+    fn json_numbers_follow_number_to_string() {
+        let cases: &[(f64, &str)] = &[
+            (0.0, "0"), (-0.0, "0"), (1.0, "1"), (-1.5, "-1.5"), (0.1 + 0.2, "0.30000000000000004"),
+            (1e21, "1e+21"), (1e-7, "1e-7"), (-1e-7, "-1e-7"), (0.000_001, "0.000001"),
+            (123_456_789_012_345_680_000.0, "123456789012345680000"), (9_007_199_254_740_992.0, "9007199254740992"),
+            (9_007_199_254_740_994.0, "9007199254740994"), (9_223_372_036_854_775_807.0, "9223372036854776000"),
+            (1e20, "100000000000000000000"), (1.5e300, "1.5e+300"), (5e-324, "5e-324"), (123.456, "123.456"),
+            (f64::NAN, "null"), (f64::NEG_INFINITY, "null"), (f64::INFINITY, "null"),
+        ];
+        for (value, expected) in cases {
+            let mut typed = String::new();
+            smelt_json_number(*value, &mut typed);
+            assert_eq!(typed, *expected, "JSON.stringify({value:e})");
+            let erased = smelt_json_stringify(&SmeltUnknown::Number(*value)).expect("a number serializes");
+            assert_eq!(erased, *expected, "erased JSON.stringify({value:e})");
+        }
+    }
+
+    /// A string is quoted from its UTF-16 code units: a lone surrogate is its
+    /// lowercase `\uXXXX`, a pair is its character, control characters are
+    /// escaped and DEL and U+2028 are not (Node's output, as above).
+    #[test]
+    fn json_quotes_code_units() {
+        let units = |text: &[u16]| JsString::from(text.to_vec());
+        let cases: Vec<(JsString, &str)> = vec![
+            (units(&[0xd800]), "\"\\ud800\""),
+            (units(&[0x61, 0xdc00, 0x62]), "\"a\\udc00b\""),
+            (units(&[0xd83d, 0xde00]), "\"\u{1f600}\""),
+            (units(&[0x0, 0x1f, 0x7f, 0x2028]), "\"\\u0000\\u001f\u{7f}\u{2028}\""),
+            (JsString::from("\"\\\u{8}\u{c}\n\r\t"), "\"\\\"\\\\\\b\\f\\n\\r\\t\""),
+            (JsString::from("é"), "\"é\""),
+        ];
+        for (text, expected) in cases {
+            let mut out = String::new();
+            smelt_json_quote(&text, &mut out);
+            assert_eq!(out, expected, "{text:?}");
+            let mut typed = String::new();
+            assert!(text.smelt_json_write(SmeltJsonKey::Top, &mut typed).expect("a string serializes"));
+            assert_eq!(typed, expected, "the typed writer of {text:?}");
+        }
+    }
+
+    /// A typed list writes each element through its own writer; a hole and
+    /// an absent element are `null`, as the erased array writes them.
+    #[test]
+    fn json_typed_list_matches_its_erasure() {
+        let numbers = SmeltList::new(vec![1.0, smelt_number_hole(), -0.0, 2.5]);
+        let typed = smelt_json_text(&numbers).expect("a list serializes");
+        assert_eq!(typed, "[1,null,0,2.5]");
+        assert_eq!(smelt_json_stringify(&numbers.into_smelt_unknown()).expect("erased"), typed);
+        let optional = SmeltList::new(vec![Some(JsString::from("a")), None]);
+        assert_eq!(smelt_json_text(&optional).expect("a list serializes"), "[\"a\",null]");
+        assert_eq!(smelt_json_text_value(&Option::<f64>::None).expect("absent"), None, "a top-level undefined has no text");
+    }
 }
 
 mod reflection_family {

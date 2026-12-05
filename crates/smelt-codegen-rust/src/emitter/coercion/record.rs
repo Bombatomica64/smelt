@@ -224,9 +224,50 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     fn_writer.line("smelt_erased");
                 }
             });
+            // `JSON.stringify` of the record writes its fields directly
+            // (`crate::json_typed`), when its JSON text is its fields'.
+            if let Some(method) = json_write_method(mir, context, accessor_owner.or(identity), accessor_owner, impl_generics) {
+                for line in method.lines() {
+                    impl_writer.line(line);
+                }
+            }
         },
     );
     Ok(())
+}
+
+/// The typed `smelt_json_write` override of the non-generic record `owner`,
+/// when the program writes JSON and every field it writes is typed
+/// (`crate::json_typed`); `None` keeps the trait's erased default.
+fn json_write_method(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Option<smelt_hir::Symbol>,
+    extras_owner: Option<smelt_hir::Symbol>,
+    impl_generics: &str,
+) -> Option<String> {
+    use crate::json_typed::{
+        JsonPosition, record_json_fields, record_write_method_text, writes_json,
+    };
+    let record = owner?;
+    // The override's trait method exists only when the program demands the
+    // typed writer; a record with no fields passes the field check vacuously.
+    if !impl_generics.is_empty() || !context.demand().has(crate::runtime_demand::Need::JsonTyped) {
+        return None;
+    }
+    let fields = record_json_fields(mir, context, record)?;
+    if !fields
+        .iter()
+        .all(|field| writes_json(mir, context, field.ty, JsonPosition::Field))
+    {
+        return None;
+    }
+    // The erasure lists undeclared properties for the record it keeps them
+    // for (`accessor_owner` there), and so does the writer.
+    let extras = extras_owner
+        .is_some_and(|extras_record| crate::json_extras::has_field(mir, context, extras_record))
+        .then_some(crate::json_extras::EXTRAS_FIELD);
+    Some(record_write_method_text(&fields, extras))
 }
 
 /// Whether a value of `ty` can be rebuilt from its erased `SmeltUnknown` view.

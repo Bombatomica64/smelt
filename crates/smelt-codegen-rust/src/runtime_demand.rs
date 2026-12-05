@@ -133,6 +133,10 @@ declare_needs! {
     /// `smelt_json_stringify_value`: a `JSON.stringify` typed `string |
     /// undefined` (its value may have no JSON text).
     JsonStringifyValue,
+    /// The typed `JSON.stringify` writer (`smelt_json_write_erased`): a
+    /// `JSON.stringify` without a replacer, whose value writes itself through
+    /// `IntoSmeltUnknown::smelt_json_write`.
+    JsonTyped,
     /// The fallible `JSON.parse` adapter.
     JsonParse,
     /// `String.prototype.localeCompare`.

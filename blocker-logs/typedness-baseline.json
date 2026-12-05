@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9109,
-      "generic": 193,
+      "concrete": 9253,
+      "generic": 194,
       "erased": 56
     },
     "reads": {
-      "concrete": 1004,
+      "concrete": 1017,
       "generic": 50,
       "erased": 20
     },
     "calls": {
-      "concrete": 2541,
+      "concrete": 2578,
       "generic": 16,
       "erased": 2
     }
@@ -513,7 +513,7 @@
     },
     "examples/typescript/end-to-end/121_callback_into_union_function_arm/input.ts": {
       "values": {
-        "concrete": 32,
+        "concrete": 30,
         "generic": 0,
         "erased": 0
       },
@@ -632,7 +632,7 @@
     },
     "examples/typescript/end-to-end/128_match_array_groups/input.ts": {
       "values": {
-        "concrete": 117,
+        "concrete": 116,
         "generic": 0,
         "erased": 0
       },
@@ -904,7 +904,7 @@
     },
     "examples/typescript/end-to-end/154_getter_receivers_in_closures/input.ts": {
       "values": {
-        "concrete": 68,
+        "concrete": 67,
         "generic": 0,
         "erased": 0
       },
@@ -972,7 +972,7 @@
     },
     "examples/typescript/end-to-end/158_joins_absence_and_host_reads/input.ts": {
       "values": {
-        "concrete": 70,
+        "concrete": 69,
         "generic": 0,
         "erased": 0
       },
@@ -1278,7 +1278,7 @@
     },
     "examples/typescript/end-to-end/177_tuple_rest_parameters/input.ts": {
       "values": {
-        "concrete": 93,
+        "concrete": 92,
         "generic": 0,
         "erased": 0
       },
@@ -1346,12 +1346,12 @@
     },
     "examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_spreads/input.ts": {
       "values": {
-        "concrete": 122,
+        "concrete": 120,
         "generic": 13,
         "erased": 0
       },
       "reads": {
-        "concrete": 26,
+        "concrete": 20,
         "generic": 5,
         "erased": 0
       },
@@ -1363,7 +1363,7 @@
     },
     "examples/typescript/end-to-end/181_crypto_hmac_json_space_finally/input.ts": {
       "values": {
-        "concrete": 99,
+        "concrete": 98,
         "generic": 0,
         "erased": 2
       },
@@ -1431,7 +1431,7 @@
     },
     "examples/typescript/end-to-end/186_nested_body_statement_sinks/input.ts": {
       "values": {
-        "concrete": 85,
+        "concrete": 81,
         "generic": 0,
         "erased": 0
       },
@@ -1837,6 +1837,40 @@
         "erased": 0
       }
     },
+    "examples/typescript/end-to-end/208_promise_stored_then_returned/input.ts": {
+      "values": {
+        "concrete": 39,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/209_json_typed_writer/input.ts": {
+      "values": {
+        "concrete": 125,
+        "generic": 1,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 14,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 30,
+        "generic": 0,
+        "erased": 0
+      }
+    },
     "examples/typescript/end-to-end/20_method_call/input.ts": {
       "values": {
         "concrete": 9,
@@ -2230,7 +2264,7 @@
     },
     "examples/typescript/end-to-end/44_node_http_echo/input.ts": {
       "values": {
-        "concrete": 69,
+        "concrete": 68,
         "generic": 0,
         "erased": 0
       },
@@ -2417,7 +2451,7 @@
     },
     "examples/typescript/end-to-end/56_union_member_read/input.ts": {
       "values": {
-        "concrete": 72,
+        "concrete": 70,
         "generic": 0,
         "erased": 0
       },
@@ -2587,7 +2621,7 @@
     },
     "examples/typescript/end-to-end/67_compound_bitwise_assignment/input.ts": {
       "values": {
-        "concrete": 43,
+        "concrete": 41,
         "generic": 0,
         "erased": 0
       },
@@ -3029,7 +3063,7 @@
     },
     "examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/input.ts": {
       "values": {
-        "concrete": 79,
+        "concrete": 77,
         "generic": 0,
         "erased": 0
       },

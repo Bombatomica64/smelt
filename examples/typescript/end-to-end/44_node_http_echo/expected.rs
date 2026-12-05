@@ -4243,6 +4243,9 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
 
 pub trait IntoSmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown;
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> where Self: Clone + Sized {
+        smelt_json_write_erased(key, self.clone().into_smelt_unknown(), out)
+    }
 }
 
 impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } }
@@ -4251,11 +4254,18 @@ impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_write_erased(key, self.clone(), out)
+    }
 }
 
 impl IntoSmeltUnknown for bool {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Bool(self)
+    }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push_str(if *self { "true" } else { "false" });
+        Ok(true)
     }
 }
 
@@ -4263,11 +4273,20 @@ impl IntoSmeltUnknown for f64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_is_number_hole(*self) { return Ok(false); }
+        smelt_json_number(*self, out);
+        Ok(true)
+    }
 }
 
 impl IntoSmeltUnknown for i64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Number(self as f64)
+    }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if let SmeltUnknown::Number(value) = (*self).into_smelt_unknown() { smelt_json_number(value, out); }
+        Ok(true)
     }
 }
 
@@ -4275,17 +4294,29 @@ impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self.into())
     }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_quote_str(self, out);
+        Ok(true)
+    }
 }
 
 impl IntoSmeltUnknown for JsString {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self)
     }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_quote(self, out);
+        Ok(true)
+    }
 }
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Null
+    }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push_str("null");
+        Ok(true)
     }
 }
 
@@ -4298,7 +4329,18 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> { fn into_sm
     for item in self.into_vec() { let value = item.into_smelt_unknown(); array.push(value); }
     SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow_mut().remove(&id));
     SmeltUnknown::Array(array)
-} }
+}
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        for index in 0..self.len() {
+            if index > 0 { out.push(','); }
+            let written = match self.get_index(index) { Some(item) => item.smelt_json_write(SmeltJsonKey::Index(index), out)?, None => false };
+            if !written { out.push_str("null"); }
+        }
+        out.push(']');
+        Ok(true)
+    }
+}
 
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for &SmeltList<T> { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltList::clone(self).into_smelt_unknown() } }
 
@@ -4396,9 +4438,12 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
+    }
+    fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        self.as_ref().map_or(Ok(false), |value| value.smelt_json_write(key, out))
     }
 }
 
@@ -4447,15 +4492,29 @@ impl SmeltUnitExt for () {
     }
 }
 
-impl<A: IntoSmeltUnknown> IntoSmeltUnknown for (A,) {
+impl<A: IntoSmeltUnknown + Clone> IntoSmeltUnknown for (A,) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown()].into())
     }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        smelt_json_element(&self.0, 0, out)?;
+        out.push(']');
+        Ok(true)
+    }
 }
 
-impl<A: IntoSmeltUnknown, B: IntoSmeltUnknown> IntoSmeltUnknown for (A, B) {
+impl<A: IntoSmeltUnknown + Clone, B: IntoSmeltUnknown + Clone> IntoSmeltUnknown for (A, B) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown(), self.1.into_smelt_unknown()].into())
+    }
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        out.push('[');
+        smelt_json_element(&self.0, 0, out)?;
+        out.push(',');
+        smelt_json_element(&self.1, 1, out)?;
+        out.push(']');
+        Ok(true)
     }
 }
 
@@ -4514,10 +4573,31 @@ fn smelt_json_stringify(value: &SmeltUnknown) -> Result<String, &'static str> {
 fn smelt_json_stringify_with(value: &SmeltUnknown, replacer: &SmeltUnknown) -> Result<String, &'static str> {
     let replacer = SmeltJsonReplacer::of(replacer);
     let holder = SmeltUnknown::Object(SmeltObject::new(Vec::from([(String::new(), value.clone())])));
-    let value = smelt_json_property(&replacer, &holder, "", value.clone());
+    let value = smelt_json_property(&replacer, &holder, SmeltJsonKey::Top, value.clone());
     let mut out = String::new();
     smelt_json_write(&value, &replacer, &mut out)?;
     Ok(out)
+}
+
+/// The property a value is serialized as: what `toJSON(key)` receives.
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub enum SmeltJsonKey<'a> {
+    /// The value `JSON.stringify` was called with (key `""`).
+    Top,
+    /// An array element.
+    Index(usize),
+    /// A declared property.
+    Name(&'a str),
+    /// A property whose key is a JavaScript string.
+    Text(&'a JsStr),
+}
+
+impl SmeltJsonKey<'_> {
+    /// The key as `toJSON` receives it.
+    fn text(self) -> String {
+        match self { Self::Top => String::new(), Self::Index(index) => index.to_string(), Self::Name(name) => name.to_owned(), Self::Text(text) => text.to_string_lossy() }
+    }
 }
 
 /// The `replacer` argument of `JSON.stringify`, read once.
@@ -4554,38 +4634,81 @@ impl SmeltJsonReplacer {
 /// object with a `toJSON` method is that method's answer (called with the
 /// object as `this` and `key`), and then a replacer function's answer (called
 /// with `holder` as `this`).
-fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key: &str, value: SmeltUnknown) -> SmeltUnknown {
+fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key: SmeltJsonKey<'_>, value: SmeltUnknown) -> SmeltUnknown {
     let mut value = value;
     if let SmeltUnknown::Object(object) = &value {
         if let Some(SmeltUnknown::Function(to_json)) = object.get("toJSON").or_else(|| object.get("__smelt_proto:toJSON")).or_else(|| object.get("__smelt_method:toJSON")) {
-            value = to_json(Vec::from([SmeltUnknown::String(key.into())])).unwrap_or_else(|error| smelt_panic_throw(error));
+            value = to_json(Vec::from([SmeltUnknown::String(key.text().into())])).unwrap_or_else(|error| smelt_panic_throw(error));
         }
     }
     if let SmeltJsonReplacer::Function(function) = replacer {
         let _ = holder;
-        value = function(Vec::from([SmeltUnknown::String(key.into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
+        value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
     value
 }
 
 fn smelt_json_quote(text: &JsStr, out: &mut String) {
     use ::std::fmt::Write as _;
+    let units = text.units();
+    out.reserve(units.len() + 2);
     out.push('"');
-    for decoded in text.chars_lossless() {
-        match decoded {
-            Ok('"') => out.push_str("\\\""),
-            Ok('\\') => out.push_str("\\\\"),
-            Ok('\u{8}') => out.push_str("\\b"),
-            Ok('\u{c}') => out.push_str("\\f"),
-            Ok('\n') => out.push_str("\\n"),
-            Ok('\r') => out.push_str("\\r"),
-            Ok('\t') => out.push_str("\\t"),
-            Ok(ch) if u32::from(ch) < 0x20 => { let _ = write!(out, "\\u{:04x}", u32::from(ch)); }
-            Ok(ch) => out.push(ch),
-            Err(lone) => { let _ = write!(out, "\\u{lone:04x}"); }
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        index += 1;
+        match unit {
+            0x22 => out.push_str("\\\""),
+            0x5c => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0c => out.push_str("\\f"),
+            0x0a => out.push_str("\\n"),
+            0x0d => out.push_str("\\r"),
+            0x09 => out.push_str("\\t"),
+            0xd800..=0xdbff if index < units.len() && (0xdc00..=0xdfff).contains(&units[index]) => {
+                let low = units[index];
+                index += 1;
+                let code = 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+            }
+            0x00..=0x1f | 0xd800..=0xdfff => { let _ = write!(out, "\\u{unit:04x}"); }
+            _ => out.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER)),
         }
     }
     out.push('"');
+}
+
+#[allow(dead_code)]
+fn smelt_json_quote_str(text: &str, out: &mut String) {
+    use ::std::fmt::Write as _;
+    out.reserve(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if u32::from(ch) < 0x20 => { let _ = write!(out, "\\u{:04x}", u32::from(ch)); }
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
+fn smelt_json_number(value: f64, out: &mut String) {
+    use ::std::fmt::Write as _;
+    if !value.is_finite() { out.push_str("null"); return; }
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+        #[allow(clippy::cast_possible_truncation)]
+        let integer = value as i64;
+        let _ = write!(out, "{integer}");
+        return;
+    }
+    out.push_str(&smelt_number_to_string(value));
 }
 
 /// Appends the JSON text of `value` (see `smelt_json_stringify`).
@@ -4593,14 +4716,14 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) => out.push_str("null"),
         SmeltUnknown::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
-        SmeltUnknown::Number(_) => out.push_str(&serde_json::to_string(value).map_err(|_unrepresentable| "JSON serialization failed")?),
+        SmeltUnknown::Number(number) => smelt_json_number(*number, out),
         SmeltUnknown::String(text) => smelt_json_quote(text, out),
         SmeltUnknown::Promise(_) => out.push_str("\"[object Promise]\""),
         SmeltUnknown::Array(values) => {
             out.push('[');
             for (index, element) in values.iter().enumerate() {
                 if index > 0 { out.push(','); }
-                let element = smelt_json_property(replacer, value, &index.to_string(), element);
+                let element = smelt_json_property(replacer, value, SmeltJsonKey::Index(index), element);
                 smelt_json_write(&element, replacer, out)?;
             }
             out.push(']');
@@ -4628,7 +4751,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
             let mut first = true;
             for (key, entry) in entries {
                 let entry = smelt_resolve_accessor(entry, || value.clone());
-                let entry = smelt_json_property(replacer, value, &key.to_string_lossy(), entry);
+                let entry = smelt_json_property(replacer, value, SmeltJsonKey::Text(&key), entry);
                 if matches!(entry, SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_)) { continue; }
                 if !first { out.push(','); }
                 first = false;
@@ -4639,6 +4762,79 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
             out.push('}');
         }
     }
+    Ok(())
+}
+/// `SerializeJSONProperty` of an erased value: its `toJSON` (a `Date`'s ISO
+/// text included) answers first, then the value is written by
+/// `smelt_json_write`; `Ok(false)` when it has no JSON text. This is the
+/// erased `JSON.stringify` path, value by value, and the default of
+/// `IntoSmeltUnknown::smelt_json_write`.
+fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut String) -> Result<bool, &'static str> {
+    let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
+    match &value {
+        SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
+        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
+        _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, out)?; Ok(true) }
+    }
+}
+
+/// `JSON.stringify(value)` of a typed value whose text is a string: a value
+/// with no JSON text writes `null`, as the erased `smelt_json_stringify` does.
+#[allow(dead_code)]
+fn smelt_json_text<T: IntoSmeltUnknown + Clone>(value: &T) -> Result<String, &'static str> {
+    let mut out = String::new();
+    if !value.smelt_json_write(SmeltJsonKey::Top, &mut out)? { out.push_str("null"); }
+    Ok(out)
+}
+
+/// `JSON.stringify(value)` of a typed value that may have no JSON text: `None`
+/// for one (`undefined`, a function, a symbol), as `smelt_json_stringify_value`.
+#[allow(dead_code)]
+fn smelt_json_text_value<T: IntoSmeltUnknown + Clone>(value: &T) -> Result<Option<String>, &'static str> {
+    let mut out = String::new();
+    Ok(value.smelt_json_write(SmeltJsonKey::Top, &mut out)?.then_some(out))
+}
+
+/// Writes the array element `value` at `index`: `null` when it has no JSON text.
+#[allow(dead_code)]
+fn smelt_json_element<T: IntoSmeltUnknown + Clone>(value: &T, index: usize, out: &mut String) -> Result<(), &'static str> {
+    if !value.smelt_json_write(SmeltJsonKey::Index(index), out)? { out.push_str("null"); }
+    Ok(())
+}
+
+/// Writes the object property `name` (`quoted_key` is its quoted text and the
+/// colon) unless its value has no JSON text, in which case nothing is
+/// written: the comma, key and colon written ahead of the value are taken back.
+#[allow(dead_code)]
+fn smelt_json_field<T: IntoSmeltUnknown + Clone>(out: &mut String, first: &mut bool, quoted_key: &str, name: &str, value: &T) -> Result<(), &'static str> {
+    let mark = out.len();
+    if !*first { out.push(','); }
+    out.push_str(quoted_key);
+    if value.smelt_json_write(SmeltJsonKey::Name(name), out)? { *first = false; } else { out.truncate(mark); }
+    Ok(())
+}
+
+/// [`smelt_json_field`] for a property declared `T | null`: an empty value is
+/// `null`, which is written, not omitted.
+#[allow(dead_code)]
+fn smelt_json_field_nullable<T: IntoSmeltUnknown + Clone>(out: &mut String, first: &mut bool, quoted_key: &str, name: &str, value: &Option<T>) -> Result<(), &'static str> {
+    if let Some(value) = value { return smelt_json_field(out, first, quoted_key, name, value); }
+    if !*first { out.push(','); }
+    out.push_str(quoted_key);
+    out.push_str("null");
+    *first = false;
+    Ok(())
+}
+
+/// Writes an erased property `key` of a record (one its type does not
+/// declare) unless its value has no JSON text.
+#[allow(dead_code)]
+fn smelt_json_entry(out: &mut String, first: &mut bool, key: &JsStr, value: &SmeltUnknown) -> Result<(), &'static str> {
+    let mark = out.len();
+    if !*first { out.push(','); }
+    smelt_json_quote(key, out);
+    out.push(':');
+    if smelt_json_write_erased(SmeltJsonKey::Text(key), value.clone(), out)? { *first = false; } else { out.truncate(mark); }
     Ok(())
 }
 impl<'de> serde::Deserialize<'de> for SmeltUnknown {
@@ -6209,6 +6405,17 @@ impl IntoSmeltUnknown for AddressInfo {
         ("family".to_owned(), SmeltUnknown::String(self.family.into())),
         ("port".to_owned(), SmeltUnknown::Number(self.port as f64)),
         ])))
+    }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        let _ = smelt_key;
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"address\":", "address", &self.address)?;
+        smelt_json_field(out, &mut smelt_first, "\"family\":", "family", &self.family)?;
+        smelt_json_field(out, &mut smelt_first, "\"port\":", "port", &self.port)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
     }
 }
 impl SmeltFromUnknown for AddressInfo {
