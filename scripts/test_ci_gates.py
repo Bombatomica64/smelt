@@ -391,13 +391,14 @@ jobs:
 """
 
 
-def crate(name, *dependencies, publish=None, dev=()):
-    """A `cargo metadata` package."""
+def crate(name, *dependencies, publish=None, dev=(), registry=()):
+    """A `cargo metadata` package: path dependencies, dev ones, registry ones."""
     return {
         "name": name,
         "publish": publish,
-        "dependencies": [{"name": dep, "kind": None} for dep in dependencies]
-        + [{"name": dep, "kind": "dev"} for dep in dev],
+        "dependencies": [{"name": dep, "kind": None, "path": f"/ws/{dep}"} for dep in dependencies]
+        + [{"name": dep, "kind": "dev", "path": f"/ws/{dep}"} for dep in dev]
+        + [{"name": dep, "kind": None} for dep in registry],
     }
 
 
@@ -420,6 +421,14 @@ class PublishOrder(unittest.TestCase):
             crate("private", publish=[]), crate("mid", "private"), crate("top", "mid"), crate("free")])
         self.assertEqual(order, ["free"])
         self.assertEqual(blocked, {"mid": "private", "top": "mid"})
+
+    def test_a_registry_dependency_patched_to_a_member_does_not_order_or_block(self):
+        # The workspace-hack: members name the crates.io stub, `[patch]` swaps in
+        # the unpublishable member, and packaging keeps the registry stub.
+        order, blocked = publish_order.plan([
+            crate("workspace-hack", publish=[]), crate("a", registry=["workspace-hack"])])
+        self.assertEqual(order, ["a"])
+        self.assertEqual(blocked, {})
 
     def test_a_cycle_stops(self):
         with self.assertRaises(SystemExit):

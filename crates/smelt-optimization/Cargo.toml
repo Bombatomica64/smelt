@@ -21,3 +21,4 @@ num-rational = { version = "0.4", default-features = false, features = ["num-big
 num-traits = "0.2"
 serde = { workspace = true }
 serde_json = { workspace = true }
+workspace-hack.workspace = true

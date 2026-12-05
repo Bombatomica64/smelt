@@ -102,6 +102,21 @@ jobs:
       - name: Formatting (cargo fmt --check)
         run: cargo fmt --all -- --check
 
+      # The workspace-hack (crates/workspace-hack) gives every dependency one
+      # feature set for every cargo invocation. A new dependency, feature or
+      # member that is not reflected in it re-forks builds silently, so its
+      # generated contents and every member's dependency on it must be current.
+      # Metadata only, no build. Fix: `cargo hakari generate && cargo hakari manage-deps`.
+      - name: Install cargo-hakari
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hakari@0.9.39
+
+      - name: Workspace-hack is current (cargo hakari)
+        run: |
+          cargo hakari generate --diff
+          cargo hakari manage-deps --dry-run
+
   # Lint gate, beside `build` rather than inside it: clippy and the feature
   # sets compile in check mode, which none of the test jobs need, so they used
   # to sit on the critical path for nothing (~70 s of every run).

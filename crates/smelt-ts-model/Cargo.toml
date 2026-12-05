@@ -13,3 +13,6 @@ categories = ["compilers", "development-tools"]
 
 [lints]
 workspace = true
+
+[dependencies]
+workspace-hack.workspace = true

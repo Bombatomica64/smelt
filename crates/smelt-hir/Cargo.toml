@@ -24,3 +24,4 @@ serde = { workspace = true }
 # is what the registry exists to prevent. `smelt-stdlib` is a leaf crate (serde
 # only), so this adds no cycle and no build weight.
 smelt-stdlib = { path = "../smelt-stdlib", version = "0.1.1" }
+workspace-hack.workspace = true

@@ -1,0 +1,55 @@
+# This file contains settings for `cargo hakari`.
+# See https://docs.rs/cargo-hakari/latest/cargo_hakari/config for a full list of options.
+
+hakari-package = "workspace-hack"
+
+# Format version for hakari's output. Version 4 requires cargo-hakari 0.9.22 or above.
+dep-format-version = "4"
+
+# Members name the hack with `workspace-hack.workspace = true`; the root Cargo.toml
+# pins the empty crates.io stub and `[patch.crates-io]` swaps in this crate, so
+# published crates and smelt-gui (its own workspace) never see its dependencies.
+workspace-hack-line-style = "workspace-dotted"
+
+# Setting workspace.resolver = "2" or higher in the root Cargo.toml is HIGHLY recommended.
+# Hakari works much better with the v2 resolver. (The v2 and v3 resolvers are identical from
+# hakari's perspective, so you're welcome to set either.)
+#
+# For more about the new feature resolver, see:
+# https://blog.rust-lang.org/2021/03/25/Rust-1.51.0.html#cargos-new-feature-resolver
+resolver = "2"
+
+# Add triples corresponding to platforms commonly used by developers here.
+# https://doc.rust-lang.org/rustc/platform-support.html
+platforms = [
+    "x86_64-unknown-linux-gnu",
+    # "x86_64-apple-darwin",
+    # "aarch64-apple-darwin",
+    # "x86_64-pc-windows-msvc",
+]
+
+# Write out exact versions rather than a semver range. (Defaults to false.)
+# exact-versions = true
+
+# Left out of the hack although their features differ between members, because
+# every member depends on the hack: listing them would make a TypeScript-only
+# build (`-p smelt-transpiler --no-default-features --features ts7`) compile the
+# ty stack's salsa/ruff crates, and a Python-only one (`-p smelt-py-types`)
+# compile oxc. Their feature sets are still identical across `-p smelt-py-types`,
+# `--workspace` and test builds, which share one build of `ty_python_semantic`.
+# `num-integer` is excluded so `-p smelt-py-types` does not pick up num-traits
+# with a feature set no other build has (hakari does not iterate to a fixpoint
+# after excludes). `cargo hakari verify` reports these single-crate builds;
+# CI checks `generate --diff` and `manage-deps --dry-run` instead.
+[final-excludes]
+third-party = [
+    { name = "salsa" },
+    { name = "salsa-macro-rules" },
+    { name = "ruff_python_ast" },
+    { name = "ruff_source_file" },
+    { name = "ruff_text_size" },
+    { name = "get-size2" },
+    { name = "oxc" },
+    { name = "oxc_allocator" },
+    { name = "num-integer" },
+]

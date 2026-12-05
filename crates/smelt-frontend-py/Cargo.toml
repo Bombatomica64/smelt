@@ -46,6 +46,7 @@ ruff_python_parser = "0.0.23"
 ruff_python_ast    = "0.0.23"
 ruff_python_stdlib = "0.0.23"
 ruff_text_size     = "0.0.23"
+workspace-hack.workspace = true
 
 [dev-dependencies]
 pico-args = "0.5"

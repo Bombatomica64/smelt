@@ -13,6 +13,7 @@ members = [
     "crates/smelt-ts-model",
     "crates/smelt-ts-types",
     "crates/smelt-optimization",
+    "crates/workspace-hack",
 ]
 # smelt-gui is intentionally NOT a workspace member: it pulls in gpui (~25 min
 # cold) and is not needed by the transpiler pipeline. It lives in its own
@@ -64,6 +65,20 @@ serde_json = "1.0.154"
 sha2 = "0.11.1"
 hex = "0.4.3"
 toml = "1.2.0"
+# The workspace-hack (crates/workspace-hack, managed by `cargo hakari`): one
+# feature set per dependency for every cargo invocation, so `-p X`, `--workspace`
+# and test builds share one build of each dependency instead of forking it
+# (ty_python_semantic used to build twice). Members name it with
+# `workspace-hack.workspace = true`. Outside this workspace (a published crate,
+# smelt-gui's own workspace) it resolves to the empty `workspace-hack` 0.1.0 stub
+# on crates.io (published by cargo-hakari's authors, CC0; pinned exactly so no
+# later version can add dependencies); `[patch.crates-io]` below swaps in the
+# real crate here. Regenerate after a dependency change:
+#   cargo hakari generate && cargo hakari manage-deps
+workspace-hack = "=0.1.0"
+
+[patch.crates-io]
+workspace-hack = { path = "crates/workspace-hack" }
 
 # ---------------------------------------------------------------------------
 # Workspace-wide lint policy

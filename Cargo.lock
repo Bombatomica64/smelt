@@ -3090,6 +3090,7 @@ dependencies = [
  "stacker",
  "tempfile",
  "toml",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3106,6 +3107,7 @@ dependencies = [
  "smelt-py-types",
  "smelt-specialize",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3119,6 +3121,7 @@ dependencies = [
  "smelt-specialize",
  "smelt-stdlib",
  "smelt-ts-model",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3128,6 +3131,7 @@ dependencies = [
  "elsa",
  "serde",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3139,6 +3143,7 @@ dependencies = [
  "smelt-hir",
  "smelt-optimization",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3151,6 +3156,7 @@ dependencies = [
  "num-traits",
  "serde",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3168,6 +3174,7 @@ dependencies = [
  "ty_python_semantic",
  "ty_site_packages",
  "ty_vendored",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3206,6 +3213,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "uuid",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3218,6 +3226,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3226,6 +3235,7 @@ version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -3250,11 +3260,15 @@ dependencies = [
  "smelt-ts-types",
  "tempfile",
  "toml",
+ "workspace-hack",
 ]
 
 [[package]]
 name = "smelt-ts-model"
 version = "0.1.1"
+dependencies = [
+ "workspace-hack",
+]
 
 [[package]]
 name = "smelt-ts-types"
@@ -3270,6 +3284,7 @@ dependencies = [
  "tsrs_scanner",
  "tsrs_tsoptions",
  "tsrs_vfs",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -4567,6 +4582,68 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspace-hack"
+version = "0.1.0"
+dependencies = [
+ "aho-corasick",
+ "allocator-api2",
+ "anstyle",
+ "arrayvec",
+ "bitflags",
+ "compact_str",
+ "dashmap",
+ "either",
+ "fastrand",
+ "hashbrown 0.14.5",
+ "hashbrown 0.17.1",
+ "icu_locale_core",
+ "icu_normalizer",
+ "icu_provider",
+ "indexmap",
+ "itertools",
+ "libc",
+ "linux-raw-sys",
+ "litemap",
+ "memchr",
+ "once_cell",
+ "ordermap",
+ "percent-encoding",
+ "phf 0.14.0",
+ "phf_shared 0.14.0",
+ "potential_utf",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
+ "rustc-hash",
+ "rustix",
+ "serde",
+ "serde_core",
+ "serde_json",
+ "simdutf8",
+ "smallvec",
+ "stable_deref_trait",
+ "syn 2.0.119",
+ "syn 3.0.9",
+ "thin-vec",
+ "thiserror",
+ "tinystr",
+ "toml",
+ "tracing",
+ "typenum",
+ "unicode-normalization",
+ "unicode-width",
+ "uuid",
+ "writeable",
+ "yoke",
+ "zerofrom",
+ "zeroize",
+ "zerotrie",
+ "zerovec",
+]
 
 [[package]]
 name = "write16"

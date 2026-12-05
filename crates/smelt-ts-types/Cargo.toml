@@ -30,6 +30,7 @@ tsrs_core = { git = "https://github.com/oxc-project/tsrs", rev = "6ff1ff6723e45e
 tsrs_scanner = { git = "https://github.com/oxc-project/tsrs", rev = "6ff1ff6723e45ec63e86796a880db3d3c6e41df1" }
 tsrs_tsoptions = { git = "https://github.com/oxc-project/tsrs", rev = "6ff1ff6723e45ec63e86796a880db3d3c6e41df1" }
 tsrs_vfs = { git = "https://github.com/oxc-project/tsrs", rev = "6ff1ff6723e45ec63e86796a880db3d3c6e41df1" }
+workspace-hack.workspace = true
 
 [dev-dependencies]
 # The frontend parses with oxc; the tests prove oxc spans address tsrs nodes.
