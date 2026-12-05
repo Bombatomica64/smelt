@@ -6369,6 +6369,7 @@ dependencies = [
  "smelt-stdlib",
  "stacker",
  "toml 1.2.1+spec-1.1.0",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6384,6 +6385,7 @@ dependencies = [
  "smelt-py-types",
  "smelt-specialize",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6396,6 +6398,7 @@ dependencies = [
  "smelt-specialize",
  "smelt-stdlib",
  "smelt-ts-model",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6419,6 +6422,7 @@ dependencies = [
  "elsa",
  "serde",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6429,6 +6433,7 @@ dependencies = [
  "smelt-hir",
  "smelt-optimization",
  "smelt-stdlib",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6441,6 +6446,7 @@ dependencies = [
  "num-traits",
  "serde",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6457,11 +6463,15 @@ dependencies = [
  "ty_python_semantic",
  "ty_site_packages",
  "ty_vendored",
+ "workspace-hack",
 ]
 
 [[package]]
 name = "smelt-runtime"
 version = "0.1.1"
+dependencies = [
+ "workspace-hack",
+]
 
 [[package]]
 name = "smelt-specialize"
@@ -6472,6 +6482,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -6479,11 +6490,15 @@ name = "smelt-stdlib"
 version = "0.1.1"
 dependencies = [
  "serde",
+ "workspace-hack",
 ]
 
 [[package]]
 name = "smelt-ts-model"
 version = "0.1.1"
+dependencies = [
+ "workspace-hack",
+]
 
 [[package]]
 name = "smol"

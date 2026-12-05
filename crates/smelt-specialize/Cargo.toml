@@ -19,6 +19,7 @@ hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+workspace-hack.workspace = true
 
 # `process_tree`: signal a spawned child's descendants (Linux `/proc` walk).
 [target.'cfg(target_os = "linux")'.dependencies]

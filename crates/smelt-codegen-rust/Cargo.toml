@@ -45,6 +45,7 @@ stacker = "0.1.25"
 # Reads a project's `[rust.dependencies]` override so the features a generated
 # crate requires can be merged into it (`deps::with_declared_dependencies`).
 toml = { workspace = true }
+workspace-hack.workspace = true
 
 [dev-dependencies]
 insta = "1.49"

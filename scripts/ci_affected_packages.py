@@ -55,6 +55,7 @@ IGNORED = (
     "benchmarks/",
     "crates/smelt-gui/",  # not a workspace member; its own workspace
     "corgi.toml",
+    ".config/hakari.toml",  # read only by cargo-hakari; its output is crates/workspace-hack
     "justfile",
     "tombi.toml",
     ".github/workflows/compat.yml",

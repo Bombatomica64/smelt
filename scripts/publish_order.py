@@ -14,11 +14,18 @@ import sys
 
 
 def path_dependencies(package, members):
-    """Names of the workspace members `package` needs at build or run time."""
+    """Names of the workspace members `package` needs at build or run time.
+
+    Only `path` dependencies count. A registry dependency that this workspace
+    redirects to a member through `[patch.crates-io]` (the `workspace-hack`)
+    packages as the registry crate, so it neither orders nor blocks anything.
+    """
     return sorted({
         dependency["name"]
         for dependency in package["dependencies"]
-        if dependency["kind"] != "dev" and dependency["name"] in members
+        if dependency["kind"] != "dev"
+        and dependency["name"] in members
+        and "path" in dependency
     })
 
 

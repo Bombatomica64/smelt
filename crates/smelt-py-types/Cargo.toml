@@ -42,6 +42,7 @@ ty_python_core = "0.0.23"
 ty_python_semantic = "0.0.23"
 ty_site_packages = "0.0.23"
 ty_vendored = "0.0.23"
+workspace-hack.workspace = true
 
 [dev-dependencies]
 # Only the tests parse source directly to look up node offsets; the library
