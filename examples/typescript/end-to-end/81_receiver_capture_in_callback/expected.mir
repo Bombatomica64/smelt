@@ -93,7 +93,7 @@ closure ClosureId(0) -> Bool
   bb0:
     %2 = copy %1.field7
     %3 = copy %2[copy %0] == true
-    return copy %3
+    return move %3
 
 closure ClosureId(1) -> String
   locals
@@ -107,7 +107,7 @@ closure ClosureId(1) -> String
   bb0:
     %3 = copy %2.field7
     %4 = copy %3[copy %0] == true
-    switch copy %4 ? bb1 : bb2
+    switch move %4 ? bb1 : bb2
   bb1:
     %5 = copy %0 + copy %1
     goto bb3
@@ -115,5 +115,5 @@ closure ClosureId(1) -> String
     %5 = copy %0
     goto bb3
   bb3:
-    return copy %5
+    return move %5
 

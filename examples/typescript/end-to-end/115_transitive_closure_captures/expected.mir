@@ -68,7 +68,7 @@ closure ClosureId(0) -> fn(String) -> String
     %1 temp: fn(String) -> String
   bb0:
     %1 = closure ClosureId(1) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> String
   locals
@@ -79,9 +79,9 @@ closure ClosureId(1) -> String
     %4 temp: String
   bb0:
     %3 = closure ClosureId(2) [copy %0, copy %1, copy %2]
-    %2 = copy %3
+    %2 = move %3
     %4 = closure_call copy %2(0.0)
-    return copy %4
+    return move %4
 
 closure ClosureId(2) -> String
   locals
@@ -97,16 +97,16 @@ closure ClosureId(2) -> String
     %9 temp: String
   bb0:
     %4 = len copy %2
-    %5 = copy %0 >= copy %4
-    switch copy %5 ? bb1 : bb2
+    %5 = copy %0 >= move %4
+    switch move %5 ? bb1 : bb2
   bb1:
     return copy %1
   bb2:
     %6 = copy %2[copy %0] + ">"
     %7 = copy %0 + 1.0
-    %8 = closure_call copy %3(copy %7)
-    %9 = copy %6 + copy %8
-    return copy %9
+    %8 = closure_call copy %3(move %7)
+    %9 = move %6 + move %8
+    return move %9
 
 closure ClosureId(3) -> fn(String) -> String
   locals
@@ -114,7 +114,7 @@ closure ClosureId(3) -> fn(String) -> String
     %1 temp: fn(String) -> String
   bb0:
     %1 = closure ClosureId(4) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(4) -> String
   locals
@@ -125,9 +125,9 @@ closure ClosureId(4) -> String
     %4 temp: String
   bb0:
     %3 = closure ClosureId(5) [copy %0, copy %1]
-    %2 = copy %3
-    %4 = closure_call copy %2()
-    return copy %4
+    %2 = move %3
+    %4 = closure_call move %2()
+    return move %4
 
 closure ClosureId(5) -> String
   locals
@@ -148,26 +148,26 @@ closure ClosureId(5) -> String
     goto bb1
   bb1:
     %5 = len copy %1
-    %6 = copy %4 < copy %5
-    switch copy %6 ? bb2 : bb4
+    %6 = copy %4 < move %5
+    switch move %6 ? bb2 : bb4
   bb2:
     %3 = copy %1[copy %4]
     %7 = copy %2 == ""
-    switch copy %7 ? bb5 : bb6
+    switch move %7 ? bb5 : bb6
   bb3:
     %4 = copy %4 + 1
     goto bb1
   bb4:
-    return copy %2
+    return move %2
   bb5:
-    %8 = copy %3
+    %8 = move %3
     goto bb7
   bb6:
-    %9 = copy %2 + copy %0
-    %8 = copy %9 + copy %3
+    %9 = move %2 + copy %0
+    %8 = move %9 + move %3
     goto bb7
   bb7:
-    %2 = copy %8
+    %2 = move %8
     goto bb3
 
 closure ClosureId(6) -> fn(String) -> fn(String) -> String
@@ -176,7 +176,7 @@ closure ClosureId(6) -> fn(String) -> fn(String) -> String
     %1 temp: fn(String) -> fn(String) -> String
   bb0:
     %1 = closure ClosureId(7) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(7) -> fn(String) -> String
   locals
@@ -185,7 +185,7 @@ closure ClosureId(7) -> fn(String) -> String
     %2 temp: fn(String) -> String
   bb0:
     %2 = closure ClosureId(8) [copy %1, copy %0]
-    return copy %2
+    return move %2
 
 closure ClosureId(8) -> String
   locals
@@ -196,8 +196,8 @@ closure ClosureId(8) -> String
     %4 temp: String
   bb0:
     %3 = copy %1 + copy %0
-    %4 = copy %3 + copy %2
-    return copy %4
+    %4 = move %3 + copy %2
+    return move %4
 
 closure ClosureId(9) -> fn(Float) -> Float
   locals
@@ -207,7 +207,7 @@ closure ClosureId(9) -> fn(Float) -> Float
   bb0:
     %1 = 2.0
     %2 = closure ClosureId(10) [copy %0, copy %1]
-    return copy %2
+    return move %2
 
 closure ClosureId(10) -> Float
   locals
@@ -225,13 +225,13 @@ closure ClosureId(10) -> Float
     goto bb1
   bb1:
     %5 = copy %4 < copy %0
-    switch copy %5 ? bb2 : bb4
+    switch move %5 ? bb2 : bb4
   bb2:
-    %3 = copy %3 + copy %2
+    %3 = move %3 + copy %2
     goto bb3
   bb3:
-    %4 = copy %4 + 1.0
+    %4 = move %4 + 1.0
     goto bb1
   bb4:
-    return copy %3
+    return move %3
 

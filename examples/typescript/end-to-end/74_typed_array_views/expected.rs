@@ -5526,18 +5526,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_106 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.clone().0.clone();
     let value: f64 = closure_arg_0.clone().1.clone();
-    let _smelt_tmp_5: JsString = JsString::new() + &key.clone();
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone() + &JsString::from("=");
-    let _smelt_tmp_7: JsString = _smelt_tmp_6.clone() + &JsString::from(smelt_number_to_string(value));
-    _smelt_tmp_7.clone()
+    let _smelt_tmp_5: JsString = JsString::new() + &key;
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("=");
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
+    _smelt_tmp_7
     });
     _smelt_tmp_107 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_0.clone().0.clone();
     let value: f64 = closure_arg_0.clone().1.clone();
-    let _smelt_tmp_5: JsString = JsString::new() + &key.clone();
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone() + &JsString::from("=");
-    let _smelt_tmp_7: JsString = _smelt_tmp_6.clone() + &JsString::from(smelt_number_to_string(value));
-    _smelt_tmp_7.clone()
+    let _smelt_tmp_5: JsString = JsString::new() + &key;
+    let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from("=");
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
+    _smelt_tmp_7
     }); let smelt_array = _smelt_tmp_105; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_108 = JsString::join(_smelt_tmp_107.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_108); };

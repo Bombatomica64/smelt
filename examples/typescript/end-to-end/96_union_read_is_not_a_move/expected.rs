@@ -4790,7 +4790,7 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion2::M0(_));
+    let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("direct:") + &_smelt_tmp_2;

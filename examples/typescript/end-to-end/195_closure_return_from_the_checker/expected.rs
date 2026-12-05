@@ -5092,7 +5092,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     counts.insert(letter.clone(), _smelt_tmp_8);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     } else {
-    return counts.clone();
+    return counts;
     }
     }
     });

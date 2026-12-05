@@ -5797,7 +5797,7 @@ pub(crate) fn with_defaults(opt: Option<SmeltRecord<JsString, JsString>>) -> JsS
     let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("domain"), JsString::from("example.com"))]);
     let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.extend(match IntoSmeltUnknown::into_smelt_unknown(opt.clone().clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }))), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.extend(_smelt_tmp_4.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_2.clone() };
     let _smelt_tmp_6: JsString = merged.get(&JsString::from("path")).expect("missing field").clone() + &JsString::from(" ");
-    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(&JsString::from("domain")).expect("missing field").clone();
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(&JsString::from("domain")).expect("missing field");
     return _smelt_tmp_7;
 }
 
@@ -5839,7 +5839,7 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
     let _smelt_tmp_1: f64 = SMELT_GLOBAL_CLEANUPS_0.with(::std::cell::Cell::get);
     let _smelt_tmp_2: () = { println!("{} {} {}", JsString::from("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1)); };
     let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::from_future_primed(Box::pin(caught()));
-    _smelt_tmp_3.clone()
+    _smelt_tmp_3
     });
     let _smelt_tmp_4: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_3).clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value).await?; Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {

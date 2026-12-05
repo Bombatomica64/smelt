@@ -374,8 +374,8 @@ closure ClosureId(0) -> String
   bb0:
     %1 = tuple_index copy %0, 0
     %2 = tuple_index copy %0, 1
-    %5 = "" + copy %1
-    %6 = copy %5 + "="
-    %7 = copy %6 + copy %2
-    return copy %7
+    %5 = "" + move %1
+    %6 = move %5 + "="
+    %7 = move %6 + move %2
+    return move %7
 

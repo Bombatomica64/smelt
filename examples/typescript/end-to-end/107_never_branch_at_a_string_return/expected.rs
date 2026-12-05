@@ -4974,7 +4974,7 @@ fn main() {
     if _smelt_tmp_1 {
     _smelt_tmp_2 = closure_arg_0.clone().byte_length();
     _smelt_tmp_3 = JsString::from("bytes:") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
-    _smelt_tmp_3.clone()
+    _smelt_tmp_3
     } else {
     match closure_arg_0.clone().into_smelt_unknown().clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }
     }

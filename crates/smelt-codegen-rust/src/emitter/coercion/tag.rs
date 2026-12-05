@@ -98,7 +98,10 @@ impl FunctionEmitter<'_> {
         value: &Operand,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
-        let text = self.operand_expr(value)?;
+        // A tag test only inspects the value (`is_none()`, `matches!`, `match
+        // &..`), so it reads the place itself: an owned copy would be a clone
+        // (an `Rc` bump, a string copy) dropped as soon as the test answers.
+        let text = self.operand_borrow_expr(value)?;
         let value_ty = self.operand_ty(value)?;
         // An element read tested for `undefined` (`xs[i] === undefined` of a
         // `T` element, which the checker types `T` and HIR may test by tag)

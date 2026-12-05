@@ -451,7 +451,7 @@ closure ClosureId(0) -> Pair<T>
   bb0:
     %2 = call fn0(copy %1, copy %0) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> String
   locals
@@ -460,7 +460,7 @@ closure ClosureId(1) -> String
     %2 temp: String
   bb0:
     %2 = closure_call copy %1(copy %0)
-    return copy %2
+    return move %2
 
 closure ClosureId(2) -> String
   locals
@@ -468,7 +468,7 @@ closure ClosureId(2) -> String
     %1 temp: String
   bb0:
     %1 = string_join copy %0, "-"
-    return copy %1
+    return move %1
 
 closure ClosureId(3) -> String
   locals
@@ -476,5 +476,5 @@ closure ClosureId(3) -> String
     %1 temp: String
   bb0:
     %1 = string_join copy %0, "+"
-    return copy %1
+    return move %1
 

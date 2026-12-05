@@ -156,5 +156,5 @@ closure ClosureId(0) -> String
     %1 temp: String
   bb0:
     %1 = "renewed " + copy %0.field7
-    return copy %1
+    return move %1
 

@@ -756,7 +756,7 @@ fn main() {
     let _smelt_tmp_18: JsString = text_of(partial.snake_case.clone());
     let _ = { println!("{}", _smelt_tmp_18); };
     inner = nested.inner_shape.clone();
-    _smelt_tmp_20 = inner.clone().is_none();
+    _smelt_tmp_20 = inner.is_none();
     if _smelt_tmp_20 {
     _smelt_tmp_21 = JsString::from("no inner");
     } else {
@@ -765,11 +765,11 @@ fn main() {
     _smelt_tmp_21 = _smelt_tmp_23;
     }
     let _ = { println!("{}", _smelt_tmp_21); };
-    _smelt_tmp_25 = inner.clone().is_none();
+    _smelt_tmp_25 = inner.is_none();
     if _smelt_tmp_25 {
     _smelt_tmp_26 = JsString::from("no inner");
     } else {
-    _smelt_tmp_27 = inner.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_27 = inner.expect("optional value was absent after narrowing");
     let _smelt_tmp_28: JsString = number_of(_smelt_tmp_27.plain.clone());
     _smelt_tmp_26 = _smelt_tmp_28;
     }
@@ -786,7 +786,7 @@ use super::*;
 
 pub(crate) fn text_of(value: Option<JsString>) -> JsString {
     let mut _smelt_tmp_2: JsString;
-    let _smelt_tmp_1: bool = value.clone().is_none();
+    let _smelt_tmp_1: bool = value.is_none();
     let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("undefined") } else { value.clone().expect("optional value was absent after narrowing") };
     return _smelt_tmp_2;
 }
@@ -795,7 +795,7 @@ pub(crate) fn number_of(value: Option<f64>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_3: f64;
     let _smelt_tmp_4: f64;
-    let _smelt_tmp_1: bool = value.clone().is_none();
+    let _smelt_tmp_1: bool = value.is_none();
     let mut _smelt_tmp_2: JsString = JsString::new();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("undefined");

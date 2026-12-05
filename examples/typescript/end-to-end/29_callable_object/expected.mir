@@ -78,7 +78,7 @@ closure ClosureId(1) -> Float
     %3 temp: Float
   bb0:
     %2 = copy %0 + 1.0
-    %0 = copy %2
+    %0 = move %2
     return copy %0
 
 closure ClosureId(2) -> Float

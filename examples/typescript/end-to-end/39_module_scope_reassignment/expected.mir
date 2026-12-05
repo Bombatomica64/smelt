@@ -181,7 +181,7 @@ closure ClosureId(0) -> fn(String) -> Float
   bb0:
     %0 = 10.0
     %1 = closure ClosureId(1) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> Float
   locals
@@ -191,8 +191,8 @@ closure ClosureId(1) -> Float
     %3 temp: Float
   bb0:
     %2 = len copy %0
-    %3 = copy %2 + copy %1
-    return copy %3
+    %3 = move %2 + copy %1
+    return move %3
 
 closure ClosureId(2) -> fn(String) -> Float
   locals
@@ -201,7 +201,7 @@ closure ClosureId(2) -> fn(String) -> Float
   bb0:
     %0 = 20.0
     %1 = closure ClosureId(3) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(3) -> Float
   locals
@@ -211,8 +211,8 @@ closure ClosureId(3) -> Float
     %3 temp: Float
   bb0:
     %2 = len copy %0
-    %3 = copy %2 + copy %1
-    return copy %3
+    %3 = move %2 + copy %1
+    return move %3
 
 closure ClosureId(4) -> fn(String) -> Float
   locals
@@ -221,7 +221,7 @@ closure ClosureId(4) -> fn(String) -> Float
   bb0:
     %0 = 30.0
     %1 = closure ClosureId(5) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(5) -> Float
   locals
@@ -231,8 +231,8 @@ closure ClosureId(5) -> Float
     %3 temp: Float
   bb0:
     %2 = len copy %0
-    %3 = copy %2 + copy %1
-    return copy %3
+    %3 = move %2 + copy %1
+    return move %3
 
 closure ClosureId(6) -> fn(String) -> Float
   locals
@@ -241,7 +241,7 @@ closure ClosureId(6) -> fn(String) -> Float
   bb0:
     %0 = 40.0
     %1 = closure ClosureId(7) [copy %0]
-    return copy %1
+    return move %1
 
 closure ClosureId(7) -> Float
   locals
@@ -251,6 +251,6 @@ closure ClosureId(7) -> Float
     %3 temp: Float
   bb0:
     %2 = len copy %0
-    %3 = copy %2 + copy %1
-    return copy %3
+    %3 = move %2 + copy %1
+    return move %3
 

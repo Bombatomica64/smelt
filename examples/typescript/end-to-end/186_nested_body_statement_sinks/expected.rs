@@ -152,7 +152,7 @@ impl K {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
-    let _smelt_tmp_5: bool = x.clone().is_none();
+    let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
@@ -191,7 +191,7 @@ impl Scaled {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
-    let _smelt_tmp_5: bool = x.clone().is_none();
+    let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
@@ -218,7 +218,7 @@ impl C {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
-    let _smelt_tmp_5: bool = x.clone().is_none();
+    let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
@@ -242,7 +242,7 @@ impl Pair {
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: f64;
     let mut this: Self = Pair { v: 0.0 };
-    let _smelt_tmp_5: bool = x.clone().is_none();
+    let _smelt_tmp_5: bool = x.is_none();
     let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;

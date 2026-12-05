@@ -122,9 +122,9 @@ closure ClosureId(0) -> None
     %2 temp: None
   bb0:
     %1 = closure ClosureId(1) [copy %0]
-    %2 = call fn0(copy %1) -> bb1
+    %2 = call fn0(move %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> None
   locals
@@ -134,8 +134,8 @@ closure ClosureId(1) -> None
   bb0:
     %1 = call fn5("late reply") -> bb1
   bb1:
-    %2 = closure_call copy %0(copy %1)
-    return copy %2
+    %2 = closure_call copy %0(move %1)
+    return move %2
 
 closure ClosureId(2) -> None
   locals
@@ -170,7 +170,7 @@ closure ClosureId(3) -> None
     %2 = closure_call copy %0(undefined)
     goto bb3
   bb3:
-    return copy %2
+    return move %2
 
 closure ClosureId(4) -> String
   locals
@@ -182,6 +182,6 @@ closure ClosureId(4) -> String
   bb0:
     %2 = "hello " + copy %0
     %3 = copy %1 ?? "!"
-    %4 = copy %2 + copy %3
-    return copy %4
+    %4 = move %2 + move %3
+    return move %4
 

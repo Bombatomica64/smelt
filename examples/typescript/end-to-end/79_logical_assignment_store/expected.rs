@@ -1296,7 +1296,7 @@ fn main() {
     _smelt_tmp_127 = JsString::from("and present: ") + &_smelt_tmp_126;
     let _ = { println!("{}", _smelt_tmp_127); };
     absent_local = None::<f64>;
-    _smelt_tmp_129 = absent_local.clone().is_none();
+    _smelt_tmp_129 = absent_local.is_none();
     if _smelt_tmp_129 {
     __smelt_logical_value_28 = 4.0;
     absent_local = Some(__smelt_logical_value_28);
@@ -1305,7 +1305,7 @@ fn main() {
     _smelt_tmp_131 = JsString::from("nullish local: ") + &_smelt_tmp_130;
     let _ = { println!("{}", _smelt_tmp_131); };
     optional = SmeltRecord::from([]);
-    _smelt_tmp_134 = optional.get(&JsString::from("field")).flatten().clone().is_none();
+    _smelt_tmp_134 = optional.get(&JsString::from("field")).flatten().is_none();
     if _smelt_tmp_134 {
     __smelt_logical_value_30 = 4.0;
     optional.insert(JsString::from("field"), Some(__smelt_logical_value_30));

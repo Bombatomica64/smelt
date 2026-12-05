@@ -5013,9 +5013,9 @@ impl Memo {
     let _smelt_tmp_7: f64;
     let _smelt_tmp_9: SmeltJsMap<JsString, SmeltFuture<f64>>;
     let known: Option<SmeltFuture<f64>> = self.0.borrow().entries.clone().get(&key);
-    let _smelt_tmp_5: bool = !(known.clone().is_none());
+    let _smelt_tmp_5: bool = !(known.is_none());
     if _smelt_tmp_5 {
-    let _smelt_tmp_6: SmeltFuture<f64> = known.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_6: SmeltFuture<f64> = known.expect("optional value was absent after narrowing");
     return _smelt_tmp_6;
     } else {
     _smelt_tmp_7 = key.len() as f64;
@@ -5041,7 +5041,7 @@ impl Memo {
 use super::*;
 
 pub(crate) fn remember(key: JsString) -> SmeltFuture<JsString> {
-    let _smelt_tmp_2: JsString = JsString::from("value of ") + &key.clone();
+    let _smelt_tmp_2: JsString = JsString::from("value of ") + &key;
     let pending: SmeltFuture<JsString> = SmeltFuture::resolved(_smelt_tmp_2);
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = key.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     let _smelt_tmp_4: JsString = key.clone() + &JsString::from("!");

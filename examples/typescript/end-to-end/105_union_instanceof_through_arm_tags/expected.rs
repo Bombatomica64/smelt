@@ -5038,7 +5038,7 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
 pub(crate) fn size(value: SmeltUnion5) -> JsString {
     let _smelt_tmp_2: JsString;
     let _smelt_tmp_3: JsString;
-    let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion5::M1(_));
+    let _smelt_tmp_1: bool = matches!(value, SmeltUnion5::M1(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("list:") + &JsString::from(smelt_number_to_string(match &value { SmeltUnion5::M0(smelt_union_arm) => (smelt_union_arm.len() as f64), SmeltUnion5::M1(smelt_union_arm) => (smelt_union_arm.len() as f64) }));
     return _smelt_tmp_2;

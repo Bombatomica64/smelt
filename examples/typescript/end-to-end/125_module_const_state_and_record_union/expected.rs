@@ -4971,7 +4971,7 @@ fn main() {
     if _smelt_tmp_14 {
     __smelt_for_item = Into::<SmeltList<_>>::into(pairs.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
-    value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
+    value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     if closure_arg_0 {
     _smelt_tmp_17 = match results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())).clone().into_smelt_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     if _smelt_tmp_17 {
@@ -4982,24 +4982,24 @@ fn main() {
     _smelt_tmp_20 = !(_smelt_tmp_18);
     if _smelt_tmp_20 {
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_21.clone()));
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_21));
     } else {
     }
     _smelt_tmp_22 = Into::<SmeltList<_>>::into(match results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
     _smelt_tmp_23 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_22.borrow_mut().push(smelt_push_item); _smelt_tmp_22.len() as f64 };
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_22.clone()));
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_22));
     } else {
     _smelt_tmp_24 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
-    _smelt_tmp_25 = _smelt_tmp_24.clone().is_none();
+    _smelt_tmp_25 = _smelt_tmp_24.is_none();
     if _smelt_tmp_25 {
-    __smelt_logical_value_6 = value.clone();
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.clone().clone().map_or(SmeltUnion9::M0(JsString::new()), |smelt_value| SmeltUnion9::M0(smelt_value)));
+    __smelt_logical_value_6 = value;
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.clone().map_or(SmeltUnion9::M0(JsString::new()), |smelt_value| SmeltUnion9::M0(smelt_value)));
     } else {
     }
     }
     _smelt_tmp_12 = _smelt_tmp_12 + 1;
     } else {
-    return results.clone();
+    return results;
     }
     }
     });
@@ -5032,7 +5032,7 @@ pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     if _smelt_tmp_3 {
     _smelt_tmp_4 = { let smelt_len_units = label.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; label.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
     _smelt_tmp_5 = Some((label.clone(), _smelt_tmp_4.clone(), true));
-    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = label.clone();              let smelt_global_value = _smelt_tmp_5.clone().expect("optional value was absent after narrowing");              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
+    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = label.clone();              let smelt_global_value = _smelt_tmp_5.expect("optional value was absent after narrowing");              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     _smelt_tmp_6 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_7 = { let smelt_push_item = label.clone(); _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     }

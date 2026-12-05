@@ -84,7 +84,7 @@ return _smelt_tmp_0;
 
 fn describe(value: SmeltUnknown) -> JsString {
 let mut _smelt_tmp_2: JsString;
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::BigInt(_));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::BigInt(_));
 let _smelt_tmp_2: JsString = if _smelt_tmp_1 { JsString::from("bigint") } else { JsString::from("other") };
 return _smelt_tmp_2;
 }"#

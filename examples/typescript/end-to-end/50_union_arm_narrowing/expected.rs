@@ -5480,7 +5480,7 @@ fn main() {
     _smelt_tmp_29 = entry.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_30 = match _smelt_tmp_29 { SmeltUnion14::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_31 = JsString::from(_smelt_tmp_30.blob_type());
-    _smelt_tmp_32 = entry.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_32 = entry.expect("optional value was absent after narrowing");
     _smelt_tmp_33 = match _smelt_tmp_32 { SmeltUnion14::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_34 = _smelt_tmp_33.size();
     let _ = { println!("{} {} {}", _smelt_tmp_28, _smelt_tmp_31, smelt_console_number(_smelt_tmp_34)); };
@@ -5567,14 +5567,14 @@ pub(crate) fn label(value: SmeltUnion2) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: Doc;
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion2::M0(_));
+    let _smelt_tmp_1: bool = matches!(value, SmeltUnion2::M0(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("text:") + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
     _smelt_tmp_4 = match value.clone() { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
-    _smelt_tmp_5 = JsString::from("doc:") + &_smelt_tmp_4.name.clone();
+    _smelt_tmp_5 = JsString::from("doc:") + &_smelt_tmp_4.name;
     return _smelt_tmp_5;
     }
 }

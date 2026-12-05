@@ -954,9 +954,9 @@ impl Ctx {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().status).clone()));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from(":");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &closure_arg_0.clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &closure_arg_0;
+    _smelt_tmp_4
     }
 });
     this.0.borrow_mut().json = _smelt_tmp_2.clone();
@@ -967,7 +967,7 @@ impl Ctx {
     let smelt_capture_this = smelt_capture_this.clone();
     move || {
     let _smelt_tmp_1: JsString = JsString::from("later ") + &JsString::from(smelt_number_to_string(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().status).clone()));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     }
 });
     _smelt_tmp_1.clone()
@@ -997,9 +997,9 @@ impl Sub {
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().status).clone()));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from(":");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &closure_arg_0.clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &closure_arg_0;
+    _smelt_tmp_4
     }
 });
     this.0.borrow_mut().json = _smelt_tmp_2.clone();
@@ -1010,7 +1010,7 @@ impl Sub {
     let smelt_capture_this = smelt_capture_this.clone();
     move || {
     let _smelt_tmp_1: JsString = JsString::from("later ") + &JsString::from(smelt_number_to_string(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().status).clone()));
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     }
 });
     _smelt_tmp_1.clone()

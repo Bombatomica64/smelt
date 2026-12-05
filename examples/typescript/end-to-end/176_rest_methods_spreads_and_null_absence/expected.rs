@@ -5253,15 +5253,15 @@ fn main() {
     let _ = { println!("{} {}", _smelt_tmp_41, _smelt_tmp_43); };
     let _smelt_tmp_45: JsString = describe(None::<JsString>);
     let _smelt_tmp_46: JsString = describe(Some(JsString::from("y")));
-    _smelt_tmp_47 = pending.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_47 = pending.unwrap_or(JsString::from("null"));
     _smelt_tmp_48 = Entry { key: JsString::from("c"), value: None::<JsString> };
     _smelt_tmp_49 = JsString::from(smelt_json_stringify(&{ let smelt_object_value = _smelt_tmp_48; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("key".to_owned(), SmeltUnknown::String(smelt_object_value.key.into()))); smelt_object_entries.push(("value".to_owned(), match smelt_object_value.value.clone() { Some(smelt_value) => SmeltUnknown::String(smelt_value.into()), None => SmeltUnknown::Null })); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }).expect("JSON serialization failed"));
     let _ = { println!("{} {} {} {}", _smelt_tmp_45, _smelt_tmp_46, _smelt_tmp_47, _smelt_tmp_49); };
     pending = Some(JsString::from("done"));
-    _smelt_tmp_51 = pending.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_51 = pending.expect("optional value was absent after narrowing");
     _smelt_tmp_52 = SmeltHeaders::new();
     _smelt_tmp_53 = (_smelt_tmp_52.get(&JsString::from("missing"))).map(JsString::from);
-    _smelt_tmp_54 = _smelt_tmp_53.clone().unwrap_or(JsString::from("null"));
+    _smelt_tmp_54 = _smelt_tmp_53.unwrap_or(JsString::from("null"));
     let _ = { println!("{} {}", _smelt_tmp_51, _smelt_tmp_54); };
     return;
 }
@@ -5288,10 +5288,10 @@ impl Bag {
     }
     fn __smelt_get_label(&self) -> Label {
     let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
-    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0.clone();
+    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
     let _smelt_tmp_3: JsString = closure_arg_1.clone().unwrap_or(JsString::from("."));
-    let _smelt_tmp_4: JsString = _smelt_tmp_2.clone() + &_smelt_tmp_3.clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
+    _smelt_tmp_4
     });
     return Label { __smelt_call: _smelt_tmp_1.clone() };
     }
@@ -5318,14 +5318,14 @@ impl Bag {
 use super::*;
 
 pub(crate) fn show(entry: Entry) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::new() + &entry.key.clone();
+    let _smelt_tmp_1: JsString = JsString::new() + &entry.key;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
     let _smelt_tmp_3: JsString = entry.value.clone().unwrap_or(JsString::from("null"));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(":");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(false.to_string());
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(":");
-    let _smelt_tmp_8: bool = entry.value.clone().is_none();
+    let _smelt_tmp_8: bool = entry.value.is_none();
     let _smelt_tmp_9: JsString = _smelt_tmp_7 + &JsString::from(_smelt_tmp_8.to_string());
     return _smelt_tmp_9;
 }

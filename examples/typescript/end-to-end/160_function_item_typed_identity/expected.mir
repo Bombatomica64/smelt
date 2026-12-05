@@ -89,7 +89,7 @@ closure ClosureId(0) -> String
   bb0:
     %2 = call fn1(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> String
   locals
@@ -99,7 +99,7 @@ closure ClosureId(1) -> String
   bb0:
     %2 = call fn0(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(2) -> String
   locals
@@ -109,7 +109,7 @@ closure ClosureId(2) -> String
   bb0:
     %2 = call fn1(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(3) -> String
   locals
@@ -119,7 +119,7 @@ closure ClosureId(3) -> String
   bb0:
     %2 = call fn0(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(4) -> String
   locals
@@ -129,7 +129,7 @@ closure ClosureId(4) -> String
   bb0:
     %2 = call fn0(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 
 closure ClosureId(5) -> String
   locals
@@ -139,8 +139,8 @@ closure ClosureId(5) -> String
     %3 temp: String
   bb0:
     %2 = "custom " + copy %1
-    %3 = copy %2 + copy %0
-    return copy %3
+    %3 = move %2 + copy %0
+    return move %3
 
 closure ClosureId(6) -> String
   locals
@@ -150,5 +150,5 @@ closure ClosureId(6) -> String
   bb0:
     %2 = call fn1(copy %0, copy %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 

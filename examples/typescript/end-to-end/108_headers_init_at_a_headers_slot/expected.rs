@@ -1262,7 +1262,7 @@ pub(crate) fn show(response: SmeltResponse) -> JsString {
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
     let _smelt_tmp_4: SmeltHeaders = response.clone().headers();
     let _smelt_tmp_5: Option<JsString> = (_smelt_tmp_4.get(&JsString::from("x-token"))).map(JsString::from);
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone().unwrap_or(JsString::from("-"));
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
     let _smelt_tmp_7: JsString = _smelt_tmp_3 + &_smelt_tmp_6;
     return _smelt_tmp_7;
 }

@@ -1183,11 +1183,11 @@ impl Index {
     let _smelt_tmp_3: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.get(&closure_arg_0.clone()).unwrap_or(false) == true;
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = closure_arg_0.clone() + &suffix.clone();
+    _smelt_tmp_5 = closure_arg_0.clone() + &suffix;
     } else {
     _smelt_tmp_5 = closure_arg_0.clone();
     }
-    _smelt_tmp_5.clone()
+    _smelt_tmp_5
     }
 });
     let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
@@ -1198,11 +1198,11 @@ impl Index {
     let _smelt_tmp_3: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.get(&closure_arg_0.clone()).unwrap_or(false) == true;
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = closure_arg_0.clone() + &suffix.clone();
+    _smelt_tmp_5 = closure_arg_0.clone() + &suffix;
     } else {
     _smelt_tmp_5 = closure_arg_0.clone();
     }
-    _smelt_tmp_5.clone()
+    _smelt_tmp_5
     }
 }); let smelt_array = keys.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_4;

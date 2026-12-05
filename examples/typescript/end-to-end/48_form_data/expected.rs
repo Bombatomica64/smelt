@@ -6023,7 +6023,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_67 = _smelt_tmp_65 < _smelt_tmp_66;
     if !(_smelt_tmp_67) { break; }
     entry = _smelt_tmp_64.borrow().get(_smelt_tmp_65).cloned().unwrap_or_else(|| SmeltUnion12::M0(JsString::new()));
-    _smelt_tmp_68 = matches!(entry.clone(), SmeltUnion12::M0(_));
+    _smelt_tmp_68 = matches!(entry, SmeltUnion12::M0(_));
     if _smelt_tmp_68 {
     _smelt_tmp_69 = match entry { SmeltUnion12::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     let _ = { println!("{} {}", JsString::from("text"), _smelt_tmp_69); };
@@ -6061,9 +6061,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_92 = urlencoded.clone().body_used();
     let _ = { println!("{}", _smelt_tmp_92); };
     boundary = JsString::from("----SmeltBoundary");
-    _smelt_tmp_94 = JsString::from("--") + &boundary.clone();
-    _smelt_tmp_95 = JsString::from("--") + &boundary.clone();
-    _smelt_tmp_96 = JsString::from("--") + &boundary.clone();
+    _smelt_tmp_94 = JsString::from("--") + &boundary;
+    _smelt_tmp_95 = JsString::from("--") + &boundary;
+    _smelt_tmp_96 = JsString::from("--") + &boundary;
     _smelt_tmp_97 = _smelt_tmp_96 + &JsString::from("--");
     _smelt_tmp_98 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_94.clone(), JsString::from("Content-Disposition: form-data; name=\"title\""), JsString::new(), JsString::from("hello"), _smelt_tmp_95.clone(), JsString::from("Content-Disposition: form-data; name=\"doc\"; filename=\"a.txt\""), JsString::from("Content-Type: text/plain"), JsString::new(), JsString::from("file body"), _smelt_tmp_97.clone(), JsString::new()]; smelt_list_items }));
     multipart = JsString::join(_smelt_tmp_98.borrow().iter(), &JsString::from("\r\n"));
@@ -6081,7 +6081,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     __smelt_for_item_2 = _smelt_tmp_105.borrow().get(_smelt_tmp_106).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion12::M0(JsString::new())));
     name_2 = __smelt_for_item_2.clone().0.clone();
     value_2 = __smelt_for_item_2.1.clone();
-    _smelt_tmp_111 = matches!(value_2.clone(), SmeltUnion12::M0(_));
+    _smelt_tmp_111 = matches!(value_2, SmeltUnion12::M0(_));
     if _smelt_tmp_111 {
     _smelt_tmp_112 = match value_2 { SmeltUnion12::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     let _ = { println!("{} {} {}", name_2, JsString::from("text"), _smelt_tmp_112); };

@@ -309,5 +309,5 @@ closure ClosureId(0) -> String
     %1 temp: String
   bb0:
     %1 = numeric_format toString copy %0, Some("16.0") checked=false
-    return copy %1
+    return move %1
 

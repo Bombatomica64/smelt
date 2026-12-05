@@ -849,9 +849,9 @@ pub(crate) fn pick_label(flag: bool) -> JsString {
     let _smelt_tmp_3: JsString;
     if flag {
     _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0.clone();
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone() + &JsString::from("]");
-    _smelt_tmp_2.clone()
+    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
+    _smelt_tmp_2
     });
     decorate = _smelt_tmp_2.clone();
     _smelt_tmp_3 = (decorate)(JsString::from("on"));

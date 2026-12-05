@@ -4913,17 +4913,17 @@ use super::*;
 
 pub(crate) fn configure(options: Option<Options>) -> JsString {
     let _smelt_tmp_1: Option<JsString> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone().unwrap_or(JsString::from("default"));
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("default"));
     let _smelt_tmp_3: JsString = JsString::new() + &_smelt_tmp_2;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
     let _smelt_tmp_5: Option<f64> = options.clone().as_ref().and_then(|_smelt_value| _smelt_value.limit.clone());
-    let _smelt_tmp_6: f64 = _smelt_tmp_5.clone().unwrap_or(3.0);
+    let _smelt_tmp_6: f64 = _smelt_tmp_5.unwrap_or(3.0);
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
 }
 
 pub(crate) fn first(tagged: Tagged<JsString, f64>) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::new() + &tagged.value.clone();
+    let _smelt_tmp_1: JsString = JsString::new() + &tagged.value;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("x");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(smelt_number_to_string(tagged.count));
     return _smelt_tmp_3;
@@ -4933,11 +4933,11 @@ pub(crate) fn paths(req: Request) -> JsString {
     let _smelt_tmp_1: SmeltList<(JsString, JsString)> = Into::<SmeltList<_>>::into(req.__smelt_get___smelt_symbol_unique__at_663().clone().0.clone());
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: i64, _arg1: &SmeltList<(JsString, JsString)>| {
     let path: JsString = closure_arg_0.clone().1.clone();
-    path.clone()
+    path
     });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: i64, _arg1: &SmeltList<(JsString, JsString)>| {
     let path: JsString = closure_arg_0.clone().1.clone();
-    path.clone()
+    path
     }); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from(","));
     return _smelt_tmp_4;
@@ -4957,6 +4957,6 @@ pub(crate) fn context_of(req: Request) -> JsString {
             let __smelt_error = smelt_panic_message(&*__smelt_panic);
         }
     }
-    _smelt_tmp_3 = context.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_3 = context.unwrap_or(JsString::from("none"));
     return _smelt_tmp_3;
 }

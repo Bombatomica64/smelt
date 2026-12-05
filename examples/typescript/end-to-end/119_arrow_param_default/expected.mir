@@ -106,10 +106,10 @@ closure ClosureId(0) -> String
     %6 temp: String
   bb0:
     %2 = copy %1 ?? "hello"
-    %4 = "" + copy %2
-    %5 = copy %4 + ", "
-    %6 = copy %5 + copy %0
-    return copy %6
+    %4 = "" + move %2
+    %5 = move %4 + ", "
+    %6 = move %5 + copy %0
+    return move %6
 
 closure ClosureId(1) -> Float
   locals
@@ -121,7 +121,7 @@ closure ClosureId(1) -> Float
     %5 temp: Float
   bb0:
     %3 = copy %0 * 2.0
-    %2 = copy %1 ?? copy %3
-    %5 = copy %0 * copy %2
-    return copy %5
+    %2 = copy %1 ?? move %3
+    %5 = copy %0 * move %2
+    return move %5
 

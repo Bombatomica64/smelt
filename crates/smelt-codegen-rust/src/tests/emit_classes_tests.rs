@@ -162,7 +162,7 @@ export function entries(...args: readonly unknown[]): unknown {
     // the callback answers the entries, never a null placeholder.
     assert!(
         source.contains("let _smelt_tmp_2: SmeltList<(JsString, SmeltUnknown)>")
-            && source.contains("SmeltList::clone(&_smelt_tmp_2.clone()).into_live_smelt_unknown()"),
+            && source.contains("SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown()"),
         "Object.entries callback should return entry arrays, not a null placeholder: {source}"
     );
     assert!(
@@ -1926,7 +1926,7 @@ fn run(&self, value: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
 let _smelt_tmp_1: JsString = closure_arg_0.clone() + &JsString::from("!");
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
 self.0.borrow_mut().pick = _smelt_tmp_2.clone();
 let _smelt_tmp_3: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(value.clone()) };

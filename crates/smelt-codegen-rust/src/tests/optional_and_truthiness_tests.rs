@@ -58,7 +58,7 @@ let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b.clone();
-let _smelt_tmp_3: bool = !(backoff.clone().is_none());
+let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
@@ -90,7 +90,7 @@ let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b.clone();
-let _smelt_tmp_3: bool = !(backoff.clone().is_none());
+let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
@@ -119,7 +119,7 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
         rust_fn(&source, "or_default"),
         r"fn or_default(value: SmeltUnknown, default_value: Option<SmeltUnknown>) -> SmeltUnknown {
 let _smelt_tmp_3: SmeltUnknown;
-let _smelt_tmp_2: bool = matches!(value.clone(), SmeltUnknown::Null);
+let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
 _smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value.clone().clone());
 return _smelt_tmp_3;

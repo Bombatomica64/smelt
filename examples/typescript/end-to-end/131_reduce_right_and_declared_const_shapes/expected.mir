@@ -183,11 +183,11 @@ closure ClosureId(0) -> Dict<String, Float>
     %2 = tuple_index copy %1, 0
     %6 = [3.0, 1.0, 2.0]
     %7 = copy %4
-    %8 = tuple_index copy %7, 1
+    %8 = tuple_index move %7, 1
     %9 = tuple_index copy %8[copy %3], 1
     %10 = copy %6[copy %9] * 10.0
-    %11 = copy %10 + copy %3
-    %0[copy %2] = copy %11
+    %11 = move %10 + copy %3
+    %0[copy %2] = move %11
     return copy %0
 
 closure ClosureId(1) -> String
@@ -199,8 +199,8 @@ closure ClosureId(1) -> String
     %4 temp: String
   bb0:
     %3 = copy %0 + copy %1
-    %4 = copy %3 + copy %2
-    return copy %4
+    %4 = move %3 + copy %2
+    return move %4
 
 closure ClosureId(2) -> String
   locals
@@ -211,8 +211,8 @@ closure ClosureId(2) -> String
     %4 temp: String
   bb0:
     %3 = copy %0 + copy %1
-    %4 = copy %3 + copy %2
-    return copy %4
+    %4 = move %3 + copy %2
+    return move %4
 
 closure ClosureId(3) -> Float
   locals
@@ -221,7 +221,7 @@ closure ClosureId(3) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 - copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(4) -> Float
   locals
@@ -230,5 +230,5 @@ closure ClosureId(4) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 

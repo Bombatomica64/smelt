@@ -5726,9 +5726,9 @@ impl UnsupportedPathError {
 use super::*;
 
 pub(crate) fn own_join(first: JsString, second: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::new() + &first.clone();
+    let _smelt_tmp_2: JsString = JsString::new() + &first;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("+");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &second.clone();
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &second;
     return _smelt_tmp_4;
 }
 
@@ -5815,7 +5815,7 @@ pub(crate) fn digest_twice() -> Result<JsString, Box<dyn std::error::Error>> {
 pub(crate) fn compile_route(route: JsString) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
     let _smelt_tmp_1: JsString;
     let _smelt_tmp_2: JsString;
-    _smelt_tmp_1 = JsString::from("^") + &route.clone();
+    _smelt_tmp_1 = JsString::from("^") + &route;
     _smelt_tmp_2 = _smelt_tmp_1 + &JsString::from("$");
     match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(_smelt_tmp_2, JsString::new()))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
@@ -5846,7 +5846,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_3: SmeltRegExp = __smelt_value;
     compiled = _smelt_tmp_3;
-    _smelt_tmp_4 = JsString::new() + &JsString::from(&*compiled.source).clone();
+    _smelt_tmp_4 = JsString::new() + &JsString::from(&*compiled.source);
     _smelt_tmp_5 = _smelt_tmp_4 + &JsString::from(" ");
     _smelt_tmp_6 = compiled.test(&JsString::from("/7/8"));
     _smelt_tmp_7 = _smelt_tmp_5 + &JsString::from(_smelt_tmp_6.to_string());

@@ -130,7 +130,7 @@ closure ClosureId(0) -> Float throws
     %7 temp: None
   bb0:
     %3 = copy %0 <= 0.0
-    switch copy %3 ? bb1 : bb2
+    switch move %3 ? bb1 : bb2
   bb1:
     %4 = copy %2
     goto bb3
@@ -138,9 +138,9 @@ closure ClosureId(0) -> Float throws
     %5 = copy %0 - 1.0
     %7 = call @binding_check_tdz(copy %1) -> bb4
   bb3:
-    return copy %4
+    return move %4
   bb4:
-    %4 = closure_call copy %1(copy %5)
+    %4 = closure_call copy %1(move %5)
     goto bb3
 
 closure ClosureId(1) -> Float throws
@@ -156,7 +156,7 @@ closure ClosureId(1) -> Float throws
     %8 temp: None
   bb0:
     %3 = copy %0 <= 0.0
-    switch copy %3 ? bb1 : bb2
+    switch move %3 ? bb1 : bb2
   bb1:
     %4 = 0.0
     goto bb3
@@ -164,10 +164,10 @@ closure ClosureId(1) -> Float throws
     %5 = copy %0 - 1.0
     %8 = call @binding_check_tdz(copy %2) -> bb4
   bb3:
-    return copy %4
+    return move %4
   bb4:
-    %6 = closure_call copy %2(copy %5)
-    %4 = copy %1 + copy %6
+    %6 = closure_call copy %2(move %5)
+    %4 = copy %1 + move %6
     goto bb3
 
 closure ClosureId(2) -> Float throws
@@ -182,7 +182,7 @@ closure ClosureId(2) -> Float throws
     %7 temp: None
   bb0:
     %2 = copy %0 <= 1.0
-    switch copy %2 ? bb1 : bb2
+    switch move %2 ? bb1 : bb2
   bb1:
     %3 = 1.0
     goto bb3
@@ -190,10 +190,10 @@ closure ClosureId(2) -> Float throws
     %4 = copy %0 - 1.0
     %7 = call @binding_check_tdz(copy %1) -> bb4
   bb3:
-    return copy %3
+    return move %3
   bb4:
-    %5 = closure_call copy %1(copy %4)
-    %3 = copy %0 * copy %5
+    %5 = closure_call copy %1(move %4)
+    %3 = copy %0 * move %5
     goto bb3
 
 closure ClosureId(3) -> Float
@@ -202,5 +202,5 @@ closure ClosureId(3) -> Float
     %1 temp: Float
   bb0:
     %1 = closure_call copy %0(3.0)
-    return copy %1
+    return move %1
 

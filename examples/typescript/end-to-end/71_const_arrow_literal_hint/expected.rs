@@ -788,22 +788,22 @@ fn main() {
     let _smelt_tmp_23: f64;
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: Option<Opts>| {
     let _smelt_tmp_1: Option<f64> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| _smelt_value.status.clone());
-    let _smelt_tmp_2: f64 = _smelt_tmp_1.clone().unwrap_or(0.0);
+    let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(0.0);
     let _smelt_tmp_3: JsString = JsString::from("optional ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &JsString::from(" ");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");
     let _smelt_tmp_5: Option<JsString> = closure_arg_0.clone().as_ref().and_then(|_smelt_value| _smelt_value.label.clone());
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.clone().unwrap_or(JsString::from("-"));
-    let _smelt_tmp_7: JsString = _smelt_tmp_4.clone() + &_smelt_tmp_6.clone();
-    _smelt_tmp_7.clone()
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
+    let _smelt_tmp_7: JsString = _smelt_tmp_4 + &_smelt_tmp_6;
+    _smelt_tmp_7
     });
     let show_optional = _smelt_tmp_3.clone();
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: Opts| {
     let _smelt_tmp_1: f64 = closure_arg_0.status.clone().unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("required ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from(" ");
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(" ");
     let _smelt_tmp_4: JsString = closure_arg_0.label.clone().unwrap_or(JsString::from("-"));
-    let _smelt_tmp_5: JsString = _smelt_tmp_3.clone() + &_smelt_tmp_4.clone();
-    _smelt_tmp_5.clone()
+    let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
+    _smelt_tmp_5
     });
     let show_required = _smelt_tmp_4.clone();
     let _smelt_tmp_5: Opts = Opts { status: Some(8.0), label: Some(JsString::from("fn")) };

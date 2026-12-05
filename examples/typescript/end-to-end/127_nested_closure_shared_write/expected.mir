@@ -81,9 +81,9 @@ closure ClosureId(1) -> None
     %6 temp: None
   bb0:
     %3 = closure ClosureId(2) [copy %1, copy %2]
-    %4 = closure_call copy %0(copy %3)
+    %4 = closure_call copy %0(move %3)
     %5 = closure ClosureId(3) [copy %1]
-    %6 = closure_call copy %0(copy %5)
+    %6 = closure_call copy %0(move %5)
     return none
 
 closure ClosureId(2) -> None
@@ -95,7 +95,7 @@ closure ClosureId(2) -> None
   bb0:
     %1 = 1.0
     %3 = copy %0 + 1.0
-    %0 = copy %3
+    %0 = move %3
     return none
 
 closure ClosureId(3) -> None
@@ -105,6 +105,6 @@ closure ClosureId(3) -> None
     %2 temp: Float
   bb0:
     %2 = copy %0 + 1.0
-    %0 = copy %2
+    %0 = move %2
     return none
 

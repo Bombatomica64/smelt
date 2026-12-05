@@ -116,7 +116,7 @@ closure ClosureId(0) -> Bool
   bb0:
     %3 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %3
+    return move %3
 
 closure ClosureId(1) -> Bool
   locals
@@ -127,7 +127,7 @@ closure ClosureId(1) -> Bool
   bb0:
     %3 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %3
+    return move %3
 
 closure ClosureId(2) -> Bool
   locals
@@ -138,7 +138,7 @@ closure ClosureId(2) -> Bool
   bb0:
     %3 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %3
+    return move %3
 
 closure ClosureId(3) -> Bool
   locals
@@ -149,7 +149,7 @@ closure ClosureId(3) -> Bool
   bb0:
     %3 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %3
+    return move %3
 
 closure ClosureId(4) -> Bool
   locals
@@ -158,7 +158,7 @@ closure ClosureId(4) -> Bool
   bb0:
     %1 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %1
+    return move %1
 
 closure ClosureId(5) -> Float
   locals
@@ -166,7 +166,7 @@ closure ClosureId(5) -> Float
     %1 temp: Float
   bb0:
     %1 = len copy %0
-    return copy %1
+    return move %1
 
 closure ClosureId(6) -> Bool
   locals
@@ -176,5 +176,5 @@ closure ClosureId(6) -> Bool
   bb0:
     %2 = call fn1(copy %1, copy %0) -> bb1
   bb1:
-    return copy %2
+    return move %2
 

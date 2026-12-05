@@ -69,10 +69,10 @@ closure ClosureId(0) -> Wrapper
     %3 temp: Wrapper
   bb0:
     %1 = "[" + copy %0
-    %2 = copy %1 + "]"
-    %3 = call fn2(copy %2) -> bb1
+    %2 = move %1 + "]"
+    %3 = call fn2(move %2) -> bb1
   bb1:
-    return copy %3
+    return move %3
 
 closure ClosureId(1) -> Wrapper
   locals
@@ -81,7 +81,7 @@ closure ClosureId(1) -> Wrapper
     %2 temp: Wrapper
   bb0:
     %1 = copy %0 + copy %0
-    %2 = call fn2(copy %1) -> bb1
+    %2 = call fn2(move %1) -> bb1
   bb1:
-    return copy %2
+    return move %2
 

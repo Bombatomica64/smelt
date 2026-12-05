@@ -863,7 +863,7 @@ pub(crate) fn reversed(xs: SmeltList<JsString>) -> JsString {
     loop {
     _smelt_tmp_5 = i >= 0;
     if !(_smelt_tmp_5) { break; }
-    out = out + &xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone();
+    out = out + &xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
     i = i - 1;
     }
     return out;
@@ -921,11 +921,11 @@ pub(crate) fn inclusive(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = i <= _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     v = xs.borrow().get(i).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
-    _smelt_tmp_6 = v.clone().is_none();
+    _smelt_tmp_6 = v.is_none();
     if _smelt_tmp_6 {
     _smelt_tmp_7 = 100.0;
     } else {
-    _smelt_tmp_7 = v.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_7 = v.expect("optional value was absent after narrowing");
     }
     s = s + _smelt_tmp_7;
     i = i + 1;
@@ -992,11 +992,11 @@ pub(crate) fn up_to(xs: SmeltList<f64>, n: f64) -> f64 {
     _smelt_tmp_5 = i < n;
     if !(_smelt_tmp_5) { break; }
     v = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
-    _smelt_tmp_6 = v.clone().is_none();
+    _smelt_tmp_6 = v.is_none();
     if _smelt_tmp_6 {
     _smelt_tmp_7 = 1000.0;
     } else {
-    _smelt_tmp_7 = v.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_7 = v.expect("optional value was absent after narrowing");
     }
     s = s + _smelt_tmp_7;
     i = i + 1.0;

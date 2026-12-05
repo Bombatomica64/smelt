@@ -1535,7 +1535,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_21); };
     _smelt_tmp_23 = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_24 = (_smelt_tmp_23.get(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_25 = _smelt_tmp_24.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_25 = _smelt_tmp_24.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_25); };
     return;
 }
@@ -1565,7 +1565,7 @@ pub(crate) fn round_trip(text: JsString) -> JsString {
 pub(crate) fn content_type() -> JsString {
     let _smelt_tmp_0: SmeltHeaders = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("none"));
     return _smelt_tmp_2;
 }
 
@@ -1578,14 +1578,14 @@ pub(crate) fn add_header() -> () {
 pub(crate) fn extra() -> JsString {
     let _smelt_tmp_0: SmeltHeaders = SMELT_GLOBAL_HEADERS_2.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("x-extra"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone().unwrap_or(JsString::from("missing"));
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("missing"));
     return _smelt_tmp_2;
 }
 
 pub(crate) fn param_a() -> JsString {
     let _smelt_tmp_0: SmeltUrlSearchParams = SMELT_GLOBAL_PARAMS_3.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: Option<JsString> = (_smelt_tmp_0.get(&JsString::from("a"))).map(JsString::from);
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_2: JsString = _smelt_tmp_1.unwrap_or(JsString::from("none"));
     return _smelt_tmp_2;
 }
 

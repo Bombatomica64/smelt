@@ -4721,7 +4721,7 @@ pub(crate) fn fill(registry: Option<Registry>, key: JsString) -> Result<JsString
     let mut _smelt_tmp_4: JsString;
     let _smelt_tmp_5: Registry;
     let _smelt_tmp_2: Option<()> = match registry.clone().as_ref() { Some(_smelt_value) => Some(_smelt_value.insert(key.clone(), true)?), None => None };
-    let _smelt_tmp_3: bool = registry.clone().is_none();
+    let _smelt_tmp_3: bool = registry.is_none();
     if _smelt_tmp_3 {
     _smelt_tmp_4 = JsString::from("no registry");
     } else {

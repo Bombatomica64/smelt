@@ -129,8 +129,11 @@ impl FunctionEmitter<'_> {
                 // A `Copy` scalar is excluded exactly as it is there.
                 // A possibly-unbound binding reads as `(*binding.bound())`, a
                 // place behind a reference, which no move can take either.
+                // A parameter spelled `name: &T` is a reference too, so a move
+                // of it copies the referent out (`name.clone()` is a `T`).
                 if (self.place_reads_through_shared_capture(place)
-                    || self.place_reads_through_binding(place)?)
+                    || self.place_reads_through_binding(place)?
+                    || self.operand_renders_as_shared_reference(operand))
                     && !self.place_type_is_copy_scalar(place)?
                     && !matches!(
                         self.mir.types.get(self.place_ty(place)?),
@@ -233,6 +236,23 @@ impl FunctionEmitter<'_> {
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))
                 if self.by_reference_param_locals.contains(local)
         )
+    }
+
+    /// The operand as a place of its own value type, never copied: for a read
+    /// that only compares or inspects the value (`==` takes both sides by
+    /// reference), where an owned copy would be dropped right after.
+    ///
+    /// Unlike [`Self::operand_borrow_expr`], a parameter spelled `name: &T` is
+    /// dereferenced, so the text has type `T` and compares against a `T`.
+    pub(super) fn operand_value_place_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let place = self.operand_borrow_expr(operand)?;
+        if self.operand_renders_as_shared_reference(operand) {
+            return Ok(RustExpr::atom(format!("(*{})", place.tight())));
+        }
+        Ok(place)
     }
 
     /// Converts an operand to Rust text for a read whose every use is a `&self`

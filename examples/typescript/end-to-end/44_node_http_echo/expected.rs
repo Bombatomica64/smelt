@@ -6314,12 +6314,12 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_received = smelt_capture_received.clone();
     move |closure_arg_0: JsString| {
-    let _smelt_tmp_3: JsString = ((*smelt_capture_received.borrow())).clone() + &closure_arg_0.clone();
-    (*smelt_capture_received.borrow_mut()) = _smelt_tmp_3.clone();
+    let _smelt_tmp_3: JsString = ((*smelt_capture_received.borrow())).clone() + &closure_arg_0;
+    (*smelt_capture_received.borrow_mut()) = _smelt_tmp_3;
     ()
     }
 });
-    let _smelt_tmp_4: SmeltIncomingMessage = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_3.clone(); if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; closure_arg_0.clone().add(&JsString::from("data"), smelt_listener, false) };
+    let _smelt_tmp_4: SmeltIncomingMessage = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_3; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; closure_arg_0.clone().add(&JsString::from("data"), smelt_listener, false) };
     let _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_received = smelt_capture_received.clone();
     let smelt_weak_closure_arg_0 = SmeltWeakEmitter::new(&closure_arg_0);
@@ -6349,23 +6349,23 @@ smelt_local.block_on(&smelt_runtime, async move {
     } else {
     _smelt_tmp_7 = { closure_arg_1.clone().set_header(&JsString::from("x-set-first"), &JsString::from("kept")); closure_arg_1.clone().clone() };
     _smelt_tmp_8 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("application/json"))]);
-    _smelt_tmp_9 = closure_arg_1.clone().write_head(200.0, Some(SmeltHeaders::from_pairs(_smelt_tmp_8.clone().iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()).entries_in_insertion_order()));
+    _smelt_tmp_9 = closure_arg_1.clone().write_head(200.0, Some(SmeltHeaders::from_pairs(_smelt_tmp_8.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()).entries_in_insertion_order()));
     }
     _smelt_tmp_10 = JsString::from((smelt_weak_closure_arg_0.smelt_emitter()).clone().method());
     _smelt_tmp_11 = JsString::from((smelt_weak_closure_arg_0.smelt_emitter()).clone().url());
     _smelt_tmp_13 = closure_arg_1.clone().status_code();
     _smelt_tmp_14 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_13));
     _smelt_tmp_15 = (closure_arg_1.clone().get_header(&JsString::from("content-type"))).map(JsString::from);
-    _smelt_tmp_16 = _smelt_tmp_15.clone().unwrap_or(JsString::new());
+    _smelt_tmp_16 = _smelt_tmp_15.unwrap_or(JsString::new());
     _smelt_tmp_17 = (closure_arg_1.clone().get_header(&JsString::from("x-set-first"))).map(JsString::from);
-    _smelt_tmp_18 = _smelt_tmp_17.clone().unwrap_or(JsString::new());
-    _smelt_tmp_19 = SmeltRecord::from([(JsString::from("method"), _smelt_tmp_10.clone()), (JsString::from("url"), _smelt_tmp_11.clone()), (JsString::from("body"), ((*smelt_capture_received.borrow())).clone()), (JsString::from("status"), _smelt_tmp_14.clone()), (JsString::from("sentType"), _smelt_tmp_16.clone()), (JsString::from("kept"), _smelt_tmp_18.clone())]);
+    _smelt_tmp_18 = _smelt_tmp_17.unwrap_or(JsString::new());
+    _smelt_tmp_19 = SmeltRecord::from([(JsString::from("method"), _smelt_tmp_10), (JsString::from("url"), _smelt_tmp_11), (JsString::from("body"), ((*smelt_capture_received.borrow())).clone()), (JsString::from("status"), _smelt_tmp_14), (JsString::from("sentType"), _smelt_tmp_16), (JsString::from("kept"), _smelt_tmp_18)]);
     _smelt_tmp_20 = JsString::from(smelt_json_stringify(&_smelt_tmp_19.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    _smelt_tmp_21 = closure_arg_1.clone().end(Some((_smelt_tmp_20.clone()).to_string()));
+    _smelt_tmp_21 = closure_arg_1.clone().end(Some((_smelt_tmp_20).to_string()));
     ()
     }
 });
-    let _smelt_tmp_6: SmeltIncomingMessage = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_5.clone(); if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 0.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; closure_arg_0.clone().add(&JsString::from("end"), smelt_listener, false) };
+    let _smelt_tmp_6: SmeltIncomingMessage = { let smelt_listener = match { let smelt_function_value = _smelt_tmp_5; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { (smelt_function_value)(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 0.0); SmeltUnknown::Function(smelt_erased_function) } } { SmeltUnknown::Function(smelt_function) => smelt_function, _ => ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok(SmeltUnknown::Undefined)) }; closure_arg_0.clone().add(&JsString::from("end"), smelt_listener, false) };
     ()
     });
     let server: SmeltHttpServer = SmeltHttpServer::new({ let smelt_handler = _smelt_tmp_6; ::std::rc::Rc::new(move |smelt_request: SmeltIncomingMessage, smelt_response: SmeltServerResponse| { let _ = smelt_handler(smelt_request, smelt_response); Ok(()) }) as SmeltHttpHandler });
@@ -6375,17 +6375,17 @@ smelt_local.block_on(&smelt_runtime, async move {
     });
     let _smelt_tmp_9: SmeltHttpServer = server.clone().listen(0.0, Some((JsString::from("127.0.0.1")).to_string()), Some({ let smelt_listening = _smelt_tmp_8; ::std::rc::Rc::new(move || { let _ = smelt_listening(); Ok(()) }) as ::std::rc::Rc<dyn Fn() -> Result<(), Box<dyn ::std::error::Error>>> }))?;
     let address: Option<AddressInfo> = server.clone().address().map(|(smelt_address, smelt_family, smelt_port)| AddressInfo { address: JsString::from(smelt_address), family: JsString::from(smelt_family), port: smelt_port });
-    _smelt_tmp_12 = address.clone().is_none();
+    _smelt_tmp_12 = address.is_none();
     _smelt_tmp_11 = !(_smelt_tmp_12);
     let mut port: f64 = 0.0;
     if _smelt_tmp_11 {
-    _smelt_tmp_15 = address.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_15 = address.expect("optional value was absent after narrowing");
     port = _smelt_tmp_15.port;
     } else {
     port = 0.0;
     }
     base = JsString::from("http://127.0.0.1:") + &JsString::from(smelt_number_to_string(port));
-    _smelt_tmp_17 = JsString::new() + &base.clone();
+    _smelt_tmp_17 = JsString::new() + &base;
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from("/echo?q=1");
     _smelt_tmp_19 = SmeltRequest::from_parts_with_init(&_smelt_tmp_18, (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hello body")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_20: SmeltFuture<SmeltResponse> = SmeltFuture::from_future(Box::pin(async move { let smelt_request = _smelt_tmp_19; let smelt_method = reqwest::Method::from_bytes(smelt_request.method().as_bytes()).unwrap_or(reqwest::Method::GET); let mut smelt_builder = reqwest::Client::new().request(smelt_method, smelt_request.url()); for (smelt_name, smelt_value) in smelt_request.headers().entries_in_insertion_order() { smelt_builder = smelt_builder.header(smelt_name, smelt_value); } let smelt_sent = smelt_request.body().take_bytes()?; if !smelt_sent.is_empty() { smelt_builder = smelt_builder.body(smelt_sent); } let smelt_http = smelt_builder.send().await.expect("HTTP request failed"); let smelt_status = f64::from(smelt_http.status().as_u16()); let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned(); let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect(); let smelt_bytes = smelt_http.bytes().await.expect("HTTP response body read failed").to_vec(); Ok::<_, Box<dyn std::error::Error>>(SmeltResponse::from_parts(smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), SmeltBody::from_bytes(smelt_bytes))) }));

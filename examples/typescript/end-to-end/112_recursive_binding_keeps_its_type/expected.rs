@@ -815,9 +815,9 @@ pub(crate) fn banner(text: JsString, times: f64) -> JsString {
     closure_arg_1.clone()
     } else {
     _smelt_tmp_5 = closure_arg_0 - 1.0;
-    _smelt_tmp_6 = closure_arg_1.clone() + &text.clone();
-    _smelt_tmp_7 = ((*(*smelt_capture_repeat.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_5, _smelt_tmp_6.clone());
-    _smelt_tmp_7.clone()
+    _smelt_tmp_6 = closure_arg_1.clone() + &text;
+    _smelt_tmp_7 = ((*(*smelt_capture_repeat.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_5, _smelt_tmp_6);
+    _smelt_tmp_7
     }
     }
 });
@@ -845,8 +845,8 @@ pub(crate) fn trim(label: JsString) -> JsString {
     _smelt_tmp_7 = closure_arg_0.len() as f64;
     _smelt_tmp_8 = _smelt_tmp_7 - 1.0;
     _smelt_tmp_9 = { let smelt_len_units = closure_arg_0.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; closure_arg_0.slice(smelt_start, smelt_start.saturating_add({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_8 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_10 = ((*(*smelt_capture_strip.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_9.clone());
-    _smelt_tmp_10.clone()
+    _smelt_tmp_10 = ((*(*smelt_capture_strip.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_9);
+    _smelt_tmp_10
     }
     }
 });

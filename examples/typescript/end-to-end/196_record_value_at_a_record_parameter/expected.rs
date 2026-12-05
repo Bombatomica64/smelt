@@ -5202,19 +5202,19 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let record = record.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0.clone();
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from("=");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new()).clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new());
+    _smelt_tmp_4
     }
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let record = record.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0.clone();
-    let _smelt_tmp_3: JsString = _smelt_tmp_2.clone() + &JsString::from("=");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new()).clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new());
+    _smelt_tmp_4
     }
 }); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from("&"));

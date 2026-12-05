@@ -993,7 +993,7 @@ impl Bag {
     return _smelt_tmp_4;
     }
     fn map(&self, label: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::new() + &label.clone();
+    let _smelt_tmp_2: JsString = JsString::new() + &label;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
     let _smelt_tmp_4: f64 = self.items.len() as f64;
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
@@ -1017,7 +1017,7 @@ impl Bag {
     return _smelt_tmp_3;
     }
     fn find(&self, name: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("found ") + &name.clone();
+    let _smelt_tmp_2: JsString = JsString::from("found ") + &name;
     return _smelt_tmp_2;
     }
     fn some(&self, flag: bool) -> JsString {
@@ -1035,14 +1035,14 @@ impl Bag {
     let prefix = prefix.clone();
     move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: JsString = prefix.clone() + &JsString::from(smelt_number_to_string(closure_arg_0));
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let prefix = prefix.clone();
     move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: JsString = prefix.clone() + &JsString::from(smelt_number_to_string(closure_arg_0));
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     }
 }); let smelt_array = self.items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from(","));
@@ -1072,7 +1072,7 @@ impl Stack {
     }
     fn push(&self, x: JsString, y: JsString) -> f64 {
     let mut _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_4: JsString = x.clone() + &y.clone();
+    let _smelt_tmp_4: JsString = x.clone() + &y;
     let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
     let _smelt_tmp_6: f64 = self.0.borrow().items.clone().len() as f64;
@@ -1088,11 +1088,11 @@ impl Stack {
     return _smelt_tmp_2;
     }
     fn index_of(&self, x: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("indexOf") + &x.clone();
+    let _smelt_tmp_2: JsString = JsString::from("indexOf") + &x;
     return _smelt_tmp_2;
     }
     fn includes(&self, x: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = JsString::from("includes") + &x.clone();
+    let _smelt_tmp_2: JsString = JsString::from("includes") + &x;
     return _smelt_tmp_2;
     }
     fn at(&self, i: f64) -> JsString {

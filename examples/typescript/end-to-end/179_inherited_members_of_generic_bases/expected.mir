@@ -227,7 +227,7 @@ closure ClosureId(0) -> String
     %2 temp: String
   bb0:
     %2 = closure_call copy %1(copy %0)
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> String
   locals
@@ -238,10 +238,10 @@ closure ClosureId(1) -> String
     %4 temp: String
   bb0:
     %1 = len copy %0
-    %2 = "" + copy %1
-    %3 = copy %2 + ":"
-    %4 = copy %3 + copy %0[0.0]
-    return copy %4
+    %2 = "" + move %1
+    %3 = move %2 + ":"
+    %4 = move %3 + copy %0[0.0]
+    return move %4
 
 closure ClosureId(2) -> String
   locals
@@ -250,6 +250,6 @@ closure ClosureId(2) -> String
     %2 temp: String
   bb0:
     %1 = copy %0 * 2.0
-    %2 = "" + copy %1
-    return copy %2
+    %2 = "" + move %1
+    return move %2
 

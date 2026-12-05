@@ -534,7 +534,7 @@ closure ClosureId(0) -> Bool
     %2 temp: Bool
   bb0:
     %2 = copy %0 > copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> String
   locals
@@ -543,7 +543,7 @@ closure ClosureId(1) -> String
     %2 temp: String
   bb0:
     %2 = copy %1 + copy %0
-    return copy %2
+    return move %2
 
 closure ClosureId(2) -> Float
   locals
@@ -552,7 +552,7 @@ closure ClosureId(2) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(3) -> Float
   locals
@@ -561,7 +561,7 @@ closure ClosureId(3) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(4) -> Float
   locals
@@ -570,7 +570,7 @@ closure ClosureId(4) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(5) -> Float
   locals
@@ -579,7 +579,7 @@ closure ClosureId(5) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 * copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(6) -> Float
   locals
@@ -588,7 +588,7 @@ closure ClosureId(6) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(7) -> Float
   locals
@@ -596,5 +596,5 @@ closure ClosureId(7) -> Float
     %1 temp: Float
   bb0:
     %1 = copy %0 * 2.0
-    return copy %1
+    return move %1
 

@@ -27,7 +27,7 @@ closure ClosureId(0) -> None
     %1 temp: None
   bb0:
     %1 = closure_call copy %0(5.0)
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> None
   locals
@@ -36,7 +36,7 @@ closure ClosureId(1) -> None
   bb0:
     %1 = call @console_log("value", copy %0) -> bb1
   bb1:
-    return copy %1
+    return move %1
 
 closure ClosureId(2) -> None
   locals
@@ -53,14 +53,14 @@ closure ClosureId(2) -> None
     goto bb1
   bb1:
     %3 = len copy %0
-    %4 = copy %2 < copy %3
-    switch copy %4 ? bb2 : bb4
+    %4 = copy %2 < move %3
+    switch move %4 ? bb2 : bb4
   bb2:
     %7 = primitive_cast_float copy %2
     %5 = closure_call copy %1(copy %0[copy %2], move %7)
     goto bb3
   bb3:
-    %2 = copy %2 + 1
+    %2 = move %2 + 1
     goto bb1
   bb4:
     return none
@@ -73,5 +73,5 @@ closure ClosureId(3) -> None
   bb0:
     %2 = call @console_log(copy %1, copy %0) -> bb1
   bb1:
-    return copy %2
+    return move %2
 

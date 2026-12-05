@@ -110,8 +110,8 @@ closure ClosureId(0) -> Float
   bb0:
     %2 = copy %0 ?? 10.0
     %3 = copy %1 ?? 10.0
-    %6 = copy %2 + copy %3
-    return copy %6
+    %6 = move %2 + move %3
+    return move %6
 
 closure ClosureId(1) -> Float
   locals
@@ -127,11 +127,11 @@ closure ClosureId(1) -> Float
     %9 temp: Float
   bb0:
     %5 = copy %0 * 2.0
-    %3 = copy %1 ?? copy %5
+    %3 = copy %1 ?? move %5
     %4 = copy %2 ?? 0.0
-    %8 = copy %0 + copy %3
-    %9 = copy %8 + copy %4
-    return copy %9
+    %8 = copy %0 + move %3
+    %9 = move %8 + move %4
+    return move %9
 
 closure ClosureId(2) -> Float
   locals
@@ -147,10 +147,10 @@ closure ClosureId(2) -> Float
     %9 temp: Float
   bb0:
     %3 = copy %1 ?? "x"
-    %5 = len copy %3
-    %6 = copy %0 + copy %5
+    %5 = len move %3
+    %6 = copy %0 + move %5
     %7 = copy %2 == undefined
-    switch copy %7 ? bb1 : bb2
+    switch move %7 ? bb1 : bb2
   bb1:
     %8 = 100.0
     goto bb3
@@ -158,8 +158,8 @@ closure ClosureId(2) -> Float
     %8 = 0.0
     goto bb3
   bb3:
-    %9 = copy %6 + copy %8
-    return copy %9
+    %9 = move %6 + move %8
+    return move %9
 
 closure ClosureId(3) -> Float
   locals
@@ -176,15 +176,15 @@ closure ClosureId(3) -> Float
   bb0:
     %3 = copy %1 ?? 1.0
     %5 = copy %0 <= 0.0
-    switch copy %5 ? bb1 : bb2
+    switch move %5 ? bb1 : bb2
   bb1:
-    %6 = copy %3
+    %6 = move %3
     goto bb3
   bb2:
     %7 = copy %0 - 1.0
-    %8 = copy %3 * 2.0
-    %6 = closure_call copy %2(copy %7, copy %8)
+    %8 = move %3 * 2.0
+    %6 = closure_call copy %2(move %7, move %8)
     goto bb3
   bb3:
-    return copy %6
+    return move %6
 

@@ -187,6 +187,6 @@ closure ClosureId(0) -> String
     %2 temp: String
   bb0:
     %1 = "deadline " + copy %0
-    %2 = copy %1 + " won"
-    return copy %2
+    %2 = move %1 + " won"
+    return move %2
 

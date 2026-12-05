@@ -5336,11 +5336,11 @@ fn main() {
     entries = SmeltRecord::from([(JsString::from("a"), _smelt_tmp_18)]);
     _smelt_tmp_20 = entries.clone().get(&JsString::from("missing"));
     _smelt_tmp_21 = entries.clone().get(&JsString::from("a"));
-    picked = _smelt_tmp_20.clone().or(_smelt_tmp_21);
-    _smelt_tmp_23 = !(picked.clone().is_none());
+    picked = _smelt_tmp_20.or(_smelt_tmp_21);
+    _smelt_tmp_23 = !(picked.is_none());
     let mut _smelt_tmp_24: JsString = JsString::new();
     if _smelt_tmp_23 {
-    _smelt_tmp_25 = picked.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_25 = picked.expect("optional value was absent after narrowing");
     _smelt_tmp_24 = _smelt_tmp_25.0.borrow().handler.clone();
     } else {
     _smelt_tmp_24 = JsString::from("none");
@@ -5348,11 +5348,11 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_24); };
     _smelt_tmp_27 = entries.clone().get(&JsString::from("missing"));
     _smelt_tmp_28 = entries.get(&JsString::from("other"));
-    absent = _smelt_tmp_27.clone().or(_smelt_tmp_28);
-    _smelt_tmp_30 = !(absent.clone().is_none());
+    absent = _smelt_tmp_27.or(_smelt_tmp_28);
+    _smelt_tmp_30 = !(absent.is_none());
     let mut _smelt_tmp_31: JsString = JsString::new();
     if _smelt_tmp_30 {
-    _smelt_tmp_32 = absent.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_32 = absent.expect("optional value was absent after narrowing");
     _smelt_tmp_31 = _smelt_tmp_32.0.borrow().handler.clone();
     } else {
     _smelt_tmp_31 = JsString::from("none");
@@ -5411,13 +5411,13 @@ impl Table {
     m = _smelt_tmp_9.borrow().get(i).cloned().unwrap_or_else(|| SmeltRecord::new());
     _smelt_tmp_10 = m.clone().get(&method.clone());
     _smelt_tmp_11 = m.get(&JsString::from("ALL"));
-    _smelt_tmp_12 = _smelt_tmp_10.clone().or(_smelt_tmp_11);
+    _smelt_tmp_12 = _smelt_tmp_10.or(_smelt_tmp_11);
     set = _smelt_tmp_12.map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) });
-    _smelt_tmp_14 = !(set.clone().is_none());
+    _smelt_tmp_14 = !(set.is_none());
     if _smelt_tmp_14 {
     _smelt_tmp_15 = set.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_16 = _smelt_tmp_15.0.borrow().handler.clone() + &JsString::from(":");
-    _smelt_tmp_17 = set.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_17 = set.expect("optional value was absent after narrowing");
     _smelt_tmp_18 = _smelt_tmp_16 + &JsString::from(smelt_number_to_string(_smelt_tmp_17.0.borrow().score.clone()));
     _smelt_tmp_19 = { let smelt_push_item = _smelt_tmp_18; found.borrow_mut().push(smelt_push_item); found.len() as f64 };
     } else {

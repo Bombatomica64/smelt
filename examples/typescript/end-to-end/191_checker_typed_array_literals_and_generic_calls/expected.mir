@@ -200,7 +200,7 @@ closure ClosureId(0) -> Bool
     %1 temp: Bool
   bb0:
     %1 = copy %0 > 9.0
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> Float | String
   locals
@@ -213,17 +213,17 @@ closure ClosureId(1) -> Float | String
     %6 temp: String
   bb0:
     %1 = unknown_is Number copy %0
-    switch copy %1 ? bb1 : bb2
+    switch move %1 ? bb1 : bb2
   bb1:
     %3 = unknown_cast copy %0 as t1
-    %4 = copy %3 + 1.0
-    %2 = copy %4
+    %4 = move %3 + 1.0
+    %2 = move %4
     goto bb3
   bb2:
     %5 = unknown_cast copy %0 as t2
-    %6 = copy %5 + "!"
-    %2 = copy %6
+    %6 = move %5 + "!"
+    %2 = move %6
     goto bb3
   bb3:
-    return copy %2
+    return move %2
 

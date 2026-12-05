@@ -4871,15 +4871,15 @@ impl Ctx {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
     let _smelt_tmp_12: JsString;
-    let _smelt_tmp_3: bool = matches!(detail.clone(), SmeltUnion2::M1(_));
+    let _smelt_tmp_3: bool = matches!(detail, SmeltUnion2::M1(_));
     let mut _smelt_tmp_4: JsString = JsString::new();
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = JsString::new() + &data.clone();
+    _smelt_tmp_5 = JsString::new() + &data;
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");
     _smelt_tmp_7 = match detail.clone() { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     } else {
-    _smelt_tmp_9 = JsString::new() + &data.clone();
+    _smelt_tmp_9 = JsString::new() + &data;
     _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
     _smelt_tmp_11 = match detail.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_12 = _smelt_tmp_11.to_upper_case();
@@ -4888,7 +4888,7 @@ impl Ctx {
     return _smelt_tmp_4;
     }
     fn direct(&self, data: JsString, note: Option<JsString>) -> JsString {
-    let _smelt_tmp_3: JsString = JsString::new() + &data.clone();
+    let _smelt_tmp_3: JsString = JsString::new() + &data;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from("/");
     let _smelt_tmp_5: JsString = note.clone().unwrap_or(JsString::from("-"));
     let _smelt_tmp_6: JsString = _smelt_tmp_4 + &_smelt_tmp_5;
@@ -4899,9 +4899,9 @@ impl Ctx {
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, closure_arg_1: SmeltUnion2| {
     let args: (JsString, SmeltUnion2) = (closure_arg_0.clone(), closure_arg_1.clone());
-    let __smelt_spread: (JsString, SmeltUnion2) = args.clone();
+    let __smelt_spread: (JsString, SmeltUnion2) = args;
     let _smelt_tmp_6: JsString = smelt_self._respond(__smelt_spread.0.clone(), __smelt_spread.1.clone());
-    _smelt_tmp_6.clone()
+    _smelt_tmp_6
     }
 });
     return Respond { __smelt_call: { let smelt_callback = _smelt_tmp_1.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, SmeltUnion2) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltUnion2| (smelt_callback)(smelt_arg0, smelt_arg1)); smelt_adapted } };

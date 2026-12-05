@@ -46,11 +46,11 @@ closure ClosureId(0) -> String
     %3 temp: String
   bb0:
     %1 = instanceof copy %0, class0
-    switch copy %1 ? bb1 : bb2
+    switch move %1 ? bb1 : bb2
   bb1:
     %2 = byte_array_byte_length copy %0
-    %3 = "bytes:" + copy %2
-    return copy %3
+    %3 = "bytes:" + move %2
+    return move %3
   bb2:
     return copy %0
 

@@ -4940,7 +4940,7 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let key: JsString = closure_arg_1.clone().0.clone();
     let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
     let _smelt_tmp_7: (f64, SmeltList<(JsString, f64)>) = path_data.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_8: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_7.clone().1.clone());
+    let _smelt_tmp_8: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_7.1.clone());
     let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), 0.0)).1.clone();
     let _smelt_tmp_10: f64 = _smelt_tmp_6.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
     let _smelt_tmp_11: f64 = _smelt_tmp_10 + closure_arg_2 as f64;
@@ -4953,18 +4953,18 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
 
 pub(crate) fn visit_order(items: SmeltList<JsString>) -> JsString {
     let _smelt_tmp_2: JsString = items.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
-    let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1.clone();
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
+    _smelt_tmp_4
     }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
     return _smelt_tmp_2;
 }
 
 pub(crate) fn forward_order(items: SmeltList<JsString>) -> JsString {
     let _smelt_tmp_2: JsString = items.borrow().iter().enumerate().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
-    let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1.clone();
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_3: JsString = closure_arg_0.clone() + &closure_arg_1;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
+    _smelt_tmp_4
     }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
     return _smelt_tmp_2;
 }
@@ -4980,7 +4980,7 @@ pub(crate) fn last_minus_rest(values: SmeltList<f64>) -> f64 {
 pub(crate) fn handler_index(path: JsString) -> f64 {
     let _smelt_tmp_1: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: Option<(f64, SmeltList<(JsString, f64)>)> = _smelt_tmp_1.get(&path.clone());
-    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_2.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_2.expect("optional value was absent after narrowing");
     let _smelt_tmp_4: f64 = _smelt_tmp_3.0.clone();
     return _smelt_tmp_4;
 }

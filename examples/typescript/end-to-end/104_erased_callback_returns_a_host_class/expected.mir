@@ -66,5 +66,5 @@ closure ClosureId(0) -> ArrayBuffer
     %1 temp: ArrayBuffer
   bb0:
     %1 = typed_array_new ArrayBuffer copy %0
-    return copy %1
+    return move %1
 

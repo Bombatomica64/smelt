@@ -1010,7 +1010,7 @@ export function pinned(xs: number[], ys: number[]): number[] {
         r"fn pinned(xs: SmeltList<f64>, ys: SmeltList<f64>) -> SmeltList<f64> {
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
 let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(closure_arg_0));
-_smelt_tmp_1.clone()
+_smelt_tmp_1
 });
 let _smelt_tmp_3: SmeltList<f64> = union_by(xs.clone(), ys.clone(), &mut { let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: &f64| -> JsString { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
 return _smelt_tmp_3;

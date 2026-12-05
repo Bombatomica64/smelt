@@ -787,7 +787,7 @@ fn main() {
     let _smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
     via_iife = Some(_smelt_tmp_9.clone());
     let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
-    let _smelt_tmp_10: bool = !(via_or_assign.clone().is_none());
+    let _smelt_tmp_10: bool = !(via_or_assign.is_none());
     let _smelt_tmp_11: bool = !(_smelt_tmp_10);
     if _smelt_tmp_11 {
     _smelt_tmp_12 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
@@ -807,7 +807,7 @@ fn main() {
     via_or_assign = Some(__smelt_logical_value_4.clone());
     }
     via_nullish_assign = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
-    _smelt_tmp_14 = via_nullish_assign.clone().is_none();
+    _smelt_tmp_14 = via_nullish_assign.is_none();
     if _smelt_tmp_14 {
     _smelt_tmp_15 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 30.0;
@@ -841,7 +841,7 @@ fn main() {
     direct = _smelt_tmp_18.clone();
     _smelt_tmp_19 = annotated.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_19);
-    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { annotated.clone().expect("optional value was absent after narrowing") };
+    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { annotated.expect("optional value was absent after narrowing") };
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_21)); };
     let _ = { println!("{}", smelt_console_number(initialized)); };
     _smelt_tmp_26 = via_iife.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
@@ -854,7 +854,7 @@ fn main() {
     _smelt_tmp_28 = (_smelt_tmp_30)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_28)); };
-    _smelt_tmp_33 = via_or_assign.clone().is_none();
+    _smelt_tmp_33 = via_or_assign.is_none();
     let mut _smelt_tmp_34: f64 = 0.0;
     if _smelt_tmp_33 {
     _smelt_tmp_34 = -1.0;
@@ -863,7 +863,7 @@ fn main() {
     _smelt_tmp_34 = (_smelt_tmp_36)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_34)); };
-    _smelt_tmp_39 = via_nullish_assign.clone().is_none();
+    _smelt_tmp_39 = via_nullish_assign.is_none();
     let mut _smelt_tmp_40: f64 = 0.0;
     if _smelt_tmp_39 {
     _smelt_tmp_40 = -1.0;
@@ -897,7 +897,7 @@ pub(crate) fn inside_a_function() -> JsString {
     seeded = 8.0;
     let _smelt_tmp_2: f64 = local.clone().expect("optional value was absent after narrowing");
     let _smelt_tmp_3: bool = smelt_is_number_hole(_smelt_tmp_2);
-    let _smelt_tmp_4: f64 = if _smelt_tmp_3 { -1.0 } else { local.clone().expect("optional value was absent after narrowing") };
+    let _smelt_tmp_4: f64 = if _smelt_tmp_3 { -1.0 } else { local.expect("optional value was absent after narrowing") };
     _smelt_tmp_7 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from("/");
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(smelt_number_to_string(seeded));

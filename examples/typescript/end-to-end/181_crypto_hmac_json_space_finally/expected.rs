@@ -5774,7 +5774,7 @@ fn __smelt_fn_typed_6_0() -> SmeltFnTyped6_0 {
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped6_0 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_0: SmeltFuture<()> = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
-    _smelt_tmp_0.clone()
+    _smelt_tmp_0
         };
         let smelt_async_output = smelt_async_value.await?; Ok::<(), Box<dyn std::error::Error>>(smelt_async_output)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>>>) }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_6()); smelt_function }).clone())
@@ -5865,7 +5865,7 @@ pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCry
     let _smelt_tmp_8: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_11: SmeltCryptoKey;
-    let _smelt_tmp_2: bool = matches!(secret.clone(), SmeltUnion7::M0(_));
+    let _smelt_tmp_2: bool = matches!(secret, SmeltUnion7::M0(_));
     let mut bytes: SmeltUnion6 = SmeltUnion6::M0(SmeltTypedArray::new());
     if _smelt_tmp_2 {
     _smelt_tmp_4 = SmeltTextEncoder::new();

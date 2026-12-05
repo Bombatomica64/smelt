@@ -494,13 +494,13 @@ closure ClosureId(0) -> Float
     %6 temp: Float
   bb0:
     %2 = copy %0 < copy %1
-    switch copy %2 ? bb1 : bb2
+    switch move %2 ? bb1 : bb2
   bb1:
     %3 = -1.0
     goto bb6
   bb2:
     %5 = copy %0 > copy %1
-    switch copy %5 ? bb3 : bb4
+    switch move %5 ? bb3 : bb4
   bb3:
     %6 = 1.0
     goto bb5
@@ -508,10 +508,10 @@ closure ClosureId(0) -> Float
     %6 = 0.0
     goto bb5
   bb5:
-    %3 = copy %6
+    %3 = move %6
     goto bb6
   bb6:
-    return copy %3
+    return move %3
 
 closure ClosureId(1) -> BigInt
   locals
@@ -520,5 +520,5 @@ closure ClosureId(1) -> BigInt
     %2 temp: BigInt
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 

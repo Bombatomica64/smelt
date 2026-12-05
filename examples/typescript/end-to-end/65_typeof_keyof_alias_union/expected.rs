@@ -4866,6 +4866,6 @@ use super::*;
 pub(crate) fn header_of(init: SmeltUnion6, name: JsString) -> JsString {
     let copied: SmeltHeaders = match init.clone() { SmeltUnion6::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion6::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion6::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) };
     let _smelt_tmp_4: Option<JsString> = (copied.get(&name.clone())).map(JsString::from);
-    let _smelt_tmp_5: JsString = _smelt_tmp_4.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(JsString::from("none"));
     return _smelt_tmp_5;
 }

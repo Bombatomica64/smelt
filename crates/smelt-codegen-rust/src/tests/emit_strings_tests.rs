@@ -18,12 +18,12 @@ export function firstA(names: string[]): string | undefined {
         r#"fn first_a(names: SmeltList<JsString>) -> Option<JsString> {
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
-let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2.clone());
+let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 });
 let _smelt_tmp_2: Option<JsString> = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
-let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2.clone());
+let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 }); let smelt_array = names.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }); smelt_value };
 return _smelt_tmp_2;
@@ -126,8 +126,8 @@ _smelt_tmp_3 = closure_arg_0.clone();
 } else {
 _smelt_tmp_3 = closure_arg_0.clone().to_lower_case();
 }
-_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3.clone();
-_smelt_tmp_5.clone()
+_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
+_smelt_tmp_5
 });
 let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: i64, _arg0: &SmeltList<JsString>| {
 let mut _smelt_tmp_3: JsString;
@@ -138,8 +138,8 @@ _smelt_tmp_3 = closure_arg_0.clone();
 } else {
 _smelt_tmp_3 = closure_arg_0.clone().to_lower_case();
 }
-_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3.clone();
-_smelt_tmp_5.clone()
+_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
+_smelt_tmp_5
 }); let smelt_array = values.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_2;
 }"
@@ -370,12 +370,12 @@ const flags = words.map(word => word.startsWith("a"));
 let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items }));
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
-let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2.clone());
+let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 });
 let flags: SmeltList<bool> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
-let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2.clone());
+let _smelt_tmp_3: bool = closure_arg_0.clone().starts_with(&_smelt_tmp_2);
 _smelt_tmp_3
 }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return;
@@ -404,14 +404,14 @@ let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&closure_arg_0.clone(), "endsWith").clone();
 let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); { let smelt_function_value = _smelt_tmp_1.clone(); let smelt_call_args: Vec<SmeltUnknown> = Into::into(vec![SmeltUnknown::String("x".into())]); let smelt_callable = match smelt_function_value { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }, _ => None }; if let Some(smelt_function) = smelt_callable { (smelt_function)(smelt_call_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)) } else { smelt_throw_not_callable("value.endsWith") } } };
-_smelt_tmp_2.clone()
+_smelt_tmp_2
 });
 let flags: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&closure_arg_0.clone(), "endsWith").clone();
 let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); { let smelt_function_value = _smelt_tmp_1.clone(); let smelt_call_args: Vec<SmeltUnknown> = Into::into(vec![SmeltUnknown::String("x".into())]); let smelt_callable = match smelt_function_value { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }, _ => None }; if let Some(smelt_function) = smelt_callable { (smelt_function)(smelt_call_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)) } else { smelt_throw_not_callable("value.endsWith") } } };
-_smelt_tmp_2.clone()
+_smelt_tmp_2
 }); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return;
 }"#

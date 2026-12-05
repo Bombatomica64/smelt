@@ -136,7 +136,7 @@ export function isBool(value: unknown): boolean {
     assert_eq!(
         rust_fn(&source, "is_bool"),
         r"fn is_bool(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Bool(_));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Bool(_));
 return _smelt_tmp_1;
 }"
     );
@@ -157,7 +157,7 @@ export function count(values?: string[]): number {
         rust_fn(&source, "count"),
         r"fn count(values: Option<SmeltList<JsString>>) -> f64 {
 let mut _smelt_tmp_2: f64;
-let _smelt_tmp_1: bool = values.clone().is_some();
+let _smelt_tmp_1: bool = values.is_some();
 let _smelt_tmp_2: f64 = if _smelt_tmp_1 { values.as_ref().map_or(0, |smelt_value| smelt_value.len()) as f64 } else { 0.0 };
 return _smelt_tmp_2;
 }"
@@ -177,7 +177,7 @@ export function isList(value: unknown): boolean {
     assert_eq!(
         rust_fn(&source, "is_list"),
         r"fn is_list(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Array(_));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Array(_));
 return _smelt_tmp_1;
 }"
     );

@@ -4636,19 +4636,19 @@ fn main() {
     let _smelt_tmp_7: bool;
     let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString) -> Ex>;
     let _smelt_tmp_12: f64;
-    let _smelt_tmp_4: bool = closure_arg_1.clone().is_none();
+    let _smelt_tmp_4: bool = closure_arg_1.is_none();
     if _smelt_tmp_4 {
     let _smelt_tmp_6: Ex = Ex::new(504.0);
-    exception_1 = closure_arg_1.clone().map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6.clone()), |smelt_value| smelt_value);
+    exception_1 = closure_arg_1.clone().map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6), |smelt_value| smelt_value);
     } else {
     exception_1 = closure_arg_1.clone().expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_7 = matches!(exception_1.clone(), SmeltUnion4::M1(_));
+    _smelt_tmp_7 = matches!(exception_1, SmeltUnion4::M1(_));
     if _smelt_tmp_7 {
-    _smelt_tmp_9 = (match exception_1.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
+    _smelt_tmp_9 = (match exception_1 { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
     ex = (_smelt_tmp_9)(JsString::from("ctx"));
     } else {
-    ex = match exception_1.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    ex = match exception_1 { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     }
     _smelt_tmp_12 = closure_arg_0 + ex.code;
     _smelt_tmp_12
@@ -4658,7 +4658,7 @@ fn main() {
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_0: Ex = Ex::new(408.0);
-    _smelt_tmp_0.clone()
+    _smelt_tmp_0
     });
     _smelt_tmp_6 = (timeout)(2.0, Some(SmeltUnion4::M1({ let smelt_callback = _smelt_tmp_5.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> Ex> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)()); smelt_adapted })));
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
@@ -4666,7 +4666,7 @@ fn main() {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
     let _smelt_tmp_2: f64 = 500.0 + _smelt_tmp_1;
     let _smelt_tmp_3: Ex = Ex::new(_smelt_tmp_2);
-    _smelt_tmp_3.clone()
+    _smelt_tmp_3
     });
     e500 = _smelt_tmp_8.clone();
     _smelt_tmp_9 = (timeout)(3.0, Some(SmeltUnion4::M1(e500)));

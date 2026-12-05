@@ -92,14 +92,14 @@ impl FunctionEmitter<'_> {
                 if *inner == dest_ty
                     && !matches!(self.mir.types.get(dest_ty), Some(Type::Function(_)))
         ) {
-            // Clone ONCE: the operand is only read, and `operand_expr` of a
-            // place already ends in `.clone()`, so the owned read cloned the
-            // whole optional twice (a regex match's captures, per request,
-            // in Hono's router).
-            let receiver = self.operand_borrow_expr(operand)?;
-            return Ok(
-                receiver.postfix(".clone().expect(\"optional value was absent after narrowing\")")
-            );
+            // The owned read of the optional, unwrapped: a `copy` place reads
+            // as ONE `.clone()` (`operand_expr` never clones what is already
+            // owned, so a regex match's captures are not copied twice per
+            // request in Hono's router), and a `move` — the optional's last
+            // use (`MoveOnLastUse`) — unwraps the place itself with no copy.
+            return Ok(self
+                .operand_expr(operand)?
+                .postfix(".expect(\"optional value was absent after narrowing\")"));
         }
         self.value_at_type(operand, dest_ty)
     }

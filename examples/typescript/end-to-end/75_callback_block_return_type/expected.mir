@@ -167,18 +167,18 @@ closure ClosureId(0) -> String
     goto bb1
   bb1:
     %4 = len copy %0
-    %5 = copy %3 < copy %4
-    switch copy %5 ? bb2 : bb4
+    %5 = copy %3 < move %4
+    switch move %5 ? bb2 : bb4
   bb2:
     %7 = primitive_cast_float copy %3
     %2 = copy %0[move %7]
-    %1 = copy %1 + copy %2
+    %1 = move %1 + move %2
     goto bb3
   bb3:
     %3 = copy %3 + 1
     goto bb1
   bb4:
-    return copy %1
+    return move %1
 
 closure ClosureId(1) -> String
   locals
@@ -187,8 +187,8 @@ closure ClosureId(1) -> String
     %2 temp: String
   bb0:
     %1 = copy %0
-    %1 = copy %1 + "!"
-    return copy %1
+    %1 = move %1 + "!"
+    return move %1
 
 closure ClosureId(2) -> String
   locals
@@ -198,7 +198,7 @@ closure ClosureId(2) -> String
     goto bb1
   bb1:
     %1 = copy %0 + "?"
-    return copy %1
+    return move %1
 
 closure ClosureId(3) -> String
   locals
@@ -227,19 +227,19 @@ closure ClosureId(4) -> Float
     goto bb1
   bb1:
     %4 = len copy %0
-    %5 = copy %3 < copy %4
-    switch copy %5 ? bb2 : bb4
+    %5 = copy %3 < move %4
+    switch move %5 ? bb2 : bb4
   bb2:
     %8 = primitive_cast_float copy %3
     %2 = copy %0[move %8]
-    %6 = len copy %2
-    %1 = copy %1 + copy %6
+    %6 = len move %2
+    %1 = move %1 + move %6
     goto bb3
   bb3:
     %3 = copy %3 + 1
     goto bb1
   bb4:
-    return copy %1
+    return move %1
 
 closure ClosureId(5) -> Float
   locals
@@ -248,7 +248,7 @@ closure ClosureId(5) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(6) -> String
   locals
@@ -256,7 +256,7 @@ closure ClosureId(6) -> String
     %1 temp: String
   bb0:
     %1 = copy %0 + "-"
-    return copy %1
+    return move %1
 
 closure ClosureId(7) -> Float
   locals
@@ -265,7 +265,7 @@ closure ClosureId(7) -> Float
     %2 temp: Float
   bb0:
     %1 = copy %0 * 2.0
-    return copy %1
+    return move %1
 
 closure ClosureId(8) -> Float
   locals
@@ -274,5 +274,5 @@ closure ClosureId(8) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 + copy %1
-    return copy %2
+    return move %2
 

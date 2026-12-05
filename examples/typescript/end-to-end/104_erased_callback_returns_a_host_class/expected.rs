@@ -5013,7 +5013,7 @@ impl Default for SmeltUnion4 {
 fn main() {
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: f64| {
     let _smelt_tmp_1: SmeltArrayBuffer = SmeltArrayBuffer::new(((closure_arg_0) as f64).max(0.0) as usize);
-    _smelt_tmp_1.clone()
+    _smelt_tmp_1
     });
     let make = _smelt_tmp_1.clone();
     let _smelt_tmp_2: JsString = describe(SmeltUnion4::M1(make.clone()));
@@ -5039,7 +5039,7 @@ pub(crate) fn describe(maker: SmeltUnion4) -> JsString {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: bool;
     let _smelt_tmp_8: JsString;
-    let _smelt_tmp_2: bool = matches!(maker.clone(), SmeltUnion4::M1(_));
+    let _smelt_tmp_2: bool = matches!(maker, SmeltUnion4::M1(_));
     if _smelt_tmp_2 {
     _smelt_tmp_3 = (match maker.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") }).clone();
     buffer = (_smelt_tmp_3)(4.0);

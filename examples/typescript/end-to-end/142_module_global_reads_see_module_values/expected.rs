@@ -1113,7 +1113,7 @@ pub(crate) fn read_p(key: JsString) -> JsString {
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(":");
-    let _smelt_tmp_8: (f64, JsString) = entry.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_8: (f64, JsString) = entry.expect("optional value was absent after narrowing");
     let _smelt_tmp_9: JsString = _smelt_tmp_8.1.clone();
     let _smelt_tmp_10: JsString = _smelt_tmp_7 + &_smelt_tmp_9;
     return _smelt_tmp_10;

@@ -116,7 +116,7 @@ closure ClosureId(0) -> Float
     %2 temp: Float
   bb0:
     %2 = copy %0 - copy %1
-    return copy %2
+    return move %2
 
 closure ClosureId(1) -> Float
   locals
@@ -127,5 +127,5 @@ closure ClosureId(1) -> Float
     %4 temp: Float
   bb0:
     %4 = string_locale_compare copy %0, copy %1
-    return copy %4
+    return move %4
 

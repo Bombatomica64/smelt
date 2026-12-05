@@ -826,7 +826,7 @@ pub(crate) fn hoisted_call(n: f64) -> f64 {
     let label_1: JsString = closure_arg_1.clone().unwrap_or(JsString::from("x"));
     let _smelt_tmp_5: f64 = label_1.len() as f64;
     let _smelt_tmp_6: f64 = closure_arg_0 + _smelt_tmp_5;
-    let _smelt_tmp_7: bool = closure_arg_2.clone().is_none();
+    let _smelt_tmp_7: bool = closure_arg_2.is_none();
     if _smelt_tmp_7 {
     _smelt_tmp_8 = 100.0;
     } else {

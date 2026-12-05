@@ -147,6 +147,6 @@ closure ClosureId(0) -> Float
     %4 temp: Float
   bb0:
     %3 = copy %0 * copy %1
-    %4 = copy %3 * copy %2
-    return copy %4
+    %4 = move %3 * copy %2
+    return move %4
 

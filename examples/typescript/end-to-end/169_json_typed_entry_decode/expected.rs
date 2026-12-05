@@ -6247,7 +6247,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let text: JsString = _smelt_tmp_6 + &JsString::from("\"ignored\":\"undeclared properties are dropped\"}");
     let _smelt_tmp_8: Order = load_order(text.clone())?;
     order = _smelt_tmp_8;
-    _smelt_tmp_9 = order.note.clone().is_none();
+    _smelt_tmp_9 = order.note.is_none();
     let _ = { println!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9); };
     _smelt_tmp_11 = __smelt_fn_typed_8_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion2| {

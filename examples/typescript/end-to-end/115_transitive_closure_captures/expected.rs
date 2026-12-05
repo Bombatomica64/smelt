@@ -837,14 +837,14 @@ fn main() {
     _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = { let smelt_key: f64 = closure_arg_0; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone() + &JsString::from(">");
     _smelt_tmp_7 = closure_arg_0 + 1.0;
     _smelt_tmp_8 = ((*(*smelt_capture_walk.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_7);
-    _smelt_tmp_9 = _smelt_tmp_6.clone() + &_smelt_tmp_8.clone();
-    _smelt_tmp_9.clone()
+    _smelt_tmp_9 = _smelt_tmp_6 + &_smelt_tmp_8;
+    _smelt_tmp_9
     }
     }
 });
     { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_walk.borrow_mut()).bind(smelt_next_value); }
     let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_walk.borrow()).bound())); (smelt_callable)(0.0) };
-    _smelt_tmp_4.clone()
+    _smelt_tmp_4
     }
 });
     _smelt_tmp_1.clone()
@@ -873,22 +873,22 @@ fn main() {
     part = smelt_captured_closure_arg_0.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_7 = out == "";
     if _smelt_tmp_7 {
-    _smelt_tmp_8 = part.clone();
+    _smelt_tmp_8 = part;
     } else {
-    _smelt_tmp_9 = out.clone() + &closure_arg_0.clone();
-    _smelt_tmp_8 = _smelt_tmp_9.clone() + &part.clone();
+    _smelt_tmp_9 = out + &closure_arg_0;
+    _smelt_tmp_8 = _smelt_tmp_9 + &part;
     }
-    out = _smelt_tmp_8.clone();
+    out = _smelt_tmp_8;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     } else {
-    return out.clone();
+    return out;
     }
     }
     }
 });
     let join = _smelt_tmp_3.clone();
     let _smelt_tmp_4: JsString = (join)();
-    _smelt_tmp_4.clone()
+    _smelt_tmp_4
     }
 });
     _smelt_tmp_1.clone()
@@ -902,9 +902,9 @@ fn main() {
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     let smelt_captured_closure_arg_0_0 = closure_arg_0.clone();
     move |closure_arg_0: JsString| {
-    let _smelt_tmp_3: JsString = smelt_captured_closure_arg_0.clone() + &closure_arg_0.clone();
-    let _smelt_tmp_4: JsString = _smelt_tmp_3.clone() + &smelt_captured_closure_arg_0_0.clone();
-    _smelt_tmp_4.clone()
+    let _smelt_tmp_3: JsString = smelt_captured_closure_arg_0.clone() + &closure_arg_0;
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &smelt_captured_closure_arg_0_0;
+    _smelt_tmp_4
     }
 });
     _smelt_tmp_2.clone()

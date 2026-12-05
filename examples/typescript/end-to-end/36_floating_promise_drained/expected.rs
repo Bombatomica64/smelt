@@ -4738,7 +4738,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) async fn greet(name: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: JsString = JsString::from("hello ") + &name.clone();
+    let _smelt_tmp_1: JsString = JsString::from("hello ") + &name;
     return Ok(_smelt_tmp_1);
 }
 

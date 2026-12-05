@@ -241,6 +241,6 @@ closure ClosureId(0) -> String
   bb0:
     %2 = "" + copy %0
     %3 = copy %1 ?? "."
-    %4 = copy %2 + copy %3
-    return copy %4
+    %4 = move %2 + move %3
+    return move %4
 

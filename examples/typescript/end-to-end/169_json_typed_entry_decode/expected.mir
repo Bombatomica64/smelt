@@ -222,5 +222,5 @@ closure ClosureId(0) -> Float
   bb0:
     %1 = call fn0(copy %0) -> bb1
   bb1:
-    return copy %1
+    return move %1
 

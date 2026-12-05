@@ -5151,7 +5151,7 @@ fn main() {
     let _smelt_tmp_45: JsString;
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, closure_arg_1: Option<globalThis_ResponseInit>| {
     let _smelt_tmp_2: SmeltResponse = SmeltResponse::from_parts(closure_arg_1.as_ref().and_then(|_smelt_value| _smelt_value.status.clone()).clone().unwrap_or_else(|| 200.0), closure_arg_1.as_ref().and_then(|_smelt_value| _smelt_value.status_text.clone()).clone().unwrap_or_else(|| JsString::new()), match closure_arg_1.as_ref().and_then(|_smelt_value| _smelt_value.headers.clone()).clone() { Some(smelt_init_headers) => match smelt_init_headers { SmeltUnion9::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion9::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion9::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() }, match closure_arg_0.clone() { Some(smelt_init_body) => SmeltBody::from_text(&smelt_init_body), None => SmeltBody::empty() });
-    _smelt_tmp_2.clone()
+    _smelt_tmp_2
     });
     let create_response_instance = _smelt_tmp_5.clone();
     let _smelt_tmp_6: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("x-a"), JsString::from("1"))]);
@@ -5163,14 +5163,14 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_11); };
     _smelt_tmp_13 = with_init.headers();
     _smelt_tmp_14 = (_smelt_tmp_13.get(&JsString::from("x-a"))).map(JsString::from);
-    _smelt_tmp_15 = _smelt_tmp_14.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_15 = _smelt_tmp_14.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_15); };
     bare = (create_response_instance)(None, None);
     _smelt_tmp_18 = bare.clone().status();
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_18)); };
     _smelt_tmp_20 = bare.headers();
     _smelt_tmp_21 = (_smelt_tmp_20.get(&JsString::from("x-a"))).map(JsString::from);
-    _smelt_tmp_22 = _smelt_tmp_21.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_22 = _smelt_tmp_21.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_22); };
     _smelt_tmp_24 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("text/plain"))]);
     _smelt_tmp_25 = globalThis_ResponseInit { status: Some(202.0), status_text: None::<JsString>, headers: Some(SmeltUnion9::M1(_smelt_tmp_24)) };
@@ -5193,7 +5193,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_41); };
     _smelt_tmp_43 = request.headers();
     _smelt_tmp_44 = (_smelt_tmp_43.get(&JsString::from("x-b"))).map(JsString::from);
-    _smelt_tmp_45 = _smelt_tmp_44.clone().unwrap_or(JsString::from("none"));
+    _smelt_tmp_45 = _smelt_tmp_44.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_45); };
     return;
 }
@@ -5212,7 +5212,7 @@ pub(crate) fn status_of(init: globalThis_ResponseInit) -> JsString {
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" ");
     let _smelt_tmp_6: SmeltHeaders = response.headers();
     let _smelt_tmp_7: Option<JsString> = (_smelt_tmp_6.get(&JsString::from("content-type"))).map(JsString::from);
-    let _smelt_tmp_8: JsString = _smelt_tmp_7.clone().unwrap_or(JsString::from("none"));
+    let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(JsString::from("none"));
     let _smelt_tmp_9: JsString = _smelt_tmp_5 + &_smelt_tmp_8;
     return _smelt_tmp_9;
 }

@@ -4782,10 +4782,10 @@ use super::*;
 
 pub(crate) async fn boxed(text: SmeltFuture<JsString>) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0.clone();
-    let _smelt_tmp_2: JsString = _smelt_tmp_1.clone() + &JsString::from("]");
-    let _smelt_tmp_3: Wrapper = Wrapper::new(_smelt_tmp_2.clone());
-    _smelt_tmp_3.clone()
+    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
+    let _smelt_tmp_3: Wrapper = Wrapper::new(_smelt_tmp_2);
+    _smelt_tmp_3
     });
     let decorate = _smelt_tmp_3.clone();
     let _smelt_tmp_4: SmeltFuture<Wrapper> = { let smelt_promise_callback = (decorate).clone(); let smelt_reaction_source = text.clone(); let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
@@ -4795,9 +4795,9 @@ pub(crate) async fn boxed(text: SmeltFuture<JsString>) -> Result<JsString, Box<d
 
 pub(crate) fn direct(value: JsString) -> JsString {
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone() + &closure_arg_0.clone();
-    let _smelt_tmp_2: Wrapper = Wrapper::new(_smelt_tmp_1.clone());
-    _smelt_tmp_2.clone()
+    let _smelt_tmp_1: JsString = closure_arg_0.clone() + &closure_arg_0;
+    let _smelt_tmp_2: Wrapper = Wrapper::new(_smelt_tmp_1);
+    _smelt_tmp_2
     });
     let twice = _smelt_tmp_2.clone();
     let _smelt_tmp_3: Wrapper = (twice)(value.clone());

@@ -6157,7 +6157,7 @@ pub(crate) fn tag(mut target: Marker, extra: JsString) -> Marker {
 }
 
 pub(crate) fn entitle(mut target: Titled) -> () {
-    let _smelt_tmp_1: JsString = JsString::from("<") + &(*target.0.label()).clone();
+    let _smelt_tmp_1: JsString = JsString::from("<") + &(*target.0.label());
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from(">");
     (*target.0.label_mut()) = _smelt_tmp_2;
     return;

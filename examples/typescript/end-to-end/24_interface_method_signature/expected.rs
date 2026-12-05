@@ -755,7 +755,7 @@ impl User {
     return this;
     }
     fn label(&self, prefix: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = prefix.clone() + &self.name.clone();
+    let _smelt_tmp_2: JsString = prefix.clone() + &self.name;
     return _smelt_tmp_2;
     }
 }

@@ -1150,7 +1150,7 @@ fn main() {
     q = { let smelt_record_map = _smelt_tmp_31.clone(); Pixel { x: smelt_record_map.get_text("x").cloned().map_or(0, |smelt_value| (smelt_value as i32)), y: smelt_record_map.get_text("y").cloned().map_or(0, |smelt_value| (smelt_value as i32)), alpha: smelt_record_map.get_text("alpha").cloned().map(|smelt_value| (smelt_value as i32)) } };
     _smelt_tmp_32 = q.alpha.clone().map(f64::from);
     _smelt_tmp_33 = q.alpha.clone().map(f64::from);
-    _smelt_tmp_34 = _smelt_tmp_33.clone().unwrap_or(0.0);
+    _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(0.0);
     _smelt_tmp_35 = _smelt_tmp_34 + 1.0;
     let _ = { println!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35)); };
     _smelt_tmp_37 = 65536.0 as i32;

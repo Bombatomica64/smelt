@@ -102,7 +102,7 @@ closure ClosureId(2) -> String
     %1 temp: String
   bb0:
     %1 = copy %0 + "/then"
-    return copy %1
+    return move %1
 
 closure ClosureId(3) -> String
   bb0:
@@ -114,5 +114,5 @@ closure ClosureId(4) -> String
     %1 temp: String
   bb0:
     %1 = copy %0 + "/chained"
-    return copy %1
+    return move %1
 
