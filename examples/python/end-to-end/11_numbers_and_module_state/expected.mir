@@ -18,7 +18,7 @@ fn __init__ (FuncId(1)) -> None
     %0 = struct0 {}
     %2 = call @console_log("made counter") -> bb1
   bb1:
-    %0.field2 = copy %1
+    %0.field2 = move %1
     return move %0
 
 fn smelt_global_init$counter$3 (FuncId(2)) -> Counter

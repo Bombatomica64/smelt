@@ -4,7 +4,7 @@ fn add (FuncId(0)) -> PyInt
     %1 param y: PyInt
     %2 temp: PyInt
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 fn smelt_global_init$result$0 (FuncId(1)) -> PyInt
