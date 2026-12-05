@@ -401,6 +401,7 @@ mod tests {
                 static_fields: Vec::new(),
                 extra_bases: Vec::new(),
                 statics_of: None,
+                own_methods: Vec::new(),
                 descriptors: Vec::new(),
             })
         };

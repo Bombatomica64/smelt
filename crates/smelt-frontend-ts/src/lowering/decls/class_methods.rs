@@ -195,7 +195,23 @@ impl ModuleBuilder<'_> {
                         self.infer_module_global_initializer_type(initializer).ok()
                     })
                 })
+                .or_else(|| self.contextual_parameter_type(param))
                 .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation));
+            // The parameter as a caller passes it, which is the method item's
+            // ABI: `x?: T`, and a default other than the type's zero value,
+            // take `T | undefined` (see `class_function_impl`). The signature
+            // is the type of a value read of the method (`const f = c.m`),
+            // whose calls may omit the argument.
+            let omittable = param.optional
+                || param
+                    .initializer
+                    .as_ref()
+                    .is_some_and(|initializer| !self.initializer_is_type_zero_default(initializer));
+            let ty = if omittable {
+                smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
+            } else {
+                ty
+            };
             let (name, span) = if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
                 (
                     self.intern_source_name(binding.name.as_str()),

@@ -108,7 +108,7 @@ pub use ids::{
 pub use item::{
     Class, ClassKind, ClassProtocol, ConstItem, Descriptor, DescriptorValueField, Field,
     FieldDecodeFacts, Function, FunctionOwner, InheritedStaticAccess, Interface, InterfaceHeritage,
-    Item, MethodSig, MutableGlobalInit, MutableGlobalItem, ParamSig, StaticField, TypeAlias,
+    Item, MethodSig, MutableGlobalInit, MutableGlobalItem, OwnMethod, ParamSig, StaticField, TypeAlias,
     TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{

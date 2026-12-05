@@ -1228,6 +1228,15 @@ impl FunctionEmitter<'_> {
             }
             _ => String::new(),
         };
+        // Own-property methods take their field's place among the own keys
+        // (`class_proto::class_own_methods_method`).
+        let proto_entries = match crate::classes::find_class(self.mir, name) {
+            Some(class) if crate::class_proto::class_has_own_methods(self.mir, class) => format!(
+                "smelt_insert_own_methods(&mut smelt_object_entries, smelt_struct_value.{method}()); {proto_entries}",
+                method = crate::class_proto::OWN_METHODS_METHOD,
+            ),
+            _ => proto_entries,
+        };
         // A reference-class view forwards property writes to the instance
         // (see `view_write_through`); the generated `into_smelt_unknown`
         // installs the same hook.

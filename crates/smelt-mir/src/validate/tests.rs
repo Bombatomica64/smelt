@@ -651,6 +651,7 @@ fn a_repeated_class_name_is_rejected() {
         protocols: Vec::new(),
         extra_bases: Vec::new(),
         statics_of: None,
+        own_methods: Vec::new(),
     };
     let mut mir = program();
     mir.classes = vec![class(Symbol(1)), class(Symbol(2))];
@@ -696,6 +697,7 @@ fn globals_and_member_ids_are_range_checked() {
         protocols: Vec::new(),
         extra_bases: Vec::new(),
         statics_of: None,
+        own_methods: Vec::new(),
     });
     assert!(reports(
         &with_class,

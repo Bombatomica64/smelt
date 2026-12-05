@@ -489,6 +489,47 @@ fn smelt_method_identity(key: &'static str) -> SmeltFunctionIdentity {
     SMELT_METHOD_IDENTITIES.with(|identities| identities.borrow_mut().entry(key).or_default().clone())
 }
 
+thread_local! {
+    //~ The identity of each own-property method read off a live reference
+    //~ record, per record cell and `Class::method` key.
+    static SMELT_OWN_METHOD_IDENTITIES: ::std::cell::RefCell<SmeltAddressTable<Vec<(&'static str, SmeltFunctionIdentity)>>> = ::std::cell::RefCell::new(SmeltAddressTable::new());
+}
+
+/// Splice an instance's own-property methods into its erased entries.
+//~
+//~ Each `(anchor, key, function)` goes before the entry keyed `anchor` (the
+//~ own field that followed the method's source field), or after every entry
+//~ when there is none or that key is absent, so the keys keep declaration
+//~ order (`class_own_methods_method` in the Rust backend).
+#[allow(dead_code)]
+fn smelt_insert_own_methods(entries: &mut Vec<(String, SmeltUnknown)>, methods: Vec<(Option<&'static str>, String, SmeltUnknown)>) {
+    for (anchor, key, function) in methods {
+        let at = anchor.and_then(|anchor| entries.iter().position(|(entry, _)| entry == anchor)).unwrap_or(entries.len());
+        entries.insert(at, (key, function));
+    }
+}
+
+/// The JavaScript identity of an own-property method of one instance.
+//~
+//~ An arrow-valued class field lowered as a method (decision F of
+//~ `docs/design/decisions-2026-12.md`) was a function OWNED by each instance:
+//~ two reads on one instance are `===`, reads on two instances are not. Keyed
+//~ by the instance's shared cell, minted on the first read and held for as
+//~ long as the cell lives (`SmeltAddressTable`), so the instance keeps no
+//~ token of its own and holds no reference back from it.
+#[allow(dead_code)]
+fn smelt_own_method_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>, key: &'static str) -> SmeltFunctionIdentity {
+    SMELT_OWN_METHOD_IDENTITIES.with(|identities| {
+        if identities.borrow().wants_sweep(cell) { smelt_sweep_address_table(identities); }
+        let mut identities = identities.borrow_mut();
+        let methods = identities.slot(cell, Vec::new);
+        if let Some((_, identity)) = methods.iter().find(|(method, _)| *method == key) { return identity.clone(); }
+        let identity = SmeltFunctionIdentity::default();
+        methods.push((key, identity.clone()));
+        identity
+    })
+}
+
 /// Record an erased callable's `Function.prototype.length`.
 fn smelt_register_function_length<T: ?Sized + 'static>(function: &::std::rc::Rc<T>, length: f64) { smelt_canonical_function_identity(function).0.length.set(Some(length)); }
 

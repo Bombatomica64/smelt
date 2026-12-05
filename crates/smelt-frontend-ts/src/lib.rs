@@ -55,11 +55,13 @@ mod context;
 mod error;
 mod ident;
 mod lowering;
+mod own_method_fields;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
 mod untyped_imports;
 pub use untyped_imports::untyped_callback_parameter_spans;
+pub use own_method_fields::{OwnMethodFields, analyze_own_method_fields};
 
 pub use context::{
     ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry, ObjectConstEntryValue,

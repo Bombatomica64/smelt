@@ -1471,6 +1471,7 @@ impl ModuleBuilder<'_> {
             protocols: Vec::new(),
             extra_bases: Vec::new(),
             statics_of: Some(evaluation.owner),
+            own_methods: Vec::new(),
         }));
         self.classes.register(evaluation.frame_text.clone(), item);
         Ok(item)

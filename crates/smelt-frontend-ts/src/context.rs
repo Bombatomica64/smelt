@@ -316,6 +316,10 @@ pub struct HirCtx {
     /// holds before the first assignment is still `undefined` when printed,
     /// compared or used in arithmetic.
     pub absent_static_storage: HashSet<ItemId>,
+    /// The arrow-valued class fields of the crate that lower as methods
+    /// (`crate::own_method_fields`), decided once over every module before
+    /// any is lowered.
+    pub own_method_fields: crate::OwnMethodFields,
     /// The same fact for a per-evaluation class, whose statics are fields of
     /// its statics frame: `(frame class, field)`.
     pub absent_frame_fields: HashSet<(smelt_hir::Symbol, smelt_hir::Symbol)>,
@@ -575,6 +579,7 @@ impl HirCtx {
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
+            own_method_fields: crate::OwnMethodFields::default(),
             absent_frame_fields: HashSet::new(),
             module_exports: HashMap::new(),
             item_predicates: HashMap::new(),

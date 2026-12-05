@@ -722,6 +722,7 @@ fn lower_class_table_entry(
             })
             .collect(),
         statics_of: class.statics_of,
+        own_methods: class.own_methods.clone(),
     });
 }
 

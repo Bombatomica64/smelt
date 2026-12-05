@@ -793,12 +793,31 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The checker's type for an unannotated parameter without a default.
+    ///
+    /// Strict TypeScript accepts one only where the function is contextually
+    /// typed: a method that was an arrow-valued field typed by its annotation
+    /// (`header: SetHeaders = (name, value) => ..`, see
+    /// `crate::own_method_fields`) keeps the parameter types the checker gave
+    /// the arrow. `None` without checker facts or for a destructured pattern.
+    pub(in crate::lowering) fn contextual_parameter_type(
+        &mut self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
+            return None;
+        };
+        self.checker_binding_type(binding.span.start, binding.span.end)
+    }
+
     /// Resolve the HIR type for a function declaration parameter.
     ///
     /// Explicit TypeScript annotations remain the primary source of parameter
     /// types. For unannotated parameters with default initializers, TypeScript
     /// infers the in-body parameter type from the default expression, so Smelt
     /// mirrors that narrow case without weakening arbitrary untyped functions.
+    /// A contextually typed one takes the checker's type
+    /// ([`Self::contextual_parameter_type`]).
     pub(in crate::lowering) fn function_parameter_type(
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -807,6 +826,8 @@ impl ModuleBuilder<'_> {
             self.ts_type_to_hir(&annotation.type_annotation)?
         } else if let Some(initializer) = &param.initializer {
             self.infer_module_global_initializer_type(initializer)?
+        } else if let Some(contextual) = self.contextual_parameter_type(param) {
+            contextual
         } else {
             return Err(SmeltError::unsupported(
                 self.span(param.span.start, param.span.end),

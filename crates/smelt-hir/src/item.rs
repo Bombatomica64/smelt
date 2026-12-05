@@ -207,6 +207,25 @@ pub struct Class {
     /// methods, and each instance carries the frame it was constructed by.
     #[serde(default)]
     pub statics_of: Option<Symbol>,
+    /// The instance methods that are also OWN properties of every instance:
+    /// TypeScript arrow-valued fields no write in the program can replace,
+    /// lowered as methods (`docs/design/decisions-2026-12.md`, decision F).
+    #[serde(default)]
+    pub own_methods: Vec<OwnMethod>,
+}
+
+/// An instance method that is an own enumerable property of every instance.
+///
+/// The field it came from had a place among the instance's own keys; erased
+/// views list the method there, bound to the instance, and two reads of it on
+/// one instance are the same function (and differ across instances), as the
+/// per-instance arrow was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnMethod {
+    /// The method's name, the field's name.
+    pub name: Symbol,
+    /// How many of the class's own [`Class::fields`] precede it in key order.
+    pub position: usize,
 }
 
 impl Class {

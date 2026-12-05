@@ -576,6 +576,7 @@ impl ModuleBuilder<'_> {
             protocols: Vec::new(),
             extra_bases: extra_bases.clone(),
             statics_of: None,
+            own_methods: Vec::new(),
         }));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         let method_init = self.in_multiple_inheritance_hierarchy(class_name_str);
@@ -1043,6 +1044,7 @@ impl ModuleBuilder<'_> {
             protocols,
             extra_bases: std::mem::take(&mut lowered.extra_bases),
             statics_of: None,
+            own_methods: Vec::new(),
         });
         let class_index = usize::try_from(class_item_id.0).map_err(|err| {
             SmeltError::unsupported(
