@@ -108,6 +108,19 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   `Context` whose arguments default to `any` no longer demotes the call
   (`static_call_monomorphization`). Checked by
   `generic_method_unrelated_erasure` and
-  `generic_erased_flows_into_type_param`. Its return type,
+  `generic_erased_flows_into_type_param`; a live record (`emitter::live_view`)
+  also writes its JSON from its cell while no view has opened its shape
+  (`crate::json_typed`). Planted defects, each failing
+  `generic_method_unrelated_erasure` (recorded 2026-12-05): counting
+  `JSON.stringify` of a `T` as an inspection (`json` is demoted); answering
+  `type_param_reaches_rust` from MIR mentions alone (`json` is demoted);
+  binding every class parameter at a call (the `Ctx` calls erase their
+  argument); dropping the live writer's open-shape check (the stdout
+  differs from Node for the tagged, dropped and retyped records). The
+  permissive direction of `type_param_reaches_rust` (answering "no" for a
+  union return) has no passing program to fail: a generic function whose
+  union return is filled from an erased value already panics at its call
+  site on main (`union guard selected an excluded member`, the call-result
+  conversion keeps one arm), a separate defect. Its return type,
   `Response & TypedResponse<..>`, still renders as the erased carrier, so
   each handler recovers its `Response` from the erased value.

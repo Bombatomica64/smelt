@@ -40,7 +40,8 @@ class Store<V = any> {
 const todos: Todo[] = [{ id: 1, title: "a" }];
 const recovered = firstOr(todos, '{"id":7,"title":"from json"}');
 console.log(recovered.id, recovered.title, firstOr(todos, "null").title);
-const wrapped = wrap(todos[0], '{"id":8,"title":"w"}');
+const head: Todo = todos[0];
+const wrapped = wrap(head, '{"id":8,"title":"w"}');
 console.log(wrapped.note, JSON.stringify(wrapped.value));
 const kept: number | null = orNull(5, "0");
 const parsed: number | null = orNull(5, "7");
