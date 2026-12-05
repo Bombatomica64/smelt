@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Probe: an output-neutral change (throwaway PR, closed unmerged).
 """Print one pin from `.github/compat/libraries.json`, the only home of pins.
 
     ci_pin.py tool <name>      a tool version, e.g. `tool node`
