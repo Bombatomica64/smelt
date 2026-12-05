@@ -733,6 +733,20 @@ pub(crate) fn emit_reference_record_storage(
                         }
                         fn_writer.line(live_view);
                     });
+                    // `JSON.stringify` of the record writes its fields from
+                    // its cell while its shape is closed (`crate::json_typed`).
+                    if impl_generics.is_empty()
+                        && let Some(method) = crate::json_typed::record_write_method(
+                            mir,
+                            context,
+                            *declared_name,
+                            crate::json_typed::JsonRecordStorage::Live,
+                        )
+                    {
+                        for line in method.lines() {
+                            impl_writer.line(line);
+                        }
+                    }
                 },
             );
         }

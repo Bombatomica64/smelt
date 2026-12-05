@@ -199,8 +199,13 @@ pub(crate) fn record_json_fields(
     {
         return None;
     }
-    if context.is_reference_class(owner)
-        || context.is_live_record(owner)
+    // A live record (`emitter::live_view`) writes its declared fields while
+    // its key set is the declaration's, and through its erased view once a
+    // view opened its shape (the writer asks at run time, see
+    // [`record_write_method_text`]). Any other reference record, and a view
+    // target (whose handle may hold another record's cell), keeps the erased
+    // path.
+    if (context.is_reference_class(owner) && !context.is_live_record(owner))
         || context.structural_views().is_target(owner)
     {
         return None;
@@ -269,6 +274,32 @@ pub(crate) fn record_json_fields(
     Some(written)
 }
 
+/// The typed `smelt_json_write` override of the non-generic record `owner`
+/// stored as `storage`, when the program demands the typed writer and every
+/// field it writes is typed ([`record_json_fields`], [`writes_json`]); `None`
+/// keeps the trait's erased default. The record impls and the call-site
+/// predicate ask the same two questions, so they cannot disagree.
+pub(crate) fn record_write_method(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Symbol,
+    storage: JsonRecordStorage<'_>,
+) -> Option<String> {
+    // The override's trait method exists only when the program demands the
+    // typed writer; a record with no fields passes the field check vacuously.
+    if !context.demand().has(Need::JsonTyped) {
+        return None;
+    }
+    let fields = record_json_fields(mir, context, owner)?;
+    if !fields
+        .iter()
+        .all(|field| writes_json(mir, context, field.ty, JsonPosition::Field))
+    {
+        return None;
+    }
+    Some(record_write_method_text(&fields, storage))
+}
+
 /// Whether a source key spells a canonical array index, which JavaScript's
 /// own-key order moves ahead of every other key.
 fn is_array_index_key(key: &str) -> bool {
@@ -321,19 +352,49 @@ fn quoted_key(key: &str) -> String {
     out
 }
 
-/// The `smelt_json_write` override of a by-value record: each written field
-/// in order, then its undeclared properties. `json_extras` names the record's
-/// extras field when it has one; a record whose extras hold an array-index key
-/// is written through its erasure instead (JavaScript's key order).
-pub(crate) fn record_write_method_text(fields: &[JsonField], json_extras: Option<&str>) -> String {
+/// How a record whose `smelt_json_write` override is generated stores its
+/// fields, which decides where the writer reads them and when it must hand
+/// the record to its erased view instead.
+#[derive(Clone, Copy)]
+pub(crate) enum JsonRecordStorage<'a> {
+    /// A by-value struct, with the name of its extras field (its undeclared
+    /// properties) when it has one.
+    Value {
+        /// The extras field (`crate::json_extras`), if any.
+        json_extras: Option<&'a str>,
+    },
+    /// A live record (`Name(Rc<RefCell<NameInner>>)`, `emitter::live_view`):
+    /// read through one borrow of its cell, and written through its erased
+    /// view once a view has opened its shape (added, deleted or reordered a
+    /// property, or overwritten one with a value of another type), which its
+    /// fields no longer describe. That view is what the erased path writes.
+    Live,
+}
+
+/// The `smelt_json_write` override of a record: each written field in order,
+/// then its undeclared properties. A by-value record whose extras hold an
+/// array-index key, and a live record with an open shape, are written through
+/// their erasure instead (JavaScript's key order, the object's own keys).
+pub(crate) fn record_write_method_text(fields: &[JsonField], storage: JsonRecordStorage<'_>) -> String {
     let mut text = String::from(
         "fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {\n",
     );
-    match json_extras {
-        Some(extras) => text.push_str(&format!(
+    let json_extras = match storage {
+        JsonRecordStorage::Value { json_extras } => json_extras,
+        JsonRecordStorage::Live => None,
+    };
+    let receiver = match storage {
+        JsonRecordStorage::Value { .. } => "self",
+        JsonRecordStorage::Live => "smelt_inner",
+    };
+    match (storage, json_extras) {
+        (JsonRecordStorage::Live, _) => text.push_str(
+            "    if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }\n    let _ = smelt_key;\n    let smelt_inner = self.0.borrow();\n",
+        ),
+        (JsonRecordStorage::Value { .. }, Some(extras)) => text.push_str(&format!(
             "    if self.{extras}.entries().iter().any(|(smelt_extra, _)| smelt_extra.smelt_array_index().is_some()) {{ return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }}\n"
         )),
-        None => text.push_str("    let _ = smelt_key;\n"),
+        (JsonRecordStorage::Value { .. }, None) => text.push_str("    let _ = smelt_key;\n"),
     }
     text.push_str("    out.push('{');\n    let mut smelt_first = true;\n");
     for field in fields {
@@ -343,9 +404,9 @@ pub(crate) fn record_write_method_text(fields: &[JsonField], json_extras: Option
             "smelt_json_field"
         };
         let place = if field.presence {
-            format!("self.{}.value()", field.rust_name)
+            format!("{receiver}.{}.value()", field.rust_name)
         } else {
-            format!("&self.{}", field.rust_name)
+            format!("&{receiver}.{}", field.rust_name)
         };
         text.push_str(&format!(
             "    {helper}(out, &mut smelt_first, {quoted:?}, {key:?}, {place})?;\n",
@@ -408,7 +469,9 @@ mod tests {
                     presence: false,
                 },
             ],
-            Some("_smelt_json_extras"),
+            JsonRecordStorage::Value {
+                json_extras: Some("_smelt_json_extras"),
+            },
         );
         assert!(
             text.contains(

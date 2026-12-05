@@ -209,14 +209,61 @@ impl<'mir> FunctionEmitter<'mir> {
                 return false;
             };
             let ident = crate::names::type_param(name);
-            let return_mentions = crate::generic_bindings::type_param_occurs(
-                self.mir,
-                self.function.return_ty,
-                type_param.name,
-            );
+            let return_mentions =
+                self.type_param_reaches_rust(self.function.return_ty, type_param.name);
             param_words.contains(ident.as_str())
                 && (!return_mentions || return_words.contains(ident.as_str()))
         }))
+    }
+
+    /// Whether the type parameter `name` occurs in `ty` at a position its
+    /// Rust type spells, so that binding it changes the rendered type.
+    ///
+    /// [`crate::generic_bindings::type_param_occurs`] answers for MIR, where a
+    /// `T` can sit where no Rust type reads it: in the arguments of a class
+    /// the program does not define (a type-level intersection such as hono's
+    /// `JSONRespondReturn<T, U> = Response & TypedResponse<..>`, which renders
+    /// as the erased carrier whatever its arguments are, see
+    /// `Self::class_rust_type`) or at a class parameter position its
+    /// declaration elides (`crate::generic_elision`). Such a return type renders
+    /// the same at every instantiation, so a caller reads back exactly the type
+    /// the generic definition returns, and the `T` it mentions is not one the
+    /// caller expects back. Every other occurrence counts, a union's arms
+    /// included (a union renders as one generated enum or the carrier, and
+    /// which one can depend on the arms a binding substitutes).
+    fn type_param_reaches_rust(&self, ty: TypeId, name: Symbol) -> bool {
+        let Some(kind) = self.mir.types.get(ty) else {
+            return false;
+        };
+        match kind {
+            Type::TypeParam { name: found } => *found == name,
+            Type::Class { name: class, args } => {
+                // A Python collection spells its arguments
+                // (`SmeltPyDeque<T>`); an undecidable name counts as spelled.
+                if self.py_collection_rust_name(*class).map_or(true, |found| found.is_some()) {
+                    return args.iter().any(|arg| self.type_param_reaches_rust(*arg, name));
+                }
+                let defined = self.mir.has_class(*class)
+                    || self
+                        .mir
+                        .interfaces
+                        .iter()
+                        .any(|interface| interface.name == *class);
+                if !defined {
+                    return false;
+                }
+                let positions = (0..args.len()).collect::<Vec<_>>();
+                self.context
+                    .type_param_elision()
+                    .retain_carried(*class, positions)
+                    .into_iter()
+                    .filter_map(|index| args.get(index))
+                    .any(|arg| self.type_param_reaches_rust(*arg, name))
+            }
+            other => other
+                .children()
+                .any(|child| self.type_param_reaches_rust(child, name)),
+        }
     }
 
     /// Whether the body stores or returns `null` at `T | null` of one of its
@@ -329,6 +376,20 @@ impl<'mir> FunctionEmitter<'mir> {
         let holds_carrier =
             |ty: TypeId| crate::generic_lifting::type_mentions_unknown(self.mir, ty);
         let return_ty = self.body_return_ty();
+        // The return type as Rust spells it. A `T` MIR mentions only where no
+        // Rust type reads it (`Self::type_param_reaches_rust`) leaves a return
+        // type that renders as the erased carrier at every instantiation: a
+        // returned own container is erased (copied) there, and a returned
+        // erased value is handed back as it is, rebuilding no `T` structure.
+        let return_reaches_own = own
+            .iter()
+            .any(|name| self.type_param_reaches_rust(return_ty, *name));
+        let return_structures_own = return_reaches_own && !whole_erased_slot(self.mir, return_ty);
+        let return_erases = if mentions_own(return_ty) {
+            !return_reaches_own
+        } else {
+            holds_carrier(return_ty)
+        };
         // `null` stored at `T | null` of an own `T`: the erased
         // `Option<SmeltUnknown>` keeps it apart from `undefined`
         // (`Some(SmeltUnknown::Null)`), an `Option<T>` cannot.
@@ -666,8 +727,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     }
                     Some(Terminator::Return(operand))
                         if top_level
-                            && holds_carrier(return_ty)
-                            && !mentions_own(return_ty)
+                            && return_erases
                             && operand_ty(operand).is_some_and(own_container) =>
                     {
                         return Ok(false);
@@ -677,7 +737,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     // no longer shares it with whatever else holds it.
                     Some(Terminator::Return(operand))
                         if top_level
-                            && own_container(return_ty)
+                            && return_structures_own
                             && operand_ty(operand).is_some_and(holds_carrier)
                             && !whole_local(operand).is_some_and(unshared) =>
                     {

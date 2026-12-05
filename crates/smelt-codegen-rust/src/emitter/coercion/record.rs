@@ -246,20 +246,10 @@ fn json_write_method(
     extras_owner: Option<smelt_hir::Symbol>,
     impl_generics: &str,
 ) -> Option<String> {
-    use crate::json_typed::{
-        JsonPosition, record_json_fields, record_write_method_text, writes_json,
-    };
     let record = owner?;
-    // The override's trait method exists only when the program demands the
-    // typed writer; a record with no fields passes the field check vacuously.
-    if !impl_generics.is_empty() || !context.demand().has(crate::runtime_demand::Need::JsonTyped) {
-        return None;
-    }
-    let fields = record_json_fields(mir, context, record)?;
-    if !fields
-        .iter()
-        .all(|field| writes_json(mir, context, field.ty, JsonPosition::Field))
-    {
+    // A live record's override is emitted with its live view
+    // (`crate::reference_storage`), which reads the fields through its cell.
+    if !impl_generics.is_empty() || context.is_reference_class(record) {
         return None;
     }
     // The erasure lists undeclared properties for the record it keeps them
@@ -267,7 +257,12 @@ fn json_write_method(
     let extras = extras_owner
         .is_some_and(|extras_record| crate::json_extras::has_field(mir, context, extras_record))
         .then_some(crate::json_extras::EXTRAS_FIELD);
-    Some(record_write_method_text(&fields, extras))
+    crate::json_typed::record_write_method(
+        mir,
+        context,
+        record,
+        crate::json_typed::JsonRecordStorage::Value { json_extras: extras },
+    )
 }
 
 /// Whether a value of `ty` can be rebuilt from its erased `SmeltUnknown` view.
