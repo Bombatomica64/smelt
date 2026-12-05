@@ -417,9 +417,11 @@ impl FunctionEmitter<'_> {
             // generic method that never mentions them (hono's
             // `c.json<T>(object: T)`), erasing `T` at the site.
             let signature_spells = |name: Symbol| {
-                declared.iter().skip(1).chain([&function.return_ty]).any(|ty| {
-                    crate::generic_bindings::type_param_occurs(self.mir, *ty, name)
-                })
+                declared
+                    .iter()
+                    .skip(1)
+                    .chain([&function.return_ty])
+                    .any(|ty| type_param_occurs(self.mir, *ty, name))
             };
             let class_params: Vec<Symbol> = self
                 .callee_class_type_param_names(function)

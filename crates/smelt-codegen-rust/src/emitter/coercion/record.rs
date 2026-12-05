@@ -261,7 +261,9 @@ fn json_write_method(
         mir,
         context,
         record,
-        crate::json_typed::JsonRecordStorage::Value { json_extras: extras },
+        crate::json_typed::JsonRecordStorage::Value {
+            json_extras: extras,
+        },
     )
 }
 

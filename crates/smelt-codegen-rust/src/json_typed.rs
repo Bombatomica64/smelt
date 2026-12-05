@@ -384,7 +384,10 @@ pub(crate) enum JsonRecordStorage<'a> {
 /// then its undeclared properties. A by-value record whose extras hold an
 /// array-index key, and a live record with an open shape, are written through
 /// their erasure instead (JavaScript's key order, the object's own keys).
-pub(crate) fn record_write_method_text(fields: &[JsonField], storage: JsonRecordStorage<'_>) -> String {
+pub(crate) fn record_write_method_text(
+    fields: &[JsonField],
+    storage: JsonRecordStorage<'_>,
+) -> String {
     let mut text = String::from(
         "fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {\n",
     );

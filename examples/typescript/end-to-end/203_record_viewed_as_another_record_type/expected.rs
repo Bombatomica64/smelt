@@ -5553,6 +5553,19 @@ impl IntoSmeltUnknown for Point {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
+        smelt_json_field(out, &mut smelt_first, "\"tags\":", "tags", &smelt_inner.tags)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -5992,6 +6005,19 @@ impl IntoSmeltUnknown for Draft {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
+        smelt_json_field(out, &mut smelt_first, "\"note\":", "note", &smelt_inner.note)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -6306,12 +6332,12 @@ fn main() {
     draft = Draft(::std::rc::Rc::new(::std::cell::RefCell::new(DraftInner { x: 1.0, label: JsString::from("d"), note: Some(JsString::from("hi")) })));
     let _smelt_tmp_7: bool = drop_note(Annotated(draft.clone().0.clone()));
     _smelt_tmp_8 = draft.0.borrow().note.clone().is_none();
-    _smelt_tmp_9 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(draft.clone())).expect("JSON serialization failed"));
+    _smelt_tmp_9 = JsString::from(smelt_json_text(&draft.clone()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9); };
     annotated = Annotated(draft.clone().0.clone());
     (*annotated.0.note_mut()) = Some(JsString::from("again"));
     _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(annotated).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(draft.clone()).0) as *const () as usize);
-    _smelt_tmp_12 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(draft.clone())).expect("JSON serialization failed"));
+    _smelt_tmp_12 = JsString::from(smelt_json_text(&draft.clone()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", match &draft.0.borrow().note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_11, _smelt_tmp_12); };
     return;
 }

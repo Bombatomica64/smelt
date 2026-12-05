@@ -365,7 +365,7 @@ fn body_only_moves(
             // type mentions `T` (a `(key, value: T) => ..` callback) is left
             // to the general rule below.
             if let Rvalue::JsonStringify { replacer, .. } = value
-                && !replacer.as_ref().is_some_and(&mentions)
+                && !replacer.as_ref().is_some_and(mentions)
             {
                 continue;
             }

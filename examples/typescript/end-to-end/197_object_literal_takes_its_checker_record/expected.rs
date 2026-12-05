@@ -6273,6 +6273,18 @@ impl IntoSmeltUnknown for SmeltRecord355fff2c5e8888da {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"id\":", "id", &smelt_inner.id)?;
+        smelt_json_field(out, &mut smelt_first, "\"enabled\":", "enabled", &smelt_inner.enabled)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -6350,6 +6362,18 @@ impl SmeltLiveObject for SmeltRecorda086cf5c99222122 {
 impl IntoSmeltUnknown for SmeltRecorda086cf5c99222122 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
+    }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"depth\":", "depth", &smelt_inner.depth)?;
+        smelt_json_field(out, &mut smelt_first, "\"name\":", "name", &smelt_inner.name)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
     }
 }
 /// Recover this reference record from an erased value: the live instance
@@ -6430,6 +6454,19 @@ impl SmeltLiveObject for SmeltRecord7e5cb823251b06a8 {
 impl IntoSmeltUnknown for SmeltRecord7e5cb823251b06a8 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
+    }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"b\":", "b", &smelt_inner.b)?;
+        smelt_json_field(out, &mut smelt_first, "\"a\":", "a", &smelt_inner.a)?;
+        smelt_json_field(out, &mut smelt_first, "\"inner\":", "inner", &smelt_inner.inner)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
     }
 }
 /// Recover this reference record from an erased value: the live instance
@@ -6562,7 +6599,7 @@ pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_8: SmeltRecorda086cf5c99222122 = ((*smelt_capture_point.borrow()).0.borrow().inner).clone();
     let _ = { println!("{} {} {} {}", smelt_console_number(((*smelt_capture_point.borrow()).0.borrow().b).clone()), smelt_console_number(alias.0.borrow().b.clone()), smelt_console_number(_smelt_tmp_7.0.borrow().depth.clone()), _smelt_tmp_8.0.borrow().name.clone()); };
     let _ = { println!("{}", SmeltInspect::smelt_console_text(&((*smelt_capture_point.borrow())).clone())); };
-    _smelt_tmp_11 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(alias)).expect("JSON serialization failed"));
+    _smelt_tmp_11 = JsString::from(smelt_json_text(&alias).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_11); };
     return;
 }

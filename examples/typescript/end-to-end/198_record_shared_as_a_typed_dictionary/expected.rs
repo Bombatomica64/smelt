@@ -6047,6 +6047,18 @@ impl IntoSmeltUnknown for Size {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
     }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"width\":", "width", &smelt_inner.width)?;
+        smelt_json_field(out, &mut smelt_first, "\"height\":", "height", &smelt_inner.height)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
+    }
 }
 /// Recover this reference record from an erased value: the live instance
 /// when the value is an erasure of one, else a fresh object rebuilt from it.
@@ -6124,6 +6136,18 @@ impl SmeltLiveObject for Margin {
 impl IntoSmeltUnknown for Margin {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))
+    }
+    fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
+        let _ = smelt_key;
+        let smelt_inner = self.0.borrow();
+        out.push('{');
+        let mut smelt_first = true;
+        smelt_json_field(out, &mut smelt_first, "\"top\":", "top", &smelt_inner.top)?;
+        smelt_json_field(out, &mut smelt_first, "\"left\":", "left", &smelt_inner.left)?;
+        let _ = &mut smelt_first;
+        out.push('}');
+        Ok(true)
     }
 }
 /// Recover this reference record from an erased value: the live instance
@@ -6224,7 +6248,7 @@ pub(crate) fn main__4() -> () {
     SMELT_GLOBAL_KEPT_0.with(|smelt_global_cell| {              let smelt_global_key = JsString::from("height");              let smelt_global_value = _smelt_tmp_13;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     let _ = { println!("{}", smelt_console_number(size.0.borrow().height.clone())); };
     let _ = reshape(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });
-    _smelt_tmp_16 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(size.clone())).expect("JSON serialization failed"));
+    _smelt_tmp_16 = JsString::from(smelt_json_text(&size.clone()).expect("JSON serialization failed"));
     _smelt_tmp_17 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_18 = JsString::from(smelt_json_stringify(&_smelt_tmp_17.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(size.0.borrow().width.clone()), _smelt_tmp_16, _smelt_tmp_18); };

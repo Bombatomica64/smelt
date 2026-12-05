@@ -235,35 +235,40 @@ impl<'mir> FunctionEmitter<'mir> {
         let Some(kind) = self.mir.types.get(ty) else {
             return false;
         };
-        match kind {
-            Type::TypeParam { name: found } => *found == name,
-            Type::Class { name: class, args } => {
-                // A Python collection spells its arguments
-                // (`SmeltPyDeque<T>`); an undecidable name counts as spelled.
-                if self.py_collection_rust_name(*class).map_or(true, |found| found.is_some()) {
-                    return args.iter().any(|arg| self.type_param_reaches_rust(*arg, name));
-                }
-                let defined = self.mir.has_class(*class)
-                    || self
-                        .mir
-                        .interfaces
-                        .iter()
-                        .any(|interface| interface.name == *class);
-                if !defined {
-                    return false;
-                }
-                let positions = (0..args.len()).collect::<Vec<_>>();
-                self.context
-                    .type_param_elision()
-                    .retain_carried(*class, positions)
-                    .into_iter()
-                    .filter_map(|index| args.get(index))
-                    .any(|arg| self.type_param_reaches_rust(*arg, name))
-            }
-            other => other
-                .children()
-                .any(|child| self.type_param_reaches_rust(child, name)),
+        if let Type::TypeParam { name: found } = kind {
+            return *found == name;
         }
+        if let Type::Class { name: class, args } = kind {
+            // A Python collection spells its arguments
+            // (`SmeltPyDeque<T>`); an undecidable name counts as spelled.
+            if self
+                .py_collection_rust_name(*class)
+                .map_or(true, |found| found.is_some())
+            {
+                return args
+                    .iter()
+                    .any(|arg| self.type_param_reaches_rust(*arg, name));
+            }
+            let defined = self.mir.has_class(*class)
+                || self
+                    .mir
+                    .interfaces
+                    .iter()
+                    .any(|interface| interface.name == *class);
+            if !defined {
+                return false;
+            }
+            let positions = (0..args.len()).collect::<Vec<_>>();
+            return self
+                .context
+                .type_param_elision()
+                .retain_carried(*class, positions)
+                .into_iter()
+                .filter_map(|index| args.get(index))
+                .any(|arg| self.type_param_reaches_rust(*arg, name));
+        }
+        kind.children()
+            .any(|child| self.type_param_reaches_rust(child, name))
     }
 
     /// Whether the body stores or returns `null` at `T | null` of one of its
