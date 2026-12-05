@@ -281,6 +281,14 @@ mod tests {
     /// the runtime items are compiled and tested against that manifest and
     /// inlined into crates built from this one, so a drift between the two
     /// ships text tested against crates the user never gets.
+    ///
+    /// The one other entry is `workspace-hack`, the build-only feature-unification
+    /// crate every workspace member depends on (`cargo hakari`). It has no code,
+    /// the runtime items never name it, and it never reaches a generated crate,
+    /// so it is not a crate the runtime text links. Previously the requirement
+    /// was "every declared dependency is a generated one"; it is now "every
+    /// declared dependency except the workspace-hack", which still holds the
+    /// runtime to exactly the crates generated code links.
     #[test]
     fn the_runtime_manifest_matches_the_generated_dependencies() {
         let manifest_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../smelt-runtime/Cargo.toml");
@@ -341,7 +349,7 @@ mod tests {
                 requirement.name
             );
         }
-        for name in runtime_deps.keys() {
+        for name in runtime_deps.keys().filter(|name| *name != "workspace-hack") {
             assert!(
                 generated.iter().any(|requirement| requirement.name == name),
                 "smelt-runtime declares `{name}`, which no generated crate links"
