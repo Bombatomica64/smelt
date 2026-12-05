@@ -1623,9 +1623,19 @@ impl FunctionEmitter<'_> {
                         out,
                     );
                 }
-                let local = self.local_decl(*dest)?;
-                let call_text = self.closure_call_expr_for_dest(callee, args, local.ty)?;
-                self.emit_closure_binding(*dest, local.ty, &call_text, out)?;
+                // The same pairing as `emit_call_terminator_statement`: a
+                // typed-callback result whose sole consumer erases it is
+                // re-rendered at that erase (`erased_call_assignment_expr`), so
+                // binding it here too evaluated the call TWICE (es-toolkit's
+                // `cond`: `iteratee(predicate)` ran twice per pair, and with the
+                // argument moved at its last read the second run was E0382).
+                if self.function_call_result_dead_when_erased(*dest)? {
+                    self.mark_local_declared(*dest);
+                } else {
+                    let local = self.local_decl(*dest)?;
+                    let call_text = self.closure_call_expr_for_dest(callee, args, local.ty)?;
+                    self.emit_closure_binding(*dest, local.ty, &call_text, out)?;
+                }
                 self.emit_closure_block_inner(self.block(*target)?, out, active, stop, in_loop)
             }
             Terminator::Await {

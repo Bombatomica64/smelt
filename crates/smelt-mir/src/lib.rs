@@ -594,11 +594,12 @@ async function run(): Promise<number> {
     }
 
     /// The body of the closure section of `output` (everything after its
-    /// `closure ClosureId(0)` header).
+    /// `closure ClosureId(0)` header); empty when there is no closure, which
+    /// fails the callers' assertions.
     fn closure_section(output: &str) -> &str {
         output
             .split_once("closure ClosureId(0)")
-            .map_or_else(|| panic!("no closure in:\n{output}"), |(_, body)| body)
+            .map_or("", |(_, body)| body)
     }
 
     #[test]
