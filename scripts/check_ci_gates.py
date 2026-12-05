@@ -24,10 +24,24 @@ STRICT_ENV = "SMELT_REQUIRE_SANDBOX"
 # Jobs that run tool-backed tests on a runner holding the tools, per workflow.
 STRICT_JOBS = {"ci.yml": ("sandbox", "test"), "coverage.yml": ("coverage",)}
 
-# ci.yml compiles the workspace in exactly one job; every other job runs what it
-# built. A workspace compile anywhere else is the waste the layout removed, and
-# a `cargo nextest run` without the archive's metadata would quietly compile.
+# ci.yml compiles the workspace's tests in exactly one job and checks it (clippy,
+# feature sets) in one more beside it; every other job runs what `build` built.
+# A workspace compile anywhere else is the waste the layout removed, and a
+# `cargo nextest run` without the archive's metadata would quietly compile.
 BUILD_JOB = "build"
+LINT_JOB = "lint"
+COMPILING_JOBS = (BUILD_JOB, LINT_JOB)
+
+# The library regression jobs: each must generate its corpus through
+# scripts/ci_corpus.py, the generation `corpus-gen` compares with main's.
+REGRESSION_JOBS = {
+    "remeda-regression": "remeda",
+    "radash-regression": "radash",
+    "ts-pattern-build": "ts-pattern",
+    "date-fns-build": "date-fns",
+    "hono": "hono",
+    "es-toolkit-regression": "es-toolkit",
+}
 WORKSPACE_COMPILE = re.compile(r"\bcargo (?:\+\S+ )?(?:build|check|clippy|test|nextest archive)\b")
 
 # The selector of the one test binary that holds every runtime tier.
@@ -122,9 +136,10 @@ def compile_violations(jobs):
             command = line.split("#", 1)[0]
             if re.match(r"\s*(?:- )?name:", command) or re.search(r"\becho\b.*\bcargo\b", command):
                 continue
-            if job != BUILD_JOB and WORKSPACE_COMPILE.search(command) \
+            if job not in COMPILING_JOBS and WORKSPACE_COMPILE.search(command) \
                     and "--manifest-path" not in command:
-                found.append(f"ci.yml: job `{job}` compiles the workspace; only `{BUILD_JOB}` may")
+                found.append(f"ci.yml: job `{job}` compiles the workspace; only "
+                             f"{' and '.join(f'`{name}`' for name in COMPILING_JOBS)} may")
             if "cargo nextest run" in command and "$NEXTEST_META" not in command:
                 found.append(f"ci.yml: job `{job}` runs nextest without the archive ($NEXTEST_META)")
     return found
@@ -144,8 +159,13 @@ def workflow_violations(name, text):
     if name != "ci.yml":
         return found
     build = jobs.get(BUILD_JOB, "")
-    if "check_clippy_ratchet.py" not in build or "cargo clippy --workspace --all-targets" not in build:
-        found.append("ci.yml: job `build` no longer runs the clippy ratchet over every target")
+    lint = jobs.get(LINT_JOB, "")
+    if "check_clippy_ratchet.py" not in lint or "cargo clippy --workspace --all-targets" not in lint:
+        found.append("ci.yml: job `lint` no longer runs the clippy ratchet over every target")
+    if "--no-default-features --features ts7" not in lint:
+        found.append("ci.yml: job `lint` no longer compiles the TypeScript-only feature set")
+    if "needs:" in lint:
+        found.append("ci.yml: job `lint` waits on another job; it runs beside `build`")
     if "cargo test --doc" not in build:
         found.append("ci.yml: job `build` no longer runs the doctests nextest skips")
     test = jobs.get("test", "")
@@ -160,7 +180,30 @@ def workflow_violations(name, text):
         found.append("ci.yml: job `es-toolkit-regression` no longer runs the runtime ratchet")
     if "compile-pin" not in jobs.get("hono", ""):
         found.append("ci.yml: job `hono` no longer pins its test build")
+    found += corpus_identity_violations(jobs)
     found += compile_violations(jobs)
+    return found
+
+
+def corpus_identity_violations(jobs):
+    """The corpus byte-identity check still compares what the regression jobs compile.
+
+    `corpus-gen` regenerates every corpus and uploads main's; `corpus-identity`
+    fails an unlabelled change to it. Both hold only while every regression
+    job generates through the same scripts/ci_corpus.py entry.
+    """
+    found = []
+    gen = jobs.get("corpus-gen", "")
+    if "ci_corpus.py generate" not in gen or "ci_corpus.py diff" not in gen \
+            or "name: corpus-gen-${{ matrix.library }}" not in gen:
+        found.append("ci.yml: job `corpus-gen` no longer generates, uploads (main) and compares "
+                     "(elsewhere) every corpus")
+    if "ci_corpus.py report" not in jobs.get("corpus-identity", ""):
+        found.append("ci.yml: job `corpus-identity` no longer reports, or fails, a corpus change")
+    for job, library in REGRESSION_JOBS.items():
+        if f"ci_corpus.py generate {library}" not in jobs.get(job, ""):
+            found.append(f"ci.yml: job `{job}` no longer generates {library} through "
+                         "scripts/ci_corpus.py, so corpus-gen compares a different generation")
     return found
 
 
