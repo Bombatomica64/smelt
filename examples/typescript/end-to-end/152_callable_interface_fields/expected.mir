@@ -1,184 +1,44 @@
-class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float, Public get: Get, Public set: Set, Public header: SetHeader, Public echo: Echo] constructor Some(FuncId(1)) methods [FuncId(0)]
+class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float] constructor Some(FuncId(5)) methods [FuncId(0), FuncId(1), FuncId(2), FuncId(3), FuncId(4)]
 interface Get
 interface Set
 interface SetHeaderOptions
 interface SetHeader
 interface Echo
 
-fn touch (FuncId(0)) -> Float
+fn get (FuncId(0)) -> Float
   locals
     %0 param this: Context
-    %1 temp: fn(String, Float | String) -> None
-    %2 temp: None
-    %3 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %4 temp: None
-    %5 temp: fn(String) -> Float
-    %6 temp: Float
-  bb0:
-    %1 = copy %0.field6
-    %2 = closure_call move %1("inner", 42.0)
-    %3 = copy %0.field8
-    %4 = closure_call move %3("x-inner", "yes")
-    %5 = copy %0.field4
-    %6 = closure_call move %5("inner")
-    return move %6
-
-fn new (FuncId(1)) -> Context
-  locals
-    %0 user this: Context
-    %1 temp: Map<String, String>
-    %2 temp: Map<String, String>
-    %3 temp: fn(String) -> Float
-    %4 temp: fn(String, Float | String) -> None
-    %5 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %6 temp: fn(String) -> String
-  bb0:
-    %0 = struct0 {}
-    %1 = {}
-    %0.field2 = move %1
-    %2 = {}
-    %0.field3 = move %2
-    %0.field16 = 0.0
-    %3 = closure ClosureId(0) [copy %0]
-    %0.field4 = move %3
-    %4 = closure ClosureId(1) [copy %0]
-    %0.field6 = move %4
-    %5 = closure ClosureId(2) [copy %0]
-    %0.field8 = move %5
-    %6 = closure ClosureId(3) []
-    %0.field10 = move %6
-    return move %0
-
-fn main (FuncId(2)) -> None
-  locals
-    %0 user c: Context
-    %1 user read: Get
-    %2 temp: Context
-    %3 temp: fn(String, Float | String) -> None
-    %4 temp: None
-    %5 temp: fn(String, Float | String) -> None
-    %6 temp: None
-    %7 temp: Get
-    %8 temp: fn(String) -> Float
-    %9 temp: Float
-    %10 temp: None
-    %11 temp: Get
-    %12 temp: fn(String) -> Float
-    %13 temp: Float
-    %14 temp: None
-    %15 temp: Float
-    %16 temp: None
-    %17 temp: Echo
-    %18 temp: fn(String) -> String
-    %19 temp: String
-    %20 temp: None
-    %21 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %22 temp: None
-    %23 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %24 temp: Dict<String, Bool>
-    %25 temp: None
-    %26 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %27 temp: None
-    %28 temp: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-    %29 temp: None
-    %30 temp: Optional<String>
-    %31 temp: None
-    %32 temp: Bool
-    %33 temp: None
-    %34 temp: Optional<String>
-    %35 temp: None
-    %36 temp: fn(String) -> Float
-    %37 temp: Float
-    %38 temp: None
-    %39 temp: None
-  bb0:
-    %2 = call fn1() -> bb1
-  bb1:
-    %0 = move %2
-    %3 = copy %0.field6
-    %4 = closure_call move %3("a", "hello")
-    %5 = copy %0.field6
-    %6 = closure_call move %5("b", 7.0)
-    %7 = copy %0.field4
-    %8 = move %7
-    %9 = closure_call move %8("a")
-    %10 = call @console_log(move %9) -> bb2
-  bb2:
-    %11 = copy %0.field4
-    %12 = move %11
-    %13 = closure_call move %12("b")
-    %14 = call @console_log(move %13) -> bb3
-  bb3:
-    %15 = call fn0(copy %0) -> bb4
-  bb4:
-    %16 = call @console_log(move %15) -> bb5
-  bb5:
-    %17 = copy %0.field10
-    %18 = move %17
-    %19 = closure_call move %18("zz")
-    %20 = call @console_log(move %19) -> bb6
-  bb6:
-    %21 = copy %0.field8
-    %22 = closure_call move %21("x-one", "1")
-    %23 = copy %0.field8
-    %24 = {"append": true}
-    %25 = closure_call move %23("x-one", "2", move %24)
-    %26 = copy %0.field8
-    %27 = closure_call move %26("x-two", "2")
-    %28 = copy %0.field8
-    %29 = closure_call move %28("x-two")
-    %30 = dict_get copy %0.field3, "x-one", _
-    %31 = call @console_log(move %30) -> bb7
-  bb7:
-    %32 = dict_contains_key copy %0.field3, "x-two", own
-    %33 = call @console_log(move %32) -> bb8
-  bb8:
-    %34 = dict_get copy %0.field3, "x-inner", _
-    %35 = call @console_log(move %34) -> bb9
-  bb9:
-    %1 = copy %0.field4
-    %36 = move %1
-    %37 = closure_call move %36("a")
-    %38 = call @console_log(move %37) -> bb10
-  bb10:
-    %39 = call @console_log(copy %0.field16) -> bb11
-  bb11:
-    return none
-
-closure ClosureId(0) -> Float
-  locals
-    %0 param key: String
-    %1 user this: Context
+    %1 param key: String
     %2 temp: Float
     %3 temp: Optional<String>
     %4 temp: String
     %5 temp: Float
   bb0:
-    %2 = copy %1.field16 + 1.0
-    %1.field16 = move %2
-    %3 = dict_get copy %1.field2, move %0, _
+    %2 = copy %0.field21 + 1.0
+    %0.field21 = move %2
+    %3 = dict_get copy %0.field12, move %1, _
     %4 = move %3 ?? ""
     %5 = len move %4
     return move %5
 
-closure ClosureId(1) -> None
+fn set (FuncId(1)) -> None
   locals
-    %0 param key: String
-    %1 param value: Float | String
-    %2 user this: Context
+    %0 param this: Context
+    %1 param key: String
+    %2 param value: Float | String
     %3 temp: String
     %4 temp: Map<String, String>
   bb0:
-    %3 = primitive_cast_string move %1
-    %4 = dict_set copy %2.field2, move %0, move %3
+    %3 = primitive_cast_string move %2
+    %4 = dict_set copy %0.field12, move %1, move %3
     return none
 
-closure ClosureId(2) -> None
+fn header (FuncId(2)) -> None
   locals
-    %0 param name: String
-    %1 param value: Optional<String>
-    %2 param options: Optional<SetHeaderOptions>
-    %3 user this: Context
+    %0 param this: Context
+    %1 param name: String
+    %2 param value: Optional<String>
+    %3 param options: Optional<SetHeaderOptions>
     %4 user previous: Optional<String>
     %5 temp: Bool
     %6 temp: Bool
@@ -195,14 +55,14 @@ closure ClosureId(2) -> None
     %17 temp: String
     %18 temp: Map<String, String>
   bb0:
-    %5 = copy %1 == undefined
+    %5 = copy %2 == undefined
     switch move %5 ? bb1 : bb2
   bb1:
-    %6 = dict_remove_key copy %3.field3, move %0
+    %6 = dict_remove_key copy %0.field13, move %1
     return none
   bb2:
-    %4 = dict_get copy %3.field3, copy %0, _
-    %8 = move %2?.field15
+    %4 = dict_get copy %0.field13, copy %1, _
+    %8 = move %3?.field20
     %9 = primitive_cast_bool move %8
     switch move %9 ? bb3 : bb4
   bb3:
@@ -216,18 +76,127 @@ closure ClosureId(2) -> None
   bb6:
     %12 = move %4
     %13 = move %12 + ", "
-    %14 = move %1
+    %14 = move %2
     %15 = move %13 + move %14
-    %16 = dict_set copy %3.field3, move %0, move %15
+    %16 = dict_set copy %0.field13, move %1, move %15
     return none
   bb7:
-    %17 = move %1
-    %18 = dict_set copy %3.field3, move %0, move %17
+    %17 = move %2
+    %18 = dict_set copy %0.field13, move %1, move %17
     return none
 
-closure ClosureId(3) -> String
+fn echo (FuncId(3)) -> String
   locals
-    %0 param key: String
+    %0 param this: Context
+    %1 param key: String
   bb0:
+    return move %1
+
+fn touch (FuncId(4)) -> Float
+  locals
+    %0 param this: Context
+    %1 temp: None
+    %2 temp: None
+    %3 temp: Float
+  bb0:
+    %1 = call fn1(copy %0, "inner", 42.0) -> bb1
+  bb1:
+    %2 = call fn2(copy %0, "x-inner", "yes") -> bb2
+  bb2:
+    %3 = call fn0(move %0, "inner") -> bb3
+  bb3:
+    return move %3
+
+fn new (FuncId(5)) -> Context
+  locals
+    %0 user this: Context
+    %1 temp: Map<String, String>
+    %2 temp: Map<String, String>
+  bb0:
+    %0 = struct0 {}
+    %1 = {}
+    %0.field12 = move %1
+    %2 = {}
+    %0.field13 = move %2
+    %0.field21 = 0.0
     return move %0
+
+fn main (FuncId(6)) -> None
+  locals
+    %0 user c: Context
+    %1 user read: fn(String) -> Float
+    %2 temp: Context
+    %3 temp: None
+    %4 temp: None
+    %5 temp: Float
+    %6 temp: None
+    %7 temp: Float
+    %8 temp: None
+    %9 temp: Float
+    %10 temp: None
+    %11 temp: String
+    %12 temp: None
+    %13 temp: None
+    %14 temp: Dict<String, Bool>
+    %15 temp: None
+    %16 temp: None
+    %17 temp: None
+    %18 temp: Optional<String>
+    %19 temp: None
+    %20 temp: Bool
+    %21 temp: None
+    %22 temp: Optional<String>
+    %23 temp: None
+    %24 temp: Float
+    %25 temp: None
+    %26 temp: None
+  bb0:
+    %2 = call fn5() -> bb1
+  bb1:
+    %0 = move %2
+    %3 = call fn1(copy %0, "a", "hello") -> bb2
+  bb2:
+    %4 = call fn1(copy %0, "b", 7.0) -> bb3
+  bb3:
+    %5 = call fn0(copy %0, "a") -> bb4
+  bb4:
+    %6 = call @console_log(move %5) -> bb5
+  bb5:
+    %7 = call fn0(copy %0, "b") -> bb6
+  bb6:
+    %8 = call @console_log(move %7) -> bb7
+  bb7:
+    %9 = call fn4(copy %0) -> bb8
+  bb8:
+    %10 = call @console_log(move %9) -> bb9
+  bb9:
+    %11 = call fn3(copy %0, "zz") -> bb10
+  bb10:
+    %12 = call @console_log(move %11) -> bb11
+  bb11:
+    %13 = call fn2(copy %0, "x-one", "1") -> bb12
+  bb12:
+    %14 = {"append": true}
+    %15 = call fn2(copy %0, "x-one", "2", move %14) -> bb13
+  bb13:
+    %16 = call fn2(copy %0, "x-two", "2") -> bb14
+  bb14:
+    %17 = call fn2(copy %0, "x-two") -> bb15
+  bb15:
+    %18 = dict_get copy %0.field13, "x-one", _
+    %19 = call @console_log(move %18) -> bb16
+  bb16:
+    %20 = dict_contains_key copy %0.field13, "x-two", own
+    %21 = call @console_log(move %20) -> bb17
+  bb17:
+    %22 = dict_get copy %0.field13, "x-inner", _
+    %23 = call @console_log(move %22) -> bb18
+  bb18:
+    %1 = copy %0.field2
+    %24 = closure_call move %1("a")
+    %25 = call @console_log(move %24) -> bb19
+  bb19:
+    %26 = call @console_log(copy %0.field21) -> bb20
+  bb20:
+    return none
 

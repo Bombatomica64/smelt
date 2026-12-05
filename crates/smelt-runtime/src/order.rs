@@ -84,6 +84,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltRecord"),
     Entry::Item("SmeltAllocationGuard"),
     Entry::Item("SmeltFunctionIdentityState"),
+    Entry::Item("SMELT_OWN_METHOD_IDENTITIES"),
     Entry::Item("SMELT_TYPED_FUNCTION_NAMES"),
     Entry::Item("smelt_with_host_origin"),
     Entry::Item("impl_Clone_for_SmeltRecord_K_V"),

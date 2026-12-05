@@ -6,173 +6,156 @@ module examples/typescript/end-to-end/152_callable_interface_fields/input.ts (Mo
     interface SetHeaderOptions fields [Public append?: Optional<Bool>] methods []
     interface SetHeader fields [Public __smelt_call: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None] methods []
     interface Echo fields [Public __smelt_call: fn(String) -> String] methods []
-    class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float, Public get: Get, Public set: Set, Public header: SetHeader, Public echo: Echo] constructor Some(ItemId(6)) methods [ItemId(5)] implements []
+    class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float] constructor Some(ItemId(10)) methods [ItemId(5), ItemId(6), ItemId(7), ItemId(8), ItemId(9)] implements []
   locals
     %0 const c: Context
-    %1 const read: Get
+    %1 const read: fn(String) -> Float
   exprs
     #0: Context = new Context()
     #1: Context = %0
-    #2: Context = %0
-    #3: Set = #2.set
-    #4: Context = %0
-    #5: String = "a"
-    #6: String = "hello"
-    #7: fn(String, Float | String) -> None = assert_type #3
-    #8: None = closure_call #7(#5, #6)
+    #2: fn(String, Float | String) -> None = #1.set
+    #3: Context = %0
+    #4: String = "a"
+    #5: String = "hello"
+    #6: None = #3.set(#4, #5)
+    #7: Context = %0
+    #8: fn(String, Float | String) -> None = #7.set
     #9: Context = %0
-    #10: Context = %0
-    #11: Set = #10.set
-    #12: Context = %0
-    #13: String = "b"
-    #14: Float = 7.0
-    #15: fn(String, Float | String) -> None = assert_type #11
-    #16: None = closure_call #15(#13, #14)
-    #17: Context = %0
-    #18: Context = %0
-    #19: Get = #18.get
+    #10: String = "b"
+    #11: Float = 7.0
+    #12: None = #9.set(#10, #11)
+    #13: Context = %0
+    #14: fn(String) -> Float = #13.get
+    #15: Context = %0
+    #16: String = "a"
+    #17: Float = #15.get(#16)
+    #18: None = @12(console_log)
+    #19: None = call #18(#17)
     #20: Context = %0
-    #21: String = "a"
-    #22: Get = bind_this #19, #18
-    #23: fn(String) -> Float = assert_type #22
-    #24: Float = closure_call #23(#21)
-    #25: None = @8(console_log)
+    #21: fn(String) -> Float = #20.get
+    #22: Context = %0
+    #23: String = "b"
+    #24: Float = #22.get(#23)
+    #25: None = @13(console_log)
     #26: None = call #25(#24)
     #27: Context = %0
-    #28: Context = %0
-    #29: Get = #28.get
-    #30: Context = %0
-    #31: String = "b"
-    #32: Get = bind_this #29, #28
-    #33: fn(String) -> Float = assert_type #32
-    #34: Float = closure_call #33(#31)
-    #35: None = @9(console_log)
-    #36: None = call #35(#34)
-    #37: Context = %0
-    #38: fn() -> Float = #37.touch
-    #39: Context = %0
-    #40: Float = #39.touch()
-    #41: None = @10(console_log)
-    #42: None = call #41(#40)
-    #43: Context = %0
-    #44: Echo = #43.echo
-    #45: Context = %0
-    #46: String = "zz"
-    #47: Echo = bind_this #44, #43
-    #48: fn(String) -> String = assert_type #47
-    #49: String = closure_call #48(#46)
-    #50: None = @11(console_log)
-    #51: None = call #50(#49)
-    #52: Context = %0
-    #53: SetHeader = #52.header
-    #54: Context = %0
-    #55: String = "x-one"
-    #56: String = "1"
-    #57: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = assert_type #53
-    #58: None = closure_call #57(#55, #56)
-    #59: Context = %0
-    #60: SetHeader = #59.header
+    #28: fn() -> Float = #27.touch
+    #29: Context = %0
+    #30: Float = #29.touch()
+    #31: None = @14(console_log)
+    #32: None = call #31(#30)
+    #33: Context = %0
+    #34: fn(String) -> String = #33.echo
+    #35: Context = %0
+    #36: String = "zz"
+    #37: String = #35.echo(#36)
+    #38: None = @15(console_log)
+    #39: None = call #38(#37)
+    #40: Context = %0
+    #41: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = #40.header
+    #42: Context = %0
+    #43: String = "x-one"
+    #44: String = "1"
+    #45: None = #42.header(#43, #44)
+    #46: Context = %0
+    #47: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = #46.header
+    #48: Context = %0
+    #49: String = "x-one"
+    #50: String = "2"
+    #51: String = "append"
+    #52: Bool = true
+    #53: Dict<String, Bool> = {#51: #52}
+    #54: None = #48.header(#49, #50, #53)
+    #55: Context = %0
+    #56: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = #55.header
+    #57: Context = %0
+    #58: String = "x-two"
+    #59: String = "2"
+    #60: None = #57.header(#58, #59)
     #61: Context = %0
-    #62: String = "x-one"
-    #63: String = "2"
-    #64: String = "append"
-    #65: Bool = true
-    #66: Dict<String, Bool> = {#64: #65}
-    #67: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = assert_type #60
-    #68: None = closure_call #67(#62, #63, #66)
+    #62: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = #61.header
+    #63: Context = %0
+    #64: String = "x-two"
+    #65: None = #63.header(#64)
+    #66: Context = %0
+    #67: Context = %0
+    #68: Context = %0
     #69: Context = %0
-    #70: SetHeader = #69.header
-    #71: Context = %0
-    #72: String = "x-two"
-    #73: String = "2"
-    #74: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = assert_type #70
-    #75: None = closure_call #74(#72, #73)
+    #70: Map<String, String> = #69.headers
+    #71: String = "x-one"
+    #72: Optional<String> = dict_get #70, #71, _
+    #73: None = @16(console_log)
+    #74: None = call #73(#72)
+    #75: Context = %0
     #76: Context = %0
-    #77: SetHeader = #76.header
+    #77: Context = %0
     #78: Context = %0
-    #79: String = "x-two"
-    #80: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = assert_type #77
-    #81: None = closure_call #80(#79)
-    #82: Context = %0
-    #83: Context = %0
+    #79: Map<String, String> = #78.headers
+    #80: String = "x-two"
+    #81: Bool = dict_contains_key #79, #80, own
+    #82: None = @17(console_log)
+    #83: None = call #82(#81)
     #84: Context = %0
     #85: Context = %0
-    #86: Map<String, String> = #85.headers
-    #87: String = "x-one"
-    #88: Optional<String> = dict_get #86, #87, _
-    #89: None = @12(console_log)
-    #90: None = call #89(#88)
-    #91: Context = %0
-    #92: Context = %0
+    #86: Context = %0
+    #87: Context = %0
+    #88: Map<String, String> = #87.headers
+    #89: String = "x-inner"
+    #90: Optional<String> = dict_get #88, #89, _
+    #91: None = @18(console_log)
+    #92: None = call #91(#90)
     #93: Context = %0
-    #94: Context = %0
-    #95: Map<String, String> = #94.headers
-    #96: String = "x-two"
-    #97: Bool = dict_contains_key #95, #96, own
-    #98: None = @13(console_log)
+    #94: fn(String) -> Float = #93.get
+    #95: fn(String) -> Float = %1
+    #96: String = "a"
+    #97: Float = closure_call #95(#96)
+    #98: None = @19(console_log)
     #99: None = call #98(#97)
     #100: Context = %0
-    #101: Context = %0
-    #102: Context = %0
-    #103: Context = %0
-    #104: Map<String, String> = #103.headers
-    #105: String = "x-inner"
-    #106: Optional<String> = dict_get #104, #105, _
-    #107: None = @14(console_log)
-    #108: None = call #107(#106)
-    #109: Context = %0
-    #110: Get = #109.get
-    #111: Get = %1
-    #112: fn(String) -> Float = assert_type #111
-    #113: String = "a"
-    #114: Float = closure_call #112(#113)
-    #115: None = @15(console_log)
-    #116: None = call #115(#114)
-    #117: Context = %0
-    #118: Float = #117.reads
-    #119: None = @16(console_log)
-    #120: None = call #119(#118)
+    #101: Float = #100.reads
+    #102: None = @20(console_log)
+    #103: None = call #102(#101)
   stmts
     s0: let %0: Context = #0
-    s1: #8
-    s2: #16
-    s3: #26
-    s4: #36
-    s5: #42
-    s6: #51
-    s7: #58
-    s8: #68
-    s9: #75
-    s10: #81
-    s11: #90
-    s12: #99
-    s13: #108
-    s14: let %1: Get = #110
-    s15: #116
-    s16: #120
+    s1: #6
+    s2: #12
+    s3: #19
+    s4: #26
+    s5: #32
+    s6: #39
+    s7: #45
+    s8: #54
+    s9: #60
+    s10: #65
+    s11: #74
+    s12: #83
+    s13: #92
+    s14: let %1: fn(String) -> Float = #94
+    s15: #99
+    s16: #103
 
 interned types
   t0 = Float
   t1 = String
-  t2 = Map<String, String>
-  t3 = Get
-  t4 = Set
-  t5 = SetHeader
-  t6 = Echo
-  t7 = fn() -> Float
-  t8 = None
-  t9 = SetHeaderOptions
-  t10 = Optional<SetHeaderOptions>
-  t11 = K
-  t12 = Context
-  t13 = fn(String) -> Float
-  t14 = Unknown
-  t15 = Float | String
-  t16 = fn(String, Float | String) -> None
-  t17 = Bool
-  t18 = Optional<Bool>
-  t19 = Optional<String>
-  t20 = fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
-  t21 = fn(String) -> String
-  t22 = K
+  t2 = None
+  t3 = Float | String
+  t4 = Optional<String>
+  t5 = SetHeaderOptions
+  t6 = Optional<SetHeaderOptions>
+  t7 = K
+  t8 = Map<String, String>
+  t9 = fn(String) -> Float
+  t10 = fn(String, Float | String) -> None
+  t11 = fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
+  t12 = fn(String) -> String
+  t13 = fn() -> Float
+  t14 = K
+  t15 = Context
+  t16 = fn(String) -> Float
+  t17 = Unknown
+  t18 = fn(String, Float | String) -> None
+  t19 = Bool
+  t20 = Optional<Bool>
+  t21 = fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
+  t22 = fn(String) -> String
   t23 = Dict<String, Bool>

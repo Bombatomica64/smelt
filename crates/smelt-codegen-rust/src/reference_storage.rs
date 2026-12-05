@@ -934,6 +934,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
     has_live_reads: bool,
     polymorphic: bool,
 ) -> Result<(), EmitError> {
+    let has_own_methods = classes::find_class(mir, class)
+        .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
     // A polymorphic handle may hold an instance of a subclass, which erases as
     // that subclass (its own fields, its own class marker): the trait impl
     // dispatches to the concrete cell, and this class's own projection becomes
@@ -1125,6 +1127,14 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     fn_writer.line(format!(
                         "__smelt_entries.push(({:?}.to_owned(), SmeltUnknown::String({tag})));",
                         smelt_stdlib::runtime_symbols::markers::SMELT_CLASS
+                    ));
+                }
+                // Own-property methods take their field's place among the
+                // own keys (`class_proto::class_own_methods_method`).
+                if has_own_methods {
+                    fn_writer.line(format!(
+                        "smelt_insert_own_methods(&mut __smelt_entries, self.{method}());",
+                        method = class_proto::OWN_METHODS_METHOD,
                     ));
                 }
                 if has_proto_entries {

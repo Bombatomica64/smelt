@@ -1,0 +1,16 @@
+a:{"id":1}:200 a:[1,2]:201 a/x
+h=1;g=-
+a:"free":200
+a/bound
+a/m,b/m
+a/stored
+h=1;g=-;late=-
+b/passed
+true true false true
+true true false
+name,status,headers,json,text,header,extra,shout
+name:string,status:number,headers:object,json:function,text:function,header:function
+{"name":"s","status":200,"headers":[],"extra":1}
+true true false
+name,status,headers,json,text,header,extra,shout true s/spread
+true function a/any

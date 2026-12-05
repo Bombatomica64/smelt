@@ -439,6 +439,14 @@ impl FunctionEmitter<'_> {
         // fresh allocation, so link it to the method's canonical identity (see
         // `class_proto::method_identity_expr`) instead of leaving reference
         // equality to compare two unrelated addresses.
+        // An own-property method (an arrow field lowered as a method) is a
+        // function of each INSTANCE: its identity is minted per instance cell,
+        // before the receiver moves into the adapter.
+        if let Some(key) = self.context.own_method_identity_key(self.mir, function)? {
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "{{ let smelt_receiver = {receiver_clone}; let smelt_identity = smelt_own_method_identity(&smelt_receiver.0, {key:?}); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned})); smelt_link_function_identity_key(&smelt_method, smelt_identity); SmeltUnknown::Function(smelt_method) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited()
+            )))));
+        }
         let Some(identity) = crate::class_proto::method_identity_expr(self.mir, function)? else {
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{{ let smelt_receiver = {receiver_clone}; SmeltUnknown::Function(::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned}))) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited()

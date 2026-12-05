@@ -388,6 +388,10 @@ pub struct MirClass {
     /// (see `smelt_hir::Class::statics_of`).
     #[serde(default)]
     pub statics_of: Option<Symbol>,
+    /// The instance methods that are own properties of every instance
+    /// (`smelt_hir::Class::own_methods`).
+    #[serde(default)]
+    pub own_methods: Vec<smelt_hir::OwnMethod>,
 }
 
 /// A class protocol resolved to MIR function identities.

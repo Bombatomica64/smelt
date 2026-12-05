@@ -282,7 +282,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 54] = [
+const BOUNDARY_MARKERS: [&str; 55] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -561,6 +561,15 @@ const BOUNDARY_MARKERS: [&str; 54] = [
     // only moves the slot from each instance to the prototype. Proven in
     // `erased_class_prototype_slot_is_a_boundary` below.
     boundary::PROTOTYPE_METHODS,
+    // An instance's own-property methods (`class_proto::class_own_methods_method`,
+    // decision F of `docs/design/decisions-2026-12.md`): the arrow fields
+    // lowered as typed methods, each listed for the erased view as the own
+    // enumerable key JavaScript gives it. The list exists ONLY for an
+    // instance that has crossed into erased code (`Object.keys`, spread,
+    // `JSON.stringify`, a read by runtime name), exactly as for
+    // `__smelt_proto_entries`; the typed calls never touch it. Proven in
+    // `erased_class_prototype_slot_is_a_boundary` below.
+    boundary::OWN_METHODS,
     // The canonical erased property read (`smelt_get_unknown_field`):
     // a member looked up by STRING NAME on a value whose static type is
     // `unknown` (or an optional / union receiver that erases to it), which

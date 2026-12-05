@@ -342,6 +342,7 @@ mod tests {
             protocols: Vec::new(),
             extra_bases: Vec::new(),
             statics_of: None,
+            own_methods: Vec::new(),
         }
     }
 

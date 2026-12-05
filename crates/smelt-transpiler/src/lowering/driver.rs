@@ -120,6 +120,18 @@ impl SeededLowering {
         file_ids: &[FileId],
         ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) -> Result<PredeclaredLowering, Box<dyn std::error::Error>> {
+        // Which arrow-valued class fields lower as methods is a question about
+        // every module's writes, so it is answered before any is lowered.
+        let typescript_paths: Vec<(String, &str)> = sources
+            .iter()
+            .filter(|source| source.lang.is_typescript())
+            .map(|source| (source.path.display().to_string(), source.source.as_str()))
+            .collect();
+        let typescript: Vec<(&str, &str)> = typescript_paths
+            .iter()
+            .map(|(path, source)| (path.as_str(), *source))
+            .collect();
+        self.ts.decide_own_method_fields(&typescript, ts_facts);
         // Unique-symbol consts first, for EVERY source: a class surface below
         // may key a member by a symbol another module (possibly one ordered
         // later in an import cycle) declares.

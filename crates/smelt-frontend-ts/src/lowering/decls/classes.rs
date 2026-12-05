@@ -391,8 +391,19 @@ impl ModuleBuilder<'_> {
                 // Recorded from the `TSIndexSignature` element below and published to the
                 // index-value maps after the class is fully lowered.
                 let mut class_index_value_ty = None;
+                // Arrow-valued fields lowered as methods (`own_method_fields`),
+                // with their place among the own fields.
+                let mut own_methods = Vec::new();
 
                 for element in &class.body.body {
+                    if let ClassElement::MethodDefinition(method) = element
+                        && this.ctx.is_own_method(&this.path, method.span.start)
+                    {
+                        own_methods.push(smelt_hir::OwnMethod {
+                            name: this.property_key_symbol(&method.key)?,
+                            position: fields.len(),
+                        });
+                    }
                     match element {
                         // A method this class reassigns through `this` is carried as a
                         // function-typed field rather than as an inherent method, which
@@ -1282,6 +1293,7 @@ impl ModuleBuilder<'_> {
                     protocols: Vec::new(),
                     extra_bases: Vec::new(),
                     statics_of: None,
+                    own_methods,
                 }));
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(

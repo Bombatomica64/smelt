@@ -458,7 +458,14 @@ fn erased_callable_adapter(
     // The adapter is a fresh allocation per erasure, but it denotes the ONE
     // prototype method; link it to that method's canonical identity so
     // `instance.m === OtherInstance.m` answers `true` as it does in JavaScript.
-    let identity = method_identity_expr(mir, function)?;
+    // An own-property method (decision F) is the instance's own function:
+    // its identity is minted per instance cell instead.
+    let identity = match (receiver, context.own_method_identity_key(mir, function)?) {
+        (MethodReceiver::Instance, Some(key)) => Some(RustExpr::chain(format!(
+            "smelt_own_method_identity(&self.0, {key:?})"
+        ))),
+        _ => method_identity_expr(mir, function)?,
+    };
     let body = format!(
         "{{ {capture}\
          move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {recover}\
@@ -840,6 +847,134 @@ pub(crate) fn class_proto_entries_method(
     }
     out.push_str("        smelt_proto_entries\n");
     out.push_str("    }\n");
+    Ok(Some(out))
+}
+
+/// Name of the generated inherent method that lists a class's own-property
+/// methods (see [`class_own_methods_method`]).
+pub(crate) const OWN_METHODS_METHOD: &str = smelt_stdlib::runtime_symbols::boundary::OWN_METHODS;
+
+/// The own-property methods an instance of `class` carries, its bases' first,
+/// each with the defining class.
+fn own_methods_of<'mir>(
+    mir: &'mir Mir,
+    class: &'mir MirClass,
+) -> Vec<(&'mir MirClass, smelt_hir::OwnMethod)> {
+    let mut chain = vec![class];
+    let mut seen = HashSet::from([class.name]);
+    while let Some(base) = chain
+        .last()
+        .and_then(|current| current.base)
+        .and_then(|base| crate::classes::find_class(mir, base))
+    {
+        if !seen.insert(base.name) {
+            break;
+        }
+        chain.push(base);
+    }
+    chain
+        .into_iter()
+        .rev()
+        .flat_map(|defining| defining.own_methods.iter().map(move |own| (defining, *own)))
+        .collect()
+}
+
+/// Whether instances of `class` carry own-property methods.
+pub(crate) fn class_has_own_methods(mir: &Mir, class: &MirClass) -> bool {
+    !own_methods_of(mir, class).is_empty()
+}
+
+/// Emit the `__smelt_own_methods` inherent method for a class whose
+/// instances carry own-property methods (decision F of
+/// `docs/design/decisions-2026-12.md`): arrow-valued fields lowered as
+/// methods, which are still own enumerable keys of every instance.
+///
+/// Each entry is `(anchor, key, function)`: the function bound to this
+/// instance, listed before the own field `anchor` (the field that followed
+/// it in declaration order), or after every field when there is none. An
+/// erased view splices them in with `smelt_insert_own_methods`, so
+/// `Object.keys`, a spread, `in` and `hasOwnProperty` see the field where
+/// the source declared it. `None` when the class carries none.
+pub(crate) fn class_own_methods_method(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+) -> Result<Option<String>, EmitError> {
+    let owned = own_methods_of(mir, class);
+    if owned.is_empty() {
+        return Ok(None);
+    }
+    // Every own field of an instance, its bases' first: the method of a base
+    // declared after the base's last field precedes the next level's first.
+    let effective_fields = crate::classes::effective_class_fields(mir, class);
+    let mut out = String::new();
+    out.push_str("    /// Own-property methods of this instance, bound to it, with the own field each precedes.\n");
+    out.push_str("    #[allow(dead_code)]\n");
+    out.push_str(&format!(
+        "    fn {OWN_METHODS_METHOD}(&self) -> Vec<(Option<&'static str>, String, SmeltUnknown)> {{\n"
+    ));
+    out.push_str("        Vec::from([\n");
+    for (defining, own) in owned {
+        let Some(function) = effective_class_methods(mir, class)
+            .into_iter()
+            .filter_map(|method| function_by_id(mir, method))
+            .find(|function| matches!(function.origin, HirOrigin::ClassMethod { method, .. } if method == own.name))
+        else {
+            continue;
+        };
+        let key = mir
+            .names
+            .get(own.name)
+            .or_else(|| mir.symbols.get(own.name))
+            .ok_or_else(|| EmitError::new("own method references an unknown symbol"))?;
+        // The field that followed it in its class; a method declared after
+        // every field of its class precedes the next class's first field.
+        let anchor = defining
+            .fields
+            .iter()
+            .skip(own.position)
+            .chain(
+                effective_fields
+                    .iter()
+                    .skip_while(|field| {
+                        defining
+                            .fields
+                            .iter()
+                            .all(|own_field| own_field.name != field.name)
+                    })
+                    .skip_while(|field| {
+                        defining
+                            .fields
+                            .iter()
+                            .any(|own_field| own_field.name == field.name)
+                    }),
+            )
+            .find(|field| field.visibility.is_own_property())
+            .map(|field| {
+                mir.names
+                    .get(field.name)
+                    .or_else(|| mir.symbols.get(field.name))
+                    .unwrap_or("field")
+            });
+        let value = if method_is_proto_eligible(mir, context, class.name, function) {
+            let rust_method = context
+                .names()
+                .method(own.name)
+                .ok_or_else(|| EmitError::new("class method has no planned Rust name"))?
+                .as_str()
+                .to_owned();
+            method_adapter(mir, context, function, &rust_method)?.into_string()
+        } else {
+            format!(
+                "smelt_unbridged_member({member:?})",
+                member = format!("{}.{key}", class_source_name(mir, class))
+            )
+        };
+        out.push_str(&format!(
+            "            ({anchor:?}, {key:?}.to_owned(), {value}),\n"
+        ));
+    }
+    out.push_str("        ])\n    }\n");
     Ok(Some(out))
 }
 

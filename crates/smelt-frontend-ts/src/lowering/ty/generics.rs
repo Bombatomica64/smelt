@@ -277,10 +277,43 @@ impl ModuleBuilder<'_> {
         &mut self,
         params: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
-        let defs = self.push_type_parameter_scope(params)?;
+        self.push_constraint_resolving_scope(params, false)
+    }
+
+    /// The scope [`Self::push_closure_type_parameter_scope`] describes; with
+    /// `keep_erased_bounds`, a parameter whose constraint admits every object
+    /// (`T extends JSONValue | {} | InvalidJSONValue`, see [`Self::bound_erases`])
+    /// stays a [`Type::TypeParam`] instead of resolving to that constraint,
+    /// and is returned with no constraint, as an unconstrained one is.
+    ///
+    /// Resolving to an erased bound buys nothing a type parameter does not
+    /// already give: every caller's argument would be erased at the call, and
+    /// the parameter's uses inside the body could only treat it as the tagged
+    /// value. Kept generic, a caller's concrete type reaches the body, which
+    /// converts it at exactly the dynamic operations that need the tagged value
+    /// (through the uniform `IntoSmeltUnknown` bound every type parameter
+    /// carries). Only a declaration Rust can make generic may keep it: a
+    /// closure stored as `Rc<dyn Fn>` cannot, so closures and call signatures
+    /// pass `false`.
+    fn push_constraint_resolving_scope(
+        &mut self,
+        params: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
+        keep_erased_bounds: bool,
+    ) -> Result<Vec<TypeParamDef>, SmeltError> {
+        let mut defs = self.push_type_parameter_scope(params)?;
         let Some(params) = params else {
             return Ok(defs);
         };
+        if keep_erased_bounds {
+            for def in &mut defs {
+                if def
+                    .constraint
+                    .is_some_and(|constraint| self.bound_erases(constraint))
+                {
+                    def.constraint = None;
+                }
+            }
+        }
         if defs.iter().all(|def| def.constraint.is_none()) {
             return Ok(defs);
         }
@@ -304,6 +337,25 @@ impl ModuleBuilder<'_> {
         self.types.push_param_types(scope);
         self.types.push_param_constraints(constraints);
         Ok(defs)
+    }
+
+    /// Whether a type-parameter bound ADMITS EVERY OBJECT, so that resolving
+    /// the parameter to it would erase every record a caller passes: the bound
+    /// is the tagged value itself (`unknown`), or a string-keyed map of erased
+    /// values (how `{}`, `object` and `Record<string, unknown>` lower), or a
+    /// union or optional with such a member (`JSONValue | {} | InvalidJSONValue`).
+    /// A narrower bound (`extends Date`, `extends string`, a literal union)
+    /// names the type every argument already has, and keeps resolving to it.
+    fn bound_erases(&self, bound: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(bound) {
+            Some(Type::Unknown) => true,
+            Some(Type::Dict(_, value)) => {
+                matches!(self.ctx.krate.types.get(*value), Some(Type::Unknown))
+            }
+            Some(Type::Union(members)) => members.iter().any(|member| self.bound_erases(*member)),
+            Some(Type::Optional(inner, _)) => self.bound_erases(*inner),
+            _ => false,
+        }
     }
 
     /// Whether `left` and `right` are the same type up to a consistent
@@ -461,12 +513,14 @@ impl ModuleBuilder<'_> {
     /// `SmeltDate` and an override receives the caller's own date handle instead
     /// of an erased copy. An unbounded parameter has no single type to stand for
     /// it, stays a [`Type::TypeParam`], and is returned so the caller can record
-    /// it.
+    /// it; so does a bounded one whose bound erases (see
+    /// [`Self::push_constraint_resolving_scope`]): fixing it at the tagged value
+    /// would erase every caller's argument for no gain.
     pub(in crate::lowering) fn push_method_type_parameter_scope(
         &mut self,
         params: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
     ) -> Result<Vec<TypeParamDef>, SmeltError> {
-        let defs = self.push_closure_type_parameter_scope(params)?;
+        let defs = self.push_constraint_resolving_scope(params, true)?;
         Ok(defs
             .into_iter()
             .filter(|def| def.constraint.is_none())

@@ -3426,3 +3426,65 @@ fn any_slot_identity() -> TestResult {
 fn move_on_last_use() -> TestResult {
     verify_node_parity("move_on_last_use")
 }
+
+/// Reads every generated Rust source of a built fixture as one string.
+fn generated_program(name: &str) -> TestResult<String> {
+    let (_, project) = build_fixture(name, &[])?;
+    Ok(fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n"))
+}
+
+/// An arrow-valued class field that nothing in the program writes lowers as a
+/// method (decision F, `docs/design/decisions-2026-12.md`): calls, value
+/// reads that keep `this` (free, `.bind`, stored, passed), identity that is
+/// stable per instance and distinct across instances, and the erased view
+/// (`Object.keys`/`entries`, `JSON.stringify`, `in`, `hasOwnProperty`,
+/// spread, `any`) all match Node, inherited fields included.
+///
+/// Type preservation, on the same source: the generic arrow becomes a generic
+/// method (`json<T>`), a contextually typed one keeps its parameter types
+/// (`header`), and a value read takes the instance's identity token.
+#[test]
+fn arrow_fields_as_own_methods() -> TestResult {
+    let name = "arrow_fields_as_own_methods";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for typed in [
+        "fn json<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(&self, value: T, code: Option<f64>) -> JsString",
+        "fn header(&self, name: JsString, value: Option<JsString>) -> ()",
+        "fn shout(&self, s: JsString) -> JsString",
+        "smelt_own_method_identity(",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    ensure(
+        !program.contains("json: ::std::rc::Rc<dyn Fn"),
+        "an unwritten arrow field stayed a stored closure",
+    )
+}
+
+/// An arrow-valued field that something writes, or might write through a
+/// view the analysis cannot follow (a typed alias, `any`, a `keyof` key, an
+/// instance laundered through `unknown`, a callback whose parameter is `any`,
+/// a call through `Function`), and one typed by a generic contextual
+/// signature, stays a field (decision F). The output matches Node; the
+/// generated program keeps each as a stored closure.
+#[test]
+fn arrow_fields_written_stay_fields() -> TestResult {
+    let name = "arrow_fields_written_stay_fields";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for field in ["greet", "run", "go", "respond", "emit", "act", "fire"] {
+        let stored = format!("    {field}: ::std::rc::Rc<dyn Fn(");
+        ensure(
+            program.contains(&stored),
+            format!("`{field}` is no longer a stored closure field"),
+        )?;
+    }
+    Ok(())
+}

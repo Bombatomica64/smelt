@@ -833,6 +833,9 @@ pub mod boundary {
     pub const PROTO_ENTRIES: &str = "smelt_proto_entries";
     /// A class prototype's methods, as the generated builder.
     pub const PROTOTYPE_METHODS: &str = "__smelt_prototype_methods";
+    /// An instance's own-property methods (arrow fields lowered as methods),
+    /// as the generated builder its erased view splices in.
+    pub const OWN_METHODS: &str = "__smelt_own_methods";
     /// An erased member read.
     pub const GET_UNKNOWN_FIELD_CALL: &str = "smelt_get_unknown_field(";
     /// `globalThis`.

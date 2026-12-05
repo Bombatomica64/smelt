@@ -233,6 +233,12 @@ declare_needs! {
     PyDictOrder,
     /// A class read as a value.
     ClassValue,
+    /// Arrow-valued fields lowered as methods (`MirClass::own_methods`): the
+    /// per-instance identity of a method value read and the splice of the
+    /// methods into the erased view's own keys. Both live on the erased side,
+    /// so the runtime item also needs the carrier (`own_methods & unknown`);
+    /// a program that only calls the methods carries neither.
+    OwnMethods,
     /// `globalThis` as a value.
     GlobalObject,
     /// A record write through an erased target.
@@ -1009,6 +1015,13 @@ impl RuntimeDemand {
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
             self.add(Need::ClassValue);
             self.add(Need::InstanceOfValue);
+        }
+        if mir
+            .classes
+            .iter()
+            .any(|class| !class.own_methods.is_empty())
+        {
+            self.add(Need::OwnMethods);
         }
         // A generic item emits `IntoSmeltUnknown + SmeltFromUnknown` bounds on
         // its type parameters in a program with the carrier

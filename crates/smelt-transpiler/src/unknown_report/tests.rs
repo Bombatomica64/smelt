@@ -345,6 +345,7 @@ fn erased_class_prototype_slot_is_a_boundary() {
         "        let mut smelt_proto_entries: Vec<(String, SmeltUnknown)> = Vec::new();",
         "        smelt_object_entries.extend(smelt_struct_value.__smelt_proto_entries());",
         "    pub(crate) fn __smelt_prototype_methods() -> Vec<(String, SmeltUnknown)> {",
+        "    fn __smelt_own_methods(&self) -> Vec<(Option<&'static str>, String, SmeltUnknown)> {",
     ] {
         assert_eq!(
             line_category(line, false),
