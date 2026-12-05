@@ -3021,6 +3021,9 @@ impl<T: Clone + 'static> ::std::future::IntoFuture for SmeltFuture<T> {
 impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for SmeltFuture<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Promise(self.smelt_promise_with(IntoSmeltUnknown::into_smelt_unknown)) }
 }
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltFuture<T> {
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_erased(value, |settled| Ok(T::smelt_from_unknown(settled))) }
+}
 
 #[allow(dead_code)]
 fn smelt_promise_race<T: Clone + 'static>(racers: Vec<SmeltFuture<T>>) -> SmeltFuture<T> {

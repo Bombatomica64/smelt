@@ -150,7 +150,10 @@ impl CalleeTypeParamBindings {
                 .map(|(name, binding)| {
                     let pinned = match binding {
                         TypeParamBinding::Concrete(ty) => TypeParamBinding::Concrete(*ty),
-                        _ => TypeParamBinding::Concrete(carrier),
+                        TypeParamBinding::Unbound
+                        | TypeParamBinding::Erased
+                        | TypeParamBinding::Conflict { .. }
+                        | TypeParamBinding::Unsupported(_) => TypeParamBinding::Concrete(carrier),
                     };
                     (*name, pinned)
                 })

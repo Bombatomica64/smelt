@@ -286,13 +286,16 @@ impl FunctionEmitter<'_> {
     /// destination by its run-time tag; it is never an arm the program
     /// narrowed away.
     fn call_arm_erased_ty(&self, member: TypeId) -> Option<TypeId> {
-        let bindings = self.context.union_return_bindings.borrow();
-        let bindings = bindings.as_ref()?;
+        let held = self.context.union_return_bindings.borrow();
+        let bindings = held.as_ref()?;
         let mut names = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(self.mir, member, &mut names);
         let erased = names.iter().any(|name| {
             bindings.get(*name).is_some_and(|binding| {
-                !matches!(binding, crate::generic_bindings::TypeParamBinding::Concrete(_))
+                !matches!(
+                    binding,
+                    crate::generic_bindings::TypeParamBinding::Concrete(_)
+                )
             })
         });
         if !erased {
@@ -924,7 +927,7 @@ impl FunctionEmitter<'_> {
                 Some(arm_ty) => arm_ty,
                 None => self.call_bound_member(member),
             };
-            Ok(self.erased_arm_at(arm_ty, target)?.delimited().to_string())
+            Ok(self.erased_arm_at(arm_ty, target)?.delimited().to_owned())
         };
         // Python's numeric tower at a `float` slot: an `int | float` value
         // stored where a `float` is declared holds a `float`, its `int`
@@ -942,7 +945,12 @@ impl FunctionEmitter<'_> {
         };
         let erased_arms = erased
             .iter()
-            .map(|index| Ok(format!("{source_name}::M{index}(value) => {}", recovered(*index)?)))
+            .map(|index| {
+                Ok(format!(
+                    "{source_name}::M{index}(value) => {}",
+                    recovered(*index)?
+                ))
+            })
             .collect::<Result<Vec<_>, EmitError>>()?;
         let arms = matching
             .iter()
