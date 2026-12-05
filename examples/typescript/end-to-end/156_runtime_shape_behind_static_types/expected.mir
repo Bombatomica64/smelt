@@ -5,7 +5,7 @@ fn defer (FuncId(0)) -> None
     %0 param task: fn() -> None
     %1 temp: None
   bb0:
-    %1 = closure_call copy %0()
+    %1 = closure_call move %0()
     return none
 
 fn later (FuncId(1)) -> Future<Reply>
@@ -98,7 +98,7 @@ fn new (FuncId(5)) -> Reply
     %1 param body: String
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(6)) -> None throws
@@ -146,10 +146,10 @@ closure ClosureId(2) -> None
   bb0:
     switch copy %1 ? bb1 : bb2
   bb1:
-    %2 = closure_call copy %0(3.0)
+    %2 = closure_call move %0(3.0)
     goto bb3
   bb2:
-    %3 = closure_call copy %0(4.0)
+    %3 = closure_call move %0(4.0)
     goto bb3
   bb3:
     return none
@@ -164,10 +164,10 @@ closure ClosureId(3) -> None
   bb0:
     switch copy %1 ? bb1 : bb2
   bb1:
-    %2 = closure_call copy %0(1.0)
+    %2 = closure_call move %0(1.0)
     goto bb3
   bb2:
-    %2 = closure_call copy %0(undefined)
+    %2 = closure_call move %0(undefined)
     goto bb3
   bb3:
     return move %2
@@ -180,8 +180,8 @@ closure ClosureId(4) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = "hello " + copy %0
-    %3 = copy %1 ?? "!"
+    %2 = "hello " + move %0
+    %3 = move %1 ?? "!"
     %4 = move %2 + move %3
     return move %4
 

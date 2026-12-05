@@ -24,9 +24,11 @@
 //!   liveness over the CFG, so loop back-edges keep loop-carried values alive).
 //! * `x` is read exactly once in the containing statement/terminator. This
 //!   sidesteps within-statement use ordering (e.g. `x + x`) conservatively.
-//! * `x` is convertible: not a parameter (their ABI is handled by a later
-//!   borrow pass and receivers may be references), and not captured by any
-//!   closure (a by-reference capture keeps the local live past its textual use).
+//! * `x` is convertible: not captured by any closure (a by-reference capture
+//!   keeps the local live past its textual use). A parameter is convertible
+//!   like any local: whether its Rust binding is the value or a borrow of it
+//!   (`&self`, `&T`, `&mut T`) is the emitter's ABI decision, and the emitter
+//!   copies a move out of a borrowed binding.
 //!   In a closure body, a capture target is not convertible either: it is the
 //!   closure's environment, which outlives one call (the next call reads it
 //!   again), so no read of it inside one call is ever its last.
@@ -39,7 +41,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    BasicBlock, LocalDecl, LocalId, LocalKind, Mir, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::Pass;
@@ -314,20 +316,13 @@ fn rewrite_terminator(
 
 /// Locals eligible for move conversion in this function.
 ///
-/// Excludes parameters, the body's `shared` locals and any closure capture
-/// source — see the module docs for why each guard is required.
+/// Excludes the body's `shared` locals and any closure capture source — see the module docs for why each guard is required.
 fn convertible_locals(
     locals: &[LocalDecl],
     blocks: &[BasicBlock],
     shared: &HashSet<LocalId>,
 ) -> HashSet<LocalId> {
     let mut excluded = shared.clone();
-
-    for (index, decl) in locals.iter().enumerate() {
-        if matches!(decl.kind, LocalKind::Param { .. }) {
-            excluded.insert(local_id(index));
-        }
-    }
 
     for block in blocks {
         for stmt in &block.statements {

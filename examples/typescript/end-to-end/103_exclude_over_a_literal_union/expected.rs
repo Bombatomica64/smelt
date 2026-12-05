@@ -4723,11 +4723,11 @@ pub(crate) fn render(value: SmeltUnion7) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = matches!(value, SmeltUnion7::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match value.clone() { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match value { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("s:") + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match value.clone() { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match value { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_5 = JsString::from("b:") + &JsString::from(_smelt_tmp_4.to_string());
     return _smelt_tmp_5;
     }

@@ -6,7 +6,7 @@ fn pick (FuncId(0)) -> String | Doc
     %1 temp: String | Doc
     %2 temp: Doc
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %2 = call fn3("doc") -> bb3
   bb2:
@@ -23,7 +23,7 @@ fn branches (FuncId(1)) -> String | Doc
     %0 param flag: Bool
     %1 temp: Doc
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %1 = call fn3("doc") -> bb3
   bb2:
@@ -43,11 +43,11 @@ fn label (FuncId(2)) -> String
     %1 = unknown_is String copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = unknown_cast copy %0 as t0
+    %2 = unknown_cast move %0 as t0
     %3 = "text:" + move %2
     return move %3
   bb2:
-    %4 = unknown_cast copy %0 as t1
+    %4 = unknown_cast move %0 as t1
     %5 = "doc:" + copy %4.field1
     return move %5
 
@@ -57,7 +57,7 @@ fn new (FuncId(3)) -> Doc
     %1 param name: String
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 fn main (FuncId(4)) -> None

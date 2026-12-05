@@ -383,7 +383,7 @@ function chars(value: string): unknown[] {
     assert_eq!(
         rust_items(&source, &["fn chars"]),
         r"fn chars(value: JsString) -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_1: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(value.clone().code_point_strings().into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect::<Vec<_>>());
+let _smelt_tmp_1: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(value.code_point_strings().into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect::<Vec<_>>());
 return _smelt_tmp_1;
 }"
     );
@@ -532,7 +532,7 @@ export function collect(value: number, key: string): Array<[number, string]> {
         rust_items(&source, &["fn collect"]),
         r"fn collect(value: f64, key: JsString) -> SmeltList<(f64, JsString)> {
 let mut result: SmeltList<(f64, JsString)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(f64, JsString)> = vec![]; smelt_list_items }));
-let _smelt_tmp_4: (f64, JsString) = (value, key.clone());
+let _smelt_tmp_4: (f64, JsString) = (value, key);
 let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; result.borrow_mut().push(smelt_push_item); result.len() as f64 };
 return result;
 }"
@@ -560,7 +560,7 @@ let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_7: SmeltList<Option<JsString>>;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("^(?:a()|b())$"), JsString::new());
-let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&path.clone());
+let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&path);
 let _smelt_tmp_4: bool = !(m.clone().is_some());
 if _smelt_tmp_4 {
 _smelt_tmp_5 = -1.0;
@@ -594,7 +594,7 @@ function count(text: string): number {
 let mut _smelt_tmp_5: f64;
 let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(a)(b)?"), JsString::new());
-let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text.clone());
+let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text);
 let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {
 _smelt_tmp_6 = m.expect("optional value was absent after narrowing");
@@ -623,7 +623,7 @@ function invoke(
     assert_eq!(
         rust_items(&source, &["fn invoke"]),
         r"fn invoke(values: SmeltList<SmeltUnknown>, callback: &dyn Fn((SmeltUnknown, SmeltUnknown)) -> SmeltUnknown) -> SmeltUnknown {
-let _smelt_tmp_2: SmeltUnknown = callback({ let smelt_tuple_values = values.clone().to_vec(); (smelt_tuple_values.get(0).cloned().unwrap_or(SmeltUnknown::Null), smelt_tuple_values.get(1).cloned().unwrap_or(SmeltUnknown::Null)) });
+let _smelt_tmp_2: SmeltUnknown = callback({ let smelt_tuple_values = values.to_vec(); (smelt_tuple_values.get(0).cloned().unwrap_or(SmeltUnknown::Null), smelt_tuple_values.get(1).cloned().unwrap_or(SmeltUnknown::Null)) });
 return _smelt_tmp_2;
 }"
     );
@@ -660,7 +660,7 @@ function read(values: Array<number | undefined>, index: number): number | undefi
     assert_eq!(
         rust_items(&source, &["fn read"]),
         r"fn read(values: SmeltList<Option<f64>>, index: f64) -> Option<f64> {
-let _smelt_tmp_2: Option<f64> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| values.clone().borrow().get(smelt_index).cloned().flatten());
+let _smelt_tmp_2: Option<f64> = (usize::try_from({ let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }).ok()).and_then(|smelt_index| values.borrow().get(smelt_index).cloned().flatten());
 return _smelt_tmp_2;
 }"
     );
@@ -885,7 +885,7 @@ let _smelt_tmp_2: bool = matches!(closure_arg_0, SmeltUnknown::Undefined);
 let _smelt_tmp_3: bool = _smelt_tmp_1 || _smelt_tmp_2;
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
 _smelt_tmp_4
-}); let smelt_array = xs.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = xs; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
 return ys;
 }"
     );
@@ -978,7 +978,7 @@ let _smelt_tmp_2: f64 = extra.len() as f64;
 let _smelt_tmp_3: f64 = closure_arg_0 + _smelt_tmp_2;
 _smelt_tmp_3
 }
-}); let smelt_array = values.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_3;
 }"
     );
@@ -1002,7 +1002,7 @@ export function f(items: number[]): number {
         rust_items(&source, &["fn f"]),
         r"fn f(items: SmeltList<f64>) -> f64 {
 let mut acc: SmeltList<f64> = Into::<SmeltList<_>>::into(items.clone());
-acc = Into::<SmeltList<_>>::into(items.clone());
+acc = Into::<SmeltList<_>>::into(items);
 let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
 let _smelt_tmp_3 = ::std::rc::Rc::new({
 let mut acc = acc.clone();

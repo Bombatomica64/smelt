@@ -5236,7 +5236,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     let mut _smelt_tmp_3: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
-    let wrapped: Box1<T> = Box1 { value: value.clone(), _smelt_phantom: ::std::marker::PhantomData };
+    let wrapped: Box1<T> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
     let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
@@ -5288,7 +5288,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     let mut _smelt_tmp_3: SmeltList<SmeltList<T>> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
-    let wrapped: Box1<SmeltList<T>> = Box1 { value: value.clone(), _smelt_phantom: ::std::marker::PhantomData };
+    let wrapped: Box1<SmeltList<T>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
     let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
@@ -5350,7 +5350,7 @@ impl Leaf {
     let mut _smelt_tmp_3: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
-    let wrapped: Box1<SmeltList<JsString>> = Box1 { value: value.clone(), _smelt_phantom: ::std::marker::PhantomData };
+    let wrapped: Box1<SmeltList<JsString>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
     let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
@@ -5417,11 +5417,11 @@ impl Nums {
     }
     fn map(&self, fn_: &dyn Fn(f64) -> JsString) -> SmeltList<JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0.clone());
+    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
     });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_2: JsString = fn_(closure_arg_0.clone());
+    let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = self.0.borrow().items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_3;
@@ -5441,7 +5441,7 @@ impl Nums {
 
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<T> {
     fn run(&self, input: JsString) -> Result<T, Box<dyn std::error::Error>> {
-    let result: ParseResult<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input.clone()) };
+    let result: ParseResult<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     return Ok(result.value.clone());
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -5467,7 +5467,7 @@ impl YearParser {
     return this;
     }
     fn run(&self, input: JsString) -> Result<f64, Box<dyn std::error::Error>> {
-    let result: ParseResult<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input.clone()) };
+    let result: ParseResult<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     return Ok(result.value);
     }
     fn parse(&self, input: JsString) -> ParseResult<f64> {

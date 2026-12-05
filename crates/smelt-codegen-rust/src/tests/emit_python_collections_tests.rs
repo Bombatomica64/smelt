@@ -178,7 +178,7 @@ def choose(flag: bool, left: int, right: int) -> int:
         rust_fn(&source, "choose"),
         r"fn choose(flag: bool, left: SmeltPyInt, right: SmeltPyInt) -> SmeltPyInt {
 let mut _smelt_tmp_3: SmeltPyInt;
-let _smelt_tmp_3: SmeltPyInt = if flag { left.clone() } else { right.clone() };
+let _smelt_tmp_3: SmeltPyInt = if flag { left } else { right };
 return _smelt_tmp_3;
 }"
     );

@@ -748,7 +748,7 @@ fn main() {
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn() -> JsString>;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: ::std::rc::Rc<dyn Fn() -> JsString>| {
-    let _smelt_tmp_2: JsString = closure_arg_0.clone() + &JsString::from("/");
+    let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from("/");
     let _smelt_tmp_3: JsString = (closure_arg_1)();
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4

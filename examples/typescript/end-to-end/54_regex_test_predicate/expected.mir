@@ -152,7 +152,7 @@ closure ClosureId(0) -> Bool
     %2 temp: Bool
   bb0:
     %1 = external_new0("^[ad]", "")
-    %2 = regex_search move %1, copy %0
+    %2 = regex_search move %1, move %0
     return move %2
 
 closure ClosureId(1) -> Bool
@@ -162,7 +162,7 @@ closure ClosureId(1) -> Bool
     %2 temp: Bool
   bb0:
     %1 = external_new0("a", "")
-    %2 = regex_search move %1, copy %0
+    %2 = regex_search move %1, move %0
     return move %2
 
 closure ClosureId(2) -> Bool
@@ -172,6 +172,6 @@ closure ClosureId(2) -> Bool
     %2 temp: Bool
   bb0:
     %1 = external_new0("^z", "")
-    %2 = regex_search move %1, copy %0
+    %2 = regex_search move %1, move %0
     return move %2
 

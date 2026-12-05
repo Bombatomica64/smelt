@@ -158,9 +158,9 @@ impl K {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.unwrap_or(__smelt_update_tmp);
     } else {
-    x_1 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.expect("optional value was absent after narrowing");
     }
     _smelt_tmp_11 = a + x_1;
     _smelt_tmp_12 = _smelt_tmp_11 + self.v;
@@ -197,9 +197,9 @@ impl Scaled {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.unwrap_or(__smelt_update_tmp);
     } else {
-    x_1 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.expect("optional value was absent after narrowing");
     }
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;
@@ -224,9 +224,9 @@ impl C {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.unwrap_or(__smelt_update_tmp);
     } else {
-    x_1 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.expect("optional value was absent after narrowing");
     }
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;
@@ -248,9 +248,9 @@ impl Pair {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.clone().unwrap_or(__smelt_update_tmp);
+    x_1 = x.unwrap_or(__smelt_update_tmp);
     } else {
-    x_1 = x.clone().expect("optional value was absent after narrowing");
+    x_1 = x.expect("optional value was absent after narrowing");
     }
     _smelt_tmp_11 = a * 10.0;
     _smelt_tmp_12 = _smelt_tmp_11 + x_1;

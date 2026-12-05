@@ -4640,9 +4640,9 @@ fn main() {
     let _smelt_tmp_4: bool = closure_arg_1.is_none();
     if _smelt_tmp_4 {
     let _smelt_tmp_6: Ex = Ex::new(504.0);
-    exception_1 = closure_arg_1.clone().map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6), |smelt_value| smelt_value);
+    exception_1 = closure_arg_1.map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6), |smelt_value| smelt_value);
     } else {
-    exception_1 = closure_arg_1.clone().expect("optional value was absent after narrowing");
+    exception_1 = closure_arg_1.expect("optional value was absent after narrowing");
     }
     _smelt_tmp_7 = matches!(exception_1, SmeltUnion4::M1(_));
     if _smelt_tmp_7 {

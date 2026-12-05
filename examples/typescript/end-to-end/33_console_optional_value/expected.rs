@@ -4672,5 +4672,5 @@ fn main() {
 use super::*;
 
 pub(crate) fn label_of(name: Option<JsString>) -> Option<JsString> {
-    return name.clone();
+    return name;
 }

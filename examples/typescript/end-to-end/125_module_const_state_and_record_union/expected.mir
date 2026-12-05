@@ -24,7 +24,7 @@ fn get_pattern (FuncId(0)) -> (String, String, Bool)
     goto bb2
   bb2:
     %8 = global_get #0
-    %9 = move %8?.[copy %0]
+    %9 = move %8?.[move %0]
     return move %9
 
 fn smelt_global_init__cache__4 (FuncId(1)) -> Dict<String, (String, String, Bool)>

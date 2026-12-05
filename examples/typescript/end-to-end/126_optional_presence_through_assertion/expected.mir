@@ -14,8 +14,8 @@ fn add (FuncId(0)) -> None
     %7 temp: Float
   bb0:
     %4 = copy %0.field6
-    %5 = {"handler": copy %2, "score": copy %3}
-    %6 = {copy %1: move %5}
+    %5 = {"handler": move %2, "score": move %3}
+    %6 = {move %1: move %5}
     %7 = list_push copy %4, move %6
     %0.field6 = move %4
     return none

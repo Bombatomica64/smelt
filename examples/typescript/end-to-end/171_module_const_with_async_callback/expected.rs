@@ -4778,7 +4778,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_8: ();
     let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
-    let _smelt_tmp_2: JsString = closure_arg_0.clone().trim().to_owned();
+    let _smelt_tmp_2: JsString = closure_arg_0.trim().to_owned();
     let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::resolved(_smelt_tmp_2);
     let trimmed: JsString = _smelt_tmp_3.await?;
     let _smelt_tmp_5: JsString = trimmed.to_upper_case();
@@ -4806,5 +4806,5 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) fn make_job(job: Job) -> Job {
-    return job.clone();
+    return job;
 }

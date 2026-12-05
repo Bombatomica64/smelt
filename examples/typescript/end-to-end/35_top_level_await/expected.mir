@@ -3,7 +3,7 @@ async fn greet (FuncId(0)) -> String
     %0 param name: String
     %1 temp: String
   bb0:
-    %1 = "hello " + copy %0
+    %1 = "hello " + move %0
     return move %1
 
 async fn sum (FuncId(1)) -> Float

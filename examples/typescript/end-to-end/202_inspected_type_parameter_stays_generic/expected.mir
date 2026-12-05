@@ -7,7 +7,7 @@ fn is_nil (FuncId(0)) -> Bool
     %2 temp: Bool
   bb0:
     %1 = none
-    %2 = copy %0 == move %1
+    %2 = move %0 == move %1
     return move %2
 
 fn is_missing (FuncId(1)) -> Bool
@@ -17,7 +17,7 @@ fn is_missing (FuncId(1)) -> Bool
     %2 temp: Bool
   bb0:
     %1 = undefined
-    %2 = copy %0 == move %1
+    %2 = move %0 == move %1
     return move %2
 
 fn is_null (FuncId(2)) -> Bool
@@ -27,7 +27,7 @@ fn is_null (FuncId(2)) -> Bool
     %2 temp: Bool
   bb0:
     %1 = none
-    %2 = copy %0 == move %1
+    %2 = move %0 == move %1
     return move %2
 
 fn kind (FuncId(3)) -> String
@@ -35,7 +35,7 @@ fn kind (FuncId(3)) -> String
     %0 param value: T
     %1 temp: String
   bb0:
-    %1 = typeof copy %0
+    %1 = typeof move %0
     return move %1
 
 fn truthy (FuncId(4)) -> Bool
@@ -44,7 +44,7 @@ fn truthy (FuncId(4)) -> Bool
     %1 temp: Bool
     %2 temp: Bool
   bb0:
-    %1 = !copy %0
+    %1 = !move %0
     %2 = !move %1
     return move %2
 
@@ -58,10 +58,10 @@ fn or_else (FuncId(5)) -> T
     %2 = primitive_cast_bool copy %0
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = copy %0
+    %3 = move %0
     goto bb3
   bb2:
-    %3 = copy %1
+    %3 = move %1
     goto bb3
   bb3:
     return move %3
@@ -140,7 +140,7 @@ fn keep_defined (FuncId(8)) -> List<T>
     %2 temp: List<T>
   bb0:
     %1 = closure ClosureId(0) []
-    %2 = list_filter copy %0, move %1
+    %2 = list_filter move %0, move %1
     return move %2
 
 fn tally (FuncId(9)) -> String
@@ -187,10 +187,10 @@ fn append_if_present (FuncId(10)) -> List<T>
     %3 = copy %1 != move %2
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = list_push copy %0, copy %1
+    %4 = list_push copy %0, move %1
     goto bb2
   bb2:
-    return copy %0
+    return move %0
 
 fn push_if_truthy (FuncId(11)) -> Float
   locals
@@ -203,10 +203,10 @@ fn push_if_truthy (FuncId(11)) -> Float
     %2 = primitive_cast_bool copy %1
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = list_push copy %0, copy %1
+    %3 = list_push copy %0, move %1
     goto bb2
   bb2:
-    %4 = len copy %0
+    %4 = len move %0
     return move %4
 
 fn new (FuncId(12)) -> Box
@@ -215,7 +215,7 @@ fn new (FuncId(12)) -> Box
     %1 param size: Float
   bb0:
     %0 = struct0 {}
-    %0.field29 = copy %1
+    %0.field29 = move %1
     return move %0
 
 fn smelt_global_init__box__0 (FuncId(13)) -> Box
@@ -454,6 +454,6 @@ closure ClosureId(0) -> Bool
     %2 temp: Bool
   bb0:
     %1 = none
-    %2 = copy %0 != move %1
+    %2 = move %0 != move %1
     return move %2
 

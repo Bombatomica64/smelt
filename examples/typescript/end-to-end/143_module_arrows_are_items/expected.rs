@@ -5291,13 +5291,13 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(crate) fn respond__module_main(text: JsString, status: Option<f64>) -> SmeltResponse {
-    let _smelt_tmp_2: f64 = status.clone().unwrap_or(200.0);
-    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(_smelt_tmp_2, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&text.clone()));
+    let _smelt_tmp_2: f64 = status.unwrap_or(200.0);
+    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(_smelt_tmp_2, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&text));
     return _smelt_tmp_3;
 }
 
 pub(crate) fn add__module_main(a: f64, b: Option<f64>) -> f64 {
-    let _smelt_tmp_2: f64 = b.clone().unwrap_or(1.0);
+    let _smelt_tmp_2: f64 = b.unwrap_or(1.0);
     let _smelt_tmp_3: f64 = a + _smelt_tmp_2;
     return _smelt_tmp_3;
 }
@@ -5333,7 +5333,7 @@ pub(crate) fn join(head: JsString, rest: SmeltList<JsString>) -> JsString {
     let _smelt_tmp_11: JsString = join(rest.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), _smelt_tmp_10);
     _smelt_tmp_7 = _smelt_tmp_9 + &_smelt_tmp_11;
     } else {
-    _smelt_tmp_7 = head.clone();
+    _smelt_tmp_7 = head;
     }
     return _smelt_tmp_7;
 }
@@ -5373,7 +5373,7 @@ pub(crate) fn scan__module_main(url: JsString, key: Option<JsString>, multiple: 
     let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.clone().clone().is_some_and(|value| !value.is_empty()) } else { false };
     let mut _smelt_tmp_14: bool = false;
     if _smelt_tmp_12 {
-    _smelt_tmp_15 = key.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_15 = key.expect("optional value was absent after narrowing");
     _smelt_tmp_16 = _smelt_tmp_15.index_of(&JsString::from("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     _smelt_tmp_17 = -1.0;
     _smelt_tmp_14 = { let smelt_lhs: f64 = _smelt_tmp_16; let smelt_rhs: f64 = _smelt_tmp_17; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };

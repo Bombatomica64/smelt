@@ -14,12 +14,12 @@ fn describe (FuncId(0)) -> String
     %1 = unknown_is Number copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = unknown_cast copy %0 as t0
+    %2 = unknown_cast move %0 as t0
     %3 = primitive_cast_string move %2
     %4 = "number:" + move %3
     return move %4
   bb2:
-    %5 = unknown_cast copy %0 as t3
+    %5 = unknown_cast move %0 as t3
     %6 = closure ClosureId(0) []
     %7 = list_map move %5, move %6
     %8 = string_join move %7, ","
@@ -48,12 +48,12 @@ fn total (FuncId(1)) -> String
     %3 = unknown_is String copy %0
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = unknown_cast copy %0 as t1
+    %4 = unknown_cast move %0 as t1
     %5 = "text:" + move %4
     return move %5
   bb2:
     %1 = 0.0
-    %6 = unknown_cast copy %0 as t6
+    %6 = unknown_cast move %0 as t6
     %7 = 0
     goto bb3
   bb3:
@@ -180,7 +180,7 @@ closure ClosureId(0) -> String
   bb0:
     %1 = tuple_index copy %0, 0
     %2 = move %1 + "="
-    %3 = tuple_index copy %0, 1
+    %3 = tuple_index move %0, 1
     %4 = primitive_cast_string move %3
     %5 = move %2 + move %4
     return move %5

@@ -861,7 +861,7 @@ impl Point3 {
 impl Tagged {
     fn new(tag: Option<JsString>) -> Self {
     let mut this: Self = Tagged { tag: JsString::new() };
-    let tag_1: JsString = tag.clone().unwrap_or(JsString::from("none"));
+    let tag_1: JsString = tag.unwrap_or(JsString::from("none"));
     this.tag = tag_1;
     return this;
     }
@@ -870,14 +870,14 @@ impl Tagged {
 impl Labelled {
     fn new(tag: Option<JsString>) -> Self {
     let mut this: Self = Labelled { tag: JsString::new(), seen: false };
-    let _smelt_tmp_2: Self = Self::__smelt_init_Tagged(this, tag.clone());
+    let _smelt_tmp_2: Self = Self::__smelt_init_Tagged(this, tag);
     this = _smelt_tmp_2;
     this.seen = true;
     return this;
     }
     fn __smelt_init_Tagged(smelt_receiver: Self, tag: Option<JsString>) -> Self {
     let mut this: Self = smelt_receiver;
-    let tag_1: JsString = tag.clone().unwrap_or(JsString::from("none"));
+    let tag_1: JsString = tag.unwrap_or(JsString::from("none"));
     this.tag = tag_1;
     return this;
     }

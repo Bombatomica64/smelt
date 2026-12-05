@@ -15,7 +15,7 @@ fn with_defaults (FuncId(0)) -> String
     %2 = {}
     %3 = {"path": "/"}
     %4 = {"domain": "example.com"}
-    %1 = dict_assign move %2, [move %3, copy %0, move %4]
+    %1 = dict_assign move %2, [move %3, move %0, move %4]
     %6 = copy %1.field15 + " "
     %7 = move %6 + copy %1.field16
     return move %7
@@ -38,7 +38,7 @@ fn next_accept (FuncId(1)) -> (Float, Optional<Accept>)
     return move %4
   bb2:
     %1.field17 = copy %0
-    %5 = len copy %0
+    %5 = len move %0
     %6 = (move %5, move %1)
     return move %6
 
@@ -47,7 +47,7 @@ async fn work (FuncId(2)) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 fn finally_then_catch (FuncId(3)) -> Future<None>
@@ -89,7 +89,7 @@ fn prepare (FuncId(5)) -> Float throws
   bb1:
     %2 = call fn7("negative") -> bb3
   bb2:
-    return copy %0
+    return move %0
   bb3:
     throw move %2
 
@@ -150,7 +150,7 @@ fn new (FuncId(7)) -> Failure
     %1 param message: String
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(8)) -> None throws
@@ -231,7 +231,7 @@ closure ClosureId(1) -> Future<String>
     %3 temp: Future<String>
   bb0:
     %1 = global_get #0
-    %2 = call @console_log("finally kept", copy %0, move %1) -> bb1
+    %2 = call @console_log("finally kept", move %0, move %1) -> bb1
   bb1:
     %3 = call fn6() -> bb2
   bb2:
@@ -242,7 +242,7 @@ closure ClosureId(2) -> None
     %0 param value: String
     %1 temp: None
   bb0:
-    %1 = call @console_log(copy %0) -> bb1
+    %1 = call @console_log(move %0) -> bb1
   bb1:
     return move %1
 

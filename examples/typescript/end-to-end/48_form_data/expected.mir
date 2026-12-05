@@ -10,12 +10,12 @@ async fn read_or_report (FuncId(0)) -> None
   bb0:
     goto bb1
   bb1:
-    %3 = response_form_data copy %0
+    %3 = response_form_data move %0
     %4 = await move %3 -> bb4 unwind bb3
   bb2:
     return none
   bb3:
-    %6 = call @console_log(copy %1, "threw") -> bb6
+    %6 = call @console_log(move %1, "threw") -> bb6
   bb4:
     %5 = call @console_log(copy %1, "read") -> bb5 unwind bb3
   bb5:

@@ -21,13 +21,13 @@ fn area (FuncId(0)) -> Float
   bb1:
     %2 = unknown_cast copy %0 as t0
     %3 = 3.141592653589793 * copy %2.field16
-    %4 = unknown_cast copy %0 as t0
+    %4 = unknown_cast move %0 as t0
     %5 = move %3 * copy %4.field16
     %6 = numeric_round move %5
     return move %6
   bb2:
     %7 = unknown_cast copy %0 as t1
-    %8 = unknown_cast copy %0 as t1
+    %8 = unknown_cast move %0 as t1
     %9 = copy %7.field17 * copy %8.field17
     return move %9
 
@@ -68,7 +68,7 @@ fn load_order (FuncId(2)) -> Order throws
     %0 param text: String
     %1 temp: Order
   bb0:
-    %1 = call @json_decode(copy %0) -> bb1
+    %1 = call @json_decode(move %0) -> bb1
   bb1:
     return move %1
 
@@ -77,7 +77,7 @@ fn double (FuncId(3)) -> Float
     %0 param value: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 async fn read_bodies (FuncId(4)) -> None
@@ -220,7 +220,7 @@ closure ClosureId(0) -> Float
     %0 param shape: Circle | Square
     %1 temp: Float
   bb0:
-    %1 = call fn0(copy %0) -> bb1
+    %1 = call fn0(move %0) -> bb1
   bb1:
     return move %1
 

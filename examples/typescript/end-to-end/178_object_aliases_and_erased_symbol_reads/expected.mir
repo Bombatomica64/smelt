@@ -17,7 +17,7 @@ fn configure (FuncId(0)) -> String
     %2 = move %1 ?? "default"
     %3 = "" + move %2
     %4 = move %3 + "/"
-    %5 = copy %0?.field5
+    %5 = move %0?.field5
     %6 = move %5 ?? 3.0
     %7 = move %4 + move %6
     return move %7
@@ -58,7 +58,7 @@ fn context_of (FuncId(3)) -> String
     %1 = undefined
     goto bb1
   bb1:
-    %2 = call fn6(copy %0) -> bb4 unwind bb3
+    %2 = call fn6(move %0) -> bb4 unwind bb3
   bb2:
     %3 = move %1 ?? "none"
     return move %3
@@ -75,8 +75,8 @@ fn new (FuncId(4)) -> Request
     %2 param context: Optional<String>
   bb0:
     %0 = struct0 {}
-    %0.field21 = copy %1
-    %0.field22 = copy %2
+    %0.field21 = move %1
+    %0.field22 = move %2
     return move %0
 
 fn __smelt_get___smelt_symbol_unique__at_663 (FuncId(5)) -> (List<(String, String)>)
@@ -170,6 +170,6 @@ closure ClosureId(0) -> String
     %1 user path: String
     %2 temp: String
   bb0:
-    %1 = tuple_index copy %0, 1
+    %1 = tuple_index move %0, 1
     return move %1
 

@@ -5102,11 +5102,11 @@ pub(crate) fn header_of(arg: SmeltUnion7, name: JsString) -> JsString {
     let _smelt_tmp_3: bool = matches!(arg.clone(), SmeltUnion7::M1(_));
     let mut headers: Option<SmeltHeaders> = None::<SmeltHeaders>;
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = match arg.clone() { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match arg { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_5.headers();
     headers = Some(_smelt_tmp_6);
     } else {
-    _smelt_tmp_7 = match arg.clone() { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_7 = match arg { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     headers = _smelt_tmp_7.headers.clone();
     }
     _smelt_tmp_9 = headers.is_none();
@@ -5114,7 +5114,7 @@ pub(crate) fn header_of(arg: SmeltUnion7, name: JsString) -> JsString {
     return JsString::from("none");
     } else {
     _smelt_tmp_10 = headers.expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = (_smelt_tmp_10.get(&name.clone())).map(JsString::from);
+    _smelt_tmp_11 = (_smelt_tmp_10.get(&name)).map(JsString::from);
     _smelt_tmp_12 = _smelt_tmp_11.unwrap_or(JsString::from("none"));
     return _smelt_tmp_12;
     }
@@ -5133,7 +5133,7 @@ pub(crate) fn status_header_of(arg: SmeltUnion3) -> JsString {
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_2: bool = matches!(arg, SmeltUnion3::M1(_) | SmeltUnion3::M2(_));
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match arg.clone() { SmeltUnion3::M1(value) => SmeltUnion7::M0(value), SmeltUnion3::M2(value) => SmeltUnion7::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match arg { SmeltUnion3::M1(value) => SmeltUnion7::M0(value), SmeltUnion3::M2(value) => SmeltUnion7::M1(value), _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = matches!(_smelt_tmp_3.clone(), SmeltUnion7::M1(_));
     if _smelt_tmp_4 {
     _smelt_tmp_6 = match _smelt_tmp_3 { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
@@ -5166,7 +5166,7 @@ pub(crate) fn status_of(arg: SmeltUnion3) -> f64 {
     let _smelt_tmp_11: f64;
     let _smelt_tmp_1: bool = matches!(arg, SmeltUnion3::M1(_) | SmeltUnion3::M2(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match arg.clone() { SmeltUnion3::M1(value) => SmeltUnion7::M0(value), SmeltUnion3::M2(value) => SmeltUnion7::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match arg { SmeltUnion3::M1(value) => SmeltUnion7::M0(value), SmeltUnion3::M2(value) => SmeltUnion7::M1(value), _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = matches!(_smelt_tmp_2.clone(), SmeltUnion7::M1(_));
     let mut _smelt_tmp_8: Option<f64> = None::<f64>;
     if _smelt_tmp_3 {
@@ -5181,7 +5181,7 @@ pub(crate) fn status_of(arg: SmeltUnion3) -> f64 {
     _smelt_tmp_10 = _smelt_tmp_8.unwrap_or(_smelt_tmp_9);
     return _smelt_tmp_10;
     } else {
-    _smelt_tmp_11 = match arg.clone() { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_11 = match arg { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     return _smelt_tmp_11;
     }
 }

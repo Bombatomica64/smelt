@@ -126,11 +126,11 @@ function isNotOne(value: unknown): boolean {
     // reference identity for objects, value for primitives, NaN-unequal — NOT
     // SmeltUnknown's structural `==` (which `==`/`!=` and `isDeepEqual` use).
     assert!(
-        source.contains("value.clone().js_strict_eq(&SmeltUnknown::String(\"trailing\".into()))"),
+        source.contains("value.js_strict_eq(&SmeltUnknown::String(\"trailing\".into()))"),
         "{source}"
     );
     assert!(
-        source.contains("!(value.clone().js_strict_eq(&SmeltUnknown::Number(1.0 as f64)))"),
+        source.contains("!(value.js_strict_eq(&SmeltUnknown::Number(1.0 as f64)))"),
         "{source}"
     );
 }
@@ -153,7 +153,7 @@ function maybe(value: unknown): unknown | undefined {
     // which must answer JavaScript's `data === undefined`.
     assert!(
         source.contains(
-            "if smelt_unknown_is_undefined(&smelt_optional_source) { None } else { Some("
+            "if smelt_unknown_is_undefined(&value) { None } else { Some("
         ),
         "{source}"
     );
@@ -326,7 +326,7 @@ function fallback<T>(value: T, fallbackValue: T): T | undefined {
     );
 
     assert!(
-        source.contains("SmeltUnknown::Null | SmeltUnknown::Undefined => fallback_value.clone()"),
+        source.contains("SmeltUnknown::Null | SmeltUnknown::Undefined => fallback_value, smelt_value => smelt_value"),
         "{source}"
     );
 }

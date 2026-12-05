@@ -4850,7 +4850,7 @@ impl Request {
     return _smelt_tmp_2;
     }
     fn header(&self, name: JsString) -> Option<JsString> {
-    let _smelt_tmp_2: Option<JsString> = self.headers.clone().get(&name.clone());
+    let _smelt_tmp_2: Option<JsString> = self.headers.clone().get(&name);
     return _smelt_tmp_2;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -4871,7 +4871,7 @@ impl Request {
 use super::*;
 
 pub(crate) async fn report(req: Request) -> Result<f64, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(without_length(req.clone(), true)));
+    let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(without_length(req, true)));
     let smelt_adopted = _smelt_tmp_1.await?;
     return Ok(smelt_adopted);
 }

@@ -5026,7 +5026,7 @@ pub(crate) async fn label(value: SmeltUnion2) -> Result<JsString, Box<dyn std::e
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion2::M1(_));
     if _smelt_tmp_1 {
-    let _smelt_tmp_2: SmeltFuture<JsString> = match value.clone() { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
+    let _smelt_tmp_2: SmeltFuture<JsString> = match value { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
     _smelt_tmp_3 = _smelt_tmp_2.await?;
     _smelt_tmp_4 = JsString::from("deferred:") + &_smelt_tmp_3;
     return Ok(_smelt_tmp_4);

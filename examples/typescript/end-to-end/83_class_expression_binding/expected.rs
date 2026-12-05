@@ -1001,7 +1001,7 @@ impl<T: Clone + Default + 'static> __smelt_anon_class_1394<T> {
     }
     fn push(&self, item: T) -> f64 {
     let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = item.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = item; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = self.0.borrow().items.clone().len() as f64;
     return _smelt_tmp_4;
@@ -1017,7 +1017,7 @@ impl Counter {
     }
     fn add(&self, key: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     return;
     }
@@ -1042,7 +1042,7 @@ impl DeclaredReporting {
     }
     fn add(&self, key: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     return;
     }
@@ -1071,7 +1071,7 @@ impl Reporting {
     }
     fn add(&self, key: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = key.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     return;
     }
@@ -1094,7 +1094,7 @@ impl<T: Clone + Default + 'static> Boxed<T> {
     }
     fn push(&self, item: T) -> f64 {
     let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = item.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = item; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = self.0.borrow().items.clone().len() as f64;
     return _smelt_tmp_4;

@@ -11,7 +11,7 @@ fn block_nested (FuncId(0)) -> Float
   bb1:
     %3 = closure ClosureId(0) []
     %1 = move %3
-    %4 = closure_call move %1(copy %0, undefined)
+    %4 = closure_call move %1(move %0, undefined)
     return move %4
   bb2:
     return 0.0
@@ -36,7 +36,7 @@ fn body_level (FuncId(1)) -> Float
     %5 = closure_call copy %1(copy %0, 1.0, undefined)
     %6 = move %5 * 10.0
     %7 = move %4 + move %6
-    %8 = closure_call move %1(copy %0, 1.0, 1.0)
+    %8 = closure_call move %1(move %0, 1.0, 1.0)
     %9 = move %7 + move %8
     return move %9
 
@@ -53,7 +53,7 @@ fn hoisted_call (FuncId(2)) -> Float
     %3 = closure ClosureId(2) []
     %1 = move %3
     %2 = closure_call copy %1(copy %0, undefined, undefined)
-    %5 = closure_call move %1(copy %0, "abc", true)
+    %5 = closure_call move %1(move %0, "abc", true)
     %6 = move %2 + move %5
     return move %6
 
@@ -66,7 +66,7 @@ fn recursive (FuncId(3)) -> Float
   bb0:
     %2 = closure ClosureId(3) [copy %1]
     %1 = move %2
-    %3 = closure_call copy %1(copy %0, undefined)
+    %3 = closure_call copy %1(move %0, undefined)
     return move %3
 
 fn main (FuncId(4)) -> None
@@ -108,8 +108,8 @@ closure ClosureId(0) -> Float
     %5 temp: Float
     %6 temp: Float
   bb0:
-    %2 = copy %0 ?? 10.0
-    %3 = copy %1 ?? 10.0
+    %2 = move %0 ?? 10.0
+    %3 = move %1 ?? 10.0
     %6 = move %2 + move %3
     return move %6
 
@@ -127,9 +127,9 @@ closure ClosureId(1) -> Float
     %9 temp: Float
   bb0:
     %5 = copy %0 * 2.0
-    %3 = copy %1 ?? move %5
-    %4 = copy %2 ?? 0.0
-    %8 = copy %0 + move %3
+    %3 = move %1 ?? move %5
+    %4 = move %2 ?? 0.0
+    %8 = move %0 + move %3
     %9 = move %8 + move %4
     return move %9
 
@@ -146,10 +146,10 @@ closure ClosureId(2) -> Float
     %8 temp: Float
     %9 temp: Float
   bb0:
-    %3 = copy %1 ?? "x"
+    %3 = move %1 ?? "x"
     %5 = len move %3
-    %6 = copy %0 + move %5
-    %7 = copy %2 == undefined
+    %6 = move %0 + move %5
+    %7 = move %2 == undefined
     switch move %7 ? bb1 : bb2
   bb1:
     %8 = 100.0
@@ -174,14 +174,14 @@ closure ClosureId(3) -> Float
     %8 temp: Float
     %9 temp: Float
   bb0:
-    %3 = copy %1 ?? 1.0
+    %3 = move %1 ?? 1.0
     %5 = copy %0 <= 0.0
     switch move %5 ? bb1 : bb2
   bb1:
     %6 = move %3
     goto bb3
   bb2:
-    %7 = copy %0 - 1.0
+    %7 = move %0 - 1.0
     %8 = move %3 * 2.0
     %6 = closure_call copy %2(move %7, move %8)
     goto bb3

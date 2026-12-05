@@ -7,7 +7,7 @@ fn content_type_of (FuncId(0)) -> String
     %2 temp: Nullable<String>
     %3 temp: String
   bb0:
-    %1 = headers_new copy %0
+    %1 = headers_new move %0
     %2 = headers_get move %1, "content-type"
     %3 = move %2 ?? "none"
     return move %3

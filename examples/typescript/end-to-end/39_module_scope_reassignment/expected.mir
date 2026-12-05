@@ -190,7 +190,7 @@ closure ClosureId(1) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = len copy %0
+    %2 = len move %0
     %3 = move %2 + copy %1
     return move %3
 
@@ -210,7 +210,7 @@ closure ClosureId(3) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = len copy %0
+    %2 = len move %0
     %3 = move %2 + copy %1
     return move %3
 
@@ -230,7 +230,7 @@ closure ClosureId(5) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = len copy %0
+    %2 = len move %0
     %3 = move %2 + copy %1
     return move %3
 
@@ -250,7 +250,7 @@ closure ClosureId(7) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = len copy %0
+    %2 = len move %0
     %3 = move %2 + copy %1
     return move %3
 

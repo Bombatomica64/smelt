@@ -6324,9 +6324,9 @@ fn main() {
 use super::*;
 
 pub(crate) fn rename(mut target: Named, label: JsString) -> Named {
-    (*target.0.label_mut()) = label.clone();
+    (*target.0.label_mut()) = label;
     let _smelt_tmp_2: Named = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
-    return target.clone();
+    return target;
 }
 
 pub(crate) fn move_(mut target: Spot, by: f64) -> Spot {
@@ -6336,20 +6336,20 @@ pub(crate) fn move_(mut target: Spot, by: f64) -> Spot {
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string((*target.0.x()).clone()));
     (*target.0.label_mut()) = _smelt_tmp_4;
     let _smelt_tmp_5: Spot = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
-    return target.clone();
+    return target;
 }
 
 pub(crate) fn tag(mut target: Marker, extra: JsString) -> Marker {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into((*target.0.tags()).clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = extra.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     (*target.0.tags_mut()) = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    let _smelt_tmp_4: JsString = extra.clone() + &JsString::from("!");
+    let _smelt_tmp_4: JsString = extra + &JsString::from("!");
     let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_4.clone()]; smelt_list_items }));
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into((*target.0.tags()).clone().borrow().iter().cloned().chain(_smelt_tmp_5.borrow().iter().cloned()).collect::<Vec<_>>());
     (*target.0.tags_mut()) = Into::<SmeltList<_>>::into(_smelt_tmp_6);
     let _smelt_tmp_7: f64 = (*target.0.x()).clone() * 2.0;
     (*target.0.x_mut()) = _smelt_tmp_7;
-    return target.clone();
+    return target;
 }
 
 pub(crate) fn entitle(mut target: Titled) -> () {
@@ -6361,7 +6361,7 @@ pub(crate) fn entitle(mut target: Titled) -> () {
 
 pub(crate) fn through_named(target: Named) -> Named {
     let _ = entitle(Titled(target.clone().0.clone().smelt_as_Titled()));
-    return target.clone();
+    return target;
 }
 
 pub(crate) fn shout(all: SmeltList<Named>) -> () {
@@ -6384,7 +6384,7 @@ pub(crate) fn shout(all: SmeltList<Named>) -> () {
 
 pub(crate) fn enroll(member: Named) -> f64 {
     let mut _smelt_tmp_1: SmeltList<Named> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
-    let _smelt_tmp_2: f64 = { let smelt_push_item = member.clone(); _smelt_tmp_1.borrow_mut().push(smelt_push_item); _smelt_tmp_1.len() as f64 };
+    let _smelt_tmp_2: f64 = { let smelt_push_item = member; _smelt_tmp_1.borrow_mut().push(smelt_push_item); _smelt_tmp_1.len() as f64 };
     let _smelt_tmp_3: SmeltList<Named> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
     let _smelt_tmp_4: f64 = _smelt_tmp_3.len() as f64;
     return _smelt_tmp_4;
@@ -6393,7 +6393,7 @@ pub(crate) fn enroll(member: Named) -> f64 {
 pub(crate) fn calibrate(mut sample: Sample) -> Sample {
     let _smelt_tmp_1: f64 = (*sample.0.value()).clone() + 0.5;
     (*sample.0.value_mut()) = _smelt_tmp_1;
-    return sample.clone();
+    return sample;
 }
 
 pub(crate) fn relabel(mut reading: Reading) -> () {
@@ -6402,7 +6402,7 @@ pub(crate) fn relabel(mut reading: Reading) -> () {
 }
 
 pub(crate) fn describe(target: Named) -> JsString {
-    let _smelt_tmp_1: JsString = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(target.clone())).expect("JSON serialization failed"));
+    let _smelt_tmp_1: JsString = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(target)).expect("JSON serialization failed"));
     return _smelt_tmp_1;
 }
 
@@ -6550,6 +6550,6 @@ pub(crate) fn main__10() -> () {
 }
 
 pub(crate) fn drop_note(mut a: Annotated) -> bool {
-    let _smelt_tmp_1: bool = { (*a.clone().0.note_mut()) = None; true };
+    let _smelt_tmp_1: bool = { (*a.0.note_mut()) = None; true };
     return _smelt_tmp_1;
 }

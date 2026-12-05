@@ -823,7 +823,7 @@ impl Router {
     self.0.borrow_mut().pick = _smelt_tmp_5.clone();
     let after: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
     let _smelt_tmp_7: JsString = self.0.borrow().log.clone();
-    let _smelt_tmp_8: JsString = self.describe(path.clone());
+    let _smelt_tmp_8: JsString = self.describe(path);
     _smelt_tmp_9 = _smelt_tmp_7 + &_smelt_tmp_8;
     self.0.borrow_mut().log = _smelt_tmp_9;
     _smelt_tmp_10 = before + &JsString::from(",");

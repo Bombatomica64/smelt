@@ -14,9 +14,9 @@ fn rename (FuncId(0)) -> Named
     %1 param label: String
     %2 temp: Named
   bb0:
-    %0.field2 = copy %1
+    %0.field2 = move %1
     %2 = global_set #0 = copy %0
-    return copy %0
+    return move %0
 
 fn move (FuncId(1)) -> Spot
   locals
@@ -27,13 +27,13 @@ fn move (FuncId(1)) -> Spot
     %4 temp: String
     %5 temp: Spot
   bb0:
-    %2 = copy %0.field1 + copy %1
+    %2 = copy %0.field1 + move %1
     %0.field1 = move %2
     %3 = copy %0.field2 + "@"
     %4 = move %3 + copy %0.field1
     %0.field2 = move %4
     %5 = global_set #1 = copy %0
-    return copy %0
+    return move %0
 
 fn tag (FuncId(2)) -> Marker
   locals
@@ -49,13 +49,13 @@ fn tag (FuncId(2)) -> Marker
     %2 = copy %0.field3
     %3 = list_push copy %2, copy %1
     %0.field3 = move %2
-    %4 = copy %1 + "!"
+    %4 = move %1 + "!"
     %5 = [move %4]
     %6 = list_concat copy %0.field3, move %5
     %0.field3 = move %6
     %7 = copy %0.field1 * 2.0
     %0.field1 = move %7
-    return copy %0
+    return move %0
 
 fn entitle (FuncId(3)) -> None
   locals
@@ -75,7 +75,7 @@ fn through_named (FuncId(4)) -> Named
   bb0:
     %1 = call fn3(copy %0) -> bb1
   bb1:
-    return copy %0
+    return move %0
 
 fn shout (FuncId(5)) -> None
   locals
@@ -112,7 +112,7 @@ fn enroll (FuncId(6)) -> Float
     %4 temp: Float
   bb0:
     %1 = global_get #2
-    %2 = list_push move %1, copy %0
+    %2 = list_push move %1, move %0
     %3 = global_get #2
     %4 = len move %3
     return move %4
@@ -124,7 +124,7 @@ fn calibrate (FuncId(7)) -> Sample
   bb0:
     %1 = copy %0.field7 + 0.5
     %0.field7 = move %1
-    return copy %0
+    return move %0
 
 fn relabel (FuncId(8)) -> None
   locals
@@ -138,7 +138,7 @@ fn describe (FuncId(9)) -> String
     %0 param target: Named
     %1 temp: String
   bb0:
-    %1 = json_stringify copy %0
+    %1 = json_stringify move %0
     return move %1
 
 fn main_ (FuncId(10)) -> None
@@ -358,7 +358,7 @@ fn drop_note (FuncId(11)) -> Bool
     %0 param a: Annotated
     %1 temp: Bool
   bb0:
-    %1 = dict_remove_key copy %0, "note"
+    %1 = dict_remove_key move %0, "note"
     return move %1
 
 fn smelt_global_init__kept_named__6 (FuncId(12)) -> Named

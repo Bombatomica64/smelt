@@ -13,7 +13,7 @@ fn defer (FuncId(0)) -> None
   bb0:
     %1 = []
     %4 = closure ClosureId(0) [copy %1]
-    %5 = closure_call copy %0(move %4)
+    %5 = closure_call move %0(move %4)
     %6 = 0
     goto bb1
   bb1:
@@ -67,7 +67,7 @@ closure ClosureId(0) -> None
     %1 user cleanups: List<fn() -> None>
     %2 temp: Float
   bb0:
-    %2 = list_push copy %1, copy %0
+    %2 = list_push copy %1, move %0
     return none
 
 closure ClosureId(1) -> None
@@ -83,7 +83,7 @@ closure ClosureId(1) -> None
     %3 = closure ClosureId(2) [copy %1, copy %2]
     %4 = closure_call copy %0(move %3)
     %5 = closure ClosureId(3) [copy %1]
-    %6 = closure_call copy %0(move %5)
+    %6 = closure_call move %0(move %5)
     return none
 
 closure ClosureId(2) -> None

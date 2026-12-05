@@ -18,7 +18,7 @@ fn method_default (FuncId(0)) -> Float
   bb2:
     return 0.0
   bb3:
-    %3 = call fn6(move %2, copy %0) -> bb4
+    %3 = call fn6(move %2, move %0) -> bb4
   bb4:
     return move %3
 
@@ -31,7 +31,7 @@ fn field_initializer (FuncId(1)) -> Float
     %4 temp: Float
     %5 temp: Float
   bb0:
-    %2 = copy %0 > 0.0
+    %2 = move %0 > 0.0
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = call fn7() -> bb3
@@ -85,7 +85,7 @@ fn class_expression_in_deferring_declaration (FuncId(3)) -> Float
     %7 temp: Float
     %8 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %2 = copy %1
     %1 = move %1 + 1.0
     %4 = move %2 * 1000.0
@@ -106,7 +106,7 @@ fn constructor_default (FuncId(4)) -> Float
     %1 = copy %0 > 0.0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = call fn12(copy %0) -> bb3
+    %2 = call fn12(move %0) -> bb3
   bb2:
     return 0.0
   bb3:
@@ -120,7 +120,7 @@ fn new (FuncId(5)) -> K
     %3 temp: Float
   bb0:
     %0 = struct6 {}
-    %2 = copy %1
+    %2 = move %1
     %2 = move %2 + 1.0
     %0.field7 = move %2
     return move %0
@@ -145,15 +145,15 @@ fn get (FuncId(6)) -> Float
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = copy %1
+    %8 = move %1
     %1 = move %8 + 1.0
-    %4 = copy %2 ?? move %3
+    %4 = move %2 ?? move %3
     goto bb3
   bb2:
-    %4 = copy %2
+    %4 = move %2
     goto bb3
   bb3:
-    %11 = copy %1 + move %4
+    %11 = move %1 + move %4
     %12 = move %11 + copy %0.field7
     return move %12
 
@@ -191,15 +191,15 @@ fn get (FuncId(8)) -> Float
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = copy %1
+    %8 = move %1
     %1 = move %8 + 1.0
-    %4 = copy %2 ?? move %3
+    %4 = move %2 ?? move %3
     goto bb3
   bb2:
-    %4 = copy %2
+    %4 = move %2
     goto bb3
   bb3:
-    %11 = copy %1 * 10.0
+    %11 = move %1 * 10.0
     %12 = move %11 + move %4
     return move %12
 
@@ -230,15 +230,15 @@ fn m (FuncId(10)) -> Float
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = copy %1
+    %8 = move %1
     %1 = move %8 + 1.0
-    %4 = copy %2 ?? move %3
+    %4 = move %2 ?? move %3
     goto bb3
   bb2:
-    %4 = copy %2
+    %4 = move %2
     goto bb3
   bb3:
-    %11 = copy %1 * 10.0
+    %11 = move %1 * 10.0
     %12 = move %11 + move %4
     return move %12
 
@@ -270,15 +270,15 @@ fn new (FuncId(12)) -> Pair
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = copy %1
+    %8 = move %1
     %1 = move %8 + 1.0
-    %4 = copy %2 ?? move %3
+    %4 = move %2 ?? move %3
     goto bb3
   bb2:
-    %4 = copy %2
+    %4 = move %2
     goto bb3
   bb3:
-    %11 = copy %1 * 10.0
+    %11 = move %1 * 10.0
     %12 = move %11 + move %4
     %0.field7 = move %12
     return move %0

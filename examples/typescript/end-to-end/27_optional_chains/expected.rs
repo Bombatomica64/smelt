@@ -795,8 +795,8 @@ fn main() {
 impl User {
     fn new(name: JsString, scores: SmeltList<f64>) -> Self {
     let mut this: Self = User { name: JsString::new(), scores: SmeltList::new(Vec::<f64>::new()) };
-    this.name = name.clone();
-    this.scores = Into::<SmeltList<_>>::into(scores.clone());
+    this.name = name;
+    this.scores = Into::<SmeltList<_>>::into(scores);
     return this;
     }
     fn label(&self) -> JsString {

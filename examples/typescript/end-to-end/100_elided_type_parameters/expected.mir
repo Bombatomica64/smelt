@@ -9,7 +9,7 @@ fn new (FuncId(0)) -> Route<Method>
     %1 param path: String
   bb0:
     %0 = struct0 {}
-    %0.field3 = copy %1
+    %0.field3 = move %1
     return move %0
 
 fn describe (FuncId(1)) -> String
@@ -26,7 +26,7 @@ fn new (FuncId(2)) -> Session<Env>
     %1 param name: String
   bb0:
     %0 = struct4 {}
-    %0.field7 = copy %1
+    %0.field7 = move %1
     %0.field8 = none
     return move %0
 
@@ -44,7 +44,7 @@ fn new (FuncId(4)) -> Cell<T>
     %1 param value: T
   bb0:
     %0 = struct9 {}
-    %0.field12 = copy %1
+    %0.field12 = move %1
     return move %0
 
 fn get (FuncId(5)) -> T
@@ -62,10 +62,10 @@ fn new (FuncId(6)) -> Pair<Carried, Dropped>
     %4 temp: Route<Dropped>
   bb0:
     %0 = struct13 {}
-    %3 = call fn4(copy %1) -> bb1
+    %3 = call fn4(move %1) -> bb1
   bb1:
     %0.field17 = move %3
-    %4 = call fn0(copy %2) -> bb2
+    %4 = call fn0(move %2) -> bb2
   bb2:
     %0.field18 = move %4
     return move %0

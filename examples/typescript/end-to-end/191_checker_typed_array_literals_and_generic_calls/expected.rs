@@ -5384,11 +5384,11 @@ fn main() {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnion6::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_3 = match closure_arg_0.clone() { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match closure_arg_0 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
     _smelt_tmp_2 = SmeltUnion6::M0(_smelt_tmp_4);
     } else {
-    _smelt_tmp_5 = match closure_arg_0.clone() { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match closure_arg_0 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("!");
     _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6);
     }
@@ -5402,11 +5402,11 @@ fn main() {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_1: bool = matches!(closure_arg_0, SmeltUnion6::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_3 = match closure_arg_0.clone() { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match closure_arg_0 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = _smelt_tmp_3 + 1.0;
     _smelt_tmp_2 = SmeltUnion6::M0(_smelt_tmp_4);
     } else {
-    _smelt_tmp_5 = match closure_arg_0.clone() { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match closure_arg_0 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("!");
     _smelt_tmp_2 = SmeltUnion6::M1(_smelt_tmp_6);
     }
@@ -5457,7 +5457,7 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 
 pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: (A, B)) -> (B, A) {
     let _smelt_tmp_1: B = pair.clone().1.clone();
-    let _smelt_tmp_2: A = pair.clone().0.clone();
+    let _smelt_tmp_2: A = pair.0.clone();
     let _smelt_tmp_3: (B, A) = (_smelt_tmp_1, _smelt_tmp_2);
     return _smelt_tmp_3;
 }

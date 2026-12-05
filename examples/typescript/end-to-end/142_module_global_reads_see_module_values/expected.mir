@@ -17,7 +17,7 @@ fn read_p (FuncId(1)) -> String
     %10 temp: String
   bb0:
     %2 = global_get #2
-    %1 = move %2?.[copy %0]
+    %1 = move %2?.[move %0]
     %4 = copy %1
     %5 = tuple_index move %4, 0
     %6 = "" + move %5
@@ -55,7 +55,7 @@ fn double__module_main (FuncId(5)) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 fn smelt_global_init__p__2 (FuncId(6)) -> Dict<String, (Float, String)>

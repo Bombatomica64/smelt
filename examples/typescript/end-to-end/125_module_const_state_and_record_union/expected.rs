@@ -5233,6 +5233,6 @@ pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     _smelt_tmp_7 = { let smelt_push_item = label.clone(); _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     }
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = _smelt_tmp_8.get(&label.clone());
+    _smelt_tmp_9 = _smelt_tmp_8.get(&label);
     return _smelt_tmp_9.clone().unwrap_or_else(|| (JsString::new(), JsString::new(), false));
 }

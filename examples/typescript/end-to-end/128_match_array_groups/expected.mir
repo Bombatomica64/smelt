@@ -22,7 +22,7 @@ fn pick (FuncId(0)) -> String
     %19 temp: String
   bb0:
     %3 = external_new0("^\/a(?:\/b()|\/c())$", "")
-    %1 = regex_find move %3, copy %0
+    %1 = regex_find move %3, move %0
     %5 = !copy %1
     switch move %5 ? bb1 : bb2
   bb1:
@@ -99,7 +99,7 @@ fn describe (FuncId(1)) -> None
     %43 temp: None
   bb0:
     %6 = external_new0("(\d+)-(\d+)?", "")
-    %1 = regex_find move %6, copy %0
+    %1 = regex_find move %6, move %0
     %8 = !copy %1
     switch move %8 ? bb1 : bb2
   bb1:
@@ -206,7 +206,7 @@ fn digits (FuncId(2)) -> String
     goto bb3
   bb3:
     %10 = external_new0("\d", "g")
-    %11 = regex_find move %10, copy %0
+    %11 = regex_find move %10, move %0
     %12 = []
     %13 = move %11 ?? move %12
     %14 = closure ClosureId(1) []
@@ -246,7 +246,7 @@ fn first_two (FuncId(3)) -> String
     %9 temp: List<String>
     %10 temp: String
   bb0:
-    %3 = regex_find copy %1, copy %0
+    %3 = regex_find move %1, move %0
     %4 = move %3
     %5 = []
     %2 = move %4 ?? move %5
@@ -317,7 +317,7 @@ closure ClosureId(0) -> String
     %0 param group: Optional<String>
     %1 temp: String
   bb0:
-    %1 = copy %0 ?? "U"
+    %1 = move %0 ?? "U"
     return move %1
 
 closure ClosureId(1) -> String
@@ -326,7 +326,7 @@ closure ClosureId(1) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "<" + copy %0
+    %1 = "<" + move %0
     %2 = move %1 + ">"
     return move %2
 
@@ -335,6 +335,6 @@ closure ClosureId(2) -> String
     %0 param group: Optional<String>
     %1 temp: String
   bb0:
-    %1 = copy %0 ?? "-"
+    %1 = move %0 ?? "-"
     return move %1
 

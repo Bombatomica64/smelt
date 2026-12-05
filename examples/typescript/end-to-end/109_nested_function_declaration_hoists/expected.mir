@@ -9,7 +9,7 @@ fn scaled (FuncId(0)) -> Float
     %2 = 3.0
     %3 = closure ClosureId(0) [copy %2]
     %1 = move %3
-    %4 = closure_call move %1(copy %0)
+    %4 = closure_call move %1(move %0)
     return move %4
 
 fn count_up (FuncId(1)) -> Float
@@ -23,7 +23,7 @@ fn count_up (FuncId(1)) -> Float
     %2 = 3.0
     %3 = closure ClosureId(1) [copy %2, copy %1]
     %1 = move %3
-    %4 = closure_call copy %1(copy %0)
+    %4 = closure_call copy %1(move %0)
     return move %4
 
 fn count_up_hoisted (FuncId(2)) -> Float
@@ -37,7 +37,7 @@ fn count_up_hoisted (FuncId(2)) -> Float
     %2 = 4.0
     %3 = closure ClosureId(2) [copy %1, copy %2]
     %1 = move %3
-    %4 = closure_call copy %1(copy %0)
+    %4 = closure_call copy %1(move %0)
     return move %4
 
 fn pick_label (FuncId(3)) -> String
@@ -47,7 +47,7 @@ fn pick_label (FuncId(3)) -> String
     %2 temp: fn(String) -> String
     %3 temp: String
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %2 = closure ClosureId(3) []
     %1 = move %2
@@ -97,7 +97,7 @@ closure ClosureId(0) -> Float
     %1 user scale: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 * copy %1
+    %2 = move %0 * copy %1
     return move %2
 
 closure ClosureId(1) -> Float
@@ -112,9 +112,9 @@ closure ClosureId(1) -> Float
     %3 = copy %0 >= copy %1
     switch move %3 ? bb1 : bb2
   bb1:
-    return copy %0
+    return move %0
   bb2:
-    %4 = copy %0 + 1.0
+    %4 = move %0 + 1.0
     %5 = closure_call copy %2(move %4)
     return move %5
 
@@ -130,9 +130,9 @@ closure ClosureId(2) -> Float
     %3 = copy %0 >= copy %2
     switch move %3 ? bb1 : bb2
   bb1:
-    return copy %0
+    return move %0
   bb2:
-    %4 = copy %0 + 1.0
+    %4 = move %0 + 1.0
     %5 = closure_call copy %1(move %4)
     return move %5
 
@@ -142,7 +142,7 @@ closure ClosureId(3) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "[" + copy %0
+    %1 = "[" + move %0
     %2 = move %1 + "]"
     return move %2
 

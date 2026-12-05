@@ -4922,7 +4922,7 @@ fn main() {
 impl Request {
     fn new(headers: SmeltJsMap<JsString, JsString>) -> Self {
     let mut this: Self = Request { headers: SmeltJsMap::new() };
-    this.headers = headers.clone();
+    this.headers = headers;
     return this;
     }
     fn header(&self, name: JsString) -> Option<JsString> {
@@ -4952,7 +4952,7 @@ impl Context {
     fn new(raw: SmeltJsMap<JsString, JsString>) -> Self {
     let mut this: Self = Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { reads: 0.0, _req: None::<Request>, _raw: SmeltJsMap::new() })));
     this.0.borrow_mut().reads = 0.0;
-    this.0.borrow_mut()._raw = raw.clone();
+    this.0.borrow_mut()._raw = raw;
     return this;
     }
     fn __smelt_get_req(&self) -> Request {
@@ -5003,7 +5003,7 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     let c = c.clone();
     move |closure_arg_0: JsString| {
     let _smelt_tmp_2: Request = c.__smelt_get_req().clone();
-    let _smelt_tmp_3: bool = _smelt_tmp_2.has(closure_arg_0.clone());
+    let _smelt_tmp_3: bool = _smelt_tmp_2.has(closure_arg_0);
     _smelt_tmp_3
     }
 });
@@ -5016,7 +5016,7 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = (known)(closure_arg_0.clone());
+    _smelt_tmp_5 = (known)(closure_arg_0);
     } else {
     _smelt_tmp_5 = false;
     }
@@ -5031,12 +5031,12 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = (known)(closure_arg_0.clone());
+    _smelt_tmp_5 = (known)(closure_arg_0);
     } else {
     _smelt_tmp_5 = false;
     }
     _smelt_tmp_5
     }
-}); let smelt_array = names.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = names; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_5;
 }

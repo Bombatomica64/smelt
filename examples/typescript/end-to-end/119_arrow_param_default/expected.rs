@@ -775,7 +775,7 @@ fn main() {
     let _smelt_tmp_16: f64;
     let _smelt_tmp_18: f64;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
-    let greeting_1: JsString = closure_arg_1.clone().unwrap_or(JsString::from("hello"));
+    let greeting_1: JsString = closure_arg_1.unwrap_or(JsString::from("hello"));
     let _smelt_tmp_4: JsString = JsString::new() + &greeting_1;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(", ");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &closure_arg_0;
@@ -784,7 +784,7 @@ fn main() {
     let greet = _smelt_tmp_2.clone();
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: Option<f64>| {
     let _smelt_tmp_3: f64 = closure_arg_0 * 2.0;
-    let factor_1: f64 = closure_arg_1.clone().unwrap_or(_smelt_tmp_3);
+    let factor_1: f64 = closure_arg_1.unwrap_or(_smelt_tmp_3);
     let _smelt_tmp_5: f64 = closure_arg_0 * factor_1;
     _smelt_tmp_5
     });
@@ -822,7 +822,7 @@ pub(crate) fn cluster(list: SmeltList<f64>, size: Option<f64>) -> SmeltList<Smel
     let mut _smelt_tmp_14: f64;
     let mut _smelt_tmp_15: SmeltList<f64>;
     let mut _smelt_tmp_16: f64;
-    let size_1: f64 = size.clone().unwrap_or(2.0);
+    let size_1: f64 = size.unwrap_or(2.0);
     let _smelt_tmp_7: f64 = list.len() as f64;
     let _smelt_tmp_8: f64 = _smelt_tmp_7 / size_1;
     let count: f64 = _smelt_tmp_8.ceil();

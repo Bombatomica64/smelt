@@ -10,12 +10,12 @@ async fn work (FuncId(0)) -> String throws
     %1 = copy %0 == "bad"
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = "failed:" + copy %0
+    %2 = "failed:" + move %0
     %3 = {"__smelt_error": "Error", "message": move %2, "stack": undefined, "cause": undefined}
     %4 = unknown_cast move %3 as t5
     throw move %4
   bb2:
-    %5 = "ok:" + copy %0
+    %5 = "ok:" + move %0
     return move %5
 
 async fn run (FuncId(1)) -> String
@@ -101,7 +101,7 @@ closure ClosureId(2) -> String
     %0 param value: String
     %1 temp: String
   bb0:
-    %1 = copy %0 + "/then"
+    %1 = move %0 + "/then"
     return move %1
 
 closure ClosureId(3) -> String
@@ -113,6 +113,6 @@ closure ClosureId(4) -> String
     %0 param value: String
     %1 temp: String
   bb0:
-    %1 = copy %0 + "/chained"
+    %1 = move %0 + "/chained"
     return move %1
 

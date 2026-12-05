@@ -921,9 +921,9 @@ fn main() {
 impl<T: Clone + Default + 'static, U: Clone + Default + 'static, V: Clone + Default + 'static> Slot<T, U, V> {
     fn new(first: T, second: U, third: V) -> Self {
     let mut this: Self = Slot { first: Default::default(), second: Default::default(), third: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.first = first.clone();
-    this.second = second.clone();
-    this.third = third.clone();
+    this.first = first;
+    this.second = second;
+    this.third = third;
     return this;
     }
     fn label(&self) -> U {
@@ -937,7 +937,7 @@ impl<T: Clone + Default + 'static, U: Clone + Default + 'static, V: Clone + Defa
 impl Holder {
     fn new(slot: Slot<bool, JsString, f64>) -> Self {
     let mut this: Self = Holder { slot: Default::default() };
-    this.slot = slot.clone();
+    this.slot = slot;
     return this;
     }
     fn describe(&self) -> JsString {
@@ -961,8 +961,8 @@ impl Holder {
 impl<A: Clone + Default + 'static, B: Clone + Default + 'static> Config<A, B> {
     fn new(key: A, value: B) -> Self {
     let mut this: Self = Config { key: Default::default(), value: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.key = key.clone();
-    this.value = value.clone();
+    this.key = key;
+    this.value = value;
     return this;
     }
     fn name(&self) -> A {
@@ -976,8 +976,8 @@ impl<A: Clone + Default + 'static, B: Clone + Default + 'static> Config<A, B> {
 impl<A: Clone + Default + 'static, B: Clone + Default + 'static> Pair<A, B> {
     fn new(head: A, rest: B) -> Self {
     let mut this: Self = Pair { head: Default::default(), rest: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.head = head.clone();
-    this.rest = rest.clone();
+    this.head = head;
+    this.rest = rest;
     return this;
     }
     fn tail(&self) -> B {
@@ -997,7 +997,7 @@ pub(crate) fn relabel(slot: Slot<bool, JsString, f64>, label: JsString) -> Slot<
     let _smelt_tmp_2: bool = slot.first;
     let _smelt_tmp_3: f64 = slot.count();
     _smelt_tmp_4 = _smelt_tmp_3 * 2.0;
-    let _smelt_tmp_5: Slot<bool, JsString, f64> = Slot::new(_smelt_tmp_2, label.clone(), _smelt_tmp_4);
+    let _smelt_tmp_5: Slot<bool, JsString, f64> = Slot::new(_smelt_tmp_2, label, _smelt_tmp_4);
     return _smelt_tmp_5;
 }
 

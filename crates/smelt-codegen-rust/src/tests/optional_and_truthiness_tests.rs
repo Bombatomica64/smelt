@@ -41,7 +41,7 @@ export function keepFunction(b?: (count: number) => number): number {
 let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
-let d: Option<f64> = b.clone();
+let d: Option<f64> = b;
 let _smelt_tmp_3: bool = d.clone().clone().is_some_and(|value| value != 0.0 && !value.is_nan());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = d.clone().unwrap_or_else(|| 0.0);
@@ -57,7 +57,7 @@ fn keep_function(b: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64 {
 let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
-let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b.clone();
+let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
@@ -89,7 +89,7 @@ export function callIt(b?: (count: number) => number): number {
 let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
-let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b.clone();
+let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
@@ -121,10 +121,10 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
 let _smelt_tmp_3: SmeltUnknown;
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
-_smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value.clone().clone());
+_smelt_tmp_3 = smelt_optional_unknown_or_undefined(default_value.clone());
 return _smelt_tmp_3;
 } else {
-return value.clone();
+return value;
 }
 }"
     );
@@ -193,7 +193,7 @@ if _smelt_tmp_1 {
 _smelt_tmp_2 = -1.0;
 return _smelt_tmp_2;
 } else {
-_smelt_tmp_3 = Into::<SmeltList<_>>::into(obj.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj.clone(), smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_3 = Into::<SmeltList<_>>::into(obj.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj, smelt_key)).collect::<Vec<_>>());
 _smelt_tmp_4 = _smelt_tmp_3.len() as f64;
 return _smelt_tmp_4;
 }

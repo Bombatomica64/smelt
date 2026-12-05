@@ -1250,8 +1250,8 @@ fn main() {
 use super::*;
 
 pub(crate) fn make(preferred: Option<SmeltHeaders>, extra: Option<SmeltRecord<JsString, JsString>>) -> SmeltResponse {
-    let _smelt_tmp_2: Option<SmeltHeaders> = extra.clone().map(|smelt_value| SmeltHeaders::from_pairs(smelt_value.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()));
-    let _smelt_tmp_3: Option<SmeltHeaders> = preferred.clone().or(_smelt_tmp_2);
+    let _smelt_tmp_2: Option<SmeltHeaders> = extra.map(|smelt_value| SmeltHeaders::from_pairs(smelt_value.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()));
+    let _smelt_tmp_3: Option<SmeltHeaders> = preferred.or(_smelt_tmp_2);
     let _smelt_tmp_4: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::new(), match _smelt_tmp_3 { Some(smelt_init_headers) => SmeltHeaders::from_pairs(smelt_init_headers.entries_sorted()), None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("ok")));
     return _smelt_tmp_4;
 }
@@ -1260,7 +1260,7 @@ pub(crate) fn show(response: SmeltResponse) -> JsString {
     let _smelt_tmp_1: f64 = response.clone().status();
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
-    let _smelt_tmp_4: SmeltHeaders = response.clone().headers();
+    let _smelt_tmp_4: SmeltHeaders = response.headers();
     let _smelt_tmp_5: Option<JsString> = (_smelt_tmp_4.get(&JsString::from("x-token"))).map(JsString::from);
     let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
     let _smelt_tmp_7: JsString = _smelt_tmp_3 + &_smelt_tmp_6;

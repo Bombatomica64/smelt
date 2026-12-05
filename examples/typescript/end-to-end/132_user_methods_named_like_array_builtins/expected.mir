@@ -39,7 +39,7 @@ fn new (FuncId(2)) -> Bag
     %1 param items: List<Float>
   bb0:
     %0 = struct0 {}
-    %0.field19 = copy %1
+    %0.field19 = move %1
     return move %0
 
 fn reduce (FuncId(3)) -> Float
@@ -56,7 +56,7 @@ fn reduce (FuncId(3)) -> Float
     %9 temp: Float
     %10 temp: Float
   bb0:
-    %3 = copy %2
+    %3 = move %2
     %5 = copy %0.field19
     %6 = 0
     goto bb1
@@ -83,8 +83,8 @@ fn reduce_right (FuncId(4)) -> Float
     %3 temp: Float
     %4 temp: Float
   bb0:
-    %3 = copy %2 * 100.0
-    %4 = closure_call copy %1(move %3, 1.0)
+    %3 = move %2 * 100.0
+    %4 = closure_call move %1(move %3, 1.0)
     return move %4
 
 fn map (FuncId(5)) -> String
@@ -96,7 +96,7 @@ fn map (FuncId(5)) -> String
     %4 temp: Float
     %5 temp: String
   bb0:
-    %2 = "" + copy %1
+    %2 = "" + move %1
     %3 = move %2 + ":"
     %4 = len copy %0.field19
     %5 = move %3 + move %4
@@ -119,7 +119,7 @@ fn find (FuncId(7)) -> String
     %1 param name: String
     %2 temp: String
   bb0:
-    %2 = "found " + copy %1
+    %2 = "found " + move %1
     return move %2
 
 fn some (FuncId(8)) -> String
@@ -128,7 +128,7 @@ fn some (FuncId(8)) -> String
     %1 param flag: Bool
     %2 temp: String
   bb0:
-    switch copy %1 ? bb1 : bb2
+    switch move %1 ? bb1 : bb2
   bb1:
     %2 = "some-yes"
     goto bb3
@@ -168,7 +168,7 @@ fn find_index (FuncId(11)) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = list_find copy %0.field19, copy %1
+    %2 = list_find copy %0.field19, move %1
     %3 = move %2 + 10.0
     return move %3
 
@@ -179,7 +179,7 @@ fn total (FuncId(12)) -> Float
     %2 temp: Float
   bb0:
     %1 = closure ClosureId(2) []
-    %2 = call fn3(copy %0, move %1, 0.0) -> bb1
+    %2 = call fn3(move %0, move %1, 0.0) -> bb1
   bb1:
     return move %2
 
@@ -195,7 +195,7 @@ fn push (FuncId(13)) -> Float
     %7 temp: Float
   bb0:
     %3 = copy %0.field19
-    %4 = copy %1 + copy %2
+    %4 = move %1 + move %2
     %5 = list_push copy %3, move %4
     %0.field19 = move %3
     %6 = len copy %0.field19
@@ -208,7 +208,7 @@ fn pop (FuncId(14)) -> String
     %1 param n: Float
     %2 temp: String
   bb0:
-    %2 = "pop" + copy %1
+    %2 = "pop" + move %1
     return move %2
 
 fn shift (FuncId(15)) -> String
@@ -217,7 +217,7 @@ fn shift (FuncId(15)) -> String
     %1 param n: Float
     %2 temp: String
   bb0:
-    %2 = "shift" + copy %1
+    %2 = "shift" + move %1
     return move %2
 
 fn index_of (FuncId(16)) -> String
@@ -226,7 +226,7 @@ fn index_of (FuncId(16)) -> String
     %1 param x: String
     %2 temp: String
   bb0:
-    %2 = "indexOf" + copy %1
+    %2 = "indexOf" + move %1
     return move %2
 
 fn includes (FuncId(17)) -> String
@@ -235,7 +235,7 @@ fn includes (FuncId(17)) -> String
     %1 param x: String
     %2 temp: String
   bb0:
-    %2 = "includes" + copy %1
+    %2 = "includes" + move %1
     return move %2
 
 fn at (FuncId(18)) -> String
@@ -244,7 +244,7 @@ fn at (FuncId(18)) -> String
     %1 param i: Float
     %2 temp: String
   bb0:
-    %2 = "at" + copy %1
+    %2 = "at" + move %1
     return move %2
 
 fn slice (FuncId(19)) -> String
@@ -253,7 +253,7 @@ fn slice (FuncId(19)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "slice" + copy %1
+    %2 = "slice" + move %1
     return move %2
 
 fn join (FuncId(20)) -> String
@@ -262,7 +262,7 @@ fn join (FuncId(20)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "join" + copy %1
+    %2 = "join" + move %1
     return move %2
 
 fn concat (FuncId(21)) -> String
@@ -271,7 +271,7 @@ fn concat (FuncId(21)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "concat" + copy %1
+    %2 = "concat" + move %1
     return move %2
 
 fn reverse (FuncId(22)) -> String
@@ -280,7 +280,7 @@ fn reverse (FuncId(22)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "reverse" + copy %1
+    %2 = "reverse" + move %1
     return move %2
 
 fn sort (FuncId(23)) -> String
@@ -289,7 +289,7 @@ fn sort (FuncId(23)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "sort" + copy %1
+    %2 = "sort" + move %1
     return move %2
 
 fn entries (FuncId(24)) -> String
@@ -298,7 +298,7 @@ fn entries (FuncId(24)) -> String
     %1 param a: Float
     %2 temp: String
   bb0:
-    %2 = "entries" + copy %1
+    %2 = "entries" + move %1
     return move %2
 
 fn new (FuncId(25)) -> Stack
@@ -533,7 +533,7 @@ closure ClosureId(0) -> Bool
     %1 user n: Float
     %2 temp: Bool
   bb0:
-    %2 = copy %0 > copy %1
+    %2 = move %0 > copy %1
     return move %2
 
 closure ClosureId(1) -> String
@@ -542,7 +542,7 @@ closure ClosureId(1) -> String
     %1 user prefix: String
     %2 temp: String
   bb0:
-    %2 = copy %1 + copy %0
+    %2 = copy %1 + move %0
     return move %2
 
 closure ClosureId(2) -> Float
@@ -551,7 +551,7 @@ closure ClosureId(2) -> Float
     %1 param b: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 closure ClosureId(3) -> Float
@@ -560,7 +560,7 @@ closure ClosureId(3) -> Float
     %1 param x: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 closure ClosureId(4) -> Float
@@ -569,7 +569,7 @@ closure ClosureId(4) -> Float
     %1 param x: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 closure ClosureId(5) -> Float
@@ -578,7 +578,7 @@ closure ClosureId(5) -> Float
     %1 param x: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 * copy %1
+    %2 = move %0 * move %1
     return move %2
 
 closure ClosureId(6) -> Float
@@ -587,7 +587,7 @@ closure ClosureId(6) -> Float
     %1 param x: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + move %1
     return move %2
 
 closure ClosureId(7) -> Float
@@ -595,6 +595,6 @@ closure ClosureId(7) -> Float
     %0 param x: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 

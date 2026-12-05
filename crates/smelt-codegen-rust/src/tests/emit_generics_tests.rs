@@ -750,7 +750,7 @@ fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
     );
     // The absent side of the test is never recovered as a `T`.
     assert!(
-        source.contains("matches!((value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"),
+        source.contains("matches!((value).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"),
         "{source}"
     );
 }
@@ -888,10 +888,10 @@ let _smelt_tmp_4: f64;
 let _smelt_tmp_2: bool = n > 0.0;
 if _smelt_tmp_2 {
 _smelt_tmp_4 = n - 1.0;
-let _smelt_tmp_5: T = repeat(x.clone(), _smelt_tmp_4);
+let _smelt_tmp_5: T = repeat(x, _smelt_tmp_4);
 _smelt_tmp_3 = _smelt_tmp_5;
 } else {
-_smelt_tmp_3 = x.clone();
+_smelt_tmp_3 = x;
 }
 return _smelt_tmp_3;
 }"

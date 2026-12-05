@@ -30,7 +30,7 @@ fn match (FuncId(0)) -> List<String>
     %10 = len move %9
     %11 = call @console_log("first match", move %10) -> bb1
   bb1:
-    %12 = closure_call move %2(copy %0, copy %1)
+    %12 = closure_call move %2(move %0, move %1)
     return move %12
 
 fn greet (FuncId(1)) -> String
@@ -40,7 +40,7 @@ fn greet (FuncId(1)) -> String
     %2 temp: String
   bb0:
     %1 = this
-    %2 = copy %1.field40 + copy %0
+    %2 = copy %1.field40 + move %0
     return move %2
 
 fn add (FuncId(2)) -> None
@@ -60,8 +60,8 @@ fn add (FuncId(2)) -> None
     %12 temp: List<String>
     %13 temp: Float
   bb0:
-    %5 = copy %1 + " "
-    %4 = move %5 + copy %2
+    %5 = move %1 + " "
+    %4 = move %5 + move %2
     %7 = dict_contains_key copy %0.field8, copy %4, own
     %8 = !move %7
     switch move %8 ? bb1 : bb2
@@ -75,7 +75,7 @@ fn add (FuncId(2)) -> None
     %11 = copy %0.field8
     %12 = copy %11[copy %4]
     %0.field8 = copy %11
-    %13 = list_push copy %12, copy %3
+    %13 = list_push copy %12, move %3
     %11[copy %4] = move %12
     return none
 
@@ -141,7 +141,7 @@ fn new (FuncId(5)) -> SmartRouter
     %0.field7 = "SmartRouter"
     %2 = closure ClosureId(2) [copy %0]
     %0.field9 = move %2
-    %0.field34 = copy %1
+    %0.field34 = move %1
     return move %0
 
 fn add (FuncId(6)) -> None throws
@@ -231,7 +231,7 @@ fn #register (FuncId(8)) -> Float throws
     throw move %4
   bb2:
     %5 = copy %0.field41
-    %6 = list_push copy %5, copy %1
+    %6 = list_push copy %5, move %1
     %0.field41 = move %5
     %7 = copy %0.field41
     %8 = len move %7
@@ -423,8 +423,8 @@ closure ClosureId(0) -> List<String>
     %5 temp: String
     %6 temp: List<String>
   bb0:
-    %4 = copy %0 + " "
-    %5 = move %4 + copy %1
+    %4 = move %0 + " "
+    %5 = move %4 + move %1
     %6 = copy %3[copy %5] ?? copy %2
     return move %6
 
@@ -434,7 +434,7 @@ closure ClosureId(1) -> List<String>
     %1 param path: String
     %2 temp: List<String>
   bb0:
-    %2 = call fn0(copy %0, copy %1) -> bb1
+    %2 = call fn0(move %0, move %1) -> bb1
   bb1:
     return move %2
 
@@ -454,7 +454,7 @@ closure ClosureId(2) -> List<String> throws
   bb0:
     %6 = copy %2.field34
     %3 = copy %6[0.0]
-    %4 = closure_call copy %3.field9(copy %0, copy %1)
+    %4 = closure_call copy %3.field9(move %0, move %1)
     %8 = bind_this copy %3.field9, copy %3
     %5 = move %8
     %9 = closure ClosureId(3) [copy %5]
@@ -470,7 +470,7 @@ closure ClosureId(3) -> List<String>
     %2 param __param1: String
     %3 temp: List<String>
   bb0:
-    %3 = closure_call copy %0(copy %1, copy %2)
+    %3 = closure_call copy %0(move %1, move %2)
     return move %3
 
 closure ClosureId(4) -> Float throws
@@ -485,7 +485,7 @@ closure ClosureId(4) -> Float throws
   bb0:
     %3 = string_upper copy %2
     %4 = move %3 + " "
-    %5 = move %4 + copy %0
+    %5 = move %4 + move %0
     %6 = call fn8(copy %1, move %5) -> bb1
   bb1:
     return move %6
@@ -495,7 +495,7 @@ closure ClosureId(5) -> String
     %0 param name: String
     %1 temp: String
   bb0:
-    %1 = call fn1(copy %0) -> bb1
+    %1 = call fn1(move %0) -> bb1
   bb1:
     return move %1
 
@@ -505,7 +505,7 @@ closure ClosureId(6) -> String
     %1 param __param0: String
     %2 temp: String
   bb0:
-    %2 = closure_call copy %0(copy %1)
+    %2 = closure_call copy %0(move %1)
     return move %2
 
 closure ClosureId(7) -> String
@@ -513,7 +513,7 @@ closure ClosureId(7) -> String
     %0 param name: String
     %1 temp: String
   bb0:
-    %1 = call fn1(copy %0) -> bb1
+    %1 = call fn1(move %0) -> bb1
   bb1:
     return move %1
 

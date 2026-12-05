@@ -812,7 +812,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_21); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_3: JsString = record(closure_arg_0.clone(), closure_arg_1.clone(), closure_arg_2);
+    let _smelt_tmp_3: JsString = record(closure_arg_0, closure_arg_1, closure_arg_2);
     _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3;
     _smelt_tmp_4
     });
@@ -847,7 +847,7 @@ impl Sink {
     }
     fn take(&self, method: JsString, path: JsString, weight: f64) -> JsString {
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_4: JsString = record(method.clone(), path.clone(), weight);
+    let _smelt_tmp_4: JsString = record(method, path, weight);
     _smelt_tmp_5 = JsString::from("method ") + &_smelt_tmp_4;
     return _smelt_tmp_5;
     }
@@ -861,7 +861,7 @@ impl Sink {
 use super::*;
 
 pub(crate) fn record(method: JsString, path: JsString, weight: f64) -> JsString {
-    let _smelt_tmp_3: JsString = method.clone() + &JsString::from(" ");
+    let _smelt_tmp_3: JsString = method + &JsString::from(" ");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &path;
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from(" @");
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(weight));

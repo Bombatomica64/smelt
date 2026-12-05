@@ -117,7 +117,7 @@ _smelt_tmp_1
 let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltRecord<JsString, SmeltUnknown>, _arg0: i64, _arg1: &SmeltList<SmeltRecord<JsString, SmeltUnknown>>| {
 let _smelt_tmp_1: bool = !(match smelt_record_property(&closure_arg_0, &JsString::from("enabled")).clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
 _smelt_tmp_1
-}); let smelt_array = rows.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_index as f64) } else { None }).unwrap_or(-1.0); smelt_value };
+}); let smelt_array = rows; let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_index as f64) } else { None }).unwrap_or(-1.0); smelt_value };
 return _smelt_tmp_2;
 }"#
     );
@@ -204,7 +204,7 @@ export function spanFrom(minimum: number, maximum?: number): number {
     assert_eq!(
         rust_fn(&source, "span_from"),
         r"fn span_from(minimum: f64, maximum: Option<f64>) -> f64 {
-let _smelt_tmp_2: f64 = span(minimum, maximum.clone());
+let _smelt_tmp_2: f64 = span(minimum, maximum);
 return _smelt_tmp_2;
 }"
     );

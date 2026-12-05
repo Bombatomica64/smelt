@@ -10,7 +10,7 @@ fn use_once (FuncId(0)) -> String throws
     %4 temp: fn(String) -> String
     %5 temp: String
   bb0:
-    %2 = call fn4(copy %0) -> bb1
+    %2 = call fn4(move %0) -> bb1
   bb1:
     %1 = move %2
     %3 = copy %1.field7 + 1.0
@@ -76,7 +76,7 @@ fn new (FuncId(4)) -> Ctx
     %0.field8 = move %2
     %3 = closure ClosureId(1) [copy %0]
     %0.field10 = move %3
-    %0.field7 = copy %1
+    %0.field7 = move %1
     return move %0
 
 fn new (FuncId(5)) -> Sub
@@ -91,7 +91,7 @@ fn new (FuncId(5)) -> Sub
   bb1:
     %0 = move %2
     %0.field13 = 1.0
-    %3 = copy %1 * 2.0
+    %3 = move %1 * 2.0
     %0.field13 = move %3
     return move %0
 
@@ -158,7 +158,7 @@ closure ClosureId(0) -> String
   bb0:
     %2 = "" + copy %1.field7
     %3 = move %2 + ":"
-    %4 = move %3 + copy %0
+    %4 = move %3 + move %0
     return move %4
 
 closure ClosureId(1) -> fn() -> String

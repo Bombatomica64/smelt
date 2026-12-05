@@ -4655,7 +4655,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_3); };
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b"), JsString::from("a")]; smelt_list_items }));
     _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
-    let _smelt_tmp_4: f64 = smelt_locale_compare(&closure_arg_0.clone(), &closure_arg_1.clone());
+    let _smelt_tmp_4: f64 = smelt_locale_compare(&closure_arg_0, &closure_arg_1);
     _smelt_tmp_4
     });
     let _smelt_tmp_7: SmeltList<JsString> = smallest_first(_smelt_tmp_5, &mut { let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: &JsString, smelt_arg1: &JsString| (_smelt_adapted_callback)(smelt_arg0.clone(), smelt_arg1.clone()) }, 2.0);

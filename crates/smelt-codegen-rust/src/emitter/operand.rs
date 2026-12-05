@@ -2,6 +2,7 @@
 //! the rendered type text helpers those reads share.
 
 use super::*;
+use crate::emitter::local_binding::LocalBinding;
 use crate::rust::{RustExpr, RustType};
 
 impl FunctionEmitter<'_> {
@@ -129,11 +130,13 @@ impl FunctionEmitter<'_> {
                 // A `Copy` scalar is excluded exactly as it is there.
                 // A possibly-unbound binding reads as `(*binding.bound())`, a
                 // place behind a reference, which no move can take either.
-                // A parameter spelled `name: &T` is a reference too, so a move
-                // of it copies the referent out (`name.clone()` is a `T`).
+                // A binding that is itself a borrow (`&self`, a `name: &T`
+                // closure parameter, a `&mut` collection parameter, a weak
+                // emitter capture) cannot be moved out of either, so its move
+                // copies the referent out (`name.clone()` is a `T`).
                 if (self.place_reads_through_shared_capture(place)
                     || self.place_reads_through_binding(place)?
-                    || self.operand_renders_as_shared_reference(operand))
+                    || self.local_binding_is_borrowed(place)?)
                     && !self.place_type_is_copy_scalar(place)?
                     && !matches!(
                         self.mir.types.get(self.place_ty(place)?),
@@ -146,6 +149,28 @@ impl FunctionEmitter<'_> {
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }
+    }
+
+    /// Whether `place` is a bare local whose Rust binding is a borrow of the
+    /// value rather than the value: the `&self` receiver, a weak emitter
+    /// capture, a closure parameter spelled `name: &T`, or a function
+    /// parameter passed `&mut` (`parameter_needs_mutable_reference`). MIR may
+    /// move a parameter at its last use; such a binding still has to copy.
+    fn local_binding_is_borrowed(&self, place: &Place) -> Result<bool, EmitError> {
+        let Place::Local(local) = place else {
+            return Ok(false);
+        };
+        if self.by_reference_param_locals.contains(local) {
+            return Ok(true);
+        }
+        Ok(match self.local_binding(*local)? {
+            LocalBinding::Receiver | LocalBinding::WeakEmitter { .. } => true,
+            LocalBinding::Plain(_) | LocalBinding::ClosureArg(_) => {
+                self.function.params.contains(local)
+                    && self.parameter_needs_mutable_reference(*local)
+            }
+            LocalBinding::SelfOwned | LocalBinding::SharedCapture(_) => false,
+        })
     }
 
     /// Whether reading `place` projects out of a shared closure-capture cell.

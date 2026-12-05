@@ -21,7 +21,7 @@ fn describe (FuncId(0)) -> String
     %6 = request_mode copy %0
     %7 = request_redirect copy %0
     %8 = request_referrer copy %0
-    %9 = request_referrer_policy copy %0
+    %9 = request_referrer_policy move %0
     %10 = [move %1, move %2, move %3, move %5, move %6, move %7, move %8, move %9]
     %11 = string_join move %10, "|"
     return move %11

@@ -2,7 +2,7 @@ fn label_of (FuncId(0)) -> Optional<String>
   locals
     %0 param name: Optional<String>
   bb0:
-    return copy %0
+    return move %0
 
 fn main (FuncId(1)) -> None
   locals

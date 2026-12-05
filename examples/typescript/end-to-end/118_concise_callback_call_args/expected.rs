@@ -793,7 +793,7 @@ fn main() {
     let each = _smelt_tmp_5.clone();
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
-    let _smelt_tmp_2: () = { println!("{} {}", smelt_console_number(closure_arg_1), closure_arg_0.clone()); };
+    let _smelt_tmp_2: () = { println!("{} {}", smelt_console_number(closure_arg_1), closure_arg_0); };
     ()
     });
     let _smelt_tmp_8: () = (each)(&_smelt_tmp_6, _smelt_tmp_7.clone());

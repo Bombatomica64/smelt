@@ -22,14 +22,14 @@ fn try_add (FuncId(0)) -> None
     goto bb1
   bb1:
     %4 = "h:" + copy %2
-    %5 = call fn5(copy %0, copy %1, copy %2, move %4) -> bb4 unwind bb3
+    %5 = call fn5(move %0, copy %1, copy %2, move %4) -> bb4 unwind bb3
   bb2:
     return none
   bb3:
     %7 = instanceof copy %3, class0
     switch move %7 ? bb6 : bb7
   bb4:
-    %6 = call @console_log("added", copy %1, copy %2) -> bb5 unwind bb3
+    %6 = call @console_log("added", move %1, copy %2) -> bb5 unwind bb3
   bb5:
     goto bb2
   bb6:
@@ -37,9 +37,9 @@ fn try_add (FuncId(0)) -> None
     %9 = "" + copy %3.field20
     %10 = move %9 + ":"
     %11 = move %10 + copy %3.field19
-    %12 = call @console_log("rejected", copy %2, move %8, move %11) -> bb8
+    %12 = call @console_log("rejected", move %2, move %8, move %11) -> bb8
   bb7:
-    %13 = call @console_log("unexpected", copy %2) -> bb10
+    %13 = call @console_log("unexpected", move %2) -> bb10
   bb8:
     goto bb9
   bb9:
@@ -55,7 +55,7 @@ fn new (FuncId(1)) -> UnsupportedPathError
   bb0:
     %0 = struct0 {}
     %0.field20 = "Error"
-    %2 = copy %1 ?? ""
+    %2 = move %1 ?? ""
     %0.field19 = move %2
     %0.field21 = ""
     return move %0
@@ -87,7 +87,7 @@ fn insert (FuncId(2)) -> None throws
     %22 temp: Dict<String, TrieNode>
     %23 temp: TrieNode
   bb0:
-    %2 = copy %0
+    %2 = move %0
     %6 = 0
     goto bb1
   bb1:
@@ -177,7 +177,7 @@ fn #insert_path (FuncId(4)) -> None throws
   bb0:
     goto bb1
   bb1:
-    %4 = copy %0.field12?.[copy %1]
+    %4 = copy %0.field12?.[move %1]
     %5 = copy %4 != none
     switch move %5 ? bb4 : bb5
   bb2:
@@ -201,7 +201,7 @@ fn #insert_path (FuncId(4)) -> None throws
   bb8:
     goto bb2
   bb9:
-    %13 = call fn1(copy %2) -> bb11
+    %13 = call fn1(move %2) -> bb11
   bb10:
     throw move %3
   bb11:
@@ -296,7 +296,7 @@ fn add (FuncId(5)) -> None throws
   bb8:
     goto bb6
   bb9:
-    %25 = call fn1(copy %2) -> bb11
+    %25 = call fn1(move %2) -> bb11
   bb10:
     %26 = copy %0.field13
     %27 = dict_contains_key copy %26[copy %1], copy %2, own
@@ -312,11 +312,11 @@ fn add (FuncId(5)) -> None throws
     %35 = copy %34[copy %2]
     %33[copy %1] = copy %34
     %0.field13 = move %33
-    %36 = list_push copy %35, copy %3
+    %36 = list_push copy %35, move %3
     %34[copy %2] = move %35
     %37 = copy %0.field14
-    %38 = copy %1 + " "
-    %39 = move %38 + copy %2
+    %38 = move %1 + " "
+    %39 = move %38 + move %2
     %40 = list_push copy %37, move %39
     %0.field14 = move %37
     return none
@@ -393,6 +393,6 @@ closure ClosureId(0) -> Bool
     %0 param part: String
     %1 temp: Bool
   bb0:
-    %1 = copy %0 != ""
+    %1 = move %0 != ""
     return move %1
 

@@ -732,7 +732,7 @@ fn main() {
 impl Secret {
     fn new(token: JsString, count: f64) -> Self {
     let mut this: Self = Secret { token: JsString::new(), count: 0.0 };
-    this.token = token.clone();
+    this.token = token;
     this.count = count;
     return this;
     }

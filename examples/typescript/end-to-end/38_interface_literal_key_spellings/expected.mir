@@ -14,7 +14,7 @@ fn text_of (FuncId(0)) -> String
     %2 = "undefined"
     goto bb3
   bb2:
-    %2 = copy %0
+    %2 = move %0
     goto bb3
   bb3:
     return move %2
@@ -34,7 +34,7 @@ fn number_of (FuncId(1)) -> String
     %2 = "undefined"
     goto bb3
   bb2:
-    %3 = copy %0
+    %3 = move %0
     %4 = move %3 + 1.0
     %2 = "" + move %4
     goto bb3

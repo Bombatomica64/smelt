@@ -37,9 +37,9 @@ closure ClosureId(0) -> String
     %4 temp: String
     %5 temp: String
   bb0:
-    %2 = "" + copy %0
+    %2 = "" + move %0
     %3 = move %2 + "="
-    %4 = closure_call copy %1()
+    %4 = closure_call move %1()
     %5 = move %3 + move %4
     return move %5
 
@@ -84,7 +84,7 @@ closure ClosureId(3) -> Float
     %1 user y: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + copy %1
     return move %2
 
 closure ClosureId(4) -> Float
@@ -92,7 +92,7 @@ closure ClosureId(4) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 closure ClosureId(5) -> String
@@ -140,7 +140,7 @@ closure ClosureId(7) -> Float
     %1 user y: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 + copy %1
+    %2 = move %0 + copy %1
     return move %2
 
 closure ClosureId(8) -> Float
@@ -148,7 +148,7 @@ closure ClosureId(8) -> Float
     %0 param n: Float
     %1 temp: Float
   bb0:
-    %1 = copy %0 * 2.0
+    %1 = move %0 * 2.0
     return move %1
 
 closure ClosureId(9) -> String
@@ -156,7 +156,7 @@ closure ClosureId(9) -> String
     %0 param n: Float
     %1 temp: String
   bb0:
-    %1 = string_repeat "x", copy %0
+    %1 = string_repeat "x", move %0
     return move %1
 
 closure ClosureId(10) -> String

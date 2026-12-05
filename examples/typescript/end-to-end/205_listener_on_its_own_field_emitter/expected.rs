@@ -4926,7 +4926,7 @@ impl Conn {
     let _smelt_tmp_2: SmeltEventEmitter = SmeltEventEmitter::new();
     (*smelt_capture_this.borrow()).0.borrow_mut().em = _smelt_tmp_2;
     (*smelt_capture_this.borrow()).0.borrow_mut().hits = 0.0;
-    (*smelt_capture_this.borrow()).0.borrow_mut().label = label.clone();
+    (*smelt_capture_this.borrow()).0.borrow_mut().label = label;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move || {
@@ -4971,7 +4971,7 @@ use super::*;
 
 pub(crate) fn detached(label: JsString) -> Result<SmeltEventEmitter, Box<dyn std::error::Error>> {
     let c: Conn;
-    let _smelt_tmp_2: Conn = Conn::new(label.clone());
+    let _smelt_tmp_2: Conn = Conn::new(label);
     c = _smelt_tmp_2;
     let _smelt_tmp_3: f64 = c.pump(1.0)?;
     return Ok(c.0.borrow().em.clone());

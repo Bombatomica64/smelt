@@ -5130,18 +5130,18 @@ pub(crate) fn describe(shape: SmeltUnion4) -> JsString {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion4::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match shape.clone() { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match shape { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = JsString::from("circle ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2.radius));
     return _smelt_tmp_3;
     } else {
     _smelt_tmp_4 = match shape.clone() { SmeltUnion4::M1(value) => SmeltUnion15::M0(value), SmeltUnion4::M2(value) => SmeltUnion15::M1(value), _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_5 = matches!(_smelt_tmp_4, SmeltUnion15::M0(_));
     if _smelt_tmp_5 {
-    _smelt_tmp_6 = match shape.clone() { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match shape { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_7 = JsString::from("square ") + &JsString::from(smelt_number_to_string(_smelt_tmp_6.side));
     return _smelt_tmp_7;
     } else {
-    _smelt_tmp_8 = match shape.clone() { SmeltUnion4::M2(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match shape { SmeltUnion4::M2(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_9 = _smelt_tmp_8.to_upper_case();
     _smelt_tmp_10 = JsString::from("named ") + &_smelt_tmp_9;
     return _smelt_tmp_10;
@@ -5167,7 +5167,7 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     _smelt_tmp_2 = shape.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_3 = match _smelt_tmp_2 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_4 = 3.0 * _smelt_tmp_3.radius;
-    _smelt_tmp_5 = shape.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_5 = shape.expect("optional value was absent after narrowing");
     _smelt_tmp_6 = match _smelt_tmp_5 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_7 = _smelt_tmp_4 * _smelt_tmp_6.radius;
     return _smelt_tmp_7;
@@ -5179,7 +5179,7 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     } else {
     _smelt_tmp_10 = shape.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_11 = match _smelt_tmp_10 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
-    _smelt_tmp_12 = shape.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_12 = shape.expect("optional value was absent after narrowing");
     _smelt_tmp_13 = match _smelt_tmp_12 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_9 = _smelt_tmp_11.side * _smelt_tmp_13.side;
     }
@@ -5198,9 +5198,9 @@ pub(crate) fn normalize(mut input: SmeltUnion10) -> JsString {
     let _smelt_tmp_5: bool = _smelt_tmp_3.starts_with(&_smelt_tmp_4);
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
-    _smelt_tmp_6 = match input.clone() { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match input { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     } else {
-    _smelt_tmp_8 = match input.clone() { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match input { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_9 = { let smelt_value = &_smelt_tmp_8; let smelt_target_len = 3.0 as usize; let smelt_pad = &JsString::from("0"); let smelt_current_len = smelt_value.len(); if smelt_current_len >= smelt_target_len || smelt_pad.is_empty() { smelt_value.to_owned() } else { let smelt_needed = smelt_target_len - smelt_current_len; let smelt_padding: JsString = smelt_pad.repeat(smelt_needed.div_ceil(smelt_pad.len())).slice(0, smelt_needed); smelt_padding + smelt_value } };
     _smelt_tmp_6 = JsString::from("#") + &_smelt_tmp_9;
     }

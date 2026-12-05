@@ -4,7 +4,7 @@ async fn work (FuncId(0)) -> String throws
     %1 temp: Dict<String, Unknown>
     %2 temp: Unknown
   bb0:
-    switch copy %0 ? bb1 : bb2
+    switch move %0 ? bb1 : bb2
   bb1:
     %1 = {"__smelt_error": "Error", "message": "rejected", "stack": undefined, "cause": undefined}
     %2 = unknown_cast move %1 as t1

@@ -7,7 +7,7 @@ fn get (FuncId(0)) -> Float
     %1 param key: String
     %2 temp: Float
   bb0:
-    %2 = len copy %1
+    %2 = len move %1
     return move %2
 
 fn new (FuncId(1)) -> Store

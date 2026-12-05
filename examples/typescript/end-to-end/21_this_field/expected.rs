@@ -732,8 +732,8 @@ fn main() {
 impl User {
     fn new(first: JsString, last: JsString) -> Self {
     let mut this: Self = User { first: JsString::new(), last: JsString::new() };
-    this.first = first.clone();
-    this.last = last.clone();
+    this.first = first;
+    this.last = last;
     return this;
     }
     fn label(&self) -> JsString {

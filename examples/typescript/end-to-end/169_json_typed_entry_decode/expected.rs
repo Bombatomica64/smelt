@@ -6316,7 +6316,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { println!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9); };
     _smelt_tmp_11 = __smelt_fn_typed_8_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion2| {
-    let _smelt_tmp_1: f64 = area(closure_arg_0.clone());
+    let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
     }); order.shapes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
@@ -6365,7 +6365,7 @@ type SmeltFnTyped8_0 = ::std::rc::Rc<dyn Fn(SmeltUnion2) -> f64>;
 fn __smelt_fn_typed_8_0() -> SmeltFnTyped8_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped8_0> = ::std::cell::OnceCell::new(); }
     SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped8_0 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion2| {
-    let _smelt_tmp_1: f64 = area(closure_arg_0.clone());
+    let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
     }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_8()); smelt_function }).clone())
 }
@@ -6398,13 +6398,13 @@ pub(crate) fn area(shape: SmeltUnion2) -> f64 {
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match shape.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_3 = 3.141592653589793 * _smelt_tmp_2.radius;
-    _smelt_tmp_4 = match shape.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match shape { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_5 = _smelt_tmp_3 * _smelt_tmp_4.radius;
     _smelt_tmp_6 = smelt_math_round(_smelt_tmp_5);
     return _smelt_tmp_6;
     } else {
     _smelt_tmp_7 = match shape.clone() { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
-    _smelt_tmp_8 = match shape.clone() { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match shape { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_9 = _smelt_tmp_7.side * _smelt_tmp_8.side;
     return _smelt_tmp_9;
     }
@@ -6430,7 +6430,7 @@ pub(crate) fn count_nodes(tree: Tree) -> f64 {
 }
 
 pub(crate) fn load_order(text: JsString) -> Result<Order, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: Order = smelt_json_decode_5(&text.clone())?;
+    let _smelt_tmp_1: Order = smelt_json_decode_5(&text)?;
     return Ok(_smelt_tmp_1);
 }
 

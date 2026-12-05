@@ -11,7 +11,7 @@ async fn boxed (FuncId(0)) -> String
   bb0:
     %3 = closure ClosureId(0) []
     %1 = move %3
-    %4 = async_then(copy %0, move %1)
+    %4 = async_then(move %0, move %1)
     %2 = await move %4
     return copy %2.field1
 
@@ -24,7 +24,7 @@ fn direct (FuncId(1)) -> String
   bb0:
     %2 = closure ClosureId(1) []
     %1 = move %2
-    %3 = closure_call move %1(copy %0)
+    %3 = closure_call move %1(move %0)
     return copy %3.field1
 
 fn new (FuncId(2)) -> Wrapper
@@ -33,7 +33,7 @@ fn new (FuncId(2)) -> Wrapper
     %1 param label: String
   bb0:
     %0 = struct0 {}
-    %0.field1 = copy %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(3)) -> None throws
@@ -68,7 +68,7 @@ closure ClosureId(0) -> Wrapper
     %2 temp: String
     %3 temp: Wrapper
   bb0:
-    %1 = "[" + copy %0
+    %1 = "[" + move %0
     %2 = move %1 + "]"
     %3 = call fn2(move %2) -> bb1
   bb1:

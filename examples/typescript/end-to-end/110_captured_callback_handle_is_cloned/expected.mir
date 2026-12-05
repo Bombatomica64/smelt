@@ -70,8 +70,8 @@ closure ClosureId(2) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = copy %0 + "/"
-    %3 = closure_call copy %1()
+    %2 = move %0 + "/"
+    %3 = closure_call move %1()
     %4 = move %2 + move %3
     return move %4
 

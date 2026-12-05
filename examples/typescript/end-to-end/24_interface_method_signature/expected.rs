@@ -751,11 +751,11 @@ fn main() {
 impl User {
     fn new(name: JsString) -> Self {
     let mut this: Self = User { name: JsString::new() };
-    this.name = name.clone();
+    this.name = name;
     return this;
     }
     fn label(&self, prefix: JsString) -> JsString {
-    let _smelt_tmp_2: JsString = prefix.clone() + &self.name;
+    let _smelt_tmp_2: JsString = prefix + &self.name;
     return _smelt_tmp_2;
     }
 }

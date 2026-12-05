@@ -19,7 +19,7 @@ fn keep (FuncId(1)) -> List<String>
     %3 temp: List<String>
   bb0:
     %2 = closure ClosureId(0) [copy %0]
-    %3 = list_filter copy %1, move %2
+    %3 = list_filter move %1, move %2
     return move %3
 
 fn label (FuncId(2)) -> List<String>
@@ -31,7 +31,7 @@ fn label (FuncId(2)) -> List<String>
     %4 temp: List<String>
   bb0:
     %3 = closure ClosureId(1) [copy %2, copy %0]
-    %4 = list_map copy %1, move %3
+    %4 = list_map move %1, move %3
     return move %4
 
 fn new (FuncId(3)) -> Index
@@ -109,10 +109,10 @@ closure ClosureId(1) -> String
     %4 = copy %3[copy %0] == true
     switch move %4 ? bb1 : bb2
   bb1:
-    %5 = copy %0 + copy %1
+    %5 = move %0 + copy %1
     goto bb3
   bb2:
-    %5 = copy %0
+    %5 = move %0
     goto bb3
   bb3:
     return move %5

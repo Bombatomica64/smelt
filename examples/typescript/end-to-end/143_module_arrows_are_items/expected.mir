@@ -76,8 +76,8 @@ fn respond__module_main (FuncId(1)) -> Response
     %2 temp: Float
     %3 temp: Response
   bb0:
-    %2 = copy %1 ?? 200.0
-    %3 = response_new body=copy %0 status=move %2
+    %2 = move %1 ?? 200.0
+    %3 = response_new body=move %0 status=move %2
     return move %3
 
 fn add__module_main (FuncId(2)) -> Float
@@ -87,8 +87,8 @@ fn add__module_main (FuncId(2)) -> Float
     %2 temp: Float
     %3 temp: Float
   bb0:
-    %2 = copy %1 ?? 1.0
-    %3 = copy %0 + move %2
+    %2 = move %1 ?? 1.0
+    %3 = move %0 + move %2
     return move %3
 
 fn fact__module_main (FuncId(3)) -> Float
@@ -109,7 +109,7 @@ fn fact__module_main (FuncId(3)) -> Float
     %3 = copy %0 - 1.0
     %4 = call fn3(move %3) -> bb3
   bb3:
-    %2 = copy %0 * move %4
+    %2 = move %0 * move %4
     goto bb4
   bb4:
     return move %2
@@ -137,12 +137,12 @@ fn join (FuncId(4)) -> String
     %6 = move %3 && move %5
     switch move %6 ? bb1 : bb2
   bb1:
-    %8 = "" + copy %0
+    %8 = "" + move %0
     %9 = move %8 + "/"
     %10 = list_slice copy %1, 1.0, _
     %11 = call fn4(copy %1[0.0], move %10) -> bb3
   bb2:
-    %7 = copy %0
+    %7 = move %0
     goto bb4
   bb3:
     %7 = move %9 + move %11
@@ -213,7 +213,7 @@ fn scan__module_main (FuncId(5)) -> Optional<String>
   bb3:
     switch move %12 ? bb4 : bb5
   bb4:
-    %15 = copy %1
+    %15 = move %1
     %16 = string_find move %15, "%"
     %17 = -1.0
     %14 = move %16 == move %17

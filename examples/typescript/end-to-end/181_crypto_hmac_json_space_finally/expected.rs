@@ -6065,11 +6065,11 @@ pub(crate) async fn get_key__module_main(secret: SmeltUnion7) -> Result<SmeltCry
     let mut bytes: SmeltUnion6 = SmeltUnion6::M0(SmeltTypedArray::new());
     if _smelt_tmp_2 {
     _smelt_tmp_4 = SmeltTextEncoder::new();
-    _smelt_tmp_5 = match secret.clone() { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match secret { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_6 = _smelt_tmp_4.encode(&_smelt_tmp_5);
     bytes = SmeltUnion6::M0(_smelt_tmp_6);
     } else {
-    bytes = match secret.clone() { SmeltUnion7::M1(value) => SmeltUnion6::M0(value), SmeltUnion7::M2(value) => SmeltUnion6::M1(value), SmeltUnion7::M3(value) => SmeltUnion6::M2(value), _ => unreachable!("union guard selected an excluded member") };
+    bytes = match secret { SmeltUnion7::M1(value) => SmeltUnion6::M0(value), SmeltUnion7::M2(value) => SmeltUnion6::M1(value), SmeltUnion7::M3(value) => SmeltUnion6::M2(value), _ => unreachable!("union guard selected an excluded member") };
     }
     _smelt_tmp_8 = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("sign"), JsString::from("verify")]; smelt_list_items }));
@@ -6086,11 +6086,11 @@ pub(crate) async fn sign__module_main(value: JsString, secret: SmeltUnion7) -> R
     let _smelt_tmp_8: SmeltTypedArray;
     let _smelt_tmp_11: SmeltTypedArray;
     let _smelt_tmp_12: JsString;
-    let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(get_key__module_main(secret.clone())));
+    let _smelt_tmp_4 = SmeltFuture::from_future_primed(Box::pin(get_key__module_main(secret)));
     key = _smelt_tmp_4.await?;
     _smelt_tmp_6 = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_7 = SmeltTextEncoder::new();
-    _smelt_tmp_8 = _smelt_tmp_7.encode(&value.clone());
+    _smelt_tmp_8 = _smelt_tmp_7.encode(&value);
     let _smelt_tmp_9: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (_smelt_tmp_6.get(&JsString::from("name")).expect("missing field").clone()).clone(); let smelt_key = key.clone(); let smelt_data = (_smelt_tmp_8).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_sign(&smelt_algorithm, &smelt_key, &smelt_data) })) };
     tag = _smelt_tmp_9.await?;
     _smelt_tmp_11 = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &tag, 0, None);
@@ -6102,13 +6102,13 @@ pub(crate) async fn sign__module_main(value: JsString, secret: SmeltUnion7) -> R
 pub(crate) async fn verify__module_main(value: JsString, claimed: JsString, key: SmeltCryptoKey) -> Result<bool, Box<dyn std::error::Error>> {
     let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_5: SmeltTextEncoder = SmeltTextEncoder::new();
-    let _smelt_tmp_6: SmeltTypedArray = _smelt_tmp_5.encode(&claimed.clone());
+    let _smelt_tmp_6: SmeltTypedArray = _smelt_tmp_5.encode(&claimed);
     let _smelt_tmp_7: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (_smelt_tmp_4.get(&JsString::from("name")).expect("missing field").clone()).clone(); let smelt_key = key.clone(); let smelt_data = (_smelt_tmp_6).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_sign(&smelt_algorithm, &smelt_key, &smelt_data) })) };
     let tag: SmeltArrayBuffer = _smelt_tmp_7.await?;
     let _smelt_tmp_9: SmeltRecord<JsString, JsString> = SMELT_GLOBAL_ALGORITHM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_10: SmeltTypedArray = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &tag, 0, None);
     let _smelt_tmp_11: SmeltTextEncoder = SmeltTextEncoder::new();
-    let _smelt_tmp_12: SmeltTypedArray = _smelt_tmp_11.encode(&value.clone());
+    let _smelt_tmp_12: SmeltTypedArray = _smelt_tmp_11.encode(&value);
     let _smelt_tmp_13: SmeltFuture<bool> = { let smelt_algorithm = (_smelt_tmp_9.get(&JsString::from("name")).expect("missing field").clone()).clone(); let smelt_key = key.clone(); let smelt_signature = (_smelt_tmp_10).to_bytes(); let smelt_data = (_smelt_tmp_12).to_bytes(); SmeltFuture::from_future(Box::pin(async move { smelt_crypto_verify(&smelt_algorithm, &smelt_key, &smelt_signature, &smelt_data) })) };
     let _smelt_tmp_14: bool = _smelt_tmp_13.await?;
     return Ok(_smelt_tmp_14);

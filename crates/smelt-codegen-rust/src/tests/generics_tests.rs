@@ -227,7 +227,7 @@ export function flags<R extends RegExp>(value: R): string {
     assert_eq!(
         rust_items(&source, &["fn invalid", "sig flags"]),
         r"fn invalid<D: DateLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: D) -> bool {
-let _smelt_tmp_1: f64 = ((value.clone()).smelt_date()).get_time();
+let _smelt_tmp_1: f64 = ((value).smelt_date()).get_time();
 let _smelt_tmp_2: bool = _smelt_tmp_1.is_nan();
 return _smelt_tmp_2;
 }
@@ -274,7 +274,7 @@ export function main(): void {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
 let _ = { println!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2)); };
-return a.clone();
+return a;
 }
 
 trait AnimalLike {
@@ -362,7 +362,7 @@ export function passErased(u: unknown): unknown {
         r"fn identity(x: SmeltUnknown) -> SmeltUnknown
 
 fn pass_erased(u: SmeltUnknown) -> SmeltUnknown {
-let _smelt_tmp_1: SmeltUnknown = (identity(u.clone())).into_smelt_unknown();
+let _smelt_tmp_1: SmeltUnknown = (identity(u)).into_smelt_unknown();
 return _smelt_tmp_1;
 }"
     );
@@ -569,7 +569,7 @@ export function usePair(us: unknown[]): unknown[] {
         r"fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltList<T>
 
 fn use_pair(us: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us.clone())).clone());
+let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us)).clone());
 return _smelt_tmp_1;
 }"
     );
@@ -792,7 +792,7 @@ export function outer<T>(xs: T[], cb: (item: T) => boolean): T[] {
         r"fn inner<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T>
 
 fn outer<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T> {
-let _smelt_tmp_2: SmeltList<T> = inner(xs.clone(), &*cb);
+let _smelt_tmp_2: SmeltList<T> = inner(xs, &*cb);
 return _smelt_tmp_2;
 }"
     );
@@ -1012,7 +1012,7 @@ let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
 let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(closure_arg_0));
 _smelt_tmp_1
 });
-let _smelt_tmp_3: SmeltList<f64> = union_by(xs.clone(), ys.clone(), &mut { let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: &f64| -> JsString { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
+let _smelt_tmp_3: SmeltList<f64> = union_by(xs, ys, &mut { let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: &f64| -> JsString { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
 return _smelt_tmp_3;
 }"
     );

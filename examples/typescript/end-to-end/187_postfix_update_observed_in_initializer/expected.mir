@@ -17,7 +17,7 @@ fn later_call_argument (FuncId(0)) -> Float
     %12 temp: Float
     %13 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %2 = copy %1
     %5 = move %1
     %1 = move %5 + 1.0
@@ -45,7 +45,7 @@ fn later_read (FuncId(1)) -> Float
     %10 temp: Float
     %11 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %2 = copy %1
     %5 = move %1
     %1 = move %5 + 1.0
@@ -73,7 +73,7 @@ fn two_updates (FuncId(2)) -> Float
     %14 temp: Float
     %15 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %2 = copy %1
     %6 = move %1
     %1 = move %6 + 1.0
@@ -104,7 +104,7 @@ fn callee_reads_captured_variable (FuncId(3)) -> Float
     %13 temp: Float
     %14 temp: Float
   bb0:
-    %2 = copy %0
+    %2 = move %0
     %5 = closure ClosureId(0) [copy %2]
     %1 = move %5
     %3 = copy %2
@@ -135,7 +135,7 @@ fn indexed_read (FuncId(4)) -> Float
     %13 temp: Float
   bb0:
     %1 = [10.0, 20.0, 30.0, 40.0]
-    %2 = copy %0
+    %2 = move %0
     %3 = copy %2
     %7 = move %2
     %2 = move %7 + 1.0
@@ -162,7 +162,7 @@ fn later_element_read (FuncId(5)) -> Float
     %12 temp: Float
     %13 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %2 = copy %1
     %5 = move %1
     %1 = move %5 + 1.0
@@ -184,7 +184,7 @@ fn trailing_update_still_defers (FuncId(6)) -> Float
     %6 temp: Float
     %7 temp: Float
   bb0:
-    %1 = copy %0
+    %1 = move %0
     %3 = copy %1 * 10.0
     %2 = move %3 + copy %1
     %1 = move %1 + 1.0
@@ -197,7 +197,7 @@ fn m (FuncId(7)) -> Float
     %0 param this: Echo
     %1 param x: Float
   bb0:
-    return copy %1
+    return move %1
 
 fn new (FuncId(8)) -> Echo
   locals

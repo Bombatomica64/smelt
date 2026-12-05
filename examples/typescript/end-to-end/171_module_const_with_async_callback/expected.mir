@@ -4,7 +4,7 @@ fn make_job (FuncId(0)) -> Job
   locals
     %0 param job: Job
   bb0:
-    return copy %0
+    return move %0
 
 async fn main (FuncId(1)) -> None throws
   locals
@@ -40,7 +40,7 @@ closure ClosureId(0) -> Future<String>
     %4 temp: String
     %5 temp: String
   bb0:
-    %2 = string_trim_both copy %0
+    %2 = string_trim_both move %0
     %3 = async_resolve(0.0, move %2)
     %1 = await move %3
     %5 = string_upper move %1

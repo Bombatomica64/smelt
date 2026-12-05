@@ -17,8 +17,8 @@ fn fill (FuncId(0)) -> String throws
     %4 = "no registry"
     goto bb4
   bb2:
-    %5 = copy %0
-    %6 = call fn2(move %5, copy %1) -> bb3
+    %5 = move %0
+    %6 = call fn2(move %5, move %1) -> bb3
   bb3:
     %4 = move %6
     goto bb4
@@ -43,7 +43,7 @@ fn insert (FuncId(1)) -> None throws
     throw move %5
   bb2:
     %6 = copy %0.field7
-    %6[copy %1] = copy %2
+    %6[copy %1] = move %2
     %0.field7 = move %6
     return none
 

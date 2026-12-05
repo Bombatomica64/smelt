@@ -6121,7 +6121,7 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) async fn read_or_report(response: SmeltResponse, label: JsString) -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_3: SmeltFuture<SmeltFormData> = { let smelt_response = response.clone().clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_response.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) })) };
+    let _smelt_tmp_3: SmeltFuture<SmeltFormData> = { let smelt_response = response.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_response.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) })) };
     match _smelt_tmp_3.await {
         Ok(__smelt_value) => {
             let _smelt_tmp_4: SmeltFormData = __smelt_value;
@@ -6132,13 +6132,13 @@ pub(crate) async fn read_or_report(response: SmeltResponse, label: JsString) -> 
         Err(__smelt_panic) => {
             let __smelt_error = smelt_panic_message(&*__smelt_panic);
             let error = smelt_panic_error_value(&*__smelt_panic);
-    let _ = { println!("{} {}", label.clone(), JsString::from("threw")); };
+    let _ = { println!("{} {}", label, JsString::from("threw")); };
         }
     }
         }
         Err(__smelt_error) => {
             let error = smelt_thrown_value(&*__smelt_error);
-    let _ = { println!("{} {}", label.clone(), JsString::from("threw")); };
+    let _ = { println!("{} {}", label, JsString::from("threw")); };
         }
     }
     return Ok(());

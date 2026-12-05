@@ -4726,8 +4726,8 @@ pub(crate) fn fill(registry: Option<Registry>, key: JsString) -> Result<JsString
     if _smelt_tmp_3 {
     _smelt_tmp_4 = JsString::from("no registry");
     } else {
-    _smelt_tmp_5 = registry.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_6: JsString = _smelt_tmp_5.has(key.clone());
+    _smelt_tmp_5 = registry.expect("optional value was absent after narrowing");
+    let _smelt_tmp_6: JsString = _smelt_tmp_5.has(key);
     _smelt_tmp_4 = _smelt_tmp_6;
     }
     return Ok(_smelt_tmp_4);

@@ -11,11 +11,11 @@ async fn label (FuncId(0)) -> String
     %1 = unknown_is String copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = unknown_cast copy %0 as t0
+    %2 = unknown_cast move %0 as t0
     %3 = "direct:" + move %2
     return move %3
   bb2:
-    %4 = unknown_cast copy %0 as t1
+    %4 = unknown_cast move %0 as t1
     %5 = await move %4
     %6 = "deferred:" + move %5
     return move %6

@@ -11,8 +11,8 @@ fn range (FuncId(0)) -> Generator<Float, None, None>
     %8 temp: None
     %9 temp: Float
   bb0:
-    %3 = copy %2 ?? 1.0
-    %4 = copy %0
+    %3 = move %2 ?? 1.0
+    %4 = move %0
     goto bb1
   bb1:
     %6 = copy %4 <= copy %1

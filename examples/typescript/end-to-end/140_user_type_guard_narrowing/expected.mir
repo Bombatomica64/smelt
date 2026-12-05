@@ -23,11 +23,11 @@ fn describe (FuncId(1)) -> String
   bb1:
     switch move %1 ? bb2 : bb3
   bb2:
-    %2 = unknown_cast copy %0 as t2
+    %2 = unknown_cast move %0 as t2
     %3 = "raw " + copy %2.field23
     return move %3
   bb3:
-    %4 = unknown_cast copy %0 as t1
+    %4 = unknown_cast move %0 as t1
     %5 = "req " + copy %4.field22
     return move %5
 
@@ -44,11 +44,11 @@ fn describe_arrow (FuncId(2)) -> String
   bb1:
     switch move %1 ? bb2 : bb3
   bb2:
-    %2 = unknown_cast copy %0 as t1
+    %2 = unknown_cast move %0 as t1
     %3 = "req " + copy %2.field22
     return move %3
   bb3:
-    %4 = unknown_cast copy %0 as t2
+    %4 = unknown_cast move %0 as t2
     %5 = "raw " + copy %4.field23
     return move %5
 
@@ -68,11 +68,11 @@ fn early_return (FuncId(3)) -> String
     %2 = !move %1
     switch move %2 ? bb2 : bb3
   bb2:
-    %3 = unknown_cast copy %0 as t1
+    %3 = unknown_cast move %0 as t1
     %4 = "req " + copy %3.field22
     return move %4
   bb3:
-    %5 = unknown_cast copy %0 as t2
+    %5 = unknown_cast move %0 as t2
     %6 = copy %5.field23 + 1.0
     %7 = "raw " + move %6
     return move %7
@@ -82,7 +82,7 @@ fn is_string (FuncId(4)) -> Bool
     %0 param value: String | Float
     %1 temp: Bool
   bb0:
-    %1 = unknown_is String copy %0
+    %1 = unknown_is String move %0
     return move %1
 
 fn length_or (FuncId(5)) -> Float
@@ -106,7 +106,7 @@ fn length_or (FuncId(5)) -> Float
   bb1:
     switch move %2 ? bb2 : bb3
   bb2:
-    %3 = copy %1
+    %3 = move %1
     goto bb4
   bb3:
     %3 = false
@@ -124,7 +124,7 @@ fn length_or (FuncId(5)) -> Float
   bb7:
     switch move %4 ? bb8 : bb9
   bb8:
-    %8 = unknown_cast copy %0 as t4
+    %8 = unknown_cast move %0 as t4
     %9 = len move %8
     return move %9
   bb9:
@@ -133,7 +133,7 @@ fn length_or (FuncId(5)) -> Float
     %11 = !move %10
     switch move %11 ? bb11 : bb12
   bb11:
-    %12 = unknown_cast copy %0 as t10
+    %12 = unknown_cast move %0 as t10
     %13 = move %12 * 10.0
     return move %13
   bb12:
@@ -149,15 +149,15 @@ fn describe_method (FuncId(6)) -> String
     %5 temp: Req
     %6 temp: String
   bb0:
-    %2 = call fn11(copy %0, copy %1) -> bb1
+    %2 = call fn11(move %0, copy %1) -> bb1
   bb1:
     switch move %2 ? bb2 : bb3
   bb2:
-    %3 = unknown_cast copy %1 as t2
+    %3 = unknown_cast move %1 as t2
     %4 = "m-raw " + copy %3.field23
     return move %4
   bb3:
-    %5 = unknown_cast copy %1 as t1
+    %5 = unknown_cast move %1 as t1
     %6 = "m-req " + copy %5.field22
     return move %6
 
@@ -177,11 +177,11 @@ fn describe_local (FuncId(7)) -> String
     %3 = closure_call move %1(copy %0)
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = unknown_cast copy %0 as t2
+    %4 = unknown_cast move %0 as t2
     %5 = "l-raw " + copy %4.field23
     return move %5
   bb2:
-    %6 = unknown_cast copy %0 as t1
+    %6 = unknown_cast move %0 as t1
     %7 = "l-req " + copy %6.field22
     return move %7
 
@@ -210,7 +210,7 @@ fn asserted (FuncId(9)) -> Float throws
   bb0:
     %1 = call fn8(copy %0) -> bb1
   bb1:
-    %2 = unknown_cast copy %0 as t2
+    %2 = unknown_cast move %0 as t2
     %3 = copy %2.field23 * 2.0
     return move %3
 
@@ -241,15 +241,15 @@ fn label (FuncId(12)) -> String
     %5 temp: Req
     %6 temp: String
   bb0:
-    %2 = call fn11(copy %0, copy %1) -> bb1
+    %2 = call fn11(move %0, copy %1) -> bb1
   bb1:
     switch move %2 ? bb2 : bb3
   bb2:
-    %3 = unknown_cast copy %1 as t2
+    %3 = unknown_cast move %1 as t2
     %4 = "this-raw " + copy %3.field23
     return move %4
   bb3:
-    %5 = unknown_cast copy %1 as t1
+    %5 = unknown_cast move %1 as t1
     %6 = "this-req " + copy %5.field22
     return move %6
 

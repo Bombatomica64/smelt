@@ -812,10 +812,10 @@ pub(crate) fn banner(text: JsString, times: f64) -> JsString {
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_4: bool = closure_arg_0 <= 0.0;
     if _smelt_tmp_4 {
-    closure_arg_1.clone()
+    closure_arg_1
     } else {
     _smelt_tmp_5 = closure_arg_0 - 1.0;
-    _smelt_tmp_6 = closure_arg_1.clone() + &text;
+    _smelt_tmp_6 = closure_arg_1 + &text;
     _smelt_tmp_7 = ((*(*smelt_capture_repeat.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_5, _smelt_tmp_6);
     _smelt_tmp_7
     }
@@ -840,7 +840,7 @@ pub(crate) fn trim(label: JsString) -> JsString {
     let _smelt_tmp_5: bool = closure_arg_0.clone().ends_with(&suffix.clone());
     let _smelt_tmp_6: bool = !(_smelt_tmp_5);
     if _smelt_tmp_6 {
-    closure_arg_0.clone()
+    closure_arg_0
     } else {
     _smelt_tmp_7 = closure_arg_0.len() as f64;
     _smelt_tmp_8 = _smelt_tmp_7 - 1.0;
@@ -851,6 +851,6 @@ pub(crate) fn trim(label: JsString) -> JsString {
     }
 });
     { let smelt_next_value = _smelt_tmp_3.clone(); (*smelt_capture_strip.borrow_mut()).bind(smelt_next_value); }
-    let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_strip.borrow()).bound())); (smelt_callable)(label.clone()) };
+    let _smelt_tmp_4: JsString = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_strip.borrow()).bound())); (smelt_callable)(label) };
     return _smelt_tmp_4;
 }

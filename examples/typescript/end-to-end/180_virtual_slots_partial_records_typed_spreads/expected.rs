@@ -5818,7 +5818,7 @@ impl Plain {
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Parser<T> {
     fn run(&self, input: JsString) -> Result<T, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: T;
-    let result: Parsed<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input.clone()) };
+    let result: Parsed<T> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().validate.clone()); (smelt_callable)(&result.value) };
     let _smelt_tmp_5: T = if _smelt_tmp_4 { result.value.clone() } else { { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().fallback.clone()); (smelt_callable)() } };
     return Ok(_smelt_tmp_5);
@@ -5857,7 +5857,7 @@ impl YearParser {
     }
     fn run(&self, input: JsString) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let result: Parsed<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input.clone()) };
+    let result: Parsed<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().validate.clone()); (smelt_callable)(&result.value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { result.value } else { { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().fallback.clone()); (smelt_callable)() } };
     return Ok(_smelt_tmp_5);
@@ -5912,7 +5912,7 @@ impl StrictYear {
     }
     fn run(&self, input: JsString) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let result: Parsed<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input.clone()) };
+    let result: Parsed<f64> = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().parse.clone()); (smelt_callable)(input) };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().validate.clone()); (smelt_callable)(&result.value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { result.value } else { { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().fallback.clone()); (smelt_callable)() } };
     return Ok(_smelt_tmp_5);

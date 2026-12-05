@@ -37,7 +37,7 @@ fn drop_while (FuncId(0)) -> List<T>
     %14 = []
     return move %14
   bb5:
-    %13 = list_slice copy %0, move %3, _
+    %13 = list_slice move %0, move %3, _
     return move %13
   bb6:
     goto bb3
@@ -139,7 +139,7 @@ closure ClosureId(0) -> Bool
     %0 param x: Float
     %1 temp: Bool
   bb0:
-    %1 = copy %0 < 10.0
+    %1 = move %0 < 10.0
     return move %1
 
 closure ClosureId(1) -> Bool
@@ -150,8 +150,8 @@ closure ClosureId(1) -> Bool
     %3 temp: Float
     %4 temp: Bool
   bb0:
-    %2 = len copy %0
-    %3 = move %2 + copy %1
+    %2 = len move %0
+    %3 = move %2 + move %1
     %4 = move %3 < 3.0
     return move %4
 
@@ -160,7 +160,7 @@ closure ClosureId(2) -> String
     %0 param word: String
     %1 temp: String
   bb0:
-    %1 = string_upper copy %0
+    %1 = string_upper move %0
     return move %1
 
 closure ClosureId(3) -> Bool
@@ -168,6 +168,6 @@ closure ClosureId(3) -> Bool
     %0 param x: Float
     %1 temp: Bool
   bb0:
-    %1 = copy %0 > 3.0
+    %1 = move %0 > 3.0
     return move %1
 

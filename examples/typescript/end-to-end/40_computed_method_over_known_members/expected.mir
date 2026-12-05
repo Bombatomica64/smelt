@@ -17,17 +17,17 @@ fn read (FuncId(0)) -> String
     %2 = copy %1 == "json"
     switch move %2 ? bb1 : bb2
   bb1:
-    %4 = call fn2(copy %0) -> bb3
+    %4 = call fn2(move %0) -> bb3
   bb2:
-    %5 = copy %1 == "text"
+    %5 = move %1 == "text"
     switch move %5 ? bb4 : bb5
   bb3:
     %3 = move %4
     goto bb9
   bb4:
-    %7 = call fn3(copy %0) -> bb6
+    %7 = call fn3(move %0) -> bb6
   bb5:
-    %8 = call fn4(copy %0) -> bb7
+    %8 = call fn4(move %0) -> bb7
   bb6:
     %6 = move %7
     goto bb8
@@ -49,12 +49,12 @@ fn count (FuncId(1)) -> Float
     %4 temp: Float
     %5 temp: Float
   bb0:
-    %2 = copy %1 == "head"
+    %2 = move %1 == "head"
     switch move %2 ? bb1 : bb2
   bb1:
-    %4 = call fn6(copy %0) -> bb3
+    %4 = call fn6(move %0) -> bb3
   bb2:
-    %5 = call fn7(copy %0) -> bb4
+    %5 = call fn7(move %0) -> bb4
   bb3:
     %3 = move %4
     goto bb5

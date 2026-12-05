@@ -4874,7 +4874,7 @@ fn main() {
 impl Route {
     fn new(path: JsString) -> Self {
     let mut this: Self = Route { path: JsString::new() };
-    this.path = path.clone();
+    this.path = path;
     return this;
     }
     fn describe(&self) -> JsString {
@@ -4893,7 +4893,7 @@ impl Route {
 impl Session {
     fn new(name: JsString) -> Self {
     let mut this: Self = Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner { name: JsString::new(), renew: None::<::std::rc::Rc<dyn Fn(Session) -> JsString>> })));
-    this.0.borrow_mut().name = name.clone();
+    this.0.borrow_mut().name = name;
     this.0.borrow_mut().renew = None::<::std::rc::Rc<dyn Fn(Session) -> JsString>>;
     return this;
     }
@@ -4913,7 +4913,7 @@ impl Session {
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Cell<T> {
     fn new(value: T) -> Self {
     let mut this: Self = Cell { value: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.value = value.clone();
+    this.value = value;
     return this;
     }
     fn get(&self) -> T {
@@ -4931,9 +4931,9 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Cell<T>
 impl<Carried: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Pair<Carried> {
     fn new(value: Carried, path: JsString) -> Self {
     let mut this: Self = Pair { left: Default::default(), right: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    let _smelt_tmp_3: Cell<Carried> = Cell::new(value.clone());
+    let _smelt_tmp_3: Cell<Carried> = Cell::new(value);
     this.left = _smelt_tmp_3;
-    let _smelt_tmp_4: Route = Route::new(path.clone());
+    let _smelt_tmp_4: Route = Route::new(path);
     this.right = _smelt_tmp_4;
     return this;
     }

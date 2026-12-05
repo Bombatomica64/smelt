@@ -19,7 +19,7 @@ fn sift_down (FuncId(0)) -> None
     %8 = copy %3 < move %7
     switch move %8 ? bb1 : bb2
   bb1:
-    %10 = closure_call copy %2(copy %0[copy %3], copy %0[copy %1])
+    %10 = closure_call move %2(copy %0[copy %3], copy %0[copy %1])
     %9 = move %10 < 0.0
     goto bb3
   bb2:
@@ -75,8 +75,8 @@ fn smallest_first (FuncId(2)) -> List<T>
     %4 temp: List<T>
     %5 temp: None
   bb0:
-    %3 = list_slice copy %0, 0.0, copy %2
-    %5 = call fn1(copy %3, copy %1) -> bb1
+    %3 = list_slice move %0, 0.0, move %2
+    %5 = call fn1(copy %3, move %1) -> bb1
   bb1:
     return move %3
 
@@ -115,7 +115,7 @@ closure ClosureId(0) -> Float
     %1 param right: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0 - copy %1
+    %2 = move %0 - move %1
     return move %2
 
 closure ClosureId(1) -> Float
@@ -126,6 +126,6 @@ closure ClosureId(1) -> Float
     %3 temp: String
     %4 temp: Float
   bb0:
-    %4 = string_locale_compare copy %0, copy %1
+    %4 = string_locale_compare move %0, move %1
     return move %4
 

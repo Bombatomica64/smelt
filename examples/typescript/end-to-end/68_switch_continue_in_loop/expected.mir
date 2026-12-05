@@ -41,7 +41,7 @@ fn escape_html (FuncId(0)) -> String
   bb4:
     %14 = len copy %0
     %18 = primitive_cast_float copy %2
-    %15 = string_substring copy %0, move %18, move %14
+    %15 = string_substring move %0, move %18, move %14
     %16 = move %1 + move %15
     return move %16
   bb5:

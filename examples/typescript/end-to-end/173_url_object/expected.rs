@@ -6165,7 +6165,7 @@ pub(crate) fn trim_trailing_slash(input: JsString) -> Result<JsString, Box<dyn s
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
-    let _smelt_tmp_2: SmeltUrl = smelt_url_new_throwing(&input.clone(), None)?;
+    let _smelt_tmp_2: SmeltUrl = smelt_url_new_throwing(&input, None)?;
     url = _smelt_tmp_2;
     _smelt_tmp_3 = JsString::from(url.pathname());
     _smelt_tmp_4 = JsString::from(url.pathname());
@@ -6181,7 +6181,7 @@ pub(crate) fn append_slash(url: SmeltUrl) -> SmeltUrl {
     let _smelt_tmp_1: JsString = JsString::from(url.pathname());
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("/");
     let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = _smelt_tmp_2; url.set_pathname(&smelt_url_value); smelt_url_value });
-    return url.clone();
+    return url;
 }
 
 pub(crate) fn move_through_alias(target: SmeltUrl) -> () {

@@ -7,7 +7,7 @@ fn describe (FuncId(0)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %2 = "[" + copy %1
+    %2 = "[" + move %1
     %3 = move %2 + "]"
     return move %3
 
@@ -31,7 +31,7 @@ fn route (FuncId(1)) -> String throws
     %0.field2 = move %5
     %3 = closure_call copy %0.field2(copy %1)
     %7 = copy %0.field5
-    %8 = call fn0(copy %0, copy %1) -> bb1
+    %8 = call fn0(copy %0, move %1) -> bb1
   bb1:
     %9 = move %7 + move %8
     %0.field5 = move %9
@@ -84,7 +84,7 @@ closure ClosureId(0) -> String
     %0 param value: String
     %1 temp: String
   bb0:
-    %1 = "fast:" + copy %0
+    %1 = "fast:" + move %0
     return move %1
 
 closure ClosureId(1) -> String
@@ -92,6 +92,6 @@ closure ClosureId(1) -> String
     %0 param path: String
     %1 temp: String
   bb0:
-    %1 = "slow:" + copy %0
+    %1 = "slow:" + move %0
     return move %1
 

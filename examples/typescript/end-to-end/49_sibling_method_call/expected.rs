@@ -776,7 +776,7 @@ impl Registry {
     }
     fn add(&self, value: JsString) -> () {
     let _ = self.stash(value.clone());
-    let _ = self.keep(value.clone());
+    let _ = self.keep(value);
     return;
     }
 }

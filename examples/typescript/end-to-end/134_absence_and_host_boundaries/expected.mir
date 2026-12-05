@@ -56,12 +56,12 @@ async fn digest_length (FuncId(2)) -> Float
     switch move %3 ? bb1 : bb2
   bb1:
     %4 = text_encoder_new
-    %5 = unknown_cast copy %0 as t1
+    %5 = unknown_cast move %0 as t1
     %6 = text_encoder_encode move %4 move %5
     %1 = move %6
     goto bb3
   bb2:
-    %1 = unknown_cast copy %0 as t40
+    %1 = unknown_cast move %0 as t40
     goto bb3
   bb3:
     %8 = crypto_digest "SHA-256", move %1
@@ -75,7 +75,7 @@ fn collect (FuncId(3)) -> Float
     %1 param value: String | File
     %2 temp: Float
   bb0:
-    %2 = list_push copy %0, copy %1
+    %2 = list_push move %0, move %1
     return move %2
 
 async fn slow (FuncId(4)) -> String
@@ -85,9 +85,9 @@ async fn slow (FuncId(4)) -> String
     %2 temp: Future<None>
     %3 temp: None
   bb0:
-    %2 = async_sleep(copy %0)
+    %2 = async_sleep(move %0)
     %3 = await move %2
-    return copy %1
+    return move %1
 
 async fn run (FuncId(5)) -> None
   locals
@@ -308,6 +308,6 @@ closure ClosureId(0) -> String
     %0 param x: Float
     %1 temp: String
   bb0:
-    %1 = numeric_format toString copy %0, Some("16.0") checked=false
+    %1 = numeric_format toString move %0, Some("16.0") checked=false
     return move %1
 
