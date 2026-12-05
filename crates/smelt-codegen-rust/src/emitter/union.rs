@@ -904,23 +904,30 @@ impl FunctionEmitter<'_> {
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         // Arms holding the erased carrier (`Self::call_arm_erased_ty`) read
-        // the target back from their run-time value; at an erased target
-        // (`pick<T>(..): T | string` called with an `any`, so TypeScript
-        // types the result `any` or `string | any`, which renders as the
-        // carrier) every arm erases into it.
-        let target_erased = self.renders_erased(target)?;
-        let erased = source_members
+        // the target back from their run-time value.
+        let call_erased = source_members
             .iter()
             .enumerate()
             .filter(|(index, member)| {
-                !matching.contains(index)
-                    && (target_erased || self.call_arm_erased_ty(**member).is_some())
+                !matching.contains(index) && self.call_arm_erased_ty(**member).is_some()
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        if matching.is_empty() && erased.is_empty() {
+        if matching.is_empty() && call_erased.is_empty() {
+            // No arm is the target: the caller erases the whole union.
             return Ok(None);
         }
+        // Once some arm is taken, at an erased target (`pick<T>(..): T |
+        // string` called with an `any`, so TypeScript types the result `any`
+        // or `string | any`, which renders as the carrier) every other arm
+        // erases into it too: none is one the program narrowed away.
+        let erased = if self.renders_erased(target)? {
+            (0..source_members.len())
+                .filter(|index| !matching.contains(index))
+                .collect::<Vec<_>>()
+        } else {
+            call_erased
+        };
         let recovered = |index: usize| -> Result<String, EmitError> {
             let member = source_members.get(index).copied().unwrap_or(target);
             let arm_ty = match self.call_arm_erased_ty(member) {
