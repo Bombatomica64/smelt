@@ -3537,3 +3537,84 @@ fn generic_method_unrelated_erasure() -> TestResult {
 fn generic_erased_flows_into_type_param() -> TestResult {
     verify_node_parity("generic_erased_flows_into_type_param")
 }
+
+/// A generic function whose return is a union holding its type parameter
+/// (`pick<T>(..): T | string`), called with typed and with erased (`any`,
+/// `unknown`, JSON) arguments, and filled from an erased value in its body.
+///
+/// Behaviour: every call prints what Node prints. A call whose callee
+/// renders its `T` arm as the carrier (a demoted callee, or `T` bound to the
+/// carrier) used to `unreachable!("union guard selected an excluded
+/// member")`: the result conversion read that arm as one the program
+/// narrowed away. It now routes the arm's value by its run-time tag
+/// (`project_union_value`, `call_arm_erased_ty`).
+/// Types: an `any`/`unknown` argument instantiates `T = SmeltUnknown` at its
+/// own call instead of demoting the definition, so each typed caller keeps
+/// `T` typed (`pick(5.0, ..)`), and a body that recovers an erased value at
+/// `T | string` keeps `T` too (`whole_erased_slot`).
+#[test]
+fn generic_union_return_erased_arg() -> TestResult {
+    let name = "generic_union_return_erased_arg";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for typed in [
+        "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
+        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: JsString)",
+        "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
+        "pick(5.0, JsString::from(\"dflt\"))",
+        "or_text(5.0, JsString::from(\"0\"))",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A sync-or-async function (`Promise<T> | T`, either arm order) lowers to
+/// the generated generic enum over `T` (`SmeltUnionN<T> { M0(T),
+/// M1(SmeltFuture<T>) }`), the north star's generated-enum rung: no single
+/// concrete type holds both arms, and the enum keeps `T` typed.
+///
+/// Behaviour: awaited and inspected-without-awaiting callers (`instanceof
+/// Promise`), typed and erased (`any`, `unknown`) arguments, all print what
+/// Node prints. Recovering the enum from the carrier asks its tagged arm
+/// (`Promise`) first and leaves the untagged `T` arm as the fallback
+/// (`union_recovery_order`), and the promise arm recovers through
+/// `SmeltFromUnknown for SmeltFuture<T>` (the runtime's `from_erased`).
+/// Types: both functions stay generic.
+#[test]
+fn sync_or_async_union() -> TestResult {
+    let name = "sync_or_async_union";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for typed in [
+        "fn maybe_async<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, delay: bool) -> SmeltUnion",
+        "fn value_first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, delay: bool) -> SmeltUnion",
+        "M1(SmeltFuture<T>)",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("missing `{typed}` in the generated program"),
+        )?;
+    }
+    Ok(())
+}
+
+/// The permissive direction of `type_param_reaches_rust` (#645 could not
+/// check it while a union return crashed its call sites): a union return that
+/// structures `T` (`T[] | string`) is one Rust reads `T` in, so a body that
+/// erases an unrelated value still returns its own list typed, and the
+/// caller's push shows through the list it passed.
+#[test]
+fn union_return_reaches_rust() -> TestResult {
+    let name = "union_return_reaches_rust";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, raw: JsString)";
+    ensure(
+        program.contains(typed),
+        format!("missing `{typed}` in the generated program"),
+    )
+}

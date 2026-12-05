@@ -124,6 +124,40 @@ impl CalleeTypeParamBindings {
         }
     }
 
+    /// A binding map declaring each of `names` `Erased`: the bindings of a
+    /// call into a callee whose emitted signature renders every one of its
+    /// type parameters as the erased carrier (it emits no generics, or this
+    /// call site demotes), so a type the call mentions them in reads each one
+    /// as `SmeltUnknown`, not as a parameter of the caller's scope.
+    pub(crate) fn all_erased(names: impl IntoIterator<Item = Symbol>) -> Self {
+        Self {
+            bindings: names
+                .into_iter()
+                .map(|name| (name, TypeParamBinding::Erased))
+                .collect(),
+        }
+    }
+
+    /// These bindings with every parameter that is not `Concrete` pinned to
+    /// `carrier` (the erased carrier's type), so a substitution spells the
+    /// type the call really evaluates to: an erased parameter renders as
+    /// `SmeltUnknown`, so the callee's `T[]` arm is a `SmeltUnknown[]` here.
+    pub(crate) fn erased_pinned_to(&self, carrier: TypeId) -> Self {
+        Self {
+            bindings: self
+                .bindings
+                .iter()
+                .map(|(name, binding)| {
+                    let pinned = match binding {
+                        TypeParamBinding::Concrete(ty) => TypeParamBinding::Concrete(*ty),
+                        _ => TypeParamBinding::Concrete(carrier),
+                    };
+                    (*name, pinned)
+                })
+                .collect(),
+        }
+    }
+
     /// Return the collected binding for `name`.
     pub(crate) fn get(&self, name: Symbol) -> Option<TypeParamBinding> {
         self.bindings.get(&name).copied()

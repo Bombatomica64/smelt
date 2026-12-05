@@ -600,6 +600,14 @@ impl<T: Clone + 'static> ::std::future::IntoFuture for SmeltFuture<T> {
 impl<T: IntoSmeltUnknown + Clone + 'static> IntoSmeltUnknown for SmeltFuture<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Promise(self.smelt_promise_with(IntoSmeltUnknown::into_smelt_unknown)) }
 }
+//~ The inverse boundary: an erased value recovered at `Promise<T>` for a `T`
+//~ that is itself recovered through `SmeltFromUnknown` (a generic `T`, the
+//~ arm of a sync-or-async `T | Promise<T>` union over it). An erased promise
+//~ is the same promise seen at `T` (`from_erased`); any other value is a
+//~ promise already fulfilled with it, as `Promise.resolve` makes one.
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltFuture<T> {
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_erased(value, |settled| Ok(T::smelt_from_unknown(settled))) }
+}
 
 //~ `Promise.race`: a promise that settles like the first of `racers` to
 //~ settle. Each racer gets a reaction, as JavaScript's `race` calls `then` on

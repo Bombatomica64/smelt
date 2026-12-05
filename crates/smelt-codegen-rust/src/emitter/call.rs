@@ -402,9 +402,19 @@ impl FunctionEmitter<'_> {
                 .functions
                 .get(id_index(func.0, "function index does not fit usize")?)
                 .ok_or_else(|| EmitError::new("call references an unknown function"))?;
-            self.static_call_monomorphization(function, args)?
-                .filter(|pinned| pinned.return_ty == source_ty)
-                .map(|pinned| pinned.bindings)
+            // A call that does not monomorphize the callee (it emits no
+            // generics, or this site demotes) evaluates to the declared union
+            // with every type-parameter arm holding the erased carrier
+            // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
+            // so `project_union_value` routes that arm's value by its runtime
+            // tag instead of reading it as excluded.
+            match self.static_call_monomorphization(function, args)? {
+                Some(pinned) if pinned.return_ty == source_ty => Some(pinned.bindings),
+                Some(_) => None,
+                None => Some(CalleeTypeParamBindings::all_erased(
+                    function.type_params.iter().map(|param| param.name),
+                )),
+            }
         } else {
             None
         };

@@ -818,15 +818,44 @@ impl<'mir> FunctionEmitter<'mir> {
     }
 }
 
-/// Whether a type renders as the erased carrier itself once its type
-/// parameters erase: `unknown`, a type parameter, or an optional of either.
-/// A value crosses such a slot whole, through `IntoSmeltUnknown`.
+/// Whether a value of type `ty` crosses the erased seam whole, rebuilding no
+/// structure around a type parameter: `unknown`, a type parameter, an
+/// optional of either, or a union each of whose arms is one of those or a
+/// scalar (`T | string`, `T | number | null`).
+///
+/// A bare `T` crosses through `IntoSmeltUnknown` / `SmeltFromUnknown` as
+/// itself. A union of such arms is a generic enum (`SmeltUnionN<T>`) whose
+/// recovery from the carrier picks one arm by the value's run-time tag and
+/// recovers that arm whole: the `T` arm as a bare `T`, a scalar arm by value
+/// (it has no identity a copy could lose). A container of `T` (`T[]`,
+/// `Box<T>`) or a union holding one is rebuilt element by element, which is
+/// a snapshot of the object, not the object.
 fn whole_erased_slot(mir: &Mir, ty: TypeId) -> bool {
     let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-    matches!(
-        mir.types.get(payload),
-        Some(Type::Unknown | Type::TypeParam { .. })
-    )
+    match mir.types.get(payload) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Union(members)) => members.iter().all(|member| {
+            whole_erased_slot(mir, *member)
+                || matches!(
+                    mir.types.get(*member),
+                    Some(
+                        Type::Bool
+                            | Type::Int
+                            | Type::PyInt
+                            | Type::Float
+                            | Type::FixedInt(_)
+                            | Type::BigInt
+                            | Type::String
+                            | Type::PyStr
+                            | Type::Symbol
+                            | Type::PropKey
+                            | Type::None
+                            | Type::Never
+                    )
+                )
+        }),
+        _ => false,
+    }
 }
 
 /// The generic-lifting gate, answered from the context's own tables.
