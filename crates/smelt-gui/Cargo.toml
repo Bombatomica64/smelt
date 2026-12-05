@@ -47,7 +47,7 @@ smelt-codegen-rust = "0.1.1"
 # Transitive pin (not used directly): the ty Python stack pulls get-size2, and
 # the two must agree or `ruff_python_ast`'s `GetSize` derive sees two
 # `compact_str` versions and fails. The main workspace resolves get-size2 at
-# 0.11.1 since the Ruff/ty 0.0.20 bump; match it here.
+# 0.11.1 (unchanged by the Ruff/ty 0.0.23 bump); match it here.
 #
 # NOTE: smelt-gui is excluded from the workspace and is not built by CI, so this
 # pin is kept in sync by inspection rather than by a build.
