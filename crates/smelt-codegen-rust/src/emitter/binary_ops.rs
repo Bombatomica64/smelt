@@ -2150,7 +2150,7 @@ impl FunctionEmitter<'_> {
              smelt_add_type_error(if smelt_add_strings {{ \"Cannot convert a Symbol value to a string\" }} else {{ \"Cannot convert a Symbol value to a number\" }}) \
              }} else if smelt_add_strings {{ \
              let smelt_add_text = |smelt_add_operand: SmeltUnknown| -> JsString {{ {to_text} }}; \
-             let mut smelt_sum = smelt_add_text(smelt_add_lhs); smelt_sum += &*smelt_add_text(smelt_add_rhs); SmeltUnknown::String(smelt_sum) \
+             let mut smelt_sum = smelt_add_text(smelt_add_lhs); smelt_sum += &smelt_add_text(smelt_add_rhs); SmeltUnknown::String(smelt_sum) \
              }} else {{ match (smelt_add_lhs, smelt_add_rhs) {{ {bigint_arms}(smelt_left, smelt_right) => SmeltUnknown::Number(smelt_unknown_to_number(&smelt_left) + smelt_unknown_to_number(&smelt_right)) }} }} }}",
             lhs_text = lhs_text.delimited(),
             rhs_text = rhs_text.delimited(),
