@@ -854,12 +854,22 @@ impl FunctionEmitter<'_> {
         // object is recorded against a fresh forwarding callable
         // instead: the same JavaScript function (it is linked to the
         // same identity below), and an allocation only the program holds.
+        //
+        // A fresh adapter of a plain erased FUNCTION records that function
+        // as the one it narrows (`smelt_register_narrowed_callable`), so
+        // erasing the adapter again answers the function itself: the typed
+        // view is a type assertion, which changes nothing at run time. An
+        // erased call through the re-erased value otherwise ran both
+        // adapters, recovering the typed result and erasing it again, on
+        // every call (remeda's prepared lazy functions, once per item). The
+        // restored origin above records nothing: the erased function wraps
+        // it, and an entry on it would keep its own key alive.
         let forwarded_args = (0..function.params.len())
             .map(|index| format!("smelt_arg{index}"))
             .collect::<Vec<_>>()
             .join(", ");
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = match smelt_source_value.clone() {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}) }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
+            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = match smelt_source_value.clone() {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
         ))))
     }
 
