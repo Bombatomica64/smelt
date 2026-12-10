@@ -277,8 +277,12 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ position directly; a hash collision between two DISTINCT keys is
     //~ vanishingly unlikely but not impossible, so a failed key confirmation
     //~ falls back to the scan rather than reporting the key absent.
+    //~ A key in the runtime's `__smelt` namespace is absent from a store that
+    //~ counts none (`internal`, kept by every insert and removal), without a
+    //~ scan: the erased property read probes a dozen markers per miss.
     #[inline]
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
+        if self.internal == 0 && key.smelt_is_internal_key() { return None; }
         let fingerprint = key.smelt_key_fingerprint();
         if let Some(index) = self.index.as_ref() {
             let start = *index.get(&key.smelt_key_hash())?;

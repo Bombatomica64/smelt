@@ -129,6 +129,21 @@ mod array_family {
 mod record_family {
     use super::*;
 
+    /// A store answers a `__smelt` key from its internal-key count: absent
+    /// while it holds none, found once inserted (a user key spelled in that
+    /// namespace included), absent again after its removal.
+    #[test]
+    fn internal_key_lookups_follow_the_internal_count() {
+        let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
+        store.insert(JsString::from("visible"), 1.0);
+        assert!(!store.contains_key(&*JsString::from("__smelt_map")), "no internal key stored");
+        store.insert(JsString::from("__smeltUser"), 2.0);
+        assert_eq!(store.get(&*JsString::from("__smeltUser")), Some(&2.0), "a key in the namespace is found once stored");
+        assert_eq!(store.get(&*JsString::from("visible")), Some(&1.0));
+        assert_eq!(store.remove(&*JsString::from("__smeltUser")), Some(2.0));
+        assert!(!store.contains_key(&*JsString::from("__smeltUser")), "removed again");
+    }
+
     /// JS objects are references: a clone of a record is the same object.
     #[test]
     fn a_cloned_record_shares_its_fields() {
