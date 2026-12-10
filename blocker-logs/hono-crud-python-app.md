@@ -172,9 +172,9 @@ resolution from Python).
 - `[strict] typescript/python` are parsed but unused (`#[expect(dead_code)]`,
   `crates/smelt-transpiler/src/config.rs:236-247`); `specs/config.md:92-98,139` says both must be
   true in v1.0. They have no effect on mixed builds.
-- `specs/architecture.md:25,52`: the shared HIR exists so "an import resolver can connect them after
+- `specs/architecture.md` (in git history), lines 25 and 52: the shared HIR exists so "an import resolver can connect them after
   lowering"; `specs/check-pipeline.md:84`: cross-language import resolution is "a v1.x milestone",
-  and the check pipeline has no cross-language phase. `specs/frontend-py.md:116`: names are interned
+  and the check pipeline has no cross-language phase. `specs/frontend-py.md` (in git history), line 116: names are interned
   through one table "so cross-language imports work uniformly".
 - `specs/m9-fastapi-pydantic.md` plans a *Python-only* FastAPI/Pydantic demo mapped to axum, with a
   "cross-language convergence test" comparing the Express and FastAPI demos' HIR and HTTP behaviour.

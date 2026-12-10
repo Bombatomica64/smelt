@@ -147,7 +147,7 @@ copy and codegen clones by default; the MIR pass `move_on_last_use` turns a
 copy into a move where liveness proves the value dead afterwards, some emitter
 paths pass strings and receivers by reference, and class instances with
 reference semantics are emitted as `Rc<RefCell<_>>` handles. Borrow inference
-is listed as v2.0 work in [`specs/architecture.md`](specs/architecture.md).
+is v2.0 work.
 
 ### Python
 
@@ -198,10 +198,9 @@ tagged runtime value and counted as an avoidable `explicit-any` erasure
 metaprogramming that produces a stable shape is specialized at build time in a
 sandbox and never runs in the generated program. Detail lives in:
 
-- [`specs/frontend-ts.md`](specs/frontend-ts.md): TypeScript rules and the check pipeline.
+- [`specs/check-pipeline.md`](specs/check-pipeline.md): the type checks every source passes before lowering.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md): what specializes, what fails loud, what is rejected.
 - [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): the sandboxed build-time evaluator.
-- [`specs/stdlib-mapping.md`](specs/stdlib-mapping.md): how standard-library calls map to Rust.
 
 ## Architecture at a glance
 
@@ -246,8 +245,8 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
-[`specs/architecture.md`](specs/architecture.md) is the original design
-document; [`CONTEXT.md`](CONTEXT.md) defines the vocabulary the code uses.
+The [architecture map](docs/architecture/index.html) shows where each concern
+lives; [`CONTEXT.md`](CONTEXT.md) defines the vocabulary the code uses.
 
 ## Usage
 
@@ -281,18 +280,18 @@ shared build cache per machine instead of a `target/` per worktree. Install it
 with `cargo install corgi-build`. The tight loop:
 
 ```sh
-corgi check --workspace --lib
-corgi clippy --workspace --lib
-# TypeScript-only work: add --no-default-features to skip the Python stack
+scripts/check.sh        # corgi check + clippy on the library targets
+scripts/check.sh --ts   # TypeScript-only work: skips the Python stack
 ```
 
-Before a commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets`
-and `cargo test` (corgi cannot run the last two yet). CI's `ci-gates` job
+Before a commit, run `cargo fmt --all` and `scripts/check.sh --full` (clippy on
+every target, the source rules, `cargo test`). CI's `ci-gates` job
 checks formatting with `cargo fmt --all -- --check`, and fails on any rise in the per-crate clippy
-warning counts in `blocker-logs/clippy-baseline.json`. Everything else (the
-baselines and how to update them, the generated-test debugging workflow in
+warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
+in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
+debugging workflow is in
 [`skills/smelt-debug-workflow/SKILL.md`](skills/smelt-debug-workflow/SKILL.md),
-rules for subagents) is in [`AGENTS.md`](AGENTS.md).
+and the rules no check can enforce are in [`AGENTS.md`](AGENTS.md).
 
 Repository layout outside `crates/`:
 
@@ -313,9 +312,8 @@ Repository layout outside `crates/`:
 
 - [`docs/why-smelt.md`](docs/why-smelt.md): why the project exists.
 - [`docs/architecture/index.html`](docs/architecture/index.html): visual architecture map (pipeline, crates, modules, erasure points, MIR passes, CI gates, churn).
-- [`specs/architecture.md`](specs/architecture.md) and [`CONTEXT.md`](CONTEXT.md): pipeline design and vocabulary.
-- [`specs/hir.md`](specs/hir.md), [`specs/mir.md`](specs/mir.md): the two IRs.
-- [`specs/frontend-ts.md`](specs/frontend-ts.md), [`specs/frontend-py.md`](specs/frontend-py.md), [`specs/python-type-checking-with-ty.md`](specs/python-type-checking-with-ty.md): frontends.
+- [`CONTEXT.md`](CONTEXT.md): the vocabulary the code uses. The IRs are documented on their types, in `crates/smelt-hir` and `crates/smelt-mir`.
+- [`specs/check-pipeline.md`](specs/check-pipeline.md), [`specs/python-type-checking-with-ty.md`](specs/python-type-checking-with-ty.md): what runs before lowering.
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md), [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): build-time specialization.

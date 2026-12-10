@@ -74,7 +74,7 @@ A second test: take the Rust output of both demos and run the same integration t
 - [ ] Generated Rust crate `cargo build`s without warnings.
 - [ ] Generated binary passes the same integration test suite as the Express demo.
 - [ ] HIR convergence test: Express and FastAPI demos produce structurally equivalent HIR.
-- [ ] FastAPI/Pydantic mapping documented in `specs/fastapi-mapping.md`.
+- [ ] FastAPI/Pydantic mapping documented in `specs/fastapi-mapping.md` (never committed).
 - [ ] At least one route in each demo uses a feature unique to its language to verify graceful handling.
 
 ## Out of Scope

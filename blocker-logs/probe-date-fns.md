@@ -13,7 +13,7 @@
   default features (`ty`, `ts7`).
 - Commands:
   - `smelt --manifest-path <lib>/Smelt.toml probe --format md`
-  - `smelt ts7-parity-report <lib>/Smelt.toml --output blocker-logs/ts7-parity-date-fns.md`
+  - `smelt ts7-parity-report <lib>/Smelt.toml --output blocker-logs/<name>.md`
   - `smelt build`, then repeated with an exclude list in a scratch copy of
     the manifest, to enumerate every whole-crate abort (see "Scoped build"
     below).

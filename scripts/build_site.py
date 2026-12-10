@@ -100,12 +100,9 @@ def spec_group(name: str) -> str:
     """Bucket a spec filename into a sidebar group."""
     if re.match(r"m\d+-", name):
         return "Milestones"
-    architecture = {
-        "architecture", "hir", "cli", "config", "frontend-ts", "frontend-py",
-        "stdlib-mapping", "codegen-quality-assessment", "frontend-py-missing-vs-ts",
-    }
-    if name in architecture:
-        return "Architecture"
+    reference = {"check-pipeline", "cli", "config", "python-type-checking-with-ty", "testing-strategy"}
+    if name in reference:
+        return "Reference"
     return "Plans & investigations"
 
 
@@ -183,7 +180,7 @@ def collect_pages() -> list[Section]:
             for page in section.pages:
                 grouped.setdefault(page.group, []).append(page)
             ordered = []
-            for label in ("Architecture", "Milestones", "Plans & investigations"):
+            for label in ("Reference", "Milestones", "Plans & investigations"):
                 pages = grouped.get(label, [])
                 pages.sort(key=milestone_sort_key if label == "Milestones" else lambda p: p.title.lower())
                 ordered.extend(pages)

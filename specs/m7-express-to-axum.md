@@ -66,7 +66,7 @@ The integration test suite spins up the compiled binary, hits it with HTTP reque
 - [ ] The generated Rust crate `cargo build`s with no warnings.
 - [ ] The generated binary runs and passes the full integration test suite.
 - [ ] The generated Rust is human-readable enough that a Rust developer can navigate it. ("Readable" is judged by an actual code review, not metrics.)
-- [ ] The Express → Axum mapping is documented in `specs/express-mapping.md`.
+- [ ] The Express → Axum mapping is documented in `specs/express-mapping.md` (never committed).
 - [ ] CI runs the integration suite on every push touching `examples/express-demo/`.
 
 ## Out of Scope

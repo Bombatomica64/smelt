@@ -211,7 +211,7 @@ interaction. Root-cause analysis for follow-up:
    These also broke under the earlier promise-marker attempt; the
    undefined-producer changes perturbed a value in the await/store-resolve flow.
    Entangled with Cluster B (promise representation) in
-   `specs/remeda-deep-clusters.md`; likely needs the awaitable+inspectable promise
+   `specs/remeda-deep-clusters.md` (in git history); likely needs the awaitable+inspectable promise
    handle, not a producer flip.
 
 **Net:** 14 pre-existing deep-cluster failures (see remeda-deep-clusters.md) + these
