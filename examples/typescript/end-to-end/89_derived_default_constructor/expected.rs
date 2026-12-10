@@ -339,11 +339,6 @@ impl JsStr {
         JsString::from(out)
     }
 
-    #[allow(unsafe_code)]
-    const fn byte_view(&self) -> &[u8] {
-        unsafe { ::std::slice::from_raw_parts(self.0.as_ptr().cast::<u8>(), self.0.len() * 2) }
-    }
-
     fn eq_str_prefix(&self, prefix: &str) -> bool {
         let mut units = self.0.iter();
         prefix.encode_utf16().all(|unit| units.next() == Some(&unit))

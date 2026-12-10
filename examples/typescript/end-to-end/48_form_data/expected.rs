@@ -505,11 +505,6 @@ impl JsStr {
         JsString::from(out)
     }
 
-    #[allow(unsafe_code)]
-    const fn byte_view(&self) -> &[u8] {
-        unsafe { ::std::slice::from_raw_parts(self.0.as_ptr().cast::<u8>(), self.0.len() * 2) }
-    }
-
     fn eq_str_prefix(&self, prefix: &str) -> bool {
         let mut units = self.0.iter();
         prefix.encode_utf16().all(|unit| units.next() == Some(&unit))
@@ -965,20 +960,19 @@ impl ::std::hash::Hasher for SmeltFieldHasher {
         mixed ^ (mixed >> 31)
     }
     fn write(&mut self, bytes: &[u8]) {
-        const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
         let mut hash = self.0;
         let mut rest = bytes;
         while rest.len() >= 8 {
             let (head, tail) = rest.split_at(8);
             let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+            hash = smelt_field_hash_mix(hash, word);
             rest = tail;
         }
         if !rest.is_empty() {
             let mut buf = [0_u8; 8];
             buf[..rest.len()].copy_from_slice(rest);
             let word = u64::from_le_bytes(buf);
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+            hash = smelt_field_hash_mix(hash, word);
         }
         self.0 = hash;
     }
@@ -990,20 +984,38 @@ pub type SmeltFieldMap<K, V> = ::std::collections::HashMap<K, V, ::std::hash::Bu
 /// Hash a property key's bytes into a property store's key space.
 #[inline]
 fn smelt_field_hash_bytes(bytes: &[u8]) -> u64 {
-    const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
     let mut hash = bytes.len() as u64;
     let mut rest = bytes;
     while rest.len() >= 8 {
         let (head, tail) = rest.split_at(8);
         let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-        hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+        hash = smelt_field_hash_mix(hash, word);
         rest = tail;
     }
     if !rest.is_empty() {
         let mut buf = [0_u8; 8];
         buf[..rest.len()].copy_from_slice(rest);
         let word = u64::from_le_bytes(buf);
-        hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+        hash = smelt_field_hash_mix(hash, word);
+    }
+    hash
+}
+
+/// One step of [`smelt_field_hash_bytes`]: fold an 8-byte word into the hash.
+#[inline]
+const fn smelt_field_hash_mix(hash: u64, word: u64) -> u64 {
+    const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+    (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED)
+}
+
+/// [`smelt_field_hash_bytes`] of UTF-16 code units' little-endian bytes,
+/// read from the units themselves: four units are one 8-byte word.
+#[inline]
+fn smelt_field_hash_units(units: &[u16]) -> u64 {
+    let mut hash = (units.len() * 2) as u64;
+    for chunk in units.chunks(4) {
+        let word = chunk.iter().rev().fold(0_u64, |word, unit| (word << 16) | u64::from(*unit));
+        hash = smelt_field_hash_mix(hash, word);
     }
     hash
 }
@@ -1014,6 +1026,16 @@ fn smelt_field_fingerprint(bytes: &[u8]) -> u32 {
     let first = bytes.first().copied().unwrap_or(0) as u32;
     let last = bytes.last().copied().unwrap_or(0) as u32;
     ((bytes.len() as u32) << 16) | (first << 8) | last
+}
+
+/// [`smelt_field_fingerprint`] of UTF-16 code units' little-endian bytes: the
+/// first byte is the low half of the first unit, the last byte the high half
+/// of the last.
+#[inline]
+fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
+    let first = units.first().map_or(0, |unit| u32::from(*unit & 0xFF));
+    let last = units.last().map_or(0, |unit| u32::from(*unit >> 8));
+    (((units.len() * 2) as u32) << 16) | (first << 8) | last
 }
 
 /// One property of a store: its key, its value, and the key's fingerprint.
@@ -1498,7 +1520,7 @@ pub trait SmeltPropertyKey {
 
 impl SmeltPropertyKey for str { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
 impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
-impl SmeltPropertyKey for JsStr { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.units().iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&self.to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.byte_view()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.byte_view()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.eq_str_prefix("__smelt") } }
+impl SmeltPropertyKey for JsStr { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.units().iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&self.to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self.units()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self.units()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.eq_str_prefix("__smelt") } }
 impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { (**self).smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { (**self).smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { (**self).smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { (**self).smelt_is_internal_key() } }
 
 /// Return the position a newly inserted key takes in a JavaScript own-key order.

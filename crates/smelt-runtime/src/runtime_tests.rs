@@ -1151,6 +1151,19 @@ mod js_string_family {
         assert!(emoji < last_bmp, "\"😀\" < \"\\uFFFF\"");
     }
 
+    /// A JavaScript string key's property-store hash and fingerprint are the
+    /// byte functions' over its code units' little-endian bytes, at every
+    /// tail length a word can leave and across a surrogate pair.
+    #[test]
+    fn property_key_hash_is_the_hash_of_its_le_bytes() {
+        for text in ["", "a", "ab", "abc", "abcd", "abcde", "abcdefgh", "abcdefghi", "😀x", "\u{FFFF}z0123456789"] {
+            let key = JsString::from(text);
+            let bytes: Vec<u8> = key.units().iter().flat_map(|unit| unit.to_le_bytes()).collect();
+            assert_eq!(key.smelt_key_hash(), smelt_field_hash_bytes(&bytes), "hash of {text:?}");
+            assert_eq!(key.smelt_key_fingerprint(), smelt_field_fingerprint(&bytes), "fingerprint of {text:?}");
+        }
+    }
+
     /// A map keyed by `JsString` finds a key by a borrowed `&JsStr`, and a lone
     /// half from `slice` is the same key as a literal one.
     #[test]

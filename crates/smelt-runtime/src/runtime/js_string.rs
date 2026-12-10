@@ -335,14 +335,6 @@ impl JsStr {
         JsString::from(out)
     }
 
-    //~ The code units' bytes in native order, for hashing.
-    #[allow(unsafe_code)]
-    const fn byte_view(&self) -> &[u8] {
-        //~ A `u16` slice is a valid `u8` slice of twice the length: `u8`
-        //~ has alignment 1 and every byte pattern is a value.
-        unsafe { ::std::slice::from_raw_parts(self.0.as_ptr().cast::<u8>(), self.0.len() * 2) }
-    }
-
     //~ Whether the string starts with the text `prefix`.
     fn eq_str_prefix(&self, prefix: &str) -> bool {
         let mut units = self.0.iter();

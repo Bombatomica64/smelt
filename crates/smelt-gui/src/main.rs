@@ -2,6 +2,7 @@
 //!
 //! Lets users paste source code and see the generated Rust output instantly.
 
+#![forbid(unsafe_code)]
 #![expect(
     clippy::expect_used,
     reason = "GPUI window creation is infallible in practice"

@@ -39,20 +39,19 @@ impl ::std::hash::Hasher for SmeltFieldHasher {
         mixed ^ (mixed >> 31)
     }
     fn write(&mut self, bytes: &[u8]) {
-        const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
         let mut hash = self.0;
         let mut rest = bytes;
         while rest.len() >= 8 {
             let (head, tail) = rest.split_at(8);
             let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+            hash = smelt_field_hash_mix(hash, word);
             rest = tail;
         }
         if !rest.is_empty() {
             let mut buf = [0_u8; 8];
             buf[..rest.len()].copy_from_slice(rest);
             let word = u64::from_le_bytes(buf);
-            hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+            hash = smelt_field_hash_mix(hash, word);
         }
         self.0 = hash;
     }
@@ -98,23 +97,43 @@ pub type SmeltFieldMap<K, V> = ::std::collections::HashMap<K, V, ::std::hash::Bu
 //~ `SmeltFieldHasher`, and that finalizes.
 #[inline]
 fn smelt_field_hash_bytes(bytes: &[u8]) -> u64 {
-    const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
     let mut hash = bytes.len() as u64;
     let mut rest = bytes;
     while rest.len() >= 8 {
         let (head, tail) = rest.split_at(8);
         let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-        hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+        hash = smelt_field_hash_mix(hash, word);
         rest = tail;
     }
     if !rest.is_empty() {
         let mut buf = [0_u8; 8];
         buf[..rest.len()].copy_from_slice(rest);
         let word = u64::from_le_bytes(buf);
-        hash = (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED);
+        hash = smelt_field_hash_mix(hash, word);
     }
     hash
 }
+
+/// One step of [`smelt_field_hash_bytes`]: fold an 8-byte word into the hash.
+#[inline]
+const fn smelt_field_hash_mix(hash: u64, word: u64) -> u64 {
+    const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+    (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED)
+}
+
+// @smelt:if js_string
+/// [`smelt_field_hash_bytes`] of UTF-16 code units' little-endian bytes,
+/// read from the units themselves: four units are one 8-byte word.
+#[inline]
+fn smelt_field_hash_units(units: &[u16]) -> u64 {
+    let mut hash = (units.len() * 2) as u64;
+    for chunk in units.chunks(4) {
+        let word = chunk.iter().rev().fold(0_u64, |word, unit| (word << 16) | u64::from(*unit));
+        hash = smelt_field_hash_mix(hash, word);
+    }
+    hash
+}
+// @smelt:end
 
 //~ The same-length tie-break the scan was missing.
 //~
@@ -146,6 +165,18 @@ fn smelt_field_fingerprint(bytes: &[u8]) -> u32 {
     let last = bytes.last().copied().unwrap_or(0) as u32;
     ((bytes.len() as u32) << 16) | (first << 8) | last
 }
+
+// @smelt:if js_string
+/// [`smelt_field_fingerprint`] of UTF-16 code units' little-endian bytes: the
+/// first byte is the low half of the first unit, the last byte the high half
+/// of the last.
+#[inline]
+fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
+    let first = units.first().map_or(0, |unit| u32::from(*unit & 0xFF));
+    let last = units.last().map_or(0, |unit| u32::from(*unit >> 8));
+    (((units.len() * 2) as u32) << 16) | (first << 8) | last
+}
+// @smelt:end
 
 /// One property of a store: its key, its value, and the key's fingerprint.
 //~
