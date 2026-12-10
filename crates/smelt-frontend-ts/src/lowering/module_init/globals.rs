@@ -210,8 +210,7 @@ impl ModuleBuilder<'_> {
                         });
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
-                    if let Some(mut collection) = self.const_collection_from_initializer(init, ty)
-                    {
+                    if let Some(mut collection) = self.const_collection_from_initializer(init, ty) {
                         collection.site = Some(self.span(init.span().start, init.span().end));
                         self.consts
                             .set_collection(binding.name.as_str().to_owned(), collection.clone());

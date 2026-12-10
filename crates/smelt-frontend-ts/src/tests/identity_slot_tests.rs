@@ -168,7 +168,10 @@ export function fresh(text: string): boolean {
         "the set and the stateless literal should each read their own slot, got {slots:?}",
     );
     ensure!(
-        !separator.exprs.iter().any(|expr| matches!(expr.kind, ExprKind::SetLit(_))),
+        !separator
+            .exprs
+            .iter()
+            .any(|expr| matches!(expr.kind, ExprKind::SetLit(_))),
         "`separator` should not rebuild the set",
     );
     ensure!(

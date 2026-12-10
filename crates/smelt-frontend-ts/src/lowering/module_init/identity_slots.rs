@@ -49,7 +49,10 @@ use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::context::{IdentitySlotKey, MutableGlobalRef};
 use crate::lowering::state::const_registry::ConstRegexp;
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Item, Span, Stmt, Type, TypeId, Visibility};
+use smelt_hir::{
+    Body, Expr, ExprId, ExprKind, Item, ItemId, MutableGlobalInit, Span, Stmt, Type, TypeId,
+    Visibility,
+};
 
 impl ModuleBuilder<'_> {
     /// Whether a value of `ty` has JavaScript reference identity that a
@@ -217,6 +220,43 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// The expression an identity slot's initializer returns, with the body
+    /// that holds it, once the initializer is installed.
+    ///
+    /// A slot is written only by its initializer, so the object every read
+    /// returns IS this expression's value: an immutable property fixed by the
+    /// expression (a regex's flags) is fixed for each read too.
+    pub(in crate::lowering) fn identity_slot_value(&self, item: ItemId) -> Option<(&Body, ExprId)> {
+        if !self
+            .ctx
+            .identity_slots
+            .values()
+            .any(|slot| slot.item == item)
+        {
+            return None;
+        }
+        let items = &self.ctx.krate.items;
+        let Item::MutableGlobal(global) = items.get(usize::try_from(item.0).ok()?)? else {
+            return None;
+        };
+        let MutableGlobalInit::Initializer(init) = global.init else {
+            return None;
+        };
+        let Item::Function(function) = items.get(usize::try_from(init.0).ok()?)? else {
+            return None;
+        };
+        let body = self
+            .ctx
+            .krate
+            .bodies
+            .get(usize::try_from(function.body?.0).ok()?)?;
+        let value = body.stmts.iter().rev().find_map(|stmt| match stmt {
+            Stmt::Return(Some(value)) => Some(*value),
+            _ => None,
+        })?;
+        Some((body, value))
+    }
+
     /// Read the object declared at `key` through its shared module slot,
     /// creating the slot (with `build` as its lazy initializer) on first use.
     ///
@@ -264,7 +304,7 @@ impl ModuleBuilder<'_> {
                     .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
                         name: symbol,
                         ty: slot_ty,
-                        init: smelt_hir::MutableGlobalInit::Pending,
+                        init: MutableGlobalInit::Pending,
                         visibility: Visibility::Public,
                         span,
                     }));

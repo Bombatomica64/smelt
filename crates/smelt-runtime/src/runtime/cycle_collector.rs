@@ -844,6 +844,7 @@ mod cycle_collector_tests {
         let nested = SmeltUnknown::Array(SmeltArray::new(vec![numbers.clone()]));
         drop(nested.clone());
         assert_eq!(queued(), before + 2);
+        drop((numbers, record, long, nested));
     }
 
     #[test]

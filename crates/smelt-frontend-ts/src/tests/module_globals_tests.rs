@@ -647,10 +647,12 @@ export function shift(xs: string[]): number[] {
         })
         .ok_or("shift should pass a closure to map")?;
     ensure!(
-        reachable_exprs(&ctx, closure_body).into_iter().any(|expr| matches!(
-            &expr.kind,
-            ExprKind::ListLit(items) if items.len() == 2 && expr.ty == float_list
-        )),
+        reachable_exprs(&ctx, closure_body)
+            .into_iter()
+            .any(|expr| matches!(
+                &expr.kind,
+                ExprKind::ListLit(items) if items.len() == 2 && expr.ty == float_list
+            )),
         "the annotated const should be built from its two elements",
     );
     ensure!(

@@ -250,7 +250,7 @@ pub struct ConstCollection {
     /// registered under a binding). It names the ONE array or set the source
     /// builds, so every read shares its slot (see
     /// `lowering::module_init::identity_slots`).
-    site: Option<smelt_hir::Span>,
+    site: Option<Span>,
 }
 
 /// Optional build-time inputs for TypeScript frontend lowering.

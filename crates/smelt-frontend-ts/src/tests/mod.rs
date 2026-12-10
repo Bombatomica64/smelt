@@ -191,8 +191,8 @@ fn reachable_exprs<'a>(ctx: &'a HirCtx, body: &'a smelt_hir::Body) -> Vec<&'a sm
     let mut exprs: Vec<&smelt_hir::Expr> = Vec::new();
     let mut pending = vec![body];
     let mut seen = std::collections::HashSet::new();
-    while let Some(body) = pending.pop() {
-        for expr in &body.exprs {
+    while let Some(current) = pending.pop() {
+        for expr in &current.exprs {
             exprs.push(expr);
             let ExprKind::GlobalGet { item } = expr.kind else {
                 continue;

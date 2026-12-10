@@ -9,6 +9,7 @@ const SEPARATORS = new Set(["-", "_", " "]);
 const VOWELS = ["a", "e", "i", "o", "u"];
 const COUNTER = /a/g;
 const DIGITS = /\d+/g;
+const WORDS = /[a-z]+/g;
 
 function splitWords(text: string): string[] {
   const words: string[] = [];
@@ -64,9 +65,17 @@ function freshEachTime(text: string): boolean {
   return /b/.test(text);
 }
 
+// `match` with a global constant answers the plain `string[]` of every
+// match: its flags are the slot's object's flags.
+function lastWordAt(text: string): number {
+  const words = text.match(WORDS)!;
+  return text.indexOf(words[words.length - 1]);
+}
+
 console.log(splitWords("helloWorld foo-bar_baz quxQuux").join(","));
 console.log(splitWords("").length, splitWords("--").length);
 console.log(grow(), vowelCount(), grow(), vowelCount());
 console.log(countA("a"), countA("a"), countA("a"));
 console.log(digitRuns("a1b22c333").join(","), digitRuns("x4").join(","));
 console.log(freshEachTime("abc"), freshEachTime("xyz"), freshEachTime("b"));
+console.log(lastWordAt("12 ab cd"), lastWordAt("xyz"));
