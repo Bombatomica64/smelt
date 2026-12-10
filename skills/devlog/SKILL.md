@@ -123,9 +123,16 @@ material; you make it read well. Match these rules:
    and `last_run` to today's UTC date. This advances the window even if the user
    chooses not to post — a skipped day just means tomorrow's window is larger.
 
+10. **Commit and push.** Stage only `devlog/` (the draft, `state.json`, and
+    `NOTES.md` if lines were archived), commit with a message like
+    `devlog: draft YYYY-MM-DD post and advance state`, and push to the branch
+    the session is assigned to (never to `main`, never force-push). Retry a
+    failed push up to 4 times with backoff. Don't open a PR unless asked.
+
 ## Hard rules
 
-- Never post to X or any network. Draft only.
+- Never post to X or call any external API. Draft only. The one allowed network
+  action is the `git push` in step 10.
 - Never invent progress. If the window is empty or boring, say so in the draft
   ("quiet day, mostly CI noise") rather than manufacturing a milestone.
 - Keep `git status` clean-ish: the only files this routine writes are under
