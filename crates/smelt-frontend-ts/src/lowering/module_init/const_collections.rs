@@ -20,6 +20,7 @@ impl ModuleBuilder<'_> {
                 items: self.const_collection_items(array.elements.iter())?,
                 ty,
                 is_set: false,
+                site: None,
             }),
             Expression::NewExpression(new_expr)
                 if self
@@ -33,6 +34,7 @@ impl ModuleBuilder<'_> {
                     items: self.const_collection_items(array.elements.iter())?,
                     ty,
                     is_set: true,
+                    site: None,
                 })
             }
             Expression::CallExpression(call) => {
@@ -168,6 +170,7 @@ impl ModuleBuilder<'_> {
             items,
             ty,
             is_set: false,
+            site: None,
         })
     }
 
@@ -211,6 +214,7 @@ impl ModuleBuilder<'_> {
             items,
             ty,
             is_set: false,
+            site: None,
         })
     }
 

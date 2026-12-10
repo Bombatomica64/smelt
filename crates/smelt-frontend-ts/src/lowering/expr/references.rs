@@ -255,27 +255,9 @@ impl ModuleBuilder<'_> {
                     span: self.span(start, end),
                 }));
             }
-            if let Some((pattern, flags, ty)) = self.consts.regexp(name).cloned() {
+            if let Some(regexp) = self.consts.regexp(name).cloned() {
                 let span = self.span(start, end);
-                let string_ty = self.ctx.krate.types.intern(Type::String);
-                let pattern = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(pattern)),
-                    ty: string_ty,
-                    span,
-                });
-                let flags = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(flags)),
-                    ty: string_ty,
-                    span,
-                });
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::New {
-                        class: self.intern_type_name("RegExp"),
-                        args: vec![pattern, flags],
-                    },
-                    ty,
-                    span,
-                }));
+                return self.regexp_const_read(regexp, span, body);
             }
             if let Some(value) = self.consts.literal(name) {
                 return Ok(body.push_expr(Expr {
@@ -2092,21 +2074,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(collection) = self.consts.collection(name).cloned() {
             let span = self.span(start, end);
-            let items = collection
-                .items
-                .iter()
-                .map(|item| self.const_collection_item_expression(item, span, body))
-                .collect::<Vec<_>>();
-            let kind = if collection.is_set {
-                ExprKind::SetLit(items)
-            } else {
-                ExprKind::ListLit(items)
-            };
-            return Ok(body.push_expr(Expr {
-                kind,
-                ty: collection.ty,
-                span,
-            }));
+            return self.const_collection_read(name, &collection, span, body);
         }
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(ty).cloned() {
             return self.module_global_function_expression(&function, ty, start, end, body);

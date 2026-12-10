@@ -1,4 +1,53 @@
-fn main (FuncId(0)) -> None
+fn smelt_global_init__regexp__0 (FuncId(0)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^[0-9a-f]{4}$", "")
+    return move %0
+
+fn smelt_global_init__regexp__3 (FuncId(1)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^[0-9a-f]{4}$", "")
+    return move %0
+
+fn smelt_global_init__regexp__6 (FuncId(2)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("ab", "i")
+    return move %0
+
+fn smelt_global_init__regexp__9 (FuncId(3)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^a.c$", "s")
+    return move %0
+
+fn smelt_global_init__regexp__20 (FuncId(4)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^[ad]", "")
+    return move %0
+
+fn smelt_global_init__regexp__23 (FuncId(5)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("a", "")
+    return move %0
+
+fn smelt_global_init__regexp__26 (FuncId(6)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^z", "")
+    return move %0
+
+fn main (FuncId(7)) -> None
   locals
     %0 user global_re: RegExp
     %1 user sticky: RegExp
@@ -60,19 +109,19 @@ fn main (FuncId(0)) -> None
     %57 temp: Bool
     %58 temp: None
   bb0:
-    %6 = external_new0("^[0-9a-f]{4}$", "")
+    %6 = global_get #0
     %7 = regex_search move %6, "0a1b"
     %8 = call @console_log(move %7) -> bb1
   bb1:
-    %9 = external_new0("^[0-9a-f]{4}$", "")
+    %9 = global_get #1
     %10 = regex_search move %9, "zzzz"
     %11 = call @console_log(move %10) -> bb2
   bb2:
-    %12 = external_new0("ab", "i")
+    %12 = global_get #2
     %13 = regex_search move %12, "AB"
     %14 = call @console_log(move %13) -> bb3
   bb3:
-    %15 = external_new0("^a.c$", "s")
+    %15 = global_get #3
     %16 = regex_search move %15, "a
 c"
     %17 = call @console_log(move %16) -> bb4
@@ -151,7 +200,7 @@ closure ClosureId(0) -> Bool
     %1 temp: RegExp
     %2 temp: Bool
   bb0:
-    %1 = external_new0("^[ad]", "")
+    %1 = global_get #4
     %2 = regex_search move %1, move %0
     return move %2
 
@@ -161,7 +210,7 @@ closure ClosureId(1) -> Bool
     %1 temp: RegExp
     %2 temp: Bool
   bb0:
-    %1 = external_new0("a", "")
+    %1 = global_get #5
     %2 = regex_search move %1, move %0
     return move %2
 
@@ -171,7 +220,7 @@ closure ClosureId(2) -> Bool
     %1 temp: RegExp
     %2 temp: Bool
   bb0:
-    %1 = external_new0("^z", "")
+    %1 = global_get #6
     %2 = regex_search move %1, move %0
     return move %2
 

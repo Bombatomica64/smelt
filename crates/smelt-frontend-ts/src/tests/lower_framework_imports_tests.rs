@@ -513,9 +513,9 @@ fn named_const_item<'a>(
 }
 
 /// An exported const initialized from another module-level const identifier
-/// (es-toolkit's `WORD_SEPARATORS` shape) inlines the referenced const array
+/// (es-toolkit's `WORD_SEPARATORS` shape) resolves the referenced const array
 /// through the general expression path instead of erroring as an unresolved
-/// literal.
+/// literal: it reads the array's one slot, built from its three elements.
 #[test]
 fn exported_const_from_module_const_identifier() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -534,10 +534,10 @@ export const WORD_SEPARATORS: ReadonlyArray<string> = separators;
         .get(const_item.body.0 as usize)
         .ok_or("missing const item body")?;
     ensure!(
-        body.exprs
-            .iter()
+        reachable_exprs(&ctx, body)
+            .into_iter()
             .any(|expr| matches!(&expr.kind, ExprKind::ListLit(items) if items.len() == 3)),
-        "expected the referenced const array to inline as a three-element list literal"
+        "expected the referenced const array to resolve to its three-element list literal"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
@@ -726,7 +726,7 @@ export function firstSeparator(): string {
         reachable_exprs(&ctx, body)
             .into_iter()
             .any(|expr| matches!(&expr.kind, ExprKind::ListLit(items) if items.len() == 3)),
-        "expected the imported exported const array to inline into the function body"
+        "expected the imported exported const array to reach the function body"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())

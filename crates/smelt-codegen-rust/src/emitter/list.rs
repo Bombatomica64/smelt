@@ -8,7 +8,7 @@ use crate::rust::RustExpr;
 ///
 /// Flattens nested `SmeltUnknown::Array` values up to the remaining depth and
 /// keeps every other value as a leaf.
-const SMELT_FLAT_VALUES_FN: &str = "fn smelt_flat_values(values: Vec<SmeltUnknown>, smelt_remaining_depth: i64) -> Vec<SmeltUnknown> { if smelt_remaining_depth <= 0 { return values; } values.into_iter().flat_map(|value| match value { SmeltUnknown::Array(items) => smelt_flat_values(items.into_vec(), smelt_remaining_depth - 1), value => vec![value] }).collect::<Vec<_>>() }";
+const SMELT_FLAT_VALUES_FN: &str = "fn smelt_flat_values(values: Vec<SmeltUnknown>, smelt_remaining_depth: i64) -> Vec<SmeltUnknown> { fn smelt_flat_into(values: Vec<SmeltUnknown>, smelt_remaining_depth: i64, smelt_out: &mut Vec<SmeltUnknown>) { for value in values { match value { SmeltUnknown::Array(items) if smelt_remaining_depth > 0 => smelt_flat_into(items.into_vec(), smelt_remaining_depth - 1, smelt_out), value => smelt_out.push(value) } } } if smelt_remaining_depth <= 0 { return values; } let mut smelt_out = Vec::with_capacity(values.len()); smelt_flat_into(values, smelt_remaining_depth, &mut smelt_out); smelt_out }";
 
 impl FunctionEmitter<'_> {
     /// Drains a statically typed synchronous generator into a fresh `SmeltList`.

@@ -169,6 +169,24 @@ Four generated es-toolkit modules construct a `SmeltRegExp` this way. A module-l
 static, not an inlined expression. (There is an existing note on adjacent behaviour in
 `estk-const-item-inlining.md` (in git history).)
 
+### FIXED
+
+A read of a module-level array/`Set` of literals or a `RegExp` literal constant now
+goes through the constant's one lazily-initialized thread-local slot (the identity
+slots of `lowering/module_init/identity_slots.rs`), and so does a regex literal
+without `g`/`y` consumed directly by a match builtin (`/[a-z]$/u.test(word)`), whose
+freshness is unobservable. Besides the cost, this fixes identity: a `/g` constant's
+`lastIndex` is now shared between reads, as in JavaScript (an `exec` loop over a
+module-level `/g` pattern used to restart from a fresh object on every iteration and
+never end). Measured with the 7-run protocol against 9a2a6e526, checksums unchanged:
+
+| Case | Before (Rust slower by) | After |
+| --- | ---: | ---: |
+| remeda `camel_case` | 36.1× | 3.9× |
+| remeda `kebab_case` | 39.3× | 3.7× |
+| es-toolkit `camel_case` | 5.4× | 3.4× |
+| es-toolkit `kebab_case` | 6.0× | 3.7× |
+
 ## 4. Erasure is expensive, and it is measurable in isolation
 
 The two libraries make different demands on the emitter, and comparing them is

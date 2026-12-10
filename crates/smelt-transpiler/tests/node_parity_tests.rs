@@ -3706,3 +3706,40 @@ fn type_only_brand_generic_alias() -> TestResult {
         "`JsonReply<T>` as a parameter type is not the class `Reply`",
     )
 }
+
+/// Module-level constants the source builds once (a `Set` and an array of
+/// literals, `RegExp` literals) are one object per program: a push through a
+/// callee is seen by the next read, and a `/g` pattern's `lastIndex` carries
+/// across calls (`test` answers true, false, true; an `exec` loop ends). A
+/// regex literal consumed by `test` without `g`/`y` is built once too.
+/// Behaviour matches Node. Types: each constant is a typed thread-local slot
+/// (`SmeltPrimSet<JsString>`, `SmeltList<JsString>`, `SmeltRegExp`), and no
+/// function rebuilds the set or a pattern per call.
+#[test]
+fn module_const_slots() -> TestResult {
+    let name = "module_const_slots";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for slot_ty in [
+        "RefCell<SmeltPrimSet<JsString>>",
+        "RefCell<SmeltList<JsString>>",
+        "RefCell<SmeltRegExp>",
+    ] {
+        ensure(
+            program.contains(slot_ty),
+            format!("no module slot of type `{slot_ty}`"),
+        )?;
+    }
+    let split_words = program
+        .split("fn split_words")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or("no `split_words` in the generated program")?;
+    for rebuilt in ["SmeltPrimSet::from(", "SmeltRegExp::new("] {
+        ensure(
+            !split_words.contains(rebuilt),
+            format!("`split_words` still builds `{rebuilt}..)` per call"),
+        )?;
+    }
+    Ok(())
+}

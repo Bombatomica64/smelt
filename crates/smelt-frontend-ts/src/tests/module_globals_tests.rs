@@ -619,10 +619,11 @@ export function first(p: string): number {
 }
 
 #[test]
-fn annotated_array_const_is_recreated_in_function_and_closure_bodies() -> Result<(), String> {
+fn annotated_array_const_is_read_in_function_and_closure_bodies() -> Result<(), String> {
     // `const xs: number[] = [3, 1]` folds its elements like the unannotated
-    // spelling does, so a closure body reads `[3, 1]` rather than an erased
-    // `none` and a function body rather than a fabricated `[]`.
+    // spelling does, so a closure body reads `[3, 1]` (through the array's one
+    // slot, typed `List<Float>`) rather than an erased `none` and a function
+    // body rather than a fabricated `[]`.
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -646,11 +647,18 @@ export function shift(xs: string[]): number[] {
         })
         .ok_or("shift should pass a closure to map")?;
     ensure!(
-        closure_body.exprs.iter().any(|expr| matches!(
+        reachable_exprs(&ctx, closure_body).into_iter().any(|expr| matches!(
             &expr.kind,
             ExprKind::ListLit(items) if items.len() == 2 && expr.ty == float_list
         )),
-        "the annotated const should be recreated with its two elements",
+        "the annotated const should be built from its two elements",
+    );
+    ensure!(
+        closure_body
+            .exprs
+            .iter()
+            .any(|expr| matches!(expr.kind, ExprKind::GlobalGet { .. }) && expr.ty == float_list),
+        "the closure should read the const's typed slot",
     );
     Ok(())
 }

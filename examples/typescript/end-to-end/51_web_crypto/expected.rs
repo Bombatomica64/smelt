@@ -5232,6 +5232,15 @@ fn smelt_crypto_digest(algorithm: &(impl SmeltHostText + ?Sized), data: &[u8]) -
 }
 
 // @smelt:prelude-end — generated program below
+
+thread_local! {
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__9());
+}
+fn smelt_global_init__regexp__9() -> SmeltRegExp {
+    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"), JsString::new());
+    return _smelt_tmp_0;
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 let smelt_local = tokio::task::LocalSet::new();
@@ -5290,7 +5299,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_24 = groups.borrow().get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
     _smelt_tmp_25 = groups.borrow().get({ let smelt_normalized = 4_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_24), smelt_console_number(_smelt_tmp_25)); };
-    _smelt_tmp_27 = SmeltRegExp::new(JsString::from("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"), JsString::new());
+    _smelt_tmp_27 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_28 = _smelt_tmp_27.is_match(&id);
     let _ = { println!("{}", _smelt_tmp_28); };
     _smelt_tmp_30 = SmeltTextEncoder::new();

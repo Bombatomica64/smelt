@@ -85,7 +85,14 @@ fn smelt_global_init__paths__10 (FuncId(5)) -> Dict<String, (Float, List<(String
     %7 = {"/users/:id/posts/:post": move %3, "/tags/:tag": move %6}
     return move %7
 
-fn main (FuncId(6)) -> None
+fn smelt_global_init__replacement__12 (FuncId(6)) -> List<Float>
+  locals
+    %0 temp: List<Float>
+  bb0:
+    %0 = [3.0, 1.0, 2.0]
+    return move %0
+
+fn main (FuncId(7)) -> None
   locals
     %0 user paths: Dict<String, (Float, List<(String, Float)>)>
     %1 user replacement: List<Float>
@@ -181,7 +188,7 @@ closure ClosureId(0) -> Dict<String, Float>
     %11 temp: Float
   bb0:
     %2 = tuple_index move %1, 0
-    %6 = [3.0, 1.0, 2.0]
+    %6 = global_get #1
     %7 = copy %4
     %8 = tuple_index move %7, 1
     %9 = tuple_index copy %8[copy %3], 1

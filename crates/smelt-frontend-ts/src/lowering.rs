@@ -246,6 +246,11 @@ pub struct ConstCollection {
     ty: smelt_hir::TypeId,
     /// Whether the collection should lower as a `Set` instead of an array.
     is_set: bool,
+    /// The declaring module-level initializer (`None` until the collection is
+    /// registered under a binding). It names the ONE array or set the source
+    /// builds, so every read shares its slot (see
+    /// `lowering::module_init::identity_slots`).
+    site: Option<smelt_hir::Span>,
 }
 
 /// Optional build-time inputs for TypeScript frontend lowering.

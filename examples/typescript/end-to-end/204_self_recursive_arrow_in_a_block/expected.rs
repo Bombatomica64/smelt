@@ -4670,11 +4670,19 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 trait SmeltCcTrace {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges);
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { let _ = sink; }
+    fn smelt_cc_has_edges(&self) -> bool { true }
+}
+
+const SMELT_CC_LEAF_SCAN: usize = 64;
+
+fn smelt_cc_any_edges<T: SmeltCcTrace>(values: &[T]) -> bool {
+    values.len() > SMELT_CC_LEAF_SCAN || values.iter().any(SmeltCcTrace::smelt_cc_has_edges)
 }
 
 trait SmeltCcCell {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool;
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink);
+    fn smelt_cc_cell_may_have_edges(&self) -> bool { true }
 }
 
 impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
@@ -4686,6 +4694,7 @@ impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) {
         if let Ok(mut value) = self.try_borrow_mut() { value.smelt_cc_clear(sink); }
     }
+    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.try_borrow().map_or(true, |value| value.smelt_cc_has_edges()) }
 }
 
 struct SmeltCcSink(Vec<Box<dyn ::std::any::Any>>);
@@ -4796,7 +4805,7 @@ fn smelt_cc_work(queue: impl FnOnce(&mut SmeltCcState)) {
 
 #[allow(dead_code)]
 fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
-    if ::std::rc::Rc::strong_count(cell) <= 1 { return; }
+    if ::std::rc::Rc::strong_count(cell) <= 1 || !cell.smelt_cc_cell_may_have_edges() { return; }
     let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
     let due = SMELT_CC.try_with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else { return false };
@@ -5003,30 +5012,32 @@ fn smelt_cc_collect() -> usize {
 #[allow(dead_code)]
 fn smelt_cc_stats() -> (usize, usize) { SMELT_CC.with(|state| { let state = state.borrow(); (state.freed, state.collections) }) }
 
-impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Option<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { if let Some(value) = self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { if let Some(value) = self.take() { sink.keep(value); } }
+    fn smelt_cc_has_edges(&self) -> bool { self.as_ref().is_some_and(SmeltCcTrace::smelt_cc_has_edges) }
 }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Vec<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(self)); }
+    fn smelt_cc_has_edges(&self) -> bool { smelt_cc_any_edges(self) }
 }
 
 impl<F: ?Sized + 'static> SmeltCcTrace for ::std::rc::Rc<F> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.closure(self); }
 }
 
-impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.values); }
@@ -5035,6 +5046,7 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltBinding<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.0.smelt_cc_edges(edges); }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { self.0.smelt_cc_clear(sink); }
+    fn smelt_cc_has_edges(&self) -> bool { self.0.smelt_cc_has_edges() }
 }
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMap<K, V> {
@@ -5044,6 +5056,7 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMapStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for (key, value) in &self.entries { key.smelt_cc_edges(edges); value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = SmeltJsSlotIndex::new(); }
+    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|(key, value)| key.smelt_cc_has_edges() || value.smelt_cc_has_edges()) }
 }
 
 impl SmeltCcTrace for SmeltUnknown {
@@ -5060,11 +5073,13 @@ impl SmeltCcTrace for SmeltUnknown {
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) {
         if matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) { sink.keep(::std::mem::replace(self, Self::Undefined)); }
     }
+    fn smelt_cc_has_edges(&self) -> bool { matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) }
 }
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in &self.entries { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = None; self.internal = 0; }
+    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|entry| entry.key.smelt_cc_has_edges() || entry.value.smelt_cc_has_edges()) }
 }
 
 

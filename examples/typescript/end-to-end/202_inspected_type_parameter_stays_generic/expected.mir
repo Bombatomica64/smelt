@@ -215,7 +215,7 @@ fn new (FuncId(12)) -> Box
     %1 param size: Float
   bb0:
     %0 = struct0 {}
-    %0.field29 = move %1
+    %0.field31 = move %1
     return move %0
 
 fn smelt_global_init__box__0 (FuncId(13)) -> Box
@@ -383,7 +383,7 @@ fn main (FuncId(14)) -> None
   bb31:
     %41 = call fn5(move %39, move %40) -> bb32
   bb32:
-    %42 = call @console_log(move %35, move %36, move %37, move %38, copy %41.field29) -> bb33
+    %42 = call @console_log(move %35, move %36, move %37, move %38, copy %41.field31) -> bb33
   bb33:
     %43 = [0.0, 1.0, 2.0, 0.0, 3.0]
     %44 = call fn6(move %43) -> bb34
@@ -443,7 +443,7 @@ fn main (FuncId(14)) -> None
   bb51:
     %80 = copy %2[1.0]
     %81 = len move %2
-    %82 = call @console_log(move %79, copy %80.field29, move %81) -> bb52
+    %82 = call @console_log(move %79, copy %80.field31, move %81) -> bb52
   bb52:
     return none
 

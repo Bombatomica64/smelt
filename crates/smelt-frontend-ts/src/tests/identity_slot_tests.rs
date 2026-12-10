@@ -126,3 +126,65 @@ export function text(value: string): number {
     );
     Ok(())
 }
+
+/// The `RegExp` constructions a function body evaluates itself.
+fn regexp_constructions(ctx: &HirCtx, body: &smelt_hir::Body) -> usize {
+    body.exprs
+        .iter()
+        .filter(|expr| {
+            matches!(&expr.kind, ExprKind::New { class, .. }
+                if ctx.krate.symbols.get(*class) == Some("RegExp"))
+        })
+        .count()
+}
+
+#[test]
+fn module_set_and_stateless_regex_literal_read_slots() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(
+        ts!(r#"
+const SEPARATORS = new Set(["-", "_"]);
+const PATTERN = /a/g;
+
+export function separator(ch: string): boolean {
+  return SEPARATORS.has(ch) || /[A-Z]/u.test(ch);
+}
+
+export function counted(text: string): boolean {
+  return PATTERN.test(text);
+}
+
+export function fresh(text: string): boolean {
+  return /a/g.test(text);
+}
+"#),
+        &mut ctx,
+    )?;
+    let module = module(&ctx, module_id)?;
+    let separator = function_body(&ctx, named_function_item(&ctx, module, "separator")?)?;
+    let slots: std::collections::HashSet<_> = global_reads(separator).into_iter().collect();
+    ensure!(
+        slots.len() == 2,
+        "the set and the stateless literal should each read their own slot, got {slots:?}",
+    );
+    ensure!(
+        !separator.exprs.iter().any(|expr| matches!(expr.kind, ExprKind::SetLit(_))),
+        "`separator` should not rebuild the set",
+    );
+    ensure!(
+        regexp_constructions(&ctx, separator) == 0,
+        "`separator` should not construct a RegExp",
+    );
+    let counted = function_body(&ctx, named_function_item(&ctx, module, "counted")?)?;
+    ensure!(
+        global_reads(counted).len() == 1 && regexp_constructions(&ctx, counted) == 0,
+        "`PATTERN` should be read through its slot, `lastIndex` shared",
+    );
+    // A `/g` literal carries `lastIndex` state: each evaluation is its own object.
+    let fresh = function_body(&ctx, named_function_item(&ctx, module, "fresh")?)?;
+    ensure!(
+        global_reads(fresh).is_empty() && regexp_constructions(&ctx, fresh) == 1,
+        "a `/g` literal must stay a fresh RegExp per evaluation",
+    );
+    Ok(())
+}

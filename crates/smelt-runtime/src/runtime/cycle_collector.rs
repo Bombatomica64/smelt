@@ -29,7 +29,13 @@
 // * Candidate roots: a collected handle whose count is decremented to a
 //   non-zero value (`smelt_cc_release`, from the handle's `Drop`) and every
 //   registered closure. Bacon and Rajan's rule: only such a value can be the
-//   last external entry into a garbage cycle.
+//   last external entry into a garbage cycle. A node that owns no traced edge
+//   when it is released is skipped (their "acyclic" nodes, CPython's untracked
+//   containers): a cycle through it needs an outgoing edge, and the drop that
+//   strands such a cycle happens once the cycle exists, so it is a release of
+//   a node that has one. A value cloned out of a shared, edge-free record or
+//   array (a sort comparing records, a flatten copying shared rows) therefore
+//   costs one bounded scan, not a candidate and a share of a collection.
 //
 // # Collection (`smelt_cc_collect`)
 //
@@ -80,6 +86,19 @@ trait SmeltCcTrace {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges);
     //~ Move the traced edges out into `sink`; only called on garbage.
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { let _ = sink; }
+    //~ Whether this value may own a traced edge right now. `false` only when
+    //~ it certainly owns none; the default answers `true`.
+    fn smelt_cc_has_edges(&self) -> bool { true }
+}
+
+//~ The most elements a release scans to prove a container edge-free; a
+//~ longer container stays a candidate, so a drop never costs O(n).
+const SMELT_CC_LEAF_SCAN: usize = 64;
+
+//~ Whether `values` may hold a traced edge: `false` only for a short run of
+//~ values each of which owns none.
+fn smelt_cc_any_edges<T: SmeltCcTrace>(values: &[T]) -> bool {
+    values.len() > SMELT_CC_LEAF_SCAN || values.iter().any(SmeltCcTrace::smelt_cc_has_edges)
 }
 
 //~ The pointee of a traced `Rc`: one node of the collector's graph.
@@ -89,6 +108,9 @@ trait SmeltCcCell {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool;
     //~ Move this garbage node's edges into `sink`.
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink);
+    //~ Whether this node may own a traced edge right now (an unreadable one
+    //~ may). A node with none cannot sit on a cycle (see the module docs).
+    fn smelt_cc_cell_may_have_edges(&self) -> bool { true }
 }
 
 impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
@@ -100,6 +122,7 @@ impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) {
         if let Ok(mut value) = self.try_borrow_mut() { value.smelt_cc_clear(sink); }
     }
+    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.try_borrow().map_or(true, |value| value.smelt_cc_has_edges()) }
 }
 
 //~ Values moved out of garbage nodes, dropped once every node is cleared.
@@ -237,7 +260,7 @@ fn smelt_cc_work(queue: impl FnOnce(&mut SmeltCcState)) {
 //~ cell may now be the last way into a garbage cycle (a candidate root).
 #[allow(dead_code)]
 fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
-    if ::std::rc::Rc::strong_count(cell) <= 1 { return; }
+    if ::std::rc::Rc::strong_count(cell) <= 1 || !cell.smelt_cc_cell_may_have_edges() { return; }
     let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
     let due = SMELT_CC.try_with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else { return false };
@@ -467,23 +490,25 @@ fn smelt_cc_collect() -> usize {
 #[allow(dead_code)]
 fn smelt_cc_stats() -> (usize, usize) { SMELT_CC.with(|state| { let state = state.borrow(); (state.freed, state.collections) }) }
 
-impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
-impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Option<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { if let Some(value) = self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { if let Some(value) = self.take() { sink.keep(value); } }
+    fn smelt_cc_has_edges(&self) -> bool { self.as_ref().is_some_and(SmeltCcTrace::smelt_cc_has_edges) }
 }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Vec<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(self)); }
+    fn smelt_cc_has_edges(&self) -> bool { smelt_cc_any_edges(self) }
 }
 
 //~ A function value (`Rc<dyn Fn(..)>`, any signature, references included):
@@ -498,7 +523,7 @@ impl<F: ?Sized + 'static> SmeltCcTrace for ::std::rc::Rc<F> {
 // @smelt:item-end
 
 // @smelt:item impl_SmeltCcTrace_for_JsString when cycle_collection & js_string
-impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
 
 // @smelt:item-end
 
@@ -514,6 +539,7 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltBinding<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.0.smelt_cc_edges(edges); }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { self.0.smelt_cc_clear(sink); }
+    fn smelt_cc_has_edges(&self) -> bool { self.0.smelt_cc_has_edges() }
 }
 
 // @smelt:item-end
@@ -527,6 +553,7 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMapStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for (key, value) in &self.entries { key.smelt_cc_edges(edges); value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = SmeltJsSlotIndex::new(); }
+    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|(key, value)| key.smelt_cc_has_edges() || value.smelt_cc_has_edges()) }
 }
 
 //~ An erased object or array owns an edge to its store; a function or a
@@ -545,11 +572,13 @@ impl SmeltCcTrace for SmeltUnknown {
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) {
         if matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) { sink.keep(::std::mem::replace(self, Self::Undefined)); }
     }
+    fn smelt_cc_has_edges(&self) -> bool { matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) }
 }
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in &self.entries { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = None; self.internal = 0; }
+    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|entry| entry.key.smelt_cc_has_edges() || entry.value.smelt_cc_has_edges()) }
 }
 
 // @smelt:if reference_origins
@@ -559,6 +588,7 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcCell for SmeltStoreCell<K, V> {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.cell.smelt_cc_cell_edges(edges) }
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.cell.smelt_cc_cell_clear(sink); }
+    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.cell.smelt_cc_cell_may_have_edges() }
 }
 // @smelt:end
 
@@ -794,5 +824,41 @@ mod cycle_collector_tests {
         drop(second);
         smelt_cc_collect();
         assert!(probe.upgrade().is_none());
+    }
+
+    /// Candidates queued on this thread so far.
+    fn queued() -> usize { SMELT_CC.with(|state| state.borrow().candidates.len()) }
+
+    #[test]
+    fn releasing_an_edge_free_container_queues_nothing() {
+        let numbers = SmeltUnknown::Array(SmeltArray::new(vec![SmeltUnknown::Number(1.0); 8]));
+        let record = SmeltUnknown::Object(SmeltObject::new(vec![(JsString::from("value"), SmeltUnknown::Number(2.0))]));
+        let before = queued();
+        for _ in 0..3 { drop(numbers.clone()); drop(record.clone()); }
+        assert_eq!(queued(), before, "an edge-free node cannot sit on a cycle");
+        // Past the scan bound the node stays a candidate: a drop is never O(n).
+        let long = SmeltUnknown::Array(SmeltArray::new(vec![SmeltUnknown::Number(1.0); SMELT_CC_LEAF_SCAN + 1]));
+        drop(long.clone());
+        assert_eq!(queued(), before + 1);
+        // One container element is an edge.
+        let nested = SmeltUnknown::Array(SmeltArray::new(vec![numbers.clone()]));
+        drop(nested.clone());
+        assert_eq!(queued(), before + 2);
+    }
+
+    #[test]
+    fn a_cycle_closed_after_an_edge_free_release_is_freed() {
+        let object = SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new()));
+        let SmeltUnknown::Object(store) = &object else { unreachable!() };
+        let probe = Rc::downgrade(&store.store);
+        // Released while edge-free: skipped.
+        drop(object.clone());
+        // The cycle closes later; the drop that strands it is a release of a
+        // node that now owns an edge.
+        smelt_object_put(store, "own", object.clone());
+        drop(object);
+        assert!(probe.upgrade().is_some(), "counting alone keeps the cycle");
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_none(), "the collection must free the cycle");
     }
 }

@@ -5389,6 +5389,15 @@ impl SmeltFromUnknown for Router {
     }
 }
 
+thread_local! {
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__7());
+}
+
+fn smelt_global_init__regexp__7() -> SmeltRegExp {
+    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("\\((?!\\?:)"), JsString::new());
+    return _smelt_tmp_0;
+}
+
 fn main() {
     let router: Router;
     let _smelt_tmp_9: JsString;
@@ -5653,7 +5662,7 @@ impl Router {
     _smelt_tmp_13 = _smelt_tmp_13 + 1;
     }
     }
-    _smelt_tmp_23 = SmeltRegExp::new(JsString::from("\\((?!\\?:)"), JsString::new());
+    _smelt_tmp_23 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_24 = _smelt_tmp_23.is_match(&path.clone());
     if _smelt_tmp_24 {
     let _smelt_tmp_25: UnsupportedPathError = UnsupportedPathError::new(Some(path));

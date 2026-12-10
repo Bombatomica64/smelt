@@ -24,8 +24,20 @@ use crate::ObjectConst;
 use crate::lowering::resolve::EnumBinding;
 use crate::lowering::{ConstCollection, ConstLiteral};
 
-/// A `RegExp` literal constant: source pattern, flags and its HIR type.
-type ConstRegexp = (String, String, TypeId);
+/// A `RegExp` literal constant.
+#[derive(Debug, Clone)]
+pub(in crate::lowering) struct ConstRegexp {
+    /// The pattern source, without the flags.
+    pub(in crate::lowering) pattern: String,
+    /// The flags as written.
+    pub(in crate::lowering) flags: String,
+    /// The `RegExp` HIR type.
+    pub(in crate::lowering) ty: TypeId,
+    /// The declaring literal. It names the ONE `RegExp` object the module
+    /// builds, so every read shares its slot, `lastIndex` included (see
+    /// `lowering::module_init::identity_slots`).
+    pub(in crate::lowering) site: smelt_hir::Span,
+}
 
 /// Every folded constant visible to the module being lowered.
 ///
@@ -240,6 +252,7 @@ mod tests {
             items: Vec::new(),
             ty: TypeId(0),
             is_set: false,
+            site: None,
         }
     }
 

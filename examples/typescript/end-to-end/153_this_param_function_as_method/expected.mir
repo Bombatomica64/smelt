@@ -1,6 +1,6 @@
 class TableRouter fields [Public name: String, Public table: Dict<String, List<String>>, Public match: fn(String, String) -> List<String>] constructor Some(FuncId(4)) methods [FuncId(2), FuncId(3)]
 class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(FuncId(5)) methods [FuncId(6)]
-class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes: Optional<List<String>>] constructor Some(FuncId(7)) methods [FuncId(8), FuncId(9)]
+class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes: Optional<List<String>>] constructor Some(FuncId(8)) methods [FuncId(9), FuncId(10)]
 interface Router
 
 fn match (FuncId(0)) -> List<String>
@@ -174,7 +174,14 @@ fn add (FuncId(6)) -> None throws
   bb4:
     return none
 
-fn new (FuncId(7)) -> App
+fn smelt_global_init__verbs__11 (FuncId(7)) -> List<String>
+  locals
+    %0 temp: List<String>
+  bb0:
+    %0 = ["get", "post"]
+    return move %0
+
+fn new (FuncId(8)) -> App
   locals
     %0 user this: App
     %1 user verbs: List<String>
@@ -191,7 +198,7 @@ fn new (FuncId(7)) -> App
     %0 = struct11 {}
     %3 = []
     %0.field41 = move %3
-    %4 = ["get", "post"]
+    %4 = global_get #0
     %5 = []
     %1 = list_concat move %4, move %5
     %7 = 0
@@ -211,7 +218,7 @@ fn new (FuncId(7)) -> App
   bb4:
     return move %0
 
-fn #register (FuncId(8)) -> Float throws
+fn #register (FuncId(9)) -> Float throws
   locals
     %0 param this: App
     %1 param route: String
@@ -237,7 +244,7 @@ fn #register (FuncId(8)) -> Float throws
     %8 = len move %7
     return move %8
 
-fn routes (FuncId(9)) -> String
+fn routes (FuncId(10)) -> String
   locals
     %0 param this: App
     %1 temp: List<String>
@@ -249,7 +256,7 @@ fn routes (FuncId(9)) -> String
     %3 = string_join move %2, ", "
     return move %3
 
-fn main (FuncId(10)) -> None throws
+fn main (FuncId(11)) -> None throws
   locals
     %0 user r: TableRouter
     %1 user s: SmartRouter
@@ -396,7 +403,7 @@ fn main (FuncId(10)) -> None throws
     %57 = call @console_log(move %56) -> bb18
   bb18:
     %7 = ["get", "post"]
-    %59 = call fn7() -> bb19
+    %59 = call fn8() -> bb19
   bb19:
     %8 = move %59
     %60 = bind_this copy %8.field15, copy %8
@@ -407,7 +414,7 @@ fn main (FuncId(10)) -> None throws
     %65 = closure_call move %64("/c")
     %66 = call @console_log(move %61, move %63, move %65) -> bb20
   bb20:
-    %67 = call fn9(move %8) -> bb21
+    %67 = call fn10(move %8) -> bb21
   bb21:
     %68 = call @console_log(move %67) -> bb22
   bb22:
@@ -486,7 +493,7 @@ closure ClosureId(4) -> Float throws
     %3 = string_upper copy %2
     %4 = move %3 + " "
     %5 = move %4 + move %0
-    %6 = call fn8(copy %1, move %5) -> bb1
+    %6 = call fn9(copy %1, move %5) -> bb1
   bb1:
     return move %6
 

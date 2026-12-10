@@ -344,21 +344,16 @@ impl ModuleBuilder<'_> {
                 let flags = literal.regex.flags.to_string();
                 self.require_replacement_flags(&flags, literal.span)?;
                 let op = flags.contains('g').then_some(StringReplaceOp::All);
-                Ok(Some((self.regexp_literal_expression(literal, body)?, op)))
+                Ok(Some((self.regexp_literal_match_operand(literal, body)?, op)))
             }
             Expression::Identifier(identifier) => {
-                let Some((pattern, flags, _ty)) =
-                    self.consts.regexp(identifier.name.as_str()).cloned()
-                else {
+                let Some(regexp) = self.consts.regexp(identifier.name.as_str()).cloned() else {
                     return Ok(None);
                 };
-                self.require_replacement_flags(&flags, identifier.span)?;
-                let op = flags.contains('g').then_some(StringReplaceOp::All);
+                self.require_replacement_flags(&regexp.flags, identifier.span)?;
+                let op = regexp.flags.contains('g').then_some(StringReplaceOp::All);
                 let span = self.span(identifier.span.start, identifier.span.end);
-                Ok(Some((
-                    self.regexp_value_expression(pattern, flags, span, body),
-                    op,
-                )))
+                Ok(Some((self.regexp_const_read(regexp, span, body)?, op)))
             }
             _ => Ok(None),
         }
@@ -1033,7 +1028,7 @@ impl ModuleBuilder<'_> {
         }
         match expression {
             Expression::RegExpLiteral(literal) => {
-                Ok(Some(self.regexp_literal_expression(literal, body)?))
+                Ok(Some(self.regexp_literal_match_operand(literal, body)?))
             }
             Expression::Identifier(_)
             | Expression::StaticMemberExpression(_)

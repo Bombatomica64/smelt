@@ -1,9 +1,9 @@
 module examples/typescript/end-to-end/129_keyed_presence_and_throw_sentinel/input.ts (ModuleId(0))
-  body BodyId(8)
+  body BodyId(9)
   items
     class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(ItemId(1)) methods [] implements []
     class TrieNode fields [Public children: Dict<String, TrieNode>, Public terminal: Bool] constructor Some(ItemId(4)) methods [ItemId(3)] implements []
-    class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(ItemId(8)) methods [ItemId(6), ItemId(7)] implements []
+    class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(ItemId(10)) methods [ItemId(6), ItemId(9)] implements []
     fn try_add owner Module
   locals
     %0 const PATH_ERROR: Symbol
@@ -41,12 +41,12 @@ module examples/typescript/end-to-end/129_keyed_presence_and_throw_sentinel/inpu
     #29: List<String> = #28.log
     #30: String = ", "
     #31: String = string_join #29, #30
-    #32: None = @13(console_log)
+    #32: None = @15(console_log)
     #33: None = call #32(#31)
     #34: Router = %1
     #35: Dict<String, Dict<String, List<String>>> = #34.routes
     #36: String = json_stringify #35
-    #37: None = @14(console_log)
+    #37: None = @16(console_log)
     #38: None = call #37(#36)
   stmts
     s0: let %0: Symbol = #1

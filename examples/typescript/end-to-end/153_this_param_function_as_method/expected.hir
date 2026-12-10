@@ -1,12 +1,12 @@
 module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts (ModuleId(0))
-  body BodyId(19)
+  body BodyId(20)
   items
     interface Router fields [Public name: String, Public add: fn(String, String, String) -> None, Public match: fn(String, String) -> List<String>] methods [Public add(method: String, path: String, handler: String) -> None, Public match(method: String, path: String) -> List<String>]
     fn match<R extends Router> owner Module
     class TableRouter fields [Public name: String, Public table: Dict<String, List<String>>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(6)) methods [ItemId(4), ItemId(5)] implements [Router]
     class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(8)) methods [ItemId(9)] implements [Router]
     fn greet owner Module
-    class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes?: Optional<List<String>>] constructor Some(ItemId(11)) methods [ItemId(12), ItemId(13)] implements []
+    class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes?: Optional<List<String>>] constructor Some(ItemId(13)) methods [ItemId(14), ItemId(15)] implements []
   locals
     %0 const r: TableRouter
     %1 const s: SmartRouter
@@ -49,7 +49,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #28: List<String> = closure_call #27(#25, #26)
     #29: String = ","
     #30: String = string_join #28, #29
-    #31: None = @15(console_log)
+    #31: None = @17(console_log)
     #32: None = call #31(#30)
     #33: TableRouter = %0
     #34: fn(String, String) -> List<String> = #33.match
@@ -60,7 +60,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #39: List<String> = closure_call #38(#36, #37)
     #40: String = ","
     #41: String = string_join #39, #40
-    #42: None = @16(console_log)
+    #42: None = @18(console_log)
     #43: None = call #42(#41)
     #44: TableRouter = %0
     #45: fn(String, String) -> List<String> = #44.match
@@ -70,7 +70,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #49: fn(String, String) -> List<String> = bind_this #45, #44
     #50: List<String> = closure_call #49(#47, #48)
     #51: Float = len #50
-    #52: None = @17(console_log)
+    #52: None = @19(console_log)
     #53: None = call #52(#51)
     #54: TableRouter = %0
     #55: fn(List<(String, String)>) -> Float = #54.count
@@ -80,7 +80,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #59: List<String> = [#57, #58]
     #60: List<List<String>> = [#59]
     #61: Float = #56.count(#60)
-    #62: None = @18(console_log)
+    #62: None = @20(console_log)
     #63: None = call #62(#61)
     #64: TableRouter = new TableRouter()
     #65: List<Router> = [#64]
@@ -101,7 +101,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #80: List<String> = closure_call #79(#77, #78)
     #81: String = ","
     #82: String = string_join #80, #81
-    #83: None = @19(console_log)
+    #83: None = @21(console_log)
     #84: None = call #83(#82)
     #85: SmartRouter = %1
     #86: fn(String, String) -> List<String> = #85.match
@@ -112,7 +112,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #91: List<String> = closure_call #90(#88, #89)
     #92: String = ","
     #93: String = string_join #91, #92
-    #94: None = @20(console_log)
+    #94: None = @22(console_log)
     #95: None = call #94(#93)
     #96: SmartRouter = %1
     #97: fn(String, String) -> List<String> = #96.match
@@ -122,33 +122,33 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #101: fn(String, String) -> List<String> = bind_this #97, #96
     #102: List<String> = closure_call #101(#99, #100)
     #103: Float = len #102
-    #104: None = @21(console_log)
+    #104: None = @23(console_log)
     #105: None = call #104(#103)
     #106: SmartRouter = %1
     #107: String = #106.name
-    #108: None = @22(console_log)
+    #108: None = @24(console_log)
     #109: None = call #108(#107)
-    #110: fn(String) -> String = closure BodyId(15) captures 0 -> String
+    #110: fn(String) -> String = closure BodyId(16) captures 0 -> String
     #111: String = "prefix"
     #112: String = "hi "
     #113: Dict<String, String> = {#111: #112}
     #114: fn(String) -> String = bind_this #110, #113
-    #115: fn(String) -> String = closure BodyId(16) captures 1 -> String
+    #115: fn(String) -> String = closure BodyId(17) captures 1 -> String
     #116: fn(String) -> String = %3
     #117: String = "bob"
     #118: String = closure_call #116(#117)
-    #119: None = @23(console_log)
+    #119: None = @25(console_log)
     #120: None = call #119(#118)
-    #121: fn(String) -> String = closure BodyId(17) captures 0 -> String
+    #121: fn(String) -> String = closure BodyId(18) captures 0 -> String
     #122: String = "prefix"
     #123: String = "yo "
     #124: Dict<String, String> = {#122: #123}
     #125: fn(String) -> String = bind_this #121, #124
     #126: String = "amy"
-    #127: fn() -> String = closure BodyId(18) captures 2 -> String
+    #127: fn() -> String = closure BodyId(19) captures 2 -> String
     #128: fn() -> String = %6
     #129: String = closure_call #128()
-    #130: None = @24(console_log)
+    #130: None = @26(console_log)
     #131: None = call #130(#129)
     #132: String = "get"
     #133: String = "post"
@@ -172,13 +172,13 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #151: String = "/c"
     #152: fn(String) -> Float = bind_this #149, #148
     #153: Float = closure_call #152(#151)
-    #154: None = @25(console_log)
+    #154: None = @27(console_log)
     #155: None = call #154(#141, #147, #153)
     #156: App = %8
     #157: fn() -> String = #156.routes
     #158: App = %8
     #159: String = #158.routes()
-    #160: None = @26(console_log)
+    #160: None = @28(console_log)
     #161: None = call #160(#159)
   stmts
     s0: let %0: TableRouter = #0
