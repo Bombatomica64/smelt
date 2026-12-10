@@ -797,12 +797,7 @@ impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) 
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
 pub trait SmeltObjectKey {
-<<<<<<< HEAD
     fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
-=======
-    fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R;
-    fn smelt_marker_text(&self) -> Option<&str> { None }
->>>>>>> 515ecbf05 (test(examples): regenerate end-to-end goldens for the absent-marker shortcut)
 }
 
 impl SmeltObjectKey for str {
@@ -814,20 +809,11 @@ impl SmeltObjectKey for str {
         }
         read(JsString::from(self).as_js_str())
     }
-    #[inline]
-    fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-<<<<<<< HEAD
 impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } }
-=======
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
-impl SmeltObjectKey for JsStr { fn with_js_key<R>(&self, read: impl FnOnce(&Self) -> R) -> R { read(self) } }
-impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { read(self) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
->>>>>>> 515ecbf05 (test(examples): regenerate end-to-end goldens for the absent-marker shortcut)
 
 // @smelt:prelude-end — generated program below
 fn main() {

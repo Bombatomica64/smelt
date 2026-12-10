@@ -2050,6 +2050,10 @@ impl FunctionEmitter<'_> {
         };
         let field_name = self.symbol_source_name(field)?;
         let union_enum_name = union_name(base_ty);
+        //~ The receiver an accessor sees is the union value itself, erased:
+        //~ the same object the arm is, spelled without the union's type
+        //~ arguments, which a generic union's arm constructor cannot infer.
+        let base_value = self.local_value(base)?.tight().to_string();
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
             let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
@@ -2070,13 +2074,14 @@ impl FunctionEmitter<'_> {
                 helper_reservation::push_entry(&self.conversions.record_conversion_stack, *member);
             let statements = self.record_view_field_statements(*member, *name);
             drop(conversion_entry);
-            let Some((_, statement)) =
-                statements?.into_iter().find(|(key, _)| key.as_str() == field_name)
+            let Some((_, statement)) = statements?
+                .into_iter()
+                .find(|(key, _)| key.as_str() == field_name)
             else {
                 return Ok(None);
             };
             arms.push(self.carrier_format(self.carrier()?, format_args!(
-                "{union_enum_name}::M{index}(smelt_union_arm) => {{ let smelt_object_value = smelt_union_arm.clone(); let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::with_capacity(1); {statement} smelt_plain_object_field(smelt_object_entries.pop().map(|(_, smelt_value)| smelt_value), {field_name:?}, || {union_enum_name}::M{index}(smelt_union_arm.clone()).into_smelt_unknown()) }}"
+                "{union_enum_name}::M{index}(smelt_union_arm) => {{ let smelt_object_value = smelt_union_arm.clone(); let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::with_capacity(1); {statement} smelt_plain_object_field(smelt_object_entries.pop().map(|(_, smelt_value)| smelt_value), {field_name:?}, || {base_value}.clone().into_smelt_unknown()) }}"
             )));
         }
         Ok(Some(RustExpr::atom(format!(

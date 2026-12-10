@@ -305,3 +305,34 @@ test('each arm answers its own next', () => {
 ";
     run_fixture(source, "smelt_union_differing_field_read");
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_generic_unions_differing_field_reads_each_arms_own_entry() {
+    // The per-arm read above on a union with a type parameter: the generated
+    // crate must compile (an arm rebuilt as the accessor receiver left the
+    // parameter uninferable) and each arm answer its own `value`.
+    let source = r"
+import { test, expect } from 'vitest';
+
+interface Hit<T> { matched: true; value: T }
+interface Miss { matched: false; value: string[] }
+type Outcome<T> = Hit<T> | Miss;
+
+function outcome<T>(input: T, hit: boolean): Outcome<T> {
+  return hit ? { matched: true, value: input } : { matched: false, value: ['none'] };
+}
+
+function valueOf<T>(input: T, hit: boolean): unknown {
+  const result = outcome(input, hit);
+  return result.value;
+}
+
+test('each generic arm answers its own value', () => {
+  expect(valueOf(7, true)).toBe(7);
+  expect(valueOf('seven', true)).toBe('seven');
+  expect(valueOf(7, false)).toEqual(['none']);
+});
+";
+    run_fixture(source, "smelt_generic_union_differing_field_read");
+}

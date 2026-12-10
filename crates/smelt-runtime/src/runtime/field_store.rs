@@ -169,7 +169,7 @@ fn smelt_field_fingerprint(bytes: &[u8]) -> u32 { smelt_field_fingerprint_of(byt
 //~ nothing.
 #[inline]
 #[allow(dead_code)]
-fn smelt_field_fingerprint_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| *unit as u8), units.last().map_or(0, |unit| *unit as u8)) }
+fn smelt_field_fingerprint_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
 
 #[inline]
 const fn smelt_field_fingerprint_of(len: usize, first: u8, last: u8) -> u32 { ((len as u32) << 16) | ((first as u32) << 8) | last as u32 }
@@ -270,7 +270,7 @@ impl<K, V> SmeltFieldStore<K, V> {
     //~ so no key in the `__smelt` namespace with that fingerprint is held.
     #[inline]
     #[allow(dead_code)]
-    fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
+    const fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {

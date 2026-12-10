@@ -174,9 +174,9 @@ mod record_family {
         for (count, stored) in (1..=markers.len()).map(|count| (count, &markers[..count])) {
             let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
             store.insert(JsString::from("index"), 0.0);
-            for (value, marker) in stored.iter().enumerate() { store.insert(JsString::from(*marker), value as f64); }
-            for (value, marker) in markers.iter().enumerate() {
-                let expected = (value < count).then_some(value as f64);
+            for (value, marker) in (0u8..).zip(stored) { store.insert(JsString::from(*marker), f64::from(value)); }
+            for (value, marker) in (0u8..).zip(&markers) {
+                let expected = (usize::from(value) < count).then_some(f64::from(value));
                 assert_eq!(store.get(&*JsString::from(*marker)).copied(), expected, "{marker} with the first {count} markers stored");
             }
             store.remove(&*JsString::from(stored[0]));

@@ -52,13 +52,12 @@ impl FunctionEmitter<'_> {
             // handed (`SmeltObject::smelt_adopt`), and adopting the source
             // object would make the two one object, which this conversion
             // has never done.
-            let record_view = if self.is_reference_class_type(target)
-                || !self.is_live_record_type(target)
-            {
-                "smelt_values.smelt_shared_record()"
-            } else {
-                "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"
-            };
+            let record_view =
+                if self.is_reference_class_type(target) || !self.is_live_record_type(target) {
+                    "smelt_values.smelt_shared_record()"
+                } else {
+                    "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"
+                };
             // A callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
             // stored as `{ single, __smelt_call }`) is, in JavaScript, a
             // FUNCTION carrying own properties. An erased plain function is

@@ -1555,10 +1555,12 @@ impl FunctionEmitter<'_> {
         scrutinee: &RustExpr,
         field_name: &str,
     ) -> Result<RustExpr, EmitError> {
-        Ok(match self.erased_member_field_read_expr(scrutinee, field_name)? {
-            Some(read) => read,
-            None => Self::erased_own_field_read_expr(scrutinee, field_name),
-        })
+        Ok(
+            match self.erased_member_field_read_expr(scrutinee, field_name)? {
+                Some(read) => read,
+                None => Self::erased_own_field_read_expr(scrutinee, field_name),
+            },
+        )
     }
 
     /// The erased reads of [`Self::erased_field_read_expr`] that a value's
