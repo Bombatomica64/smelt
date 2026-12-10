@@ -290,10 +290,6 @@ P(f"""<section id="notes"><h2>Notes</h2>
 <li>Left out because it could not be verified without running the compiler: per-pass timings, how often each MIR pass fires, op counts of the op table, and erasure counts for programs outside the committed baselines.</li>
 <li>Text docs that disagree with the code at this commit:
 <ul>
-<li>{a("specs/architecture.md")} calls smelt-runtime "a small Rust crate that transpiled code depends on at runtime"; generated crates inline its text and never depend on it ({a("crates/smelt-runtime/src/lib.rs", "lib.rs")}), and it is 19.8k lines.</li>
-<li>{a("specs/architecture.md")} says input must be strict with no <code>any</code>; <code>any</code> lowers to <code>SmeltUnknown</code> with reason <code>explicit-any</code> (1,180 es-toolkit records) and <code>--allow-type-errors</code> opts out of the type gate.</li>
-<li>{a("specs/architecture.md")} has smelt-frontend-ts run "oxclint → tsgo --noEmit"; nothing in <code>crates/</code> invokes tsgo or oxlint. The checker is tsrs, embedded by smelt-ts-types and run by the transpiler's type gate. Its crate list also omits smelt-stdlib, smelt-specialize, smelt-ts-types, smelt-ts-model and smelt-py-types, and "ownership inference is a v2.0 problem" predates <code>MoveOnLastUse</code>.</li>
-<li>{a("specs/mir.md")} lists six finalization steps; the code runs nine (it omits <code>check_unbound_bindings</code>, <code>remove_unreachable_blocks</code> and <code>abstract_classes_as_unions</code>), its validator list omits <code>tables</code> and the type check, and validation fails <code>compile</code> in release builds too, not only during development.</li>
 <li>{a("crates/smelt-transpiler/Cargo.toml")} describes feature <code>ts7</code> as being "for smelt ts7-parity-report"; it also decides whether the type gate has checker facts at all ({a("crates/smelt-transpiler/src/ts_facts.rs", "ts_facts.rs")}).</li>
 </ul></li>
 </ul>

@@ -327,7 +327,7 @@ runtime errors.
         supported alternatives.
   - [ ] Add golden tests for every supported mapping across HIR, MIR, generated Rust, and runtime
         stdout where applicable.
-  - [ ] Document each mapping in `specs/stdlib-mapping.md` with source semantics, Rust output, and
+  - [ ] Document each mapping on its registry entry in `crates/smelt-stdlib` with source semantics, Rust output, and
         known semantic differences.
     - [x] Add expanded registry-format rows for touched JSON, regex, random, and HTTP APIs.
     - [x] Add expanded registry-format rows for touched Date/datetime and URL/urlparse APIs.

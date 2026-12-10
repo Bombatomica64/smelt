@@ -529,7 +529,7 @@ TypeScript:
 - [ ] `TSFunctionType` annotations, especially rest args and callback/lazy evaluator shapes.
 - [x] `never` in rest parameter type positions, required by Remeda's
       `StrictFunction = (...args: never) => unknown`; implement according to
-      `specs/never-type-plan.md`.
+      `specs/never-type-plan.md` (in git history).
 - [ ] Function calls with spread arguments inside closure/callback bodies, required by Remeda's
       `lazyDataLastImpl.ts` data-last helper: `(data: unknown): unknown => fn(data, ...args)`.
 - [x] Local arrow function constants declared after a function body that reads them, required by
@@ -1159,7 +1159,7 @@ eight-repo rerun.
 ## Acceptance Criteria
 
 - [x] Root `Test-TODO.md` is the main implementation checklist for `smelt test`.
-- [x] `specs/test-framework-repo-survey.md` uses date-fns, Effect, Rich, and HTTPX as primary survey targets.
+- [x] `specs/test-framework-repo-survey.md` (in git history) used date-fns, Effect, Rich, and HTTPX as primary survey targets.
 - [x] Zod and Pydantic are documented only as deferred stress targets.
 - [x] The first external TypeScript target is date-fns `quartersToMonths`.
 - [x] The first external Python target is Rich `NullFile`.

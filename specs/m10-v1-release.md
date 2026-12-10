@@ -41,7 +41,7 @@ Plain markdown is fine; mdBook or a simple static site generator is fine. No fan
 - **The supported subset.** Brutally honest list of what works for TS and Python.
 - **The unsupported subset.** Equally brutal list of what doesn't, with reasons.
 - **Configuration reference.** The full `Smelt.toml` schema (lifted from `specs/config.md`).
-- **Architecture overview.** A friendlier version of `specs/architecture.md` for users who want to understand what's happening under the hood.
+- **Architecture overview.** A friendlier version of `docs/architecture/index.html` for users who want to understand what's happening under the hood.
 - **The Express demo walkthrough.** Show input, output, and explain the mapping.
 - **The FastAPI demo walkthrough.** Same.
 - **FAQ.** "Why does it clone everything?" "Why no LSP?" "Will it ever support `any`?" etc.
