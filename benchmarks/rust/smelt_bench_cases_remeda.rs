@@ -150,7 +150,14 @@ pub fn run_case(name: &str) -> Option<Measurement> {
 
         // --- strings ---
         "camel_case" => {
-            let data = strings(N_STR, 10);
+            // `toCamelCase`'s first parameter is typed as a union of the string and its
+            // options record. Each input goes through the checked cast into that union
+            // once, outside the timed region, so this file never names the
+            // emitter-numbered union type.
+            let data: Vec<Option<_>> = strings(N_STR, 10)
+                .into_iter()
+                .map(|v| Some(SmeltFromUnknown::smelt_from_unknown(v)))
+                .collect();
             measure(
                 || data.iter().map(|s| entry_to_camel_case(s.clone(), None)).collect::<Vec<_>>(),
                 |out: &Vec<SmeltUnknown>| {

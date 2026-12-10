@@ -64,7 +64,8 @@ def rust_cases(lib: str) -> list[str]:
     return out.stdout.split()
 
 
-NODE = "node"
+# The pinned Node that `prepare.py` installs (`tools/package.json`).
+NODE = str(BENCH / "tools/node_modules/.bin/node")
 
 
 def main() -> int:
@@ -124,6 +125,7 @@ def main() -> int:
         "quick": args.quick,
         "node": subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip(),
         "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip(),
+        "commit": git_commit(),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
@@ -132,6 +134,13 @@ def main() -> int:
     out.write_text(json.dumps(results, indent=2))
     print(f">> wrote {out}", file=sys.stderr)
     return 0
+
+
+def git_commit() -> str:
+    """The checkout's HEAD, marked `-dirty` when tracked files differ from it."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", *a], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    return git("rev-parse", "--short=9", "HEAD") + ("-dirty" if git("status", "--porcelain", "-uno") else "")
 
 
 def keep_best(entry: dict, side: str, result: dict | None) -> None:

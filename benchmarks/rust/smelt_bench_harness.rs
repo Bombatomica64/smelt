@@ -104,13 +104,13 @@ pub fn hash_number(h: u32, v: f64) -> u32 {
 }
 
 /// Folds a string one UTF-16 code unit at a time, matching JS `charCodeAt`, then folds its length.
-pub fn hash_string(h: u32, s: &str) -> u32 {
+pub fn hash_string(h: u32, s: &JsStr) -> u32 {
+    let units = s.units();
     let mut acc = h;
-    // JS `charCodeAt` yields UTF-16 code units, so fold code units, not chars.
-    for unit in s.encode_utf16() {
-        acc = mix(acc, unit as u32);
+    for &unit in units {
+        acc = mix(acc, u32::from(unit));
     }
-    mix(acc, s.encode_utf16().count() as u32)
+    mix(acc, units.len() as u32)
 }
 
 /// Folds a boolean as `1` or `0`.
@@ -185,23 +185,6 @@ pub fn cpu_seconds() -> (f64, f64) {
     let user = tail.get(11).and_then(|v| v.parse::<f64>().ok()).unwrap_or(-1.0);
     let sys = tail.get(12).and_then(|v| v.parse::<f64>().ok()).unwrap_or(-1.0);
     (user / hz, sys / hz)
-}
-
-/// Live entry counts of the runtime prelude's process-wide identity tables.
-///
-/// These exist so a benchmark can tell a workload's real memory footprint apart from
-/// runtime bookkeeping that never gets released. `SMELT_LIST_IDENTITIES` and friends
-/// are insert-only maps keyed on an allocation's address; nothing ever removes an
-/// entry, so they grow for the lifetime of the process. If a case's peak RSS rises
-/// with iteration count, these counters say whether that is why.
-///
-/// The JS side has no twin for this and does not need one — it is measuring the
-/// generated runtime, not the language.
-pub fn identity_table_sizes() -> (usize, usize, usize) {
-    let lists = SMELT_LIST_IDENTITIES.with(|m| m.borrow().len());
-    let promises = SMELT_PROMISE_IDENTITIES.with(|m| m.borrow().len());
-    let functions = SMELT_FUNCTION_ORIGINS.with(|m| m.borrow().len());
-    (lists, promises, functions)
 }
 
 // ---------------------------------------------------------------------------

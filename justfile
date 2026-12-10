@@ -114,3 +114,16 @@ coverage-crates:
 	  cargo +nightly llvm-cov -p "$crate" --branch --lcov --output-path "coverage-by-crate/$crate.lcov.info"; \
 	done
 	@echo "Per-crate LCOV files written to coverage-by-crate/"
+
+# Benchmarks (benchmarks/README.md): transpile remeda + es-toolkit, run the 32 TS vs
+# Rust cases `repeats` times (best of each side), and print them against the
+# committed baseline. Fails on a checksum mismatch or a missing case, never on speed.
+bench repeats="7":
+	python3 benchmarks/prepare.py
+	python3 benchmarks/run.py --repeats {{repeats}} --out benchmarks/results/latest.json
+	python3 benchmarks/compare.py
+
+# Make the last `just bench` run the committed baseline and regenerate RESULTS.md.
+bench-baseline:
+	cp benchmarks/results/latest.json benchmarks/results/results.json
+	python3 benchmarks/report.py

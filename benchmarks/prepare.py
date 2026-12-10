@@ -11,10 +11,14 @@ would throw that away.
 Steps per library:
   1. clone at the pinned ref (skipped if already present at that ref)
   2. copy the compat Smelt.toml, stripped of test sources, into the checkout
-  3. `smelt build`
-  4. copy the harness / cases / main into the generated `src/`
-  5. append the module declarations and swap the generated `fn main() {}` for ours
-  6. `cargo build --release`
+  3. install the library's locked npm dependencies when the type checker needs them
+  4. `smelt build`
+  5. copy the harness / cases / main into the generated `src/`
+  6. rename the generated `fn main` (the module initializers), append the module
+     declarations and our `main`, which runs those initializers first
+  7. `cargo build --release`
+
+Cargo runs as `$CARGO` when set (e.g. a wrapper that caps memory), else `cargo`.
 
 Usage:
     python3 benchmarks/prepare.py [--only remeda|es-toolkit] [--skip-build]
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -44,6 +49,9 @@ LIBRARIES = {
         "crate": "remeda_bench",
         "cases": "smelt_bench_cases_remeda.rs",
         "entry": "packages/remeda/src/index.ts",
+        # remeda's types import `type-fest`; the checker must see what its own `tsc`
+        # sees, as in `scripts/ci_corpus.py prepare`.
+        "npm_deps": True,
     },
     "es-toolkit": {
         "repo": "toss/es-toolkit",
@@ -51,8 +59,16 @@ LIBRARIES = {
         "crate": "es_toolkit_bench",
         "cases": "smelt_bench_cases_es_toolkit.rs",
         "entry": "src/index.ts",
+        "npm_deps": False,
     },
 }
+
+CARGO = os.environ.get("CARGO", "cargo")
+
+# Pinned Node and Bun (`tools/package.json`): the bench compares against one exact
+# JavaScript engine, and a fresh checkout needs nothing but npm to get it.
+TOOLS = BENCH / "tools"
+BUN = TOOLS / "node_modules/.bin/bun"
 
 
 def run(cmd, **kw):
@@ -95,8 +111,12 @@ def write_manifest(name: str, repo: pathlib.Path) -> pathlib.Path:
     cfg = LIBRARIES[name]
     src = (ROOT / ".github/compat" / name / "Smelt.toml").read_text()
     # Test sources roughly double the generated crate and its compile time, and the
-    # benchmark never calls them.
-    src = re.sub(r"^test-prefix = .*$", "", src, flags=re.M)
+    # benchmark never calls them. `test-prefix` is the old spelling of `test-globs`;
+    # the value may span lines (`[` ... `]`). Exactly one must go: a manifest that
+    # silently keeps its tests would build a different, slower-to-compile crate.
+    src, removed = re.subn(r"^test-(?:globs|prefix)\s*=\s*\[[^\]]*\]\n?", "", src, flags=re.M)
+    if removed != 1:
+        raise SystemExit(f"{name}: expected one test-globs line in the compat manifest, found {removed}")
     src = src.replace('target = "./dist-smelt"', 'target = "./dist-bench"')
     src = re.sub(r"^crate-name = .*$", f'crate-name = "{cfg["crate"]}"', src, flags=re.M)
     (BENCH / "smelt").mkdir(parents=True, exist_ok=True)
@@ -109,6 +129,12 @@ def write_manifest(name: str, repo: pathlib.Path) -> pathlib.Path:
     manifest = repo / "Smelt.bench.toml"
     manifest.write_text(src)
     return manifest
+
+
+def install_npm_deps(name: str, repo: pathlib.Path) -> None:
+    """Install the library's locked npm dependencies, if it needs them to type-check."""
+    if LIBRARIES[name]["npm_deps"] and not (repo / "node_modules").is_dir():
+        run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo)
 
 
 def snake(name: str) -> str:
@@ -129,6 +155,8 @@ ENTRY_EXPORTS = {
                    "difference", "intersection", "zip", "isEqual", "cloneDeep",
                    "camelCase", "kebabCase", "flatten", "partition", "countBy"],
 }
+
+GENERATED_MAIN = re.compile(r"^(fn )main\(", re.M)
 
 FN_RE = re.compile(r"^pub\(crate\) fn ([A-Za-z_][A-Za-z0-9_]*)(.*)$", re.M)
 
@@ -187,9 +215,13 @@ def inject(name: str, dist: pathlib.Path) -> None:
         # Already injected (re-run without regenerating); strip the old tail first so
         # this stays idempotent.
         text = text[: text.index("// --- smelt bench injection ---")]
-    # The generated crate root ends with an empty `fn main() {}`; replace exactly that.
-    assert text.rstrip().endswith("fn main() {}"), "generated main.rs shape changed"
-    text = text.rstrip()[: -len("fn main() {}")]
+    else:
+        # The generated `main` runs the module initializers. Keep it under another
+        # name: the bench `main` calls it once before any case, the twin of Node
+        # evaluating the bundle on import.
+        text, renamed = GENERATED_MAIN.subn(r"\1smelt_generated_main(", text)
+        if renamed != 1:
+            raise SystemExit(f"{name}: expected one generated `fn main(` in {main_rs}, found {renamed}")
 
     tail = ["// --- smelt bench injection ---",
             '#[path = "smelt_bench_entry.rs"]',
@@ -204,7 +236,7 @@ def inject(name: str, dist: pathlib.Path) -> None:
 
 
 def bundle_typescript(name: str, repo: pathlib.Path) -> None:
-    """Bundle the library's own TypeScript source to a single ESM file for Node.
+    """Bundle the library's own TypeScript source to a single ESM file with Bun.
 
     The benchmark deliberately measures the library's *source* at the pinned ref, the
     same input Smelt was given, rather than its published npm build -- otherwise the
@@ -217,10 +249,7 @@ def bundle_typescript(name: str, repo: pathlib.Path) -> None:
     cfg = LIBRARIES[name]
     out = BENCH / "ts/vendor" / f"{name}.mjs"
     out.parent.mkdir(parents=True, exist_ok=True)
-    if shutil.which("bun") is None:
-        print(f"!! bun not found; leaving {out} as-is", file=sys.stderr)
-        return
-    run(["bun", "build", str(repo / cfg["entry"]),
+    run([str(BUN), "build", str(repo / cfg["entry"]),
          "--target=node", "--format=esm", "--outfile", str(out)])
 
 
@@ -241,13 +270,16 @@ def main() -> int:
     # not cheap. (Measured: this masked the entire #218 fix set, whose numbers
     # had to be retracted.)
     smelt = ROOT / "target/release/smelt"
-    run(["cargo", "build", "--release", "-p", "smelt-transpiler", "--bin", "smelt"], cwd=ROOT)
+    run([CARGO, "build", "--release", "-p", "smelt-transpiler", "--bin", "smelt"], cwd=ROOT)
+
+    run(["npm", "ci", "--no-audit", "--no-fund"], cwd=TOOLS)
 
     names = [args.only] if args.only else list(LIBRARIES)
     for name in names:
         repo = checkout(name)
         bundle_typescript(name, repo)
         manifest = write_manifest(name, repo)
+        install_npm_deps(name, repo)
         run([str(smelt), "--manifest-path", str(manifest), "build"], cwd=ROOT)
         dist = repo / "dist-bench"
         inject(name, dist)
@@ -265,7 +297,7 @@ def main() -> int:
             # instruction, which reads like a null result rather than a bug.
             for generated in (dist / "src").rglob("*.rs"):
                 generated.touch()
-            run(["cargo", "build", "--release"], cwd=dist)
+            run([CARGO, "build", "--release"], cwd=dist)
         print(f">> {name}: bench binary at {dist}/target/release/{LIBRARIES[name]['crate']}",
               file=sys.stderr)
     return 0
