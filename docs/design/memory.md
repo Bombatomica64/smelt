@@ -144,7 +144,10 @@ of §2, `Rc::new_cyclic`, downcasts and identity by address all keep working.
   cycles). A closure with a traced capture registers itself when it is built (`smelt_cc_closure`), keyed by
   its address and holding a `Weak` that reserves it.
 * **Collection** runs when the work since the last one passes a threshold (at least 4096, then twice the
-  traced cells and closures that survived), so its cost is amortized against the allocations that fed it. It
+  traced cells and closures that survived), so its cost is amortized against the allocations that fed it. Only a
+  release that adds a candidate counts: survivors stay queued, and releasing a cell already queued is skipped
+  (Bacon and Rajan's "buffered" flag), so a loop cloning and dropping handles on live values (every element read
+  of an erased list) does not re-scan the live heap every few thousand reads. It
   discovers the subgraph reachable from the candidates through `SmeltCcTrace` edges, holding one strong handle
   per node; a node's *external* count is `strong_count - 1 - internal edges`. Nodes with external references,
   and everything they reach, are live. The rest is garbage: each garbage cell's traced fields are taken out

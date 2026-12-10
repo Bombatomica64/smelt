@@ -70,7 +70,10 @@
 // A collection starts when the candidate work since the last one exceeds a
 // threshold that grows with the live set (twice what survived, at least
 // `SMELT_CC_MIN_THRESHOLD`), so its cost is amortized like the side-table
-// sweeps (`SmeltAddressTable`). It is started from `smelt_cc_release` and
+// sweeps (`SmeltAddressTable`). Only a release that adds a candidate is work:
+// a cell already queued (every survivor stays queued) is skipped, as Bacon and
+// Rajan's "buffered" flag does, so a loop that clones and drops handles on live
+// values pays a set lookup instead of a scan of the live heap. It is started from `smelt_cc_release` and
 // closure registration, never re-entered: the drops that free garbage run with
 // `collecting` set, so a handle released during that cascade only queues a
 // candidate. Every step tolerates the moment it runs in: the discovery only
@@ -223,6 +226,14 @@ struct SmeltCcState {
     closures: ::std::collections::HashMap<usize, SmeltCcClosure, SmeltCcAddressHash>,
     //~ The cell of the last release, which a repeat release skips.
     last_released: usize,
+    //~ The address of every cell in `candidates` (Bacon and Rajan's
+    //~ "buffered" flag). Releasing a cell that is already a candidate adds
+    //~ nothing to examine, so it is not work: without this, reading the
+    //~ elements of a live list in a loop (each read clones a handle and drops
+    //~ it) queued the same survivors again and again and re-scanned the whole
+    //~ live heap every `threshold` reads. A candidate's `Weak` keeps its
+    //~ allocation, so an address here is never reused by another cell.
+    queued: ::std::collections::HashSet<usize, SmeltCcAddressHash>,
     //~ Candidate events (releases, registrations) since the last collection.
     work: usize,
     threshold: usize,
@@ -237,6 +248,7 @@ thread_local! {
         candidates: Vec::new(),
         closures: ::std::collections::HashMap::default(),
         last_released: 0,
+        queued: ::std::collections::HashSet::with_hasher(SmeltCcAddressHash),
         work: 0,
         threshold: SMELT_CC_MIN_THRESHOLD,
         collecting: false,
@@ -268,6 +280,7 @@ fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
         //~ and again; one candidate entry is enough.
         if state.last_released == address { return false; }
         state.last_released = address;
+        if !state.queued.insert(address) { return false; }
         let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
         state.candidates.push(weak);
         state.work += 1;
@@ -444,6 +457,7 @@ fn smelt_cc_collect() -> usize {
         state.collecting = true;
         state.work = 0;
         state.last_released = 0;
+        state.queued.clear();
         state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
         let closures: Vec<(usize, Box<dyn SmeltCcCount>)> = state.closures.iter().filter_map(|(address, closure)| closure.this.smelt_cc_hold().map(|held| (*address, held))).collect();
         Some((::std::mem::take(&mut state.candidates), closures))
@@ -474,6 +488,7 @@ fn smelt_cc_collect() -> usize {
     drop(sink);
     let _ = SMELT_CC.try_with(|state| {
         let mut state = state.borrow_mut();
+        state.queued.extend(survivors.iter().map(|cell| cell.as_ptr().cast::<()>() as usize));
         state.candidates.extend(survivors);
         state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
         let live_closures = state.closures.len();
@@ -809,6 +824,42 @@ mod cycle_collector_tests {
         drop(map);
         smelt_cc_collect();
         assert!(probe.upgrade().is_none());
+    }
+
+    /// Releasing cells that are already candidates is not work: a loop that
+    /// clones and drops handles on live values must not start collections,
+    /// each of which re-scans every survivor. `last_released` alone only
+    /// skipped a repeat of the SAME cell, so two alternating cells defeated it.
+    #[test]
+    fn releasing_queued_survivors_starts_no_collection() {
+        let first = node();
+        let second = node();
+        let (first_alias, second_alias) = (first.clone(), second.clone());
+        drop(first_alias);
+        drop(second_alias);
+        smelt_cc_collect();
+        let (_, before) = smelt_cc_stats();
+        for _ in 0..(4 * SMELT_CC_MIN_THRESHOLD) {
+            drop(first.clone());
+            drop(second.clone());
+        }
+        let (_, after) = smelt_cc_stats();
+        assert_eq!(after, before, "re-releasing two queued survivors must not reach the threshold");
+    }
+
+    /// Garbage whose root is a queued survivor is still freed: its last
+    /// release adds no work, but the next collection examines it.
+    #[test]
+    fn a_queued_survivor_that_becomes_garbage_is_freed_by_the_next_collection() {
+        let root = node();
+        adopt(&root, node());
+        let probe = Rc::downgrade(&root.0);
+        drop(root.clone());
+        smelt_cc_collect();
+        drop(root);
+        assert!(probe.upgrade().is_some(), "counting alone keeps the cycle");
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_none(), "the queued root is examined and freed");
     }
 
     /// Erased objects referencing each other are freed.
