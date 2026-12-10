@@ -40,11 +40,21 @@ impl FunctionEmitter<'_> {
         );
         drop(conversion_entry);
         if let Some(adapter) = adapter_result? {
-            // A reference record's adapter first asks the record view
-            // for the live instance it stands for, and that view only
-            // carries it when it SHARES the erased object's store;
-            // a copied entry list would drop it (`reference_origin`).
-            let record_view = if self.is_reference_class_type(target) {
+            // The adapter reads the erased object's fields through a record
+            // view that SHARES its store: each field is one keyed read of
+            // the object, as JavaScript reads it (a getter's `this` is the
+            // object itself), where a copied entry list cloned every entry
+            // first -- and re-synced a live view whole -- for reads that
+            // then looked one key up each. A reference record's adapter
+            // also needs the share: it asks the view for the live instance
+            // it stands for (`reference_origin`). Only a live record that
+            // is not one keeps the copy: its adapter adopts the view it is
+            // handed (`SmeltObject::smelt_adopt`), and adopting the source
+            // object would make the two one object, which this conversion
+            // has never done.
+            let record_view = if self.is_reference_class_type(target)
+                || !self.is_live_record_type(target)
+            {
                 "smelt_values.smelt_shared_record()"
             } else {
                 "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"

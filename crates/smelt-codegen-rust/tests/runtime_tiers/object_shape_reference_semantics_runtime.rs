@@ -237,3 +237,43 @@ test("a property store through a recovered record reaches the object", () => {
 "#;
     run_object_fixture(source, "object_shape_erased_recovery_identity");
 }
+
+/// An erased object recovered as an interface record reads each field from
+/// the object itself (the conversion shares its store rather than copying
+/// its entries first): a plain object, a getter whose `this` is the object, a
+/// typed dictionary erased through a live view, and an absent optional field
+/// all arrive with the values JavaScript reads.
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn an_erased_object_recovered_as_a_record_reads_its_own_fields() {
+    let source = r#"
+import { test, expect } from "vitest";
+
+interface Step { done: boolean; hasNext: boolean; label?: string }
+interface Sized { base: number; doubled: number }
+
+function asStep(value: unknown): Step { return value as Step; }
+function asSized(value: unknown): Sized { return value as Sized; }
+
+const SKIP: Record<string, boolean> = { done: false, hasNext: false };
+
+test("each field is read from the erased object", () => {
+  const plain = asStep({ done: true, hasNext: false, label: "end" });
+  expect(plain.done).toBe(true);
+  expect(plain.hasNext).toBe(false);
+  expect(plain.label).toBe("end");
+  const bare = asStep({ done: false, hasNext: true });
+  expect(bare.label).toBeUndefined();
+  const skip = asStep(SKIP);
+  expect(skip.done).toBe(false);
+  expect(skip.hasNext).toBe(false);
+  SKIP.hasNext = true;
+  expect(asStep(SKIP).hasNext).toBe(true);
+  const source: unknown = { base: 3, get doubled() { return this.base * 2; } };
+  const sized = asSized(source);
+  expect(sized.base).toBe(3);
+  expect(sized.doubled).toBe(6);
+});
+"#;
+    run_object_fixture(source, "object_shape_erased_record_recovery");
+}
