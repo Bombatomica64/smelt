@@ -235,6 +235,26 @@ mod map_and_set_family {
         assert_eq!(members, ["b", "a"], "members stay in insertion order");
     }
 
+    /// A number compares itself in place as a `Set` member, and agrees with
+    /// the erased comparison on every pair: `NaN` is one member, `+0` and `-0`
+    /// are one member, a hole is `undefined`, distinct from every number.
+    #[test]
+    fn number_members_compare_in_place_as_their_erasures_do() {
+        let samples = [1.0, 2.0, 0.0, -0.0, f64::NAN, -f64::NAN, f64::INFINITY, smelt_number_hole()];
+        for left in samples {
+            assert_eq!(left.smelt_member_hash_key(), smelt_js_member_hash_key(&left.into_smelt_unknown()), "{left:?} hashes as its erasure");
+            for right in samples {
+                let erased = left.into_smelt_unknown().same_js_key(&right.into_smelt_unknown());
+                assert_eq!(left.smelt_same_member(&right), erased, "{left:?} vs {right:?} compares as the erasures do");
+            }
+        }
+        let mut set: SmeltJsSet<f64> = SmeltJsSet::new();
+        for member in [f64::NAN, 0.0, smelt_number_hole(), -0.0, f64::NAN, smelt_number_hole(), 1.0] {
+            set.insert(member);
+        }
+        assert_eq!(set.len(), 4, "NaN, zero, the hole and one");
+    }
+
     /// A `SmeltJsSet` is shared by its handles and copied only by
     /// `fresh_copy`, like `SmeltPrimSet` (see its test).
     #[test]
