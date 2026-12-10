@@ -68,9 +68,11 @@ def main() -> int:
     problems: list[str] = []
 
     print(f"run:      {new['meta'].get('commit', '?')} {new['meta']['generated_at']} "
-          f"({new['meta']['repeats']} repeats, node {new['meta']['node']})")
+          f"({new['meta']['repeats']} repeats, node {new['meta']['node']}, "
+          f"load {new['meta'].get('loadavg_before', '?')})")
     print(f"baseline: {base['meta'].get('commit', '?')} {base['meta']['generated_at']} "
-          f"({base['meta']['repeats']} repeats, node {base['meta']['node']})")
+          f"({base['meta']['repeats']} repeats, node {base['meta']['node']}, "
+          f"load {base['meta'].get('loadavg_before', '?')})")
     print()
     print("| Case | TS | Rust | Rust vs TS | Baseline | Change |")
     print("|---|--:|--:|--:|--:|--:|")

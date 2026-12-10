@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -38,7 +39,6 @@ RUST_BIN = {
 
 def run_json(cmd: list[str], env_extra: dict[str, str], cwd: pathlib.Path) -> dict | None:
     """Run one bench process and parse the single JSON object it prints."""
-    import os
 
     env = dict(os.environ)
     env.update(env_extra)
@@ -106,6 +106,7 @@ def main() -> int:
                 continue
             plan.append((lib, case, False))
 
+    load_before = os.getloadavg()
     best: dict[tuple[str, str], dict] = {}
     for repeat in range(args.repeats):
         for lib, case, has_ts in plan:
@@ -126,6 +127,9 @@ def main() -> int:
         "node": subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip(),
         "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip(),
         "commit": git_commit(),
+        # Contention makes runs slower and noisier; the load says how comparable two runs are.
+        "loadavg_before": [round(x, 2) for x in load_before],
+        "loadavg_after": [round(x, 2) for x in os.getloadavg()],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

@@ -192,6 +192,8 @@ def main() -> int:
         "",
         f"- Generated: {meta['generated_at']}",
         f"- Smelt commit: {meta.get('commit', 'not recorded')}",
+        f"- Load average (1/5/15 min) before / after: {meta.get('loadavg_before', 'not recorded')}"
+        f" / {meta.get('loadavg_after', 'not recorded')}",
         f"- Repeats: {meta['repeats']} (each figure is the fastest of the repeats)",
         f"- Node: {meta['node']}",
         f"- rustc: {meta['rustc']}",
