@@ -40,7 +40,7 @@ fn greet (FuncId(1)) -> String
     %2 temp: String
   bb0:
     %1 = this
-    %2 = copy %1.field40 + move %0
+    %2 = copy %1.field41 + move %0
     return move %2
 
 fn add (FuncId(2)) -> None
@@ -141,7 +141,7 @@ fn new (FuncId(5)) -> SmartRouter
     %0.field7 = "SmartRouter"
     %2 = closure ClosureId(2) [copy %0]
     %0.field9 = move %2
-    %0.field34 = move %1
+    %0.field35 = move %1
     return move %0
 
 fn add (FuncId(6)) -> None throws
@@ -157,7 +157,7 @@ fn add (FuncId(6)) -> None throws
     %8 temp: Bool
     %9 temp: None
   bb0:
-    %5 = copy %0.field34
+    %5 = copy %0.field35
     %6 = 0
     goto bb1
   bb1:
@@ -197,7 +197,11 @@ fn new (FuncId(8)) -> App
   bb0:
     %0 = struct11 {}
     %3 = []
+<<<<<<< HEAD
     %0.field41 = move %3
+=======
+    %0.field42 = move %3
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     %4 = global_get #0
     %5 = []
     %1 = list_concat move %4, move %5
@@ -230,17 +234,17 @@ fn #register (FuncId(9)) -> Float throws
     %7 temp: List<String>
     %8 temp: Float
   bb0:
-    %2 = !copy %0.field41
+    %2 = !copy %0.field42
     switch move %2 ? bb1 : bb2
   bb1:
     %3 = {"__smelt_error": "Error", "message": "sealed", "stack": undefined, "cause": undefined}
     %4 = unknown_cast move %3 as t7
     throw move %4
   bb2:
-    %5 = copy %0.field41
+    %5 = copy %0.field42
     %6 = list_push copy %5, move %1
-    %0.field41 = move %5
-    %7 = copy %0.field41
+    %0.field42 = move %5
+    %7 = copy %0.field42
     %8 = len move %7
     return move %8
 
@@ -252,10 +256,20 @@ fn routes (FuncId(10)) -> String
     %3 temp: String
   bb0:
     %1 = []
-    %2 = copy %0.field41 ?? move %1
+    %2 = copy %0.field42 ?? move %1
     %3 = string_join move %2, ", "
     return move %3
 
+<<<<<<< HEAD
+=======
+fn smelt_global_init__verbs__0 (FuncId(10)) -> List<String>
+  locals
+    %0 temp: List<String>
+  bb0:
+    %0 = ["get", "post"]
+    return move %0
+
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
 fn main (FuncId(11)) -> None throws
   locals
     %0 user r: TableRouter
@@ -265,158 +279,166 @@ fn main (FuncId(11)) -> None throws
     %4 user __smelt_bind_callee: fn(String) -> String
     %5 user __smelt_bind_arg_0: String
     %6 user bound2: fn() -> String
-    %7 user verbs: List<String>
-    %8 user app: App
-    %9 temp: TableRouter
+    %7 user app: App
+    %8 temp: TableRouter
+    %9 temp: None
     %10 temp: None
     %11 temp: None
-    %12 temp: None
-    %13 temp: fn(String, String) -> List<String>
-    %14 temp: List<String>
-    %15 temp: String
-    %16 temp: None
-    %17 temp: fn(String, String) -> List<String>
-    %18 temp: List<String>
-    %19 temp: String
-    %20 temp: None
-    %21 temp: fn(String, String) -> List<String>
-    %22 temp: List<String>
-    %23 temp: Float
-    %24 temp: None
-    %25 temp: List<String>
-    %26 temp: List<List<String>>
-    %27 temp: Float
-    %28 temp: None
-    %29 temp: TableRouter
-    %30 temp: List<Router>
-    %31 temp: SmartRouter
-    %32 temp: None
-    %33 temp: fn(String, String) -> List<String>
-    %34 temp: List<String>
-    %35 temp: String
-    %36 temp: None
-    %37 temp: fn(String, String) -> List<String>
-    %38 temp: List<String>
-    %39 temp: String
-    %40 temp: None
-    %41 temp: fn(String, String) -> List<String>
-    %42 temp: List<String>
-    %43 temp: Float
+    %12 temp: fn(String, String) -> List<String>
+    %13 temp: List<String>
+    %14 temp: String
+    %15 temp: None
+    %16 temp: fn(String, String) -> List<String>
+    %17 temp: List<String>
+    %18 temp: String
+    %19 temp: None
+    %20 temp: fn(String, String) -> List<String>
+    %21 temp: List<String>
+    %22 temp: Float
+    %23 temp: None
+    %24 temp: List<String>
+    %25 temp: List<List<String>>
+    %26 temp: Float
+    %27 temp: None
+    %28 temp: TableRouter
+    %29 temp: List<Router>
+    %30 temp: SmartRouter
+    %31 temp: None
+    %32 temp: fn(String, String) -> List<String>
+    %33 temp: List<String>
+    %34 temp: String
+    %35 temp: None
+    %36 temp: fn(String, String) -> List<String>
+    %37 temp: List<String>
+    %38 temp: String
+    %39 temp: None
+    %40 temp: fn(String, String) -> List<String>
+    %41 temp: List<String>
+    %42 temp: Float
+    %43 temp: None
     %44 temp: None
-    %45 temp: None
-    %46 temp: fn(String) -> String
-    %47 temp: Dict<String, String>
+    %45 temp: fn(String) -> String
+    %46 temp: Dict<String, String>
+    %47 temp: fn(String) -> String
     %48 temp: fn(String) -> String
-    %49 temp: fn(String) -> String
-    %50 temp: String
-    %51 temp: None
-    %52 temp: fn(String) -> String
-    %53 temp: Dict<String, String>
-    %54 temp: fn(String) -> String
-    %55 temp: fn() -> String
-    %56 temp: String
+    %49 temp: String
+    %50 temp: None
+    %51 temp: fn(String) -> String
+    %52 temp: Dict<String, String>
+    %53 temp: fn(String) -> String
+    %54 temp: fn() -> String
+    %55 temp: String
+    %56 temp: None
     %57 temp: None
-    %58 temp: List<String>
-    %59 temp: App
-    %60 temp: fn(String) -> Float
-    %61 temp: Float
-    %62 temp: fn(String) -> Float
-    %63 temp: Float
-    %64 temp: fn(String) -> Float
-    %65 temp: Float
-    %66 temp: None
-    %67 temp: String
-    %68 temp: None
+    %58 temp: App
+    %59 temp: fn(String) -> Float
+    %60 temp: Float
+    %61 temp: fn(String) -> Float
+    %62 temp: Float
+    %63 temp: fn(String) -> Float
+    %64 temp: Float
+    %65 temp: None
+    %66 temp: String
+    %67 temp: None
   bb0:
-    %9 = call fn4() -> bb1
+    %8 = call fn4() -> bb1
   bb1:
-    %0 = move %9
-    %10 = call fn2(copy %0, "GET", "/a", "one") -> bb2
+    %0 = move %8
+    %9 = call fn2(copy %0, "GET", "/a", "one") -> bb2
   bb2:
-    %11 = call fn2(copy %0, "GET", "/a", "two") -> bb3
+    %10 = call fn2(copy %0, "GET", "/a", "two") -> bb3
   bb3:
-    %12 = call fn2(copy %0, "POST", "/b", "three") -> bb4
+    %11 = call fn2(copy %0, "POST", "/b", "three") -> bb4
   bb4:
-    %13 = bind_this copy %0.field9, copy %0
-    %14 = closure_call move %13("GET", "/a")
-    %15 = string_join move %14, ","
-    %16 = call @console_log(move %15) -> bb5
+    %12 = bind_this copy %0.field9, copy %0
+    %13 = closure_call move %12("GET", "/a")
+    %14 = string_join move %13, ","
+    %15 = call @console_log(move %14) -> bb5
   bb5:
-    %17 = bind_this copy %0.field9, copy %0
-    %18 = closure_call move %17("POST", "/b")
-    %19 = string_join move %18, ","
-    %20 = call @console_log(move %19) -> bb6
+    %16 = bind_this copy %0.field9, copy %0
+    %17 = closure_call move %16("POST", "/b")
+    %18 = string_join move %17, ","
+    %19 = call @console_log(move %18) -> bb6
   bb6:
-    %21 = bind_this copy %0.field9, copy %0
-    %22 = closure_call move %21("GET", "/zz")
-    %23 = len move %22
-    %24 = call @console_log(move %23) -> bb7
+    %20 = bind_this copy %0.field9, copy %0
+    %21 = closure_call move %20("GET", "/zz")
+    %22 = len move %21
+    %23 = call @console_log(move %22) -> bb7
   bb7:
-    %25 = ["ab", "c"]
-    %26 = [move %25]
-    %27 = call fn3(move %0, move %26) -> bb8
+    %24 = ["ab", "c"]
+    %25 = [move %24]
+    %26 = call fn3(move %0, move %25) -> bb8
   bb8:
-    %28 = call @console_log(move %27) -> bb9
+    %27 = call @console_log(move %26) -> bb9
   bb9:
-    %29 = call fn4() -> bb10
+    %28 = call fn4() -> bb10
   bb10:
-    %30 = [move %29]
-    %31 = call fn5(move %30) -> bb11
+    %29 = [move %28]
+    %30 = call fn5(move %29) -> bb11
   bb11:
-    %1 = move %31
-    %32 = call fn6(copy %1, "GET", "/x", "hx") -> bb12
+    %1 = move %30
+    %31 = call fn6(copy %1, "GET", "/x", "hx") -> bb12
   bb12:
-    %33 = bind_this copy %1.field9, copy %1
-    %34 = closure_call move %33("GET", "/x")
-    %35 = string_join move %34, ","
-    %36 = call @console_log(move %35) -> bb13
+    %32 = bind_this copy %1.field9, copy %1
+    %33 = closure_call move %32("GET", "/x")
+    %34 = string_join move %33, ","
+    %35 = call @console_log(move %34) -> bb13
   bb13:
-    %37 = bind_this copy %1.field9, copy %1
-    %38 = closure_call move %37("GET", "/x")
-    %39 = string_join move %38, ","
-    %40 = call @console_log(move %39) -> bb14
+    %36 = bind_this copy %1.field9, copy %1
+    %37 = closure_call move %36("GET", "/x")
+    %38 = string_join move %37, ","
+    %39 = call @console_log(move %38) -> bb14
   bb14:
-    %41 = bind_this copy %1.field9, copy %1
-    %42 = closure_call move %41("GET", "/y")
-    %43 = len move %42
-    %44 = call @console_log(move %43) -> bb15
+    %40 = bind_this copy %1.field9, copy %1
+    %41 = closure_call move %40("GET", "/y")
+    %42 = len move %41
+    %43 = call @console_log(move %42) -> bb15
   bb15:
-    %45 = call @console_log(copy %1.field7) -> bb16
+    %44 = call @console_log(copy %1.field7) -> bb16
   bb16:
-    %46 = closure ClosureId(5) []
-    %47 = {"prefix": "hi "}
-    %48 = bind_this move %46, move %47
-    %2 = move %48
-    %49 = closure ClosureId(6) [copy %2]
-    %3 = move %49
-    %50 = closure_call move %3("bob")
-    %51 = call @console_log(move %50) -> bb17
+    %45 = closure ClosureId(5) []
+    %46 = {"prefix": "hi "}
+    %47 = bind_this move %45, move %46
+    %2 = move %47
+    %48 = closure ClosureId(6) [copy %2]
+    %3 = move %48
+    %49 = closure_call move %3("bob")
+    %50 = call @console_log(move %49) -> bb17
   bb17:
-    %52 = closure ClosureId(7) []
-    %53 = {"prefix": "yo "}
-    %54 = bind_this move %52, move %53
-    %4 = move %54
+    %51 = closure ClosureId(7) []
+    %52 = {"prefix": "yo "}
+    %53 = bind_this move %51, move %52
+    %4 = move %53
     %5 = "amy"
-    %55 = closure ClosureId(8) [copy %4, copy %5]
-    %6 = move %55
-    %56 = closure_call move %6()
-    %57 = call @console_log(move %56) -> bb18
+    %54 = closure ClosureId(8) [copy %4, copy %5]
+    %6 = move %54
+    %55 = closure_call move %6()
+    %56 = call @console_log(move %55) -> bb18
   bb18:
+<<<<<<< HEAD
     %7 = ["get", "post"]
     %59 = call fn8() -> bb19
+=======
+    %57 = global_get #0
+    %58 = call fn7() -> bb19
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
   bb19:
-    %8 = move %59
-    %60 = bind_this copy %8.field15, copy %8
-    %61 = closure_call move %60("/a")
-    %62 = bind_this copy %8.field16, copy %8
-    %63 = closure_call move %62("/b")
-    %64 = bind_this copy %8.field15, copy %8
-    %65 = closure_call move %64("/c")
-    %66 = call @console_log(move %61, move %63, move %65) -> bb20
+    %7 = move %58
+    %59 = bind_this copy %7.field15, copy %7
+    %60 = closure_call move %59("/a")
+    %61 = bind_this copy %7.field16, copy %7
+    %62 = closure_call move %61("/b")
+    %63 = bind_this copy %7.field15, copy %7
+    %64 = closure_call move %63("/c")
+    %65 = call @console_log(move %60, move %62, move %64) -> bb20
   bb20:
+<<<<<<< HEAD
     %67 = call fn10(move %8) -> bb21
+=======
+    %66 = call fn9(move %7) -> bb21
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
   bb21:
-    %68 = call @console_log(move %67) -> bb22
+    %67 = call @console_log(move %66) -> bb22
   bb22:
     return none
 
@@ -459,7 +481,7 @@ closure ClosureId(2) -> List<String> throws
     %9 temp: fn(String, String) -> List<String>
     %10 temp: String
   bb0:
-    %6 = copy %2.field34
+    %6 = copy %2.field35
     %3 = copy %6[0.0]
     %4 = closure_call copy %3.field9(move %0, move %1)
     %8 = bind_this copy %3.field9, copy %3

@@ -287,6 +287,7 @@ struct SmeltCcState {
     candidates: Vec<::std::rc::Weak<dyn SmeltCcCell>>,
     closures: ::std::collections::HashMap<usize, SmeltCcClosure, SmeltCcAddressHash>,
     last_released: usize,
+    queued: ::std::collections::HashSet<usize, SmeltCcAddressHash>,
     work: usize,
     threshold: usize,
     collecting: bool,
@@ -299,6 +300,7 @@ thread_local! {
         candidates: Vec::new(),
         closures: ::std::collections::HashMap::default(),
         last_released: 0,
+        queued: ::std::collections::HashSet::with_hasher(SmeltCcAddressHash),
         work: 0,
         threshold: SMELT_CC_MIN_THRESHOLD,
         collecting: false,
@@ -325,6 +327,7 @@ fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
         let Ok(mut state) = state.try_borrow_mut() else { return false };
         if state.last_released == address { return false; }
         state.last_released = address;
+        if !state.queued.insert(address) { return false; }
         let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
         state.candidates.push(weak);
         state.work += 1;
@@ -481,6 +484,7 @@ fn smelt_cc_collect() -> usize {
         state.collecting = true;
         state.work = 0;
         state.last_released = 0;
+        state.queued.clear();
         state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
         let closures: Vec<(usize, Box<dyn SmeltCcCount>)> = state.closures.iter().filter_map(|(address, closure)| closure.this.smelt_cc_hold().map(|held| (*address, held))).collect();
         Some((::std::mem::take(&mut state.candidates), closures))
@@ -511,6 +515,7 @@ fn smelt_cc_collect() -> usize {
     drop(sink);
     let _ = SMELT_CC.try_with(|state| {
         let mut state = state.borrow_mut();
+        state.queued.extend(survivors.iter().map(|cell| cell.as_ptr().cast::<()>() as usize));
         state.candidates.extend(survivors);
         state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
         let live_closures = state.closures.len();

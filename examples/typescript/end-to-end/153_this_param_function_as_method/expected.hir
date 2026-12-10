@@ -1,12 +1,17 @@
 module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts (ModuleId(0))
   body BodyId(20)
   items
+    global mut verbs: List<String>
     interface Router fields [Public name: String, Public add: fn(String, String, String) -> None, Public match: fn(String, String) -> List<String>] methods [Public add(method: String, path: String, handler: String) -> None, Public match(method: String, path: String) -> List<String>]
     fn match<R extends Router> owner Module
-    class TableRouter fields [Public name: String, Public table: Dict<String, List<String>>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(6)) methods [ItemId(4), ItemId(5)] implements [Router]
-    class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(8)) methods [ItemId(9)] implements [Router]
+    class TableRouter fields [Public name: String, Public table: Dict<String, List<String>>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(7)) methods [ItemId(5), ItemId(6)] implements [Router]
+    class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(ItemId(9)) methods [ItemId(10)] implements [Router]
     fn greet owner Module
+<<<<<<< HEAD
     class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes?: Optional<List<String>>] constructor Some(ItemId(13)) methods [ItemId(14), ItemId(15)] implements []
+=======
+    class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes?: Optional<List<String>>] constructor Some(ItemId(12)) methods [ItemId(13), ItemId(14)] implements []
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
   locals
     %0 const r: TableRouter
     %1 const s: SmartRouter
@@ -15,8 +20,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     %4 const __smelt_bind_callee: fn(String) -> String
     %5 const __smelt_bind_arg_0: String
     %6 const bound2: fn() -> String
-    %7 const VERBS: List<String>
-    %8 const app: App
+    %7 const app: App
   exprs
     #0: TableRouter = new TableRouter()
     #1: TableRouter = %0
@@ -49,7 +53,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #28: List<String> = closure_call #27(#25, #26)
     #29: String = ","
     #30: String = string_join #28, #29
+<<<<<<< HEAD
     #31: None = @17(console_log)
+=======
+    #31: None = @16(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #32: None = call #31(#30)
     #33: TableRouter = %0
     #34: fn(String, String) -> List<String> = #33.match
@@ -60,7 +68,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #39: List<String> = closure_call #38(#36, #37)
     #40: String = ","
     #41: String = string_join #39, #40
+<<<<<<< HEAD
     #42: None = @18(console_log)
+=======
+    #42: None = @17(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #43: None = call #42(#41)
     #44: TableRouter = %0
     #45: fn(String, String) -> List<String> = #44.match
@@ -70,7 +82,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #49: fn(String, String) -> List<String> = bind_this #45, #44
     #50: List<String> = closure_call #49(#47, #48)
     #51: Float = len #50
+<<<<<<< HEAD
     #52: None = @19(console_log)
+=======
+    #52: None = @18(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #53: None = call #52(#51)
     #54: TableRouter = %0
     #55: fn(List<(String, String)>) -> Float = #54.count
@@ -80,7 +96,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #59: List<String> = [#57, #58]
     #60: List<List<String>> = [#59]
     #61: Float = #56.count(#60)
+<<<<<<< HEAD
     #62: None = @20(console_log)
+=======
+    #62: None = @19(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #63: None = call #62(#61)
     #64: TableRouter = new TableRouter()
     #65: List<Router> = [#64]
@@ -101,7 +121,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #80: List<String> = closure_call #79(#77, #78)
     #81: String = ","
     #82: String = string_join #80, #81
+<<<<<<< HEAD
     #83: None = @21(console_log)
+=======
+    #83: None = @20(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #84: None = call #83(#82)
     #85: SmartRouter = %1
     #86: fn(String, String) -> List<String> = #85.match
@@ -112,7 +136,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #91: List<String> = closure_call #90(#88, #89)
     #92: String = ","
     #93: String = string_join #91, #92
+<<<<<<< HEAD
     #94: None = @22(console_log)
+=======
+    #94: None = @21(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #95: None = call #94(#93)
     #96: SmartRouter = %1
     #97: fn(String, String) -> List<String> = #96.match
@@ -122,11 +150,19 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #101: fn(String, String) -> List<String> = bind_this #97, #96
     #102: List<String> = closure_call #101(#99, #100)
     #103: Float = len #102
+<<<<<<< HEAD
     #104: None = @23(console_log)
     #105: None = call #104(#103)
     #106: SmartRouter = %1
     #107: String = #106.name
     #108: None = @24(console_log)
+=======
+    #104: None = @22(console_log)
+    #105: None = call #104(#103)
+    #106: SmartRouter = %1
+    #107: String = #106.name
+    #108: None = @23(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #109: None = call #108(#107)
     #110: fn(String) -> String = closure BodyId(16) captures 0 -> String
     #111: String = "prefix"
@@ -137,7 +173,11 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #116: fn(String) -> String = %3
     #117: String = "bob"
     #118: String = closure_call #116(#117)
+<<<<<<< HEAD
     #119: None = @25(console_log)
+=======
+    #119: None = @24(console_log)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     #120: None = call #119(#118)
     #121: fn(String) -> String = closure BodyId(18) captures 0 -> String
     #122: String = "prefix"
@@ -148,6 +188,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #127: fn() -> String = closure BodyId(19) captures 2 -> String
     #128: fn() -> String = %6
     #129: String = closure_call #128()
+<<<<<<< HEAD
     #130: None = @26(console_log)
     #131: None = call #130(#129)
     #132: String = "get"
@@ -180,6 +221,38 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #159: String = #158.routes()
     #160: None = @28(console_log)
     #161: None = call #160(#159)
+=======
+    #130: None = @25(console_log)
+    #131: None = call #130(#129)
+    #132: None = global_get @0(verbs)
+    #133: App = new App()
+    #134: App = %7
+    #135: fn(String) -> Float = #134.get
+    #136: App = %7
+    #137: String = "/a"
+    #138: fn(String) -> Float = bind_this #135, #134
+    #139: Float = closure_call #138(#137)
+    #140: App = %7
+    #141: fn(String) -> Float = #140.post
+    #142: App = %7
+    #143: String = "/b"
+    #144: fn(String) -> Float = bind_this #141, #140
+    #145: Float = closure_call #144(#143)
+    #146: App = %7
+    #147: fn(String) -> Float = #146.get
+    #148: App = %7
+    #149: String = "/c"
+    #150: fn(String) -> Float = bind_this #147, #146
+    #151: Float = closure_call #150(#149)
+    #152: None = @27(console_log)
+    #153: None = call #152(#139, #145, #151)
+    #154: App = %7
+    #155: fn() -> String = #154.routes
+    #156: App = %7
+    #157: String = #156.routes()
+    #158: None = @28(console_log)
+    #159: None = call #158(#157)
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
   stmts
     s0: let %0: TableRouter = #0
     s1: #7
@@ -202,10 +275,10 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     s18: let %5: String = #126
     s19: let %6: fn() -> String = #127
     s20: #131
-    s21: let %7: List<String> = #134
-    s22: let %8: App = #135
-    s23: #155
-    s24: #161
+    s21: #132
+    s22: let %7: App = #133
+    s23: #153
+    s24: #159
 
 interned types
   t0 = None

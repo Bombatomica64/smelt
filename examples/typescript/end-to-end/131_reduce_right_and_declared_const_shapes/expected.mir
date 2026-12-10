@@ -11,7 +11,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
     %8 temp: fn(Dict<String, Float>, (String, Float), Int, List<(String, Float)>) -> Dict<String, Float>
     %9 temp: Dict<String, Float>
   bb0:
-    %3 = global_get #0
+    %3 = global_get #1
     %1 = move %3?.[move %0]
     %2 = {}
     %6 = copy %1
@@ -58,13 +58,13 @@ fn handler_index (FuncId(4)) -> Float
     %3 temp: (Float, List<(String, Float)>)
     %4 temp: Float
   bb0:
-    %1 = global_get #0
+    %1 = global_get #1
     %2 = move %1?.[move %0]
     %3 = move %2
     %4 = tuple_index move %3, 0
     return move %4
 
-fn smelt_global_init__paths__10 (FuncId(5)) -> Dict<String, (Float, List<(String, Float)>)>
+fn smelt_global_init__paths__11 (FuncId(5)) -> Dict<String, (Float, List<(String, Float)>)>
   locals
     %0 temp: (String, Float)
     %1 temp: (String, Float)
@@ -85,7 +85,11 @@ fn smelt_global_init__paths__10 (FuncId(5)) -> Dict<String, (Float, List<(String
     %7 = {"/users/:id/posts/:post": move %3, "/tags/:tag": move %6}
     return move %7
 
+<<<<<<< HEAD
 fn smelt_global_init__replacement__12 (FuncId(6)) -> List<Float>
+=======
+fn smelt_global_init__replacement__4 (FuncId(6)) -> List<Float>
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
   locals
     %0 temp: List<Float>
   bb0:
@@ -95,78 +99,79 @@ fn smelt_global_init__replacement__12 (FuncId(6)) -> List<Float>
 fn main (FuncId(7)) -> None
   locals
     %0 user paths: Dict<String, (Float, List<(String, Float)>)>
-    %1 user replacement: List<Float>
+    %1 temp: (String, Float)
     %2 temp: (String, Float)
-    %3 temp: (String, Float)
-    %4 temp: List<(String, Float)>
-    %5 temp: (Float, List<(String, Float)>)
-    %6 temp: (String, Float)
-    %7 temp: List<(String, Float)>
-    %8 temp: (Float, List<(String, Float)>)
-    %9 temp: Dict<String, (Float, List<(String, Float)>)>
-    %10 temp: List<Float>
-    %11 temp: Dict<String, Float>
-    %12 temp: String
-    %13 temp: None
-    %14 temp: Dict<String, Float>
-    %15 temp: String
-    %16 temp: None
-    %17 temp: List<String>
-    %18 temp: String
-    %19 temp: None
-    %20 temp: List<String>
-    %21 temp: String
-    %22 temp: None
-    %23 temp: List<Float>
-    %24 temp: Float
-    %25 temp: None
-    %26 temp: Float
-    %27 temp: None
+    %3 temp: List<(String, Float)>
+    %4 temp: (Float, List<(String, Float)>)
+    %5 temp: (String, Float)
+    %6 temp: List<(String, Float)>
+    %7 temp: (Float, List<(String, Float)>)
+    %8 temp: Dict<String, (Float, List<(String, Float)>)>
+    %9 temp: None
+    %10 temp: Dict<String, Float>
+    %11 temp: String
+    %12 temp: None
+    %13 temp: Dict<String, Float>
+    %14 temp: String
+    %15 temp: None
+    %16 temp: List<String>
+    %17 temp: String
+    %18 temp: None
+    %19 temp: List<String>
+    %20 temp: String
+    %21 temp: None
+    %22 temp: List<Float>
+    %23 temp: Float
+    %24 temp: None
+    %25 temp: Float
+    %26 temp: None
+    %27 temp: List<Float>
     %28 temp: fn(Float, Int, List<Float>) -> Float
     %29 temp: List<Float>
     %30 temp: String
     %31 temp: None
   bb0:
-    %2 = ("id", 0.0)
-    %3 = ("post", 1.0)
-    %4 = [move %2, move %3]
-    %5 = (0.0, move %4)
-    %6 = ("tag", 2.0)
-    %7 = [move %6]
-    %8 = (1.0, move %7)
-    %0 = {"/users/:id/posts/:post": move %5, "/tags/:tag": move %8}
-    %1 = [3.0, 1.0, 2.0]
-    %11 = call fn0("/users/:id/posts/:post") -> bb1
+    %1 = ("id", 0.0)
+    %2 = ("post", 1.0)
+    %3 = [move %1, move %2]
+    %4 = (0.0, move %3)
+    %5 = ("tag", 2.0)
+    %6 = [move %5]
+    %7 = (1.0, move %6)
+    %0 = {"/users/:id/posts/:post": move %4, "/tags/:tag": move %7}
+    %9 = global_get #0
+    %10 = call fn0("/users/:id/posts/:post") -> bb1
   bb1:
-    %12 = json_stringify move %11
-    %13 = call @console_log(move %12) -> bb2
+    %11 = json_stringify move %10
+    %12 = call @console_log(move %11) -> bb2
   bb2:
-    %14 = call fn0("/tags/:tag") -> bb3
+    %13 = call fn0("/tags/:tag") -> bb3
   bb3:
-    %15 = json_stringify move %14
-    %16 = call @console_log(move %15) -> bb4
+    %14 = json_stringify move %13
+    %15 = call @console_log(move %14) -> bb4
   bb4:
-    %17 = ["a", "b", "c"]
-    %18 = call fn1(move %17) -> bb5
+    %16 = ["a", "b", "c"]
+    %17 = call fn1(move %16) -> bb5
   bb5:
-    %19 = call @console_log(move %18) -> bb6
+    %18 = call @console_log(move %17) -> bb6
   bb6:
-    %20 = ["a", "b", "c"]
-    %21 = call fn2(move %20) -> bb7
+    %19 = ["a", "b", "c"]
+    %20 = call fn2(move %19) -> bb7
   bb7:
-    %22 = call @console_log(move %21) -> bb8
+    %21 = call @console_log(move %20) -> bb8
   bb8:
-    %23 = [1.0, 2.0, 10.0]
-    %24 = call fn3(move %23) -> bb9
+    %22 = [1.0, 2.0, 10.0]
+    %23 = call fn3(move %22) -> bb9
   bb9:
-    %25 = call @console_log(move %24) -> bb10
+    %24 = call @console_log(move %23) -> bb10
   bb10:
-    %26 = call fn4("/tags/:tag") -> bb11
+    %25 = call fn4("/tags/:tag") -> bb11
   bb11:
-    %27 = call @console_log(move %26) -> bb12
+    %26 = call @console_log(move %25) -> bb12
   bb12:
+    %27 = global_get #0
     %28 = closure ClosureId(4) []
-    %29 = list_map move %1, move %28
+    %29 = list_map move %27, move %28
     %30 = string_join move %29, ","
     %31 = call @console_log(move %30) -> bb13
   bb13:
@@ -188,7 +193,11 @@ closure ClosureId(0) -> Dict<String, Float>
     %11 temp: Float
   bb0:
     %2 = tuple_index move %1, 0
+<<<<<<< HEAD
     %6 = global_get #1
+=======
+    %6 = global_get #0
+>>>>>>> d4c4ff857 (test(examples): regenerate end-to-end goldens for this branch's runtime and emission changes)
     %7 = copy %4
     %8 = tuple_index move %7, 1
     %9 = tuple_index copy %8[copy %3], 1
