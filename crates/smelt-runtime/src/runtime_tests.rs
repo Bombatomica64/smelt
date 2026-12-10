@@ -112,7 +112,7 @@ mod array_family {
         array.set_named_property("tag".to_owned(), text("x"));
         assert_eq!(array.len(), 1, "the clone pushed to the same array");
         assert!(
-            matches!(alias.named_property("tag"), Some(SmeltUnknown::String(tag)) if &*tag == "x"),
+            matches!(alias.named_property("tag"), Some(SmeltUnknown::String(tag)) if tag == "x"),
             "named properties live with the array's identity"
         );
     }
@@ -923,16 +923,16 @@ mod regexp_family {
     #[test]
     fn a_global_regexp_matches_every_occurrence() {
         let regexp = SmeltRegExp::new("a".to_owned(), "g".to_owned());
-        assert_eq!(regexp.replace_string(&JsString::from("banana"), &JsString::from("o"), false), "bonono", "`g` replaces all");
+        assert_eq!(regexp.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonono", "`g` replaces all");
         let once = SmeltRegExp::new("a".to_owned(), String::new());
-        assert_eq!(once.replace_string(&JsString::from("banana"), &JsString::from("o"), false), "bonana", "without `g` only the first");
+        assert_eq!(once.replace_string(JsString::from("banana"), JsString::from("o"), false), "bonana", "without `g` only the first");
     }
 
     /// Case folding is the `i` flag's job.
     #[test]
     fn flags_change_matching() {
-        assert!(SmeltRegExp::new("ABC".to_owned(), "i".to_owned()).test(&JsString::from("abc")), "`i` folds case");
-        assert!(!SmeltRegExp::new("ABC".to_owned(), String::new()).test(&JsString::from("abc")), "without it, case counts");
+        assert!(SmeltRegExp::new("ABC".to_owned(), "i".to_owned()).test(JsString::from("abc")), "`i` folds case");
+        assert!(!SmeltRegExp::new("ABC".to_owned(), String::new()).test(JsString::from("abc")), "without it, case counts");
     }
 
     /// Without `u` a pattern and its subject are code units, so `.` matches one
@@ -942,10 +942,10 @@ mod regexp_family {
     fn matching_counts_code_units_like_javascript() {
         let emoji = JsString::from("😀x");
         let dot = SmeltRegExp::new("^.$", "");
-        assert!(!dot.test(&JsString::from("😀")), "without `u`, `.` is one code unit");
-        assert!(SmeltRegExp::new("^.$", "u").test(&JsString::from("😀")), "with `u`, `.` is a code point");
-        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(&JsString::from("a😀b😀"), &JsString::from("[$&]"), false), "a[😀]b[😀]", "an astral literal matches its halves");
-        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, &JsString::from("#"), false);
+        assert!(!dot.test(JsString::from("😀")), "without `u`, `.` is one code unit");
+        assert!(SmeltRegExp::new("^.$", "u").test(JsString::from("😀")), "with `u`, `.` is a code point");
+        assert_eq!(SmeltRegExp::new("😀", "g").replace_string(JsString::from("a😀b😀"), JsString::from("[$&]"), false), "a[😀]b[😀]", "an astral literal matches its halves");
+        let cut = SmeltRegExp::new(".", "").replace_string(&emoji, JsString::from("#"), false);
         assert_eq!(cut.units(), &[u16::from(b'#'), 0xDE00, u16::from(b'x')], "replacing one unit leaves the lone low half");
         assert_eq!(SmeltRegExp::new("x", "").search_index(&emoji), Some(2), "a search answers a code unit index");
         let lone = JsString::from_units(&[0xD83D, u16::from(b'a')]);
@@ -956,7 +956,7 @@ mod regexp_family {
     /// skipped, and an empty subject is `[""]` unless the regexp matches it.
     #[test]
     fn split_follows_the_specification() {
-        let pieces = |pattern: &str, text: &str| SmeltRegExp::new(pattern, "").split_string(&JsString::from(text)).iter().map(|piece| piece.to_string_lossy()).collect::<Vec<_>>();
+        let pieces = |pattern: &str, text: &str| SmeltRegExp::new(pattern, "").split_string(JsString::from(text)).iter().map(SmeltJsText::to_string_lossy).collect::<Vec<_>>();
         assert_eq!(pieces("(\\d)", "a1b2c"), ["a", "1", "b", "2", "c"], "a capture joins the pieces");
         assert_eq!(pieces("(?:)", "ab"), ["a", "b"], "an empty match splits between units");
         assert_eq!(pieces("x", ""), [""], "an empty subject is one empty piece");
@@ -969,9 +969,9 @@ mod regexp_family {
     fn sticky_matches_only_at_last_index() {
         let sticky = SmeltRegExp::new("b", "y");
         *sticky.last_index.borrow_mut() = 1;
-        assert!(sticky.test(&JsString::from("abc")), "`b` is at index 1");
+        assert!(sticky.test(JsString::from("abc")), "`b` is at index 1");
         assert_eq!(*sticky.last_index.borrow(), 2, "lastIndex moves past it");
-        assert!(!sticky.test(&JsString::from("abc")), "`c` is not `b`");
+        assert!(!sticky.test(JsString::from("abc")), "`c` is not `b`");
         assert_eq!(*sticky.last_index.borrow(), 0, "a failed search rewinds");
     }
 }
@@ -1127,13 +1127,13 @@ mod js_string_family {
     fn searches_answer_like_javascript() {
         let text = JsString::from("a😀ba😀b");
         let needle = JsString::from("😀b");
-        assert_eq!(text.index_of(&*needle, 0), Some(1), "first occurrence");
-        assert_eq!(text.index_of(&*needle, 2), Some(5), "from skips the first");
-        assert_eq!(text.index_of(&*needle, 99), None, "from past the end");
+        assert_eq!(text.index_of(&needle, 0), Some(1), "first occurrence");
+        assert_eq!(text.index_of(&needle, 2), Some(5), "from skips the first");
+        assert_eq!(text.index_of(&needle, 99), None, "from past the end");
         assert_eq!(text.index_of("", 3), Some(3), "an empty needle is found at from");
         assert_eq!(text.index_of("", 99), Some(8), "...clamped to the length");
-        assert_eq!(text.last_index_of(&*needle, usize::MAX), Some(5), "last occurrence");
-        assert_eq!(text.last_index_of(&*needle, 4), Some(1), "at or before from");
+        assert_eq!(text.last_index_of(&needle, usize::MAX), Some(5), "last occurrence");
+        assert_eq!(text.last_index_of(&needle, 4), Some(1), "at or before from");
         assert_eq!(text.index_of(units(&[0xDE00]), 0), Some(2), "a lone half matches inside a pair");
         assert!(text.contains("ba"), "includes");
         assert!(text.starts_with("a😀") && text.ends_with("😀b"), "prefix and suffix");
@@ -1145,7 +1145,7 @@ mod js_string_family {
     fn order_is_by_code_unit() {
         let mut words: Vec<JsString> = ["\u{FFFF}", "😀", "a", "é"].into_iter().map(JsString::from).collect();
         words.sort();
-        let sorted: Vec<String> = words.iter().map(|word| word.to_string_lossy()).collect();
+        let sorted: Vec<String> = words.iter().map(SmeltJsText::to_string_lossy).collect();
         assert_eq!(sorted, ["a", "é", "😀", "\u{FFFF}"], "JavaScript's sort order");
         let (emoji, last_bmp) = (JsString::from("😀"), JsString::from("\u{FFFF}"));
         assert!(emoji < last_bmp, "\"😀\" < \"\\uFFFF\"");
@@ -1164,7 +1164,7 @@ mod js_string_family {
         }
     }
 
-    /// A map keyed by `JsString` finds a key by a borrowed `&JsStr`, and a lone
+    /// A map keyed by `JsString` finds a key by its borrowed code units, and a lone
     /// half from `slice` is the same key as a literal one.
     #[test]
     fn keys_hash_by_code_unit() {
@@ -1172,7 +1172,7 @@ mod js_string_family {
         let mut map = ::std::collections::HashMap::new();
         map.insert(units(&[0xD83D]), 1);
         let half = JsString::from("😀").slice(0, 1);
-        assert_eq!(map.get(&*half), Some(&1), "lookup by &JsStr");
+        assert_eq!(map.get(half.units()), Some(&1), "lookup by code units");
         assert_eq!(map.get(&half), Some(&1), "lookup by &JsString");
         let state = ::std::collections::hash_map::RandomState::new();
         let hash_of = |value: &dyn Fn(&mut ::std::collections::hash_map::DefaultHasher)| {
@@ -1181,7 +1181,7 @@ mod js_string_family {
             ::std::hash::Hasher::finish(&hasher)
         };
         let owned = JsString::from("key");
-        assert_eq!(hash_of(&|hasher| owned.hash(hasher)), hash_of(&|hasher| (*owned).hash(hasher)), "Borrow requires equal hashes");
+        assert_eq!(hash_of(&|hasher| owned.hash(hasher)), hash_of(&|hasher| owned.units().hash(hasher)), "Borrow<[u16]> requires equal hashes");
     }
 
     /// A clone shares the buffer; appending to a shared handle copies it and
@@ -1202,6 +1202,7 @@ mod js_string_family {
     /// times. A copy per append would move it every time and make the loop
     /// quadratic.
     #[test]
+    #[expect(clippy::assign_op_pattern, reason = "the emitter's spelling of `text += piece`")]
     fn a_unique_builder_appends_in_place() {
         let piece = JsString::from("xy");
         let mut text = JsString::new();
@@ -1246,13 +1247,13 @@ mod js_string_family {
         assert_eq!(text.split(",", usize::MAX), ["a", "b", "", "c"].map(JsString::from), "split");
         assert_eq!(text.split(",", 2), ["a", "b"].map(JsString::from), "split with a limit");
         assert_eq!(JsString::from("😀").split("", usize::MAX), vec![units(&[0xD83D]), units(&[0xDE00])], "split(\"\") gives code units");
-        assert_eq!(JsString::from("ab").replace_all("", &JsString::from("-")), "-a-b-", "an empty pattern");
-        assert_eq!(text.replace_all(",", &JsString::from(";")), "a;b;;c", "replaceAll");
-        assert_eq!(text.replace_first(",", &JsString::from(";")), "a;b,,c", "replace");
+        assert_eq!(JsString::from("ab").replace_all("", JsString::from("-")), "-a-b-", "an empty pattern");
+        assert_eq!(text.replace_all(",", JsString::from(";")), "a;b;;c", "replaceAll");
+        assert_eq!(text.replace_first(",", JsString::from(";")), "a;b,,c", "replace");
         assert_eq!(JsString::from("\u{FEFF}\u{a0} x \n").trim(), "x", "ZWNBSP and NBSP are white space");
         assert_eq!(JsString::from("\u{85}x").trim(), "\u{85}x", "NEL is not JavaScript white space");
         assert_eq!(JsString::from("ab").repeat(3), "ababab", "repeat");
-        assert_eq!(JsString::join([JsString::from("a"), JsString::from("b")], &JsString::from(", ")), "a, b", "join");
+        assert_eq!(JsString::join([JsString::from("a"), JsString::from("b")], JsString::from(", ")), "a, b", "join");
     }
 }
 
@@ -1371,20 +1372,20 @@ mod live_view_family {
 
     impl SmeltLiveObject for Point {
         fn smelt_field_names(&self) -> &'static [&'static str] { &["x", "label", "tags"] }
-        fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> {
+        fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {
             let inner = self.0.borrow();
-            if *key == "x" { return Some(SmeltUnknown::Number(inner.x)); }
-            if *key == "label" { return Some(SmeltUnknown::String(inner.label.clone())); }
-            if *key == "tags" { return inner.tags.clone().map(IntoSmeltUnknown::into_smelt_unknown); }
+            if key == "x" { return Some(SmeltUnknown::Number(inner.x)); }
+            if key == "label" { return Some(SmeltUnknown::String(inner.label.clone())); }
+            if key == "tags" { return inner.tags.clone().map(IntoSmeltUnknown::into_smelt_unknown); }
             None
         }
-        fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-            if *key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } self.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
-            if *key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } self.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
+        fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+            if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } self.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
+            if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } self.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
             Err(value)
         }
         fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> {
-            ["x", "label", "tags"].into_iter().filter_map(|key| self.smelt_field_get(&JsString::from(key)).map(|value| (key, value))).collect()
+            ["x", "label", "tags"].into_iter().filter_map(|key| self.smelt_field_get(JsString::from(key).as_js_str()).map(|value| (key, value))).collect()
         }
         fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
         fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize }
@@ -1401,7 +1402,7 @@ mod live_view_family {
     }
 
     fn keys(object: &SmeltObject) -> Vec<String> {
-        object.keys().iter().map(|key| key.to_string_lossy()).collect()
+        object.keys().iter().map(SmeltJsText::to_string_lossy).collect()
     }
 
     impl IntoSmeltUnknown for Point {
@@ -1416,19 +1417,19 @@ mod live_view_family {
 
     impl SmeltLiveObject for Pin {
         fn smelt_field_names(&self) -> &'static [&'static str] { &["x", "label"] }
-        fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> {
+        fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {
             let inner = self.0.borrow();
-            if *key == "x" { return Some(SmeltUnknown::Number(inner.0)); }
-            if *key == "label" { return Some(SmeltUnknown::String(inner.1.clone())); }
+            if key == "x" { return Some(SmeltUnknown::Number(inner.0)); }
+            if key == "label" { return Some(SmeltUnknown::String(inner.1.clone())); }
             None
         }
-        fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-            if *key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } self.0.borrow_mut().0 = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
+        fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+            if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } self.0.borrow_mut().0 = SmeltFromUnknown::smelt_from_unknown(value); return Ok(()); }
             Err(value)
         }
         fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> {
             self.1.set(self.1.get() + 1);
-            ["x", "label"].into_iter().filter_map(|key| self.smelt_field_get(&JsString::from(key)).map(|value| (key, value))).collect()
+            ["x", "label"].into_iter().filter_map(|key| self.smelt_field_get(JsString::from(key).as_js_str()).map(|value| (key, value))).collect()
         }
         fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
         fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize }
@@ -1555,13 +1556,13 @@ mod live_view_family {
         let written = SmeltUnknown::Object(object(&[("x", SmeltUnknown::Number(1.0))]));
         erased.insert("label", written.clone());
         assert!(erased.get("label").is_some_and(|read| read.js_strict_eq(&written)), "the view reads the object that was written");
-        assert_eq!(&*record.0.borrow().label, "a", "the typed field was not given a coerced value");
+        assert_eq!(record.0.borrow().label, "a", "the typed field was not given a coerced value");
         let later = view(&record);
         assert!(later.get("label").is_some_and(|read| read.js_strict_eq(&written)), "every view reads it");
         assert_eq!(keys(&later), ["x", "label"], "the property keeps its place");
         assert_eq!(later.iter().count(), 2, "and is listed once");
         later.insert("label", text("b"));
-        assert_eq!(&*record.0.borrow().label, "b", "a string written later is the field's again");
+        assert_eq!(record.0.borrow().label, "b", "a string written later is the field's again");
         assert_eq!(erased.get("label"), Some(text("b")));
     }
 
@@ -1658,7 +1659,7 @@ mod live_view_family {
         record.0.borrow_mut().x = 4.0;
         assert_eq!(plain.get("x"), Some(SmeltUnknown::Number(4.0)), "the object reads the record's write");
         plain.insert("label", text("q"));
-        assert_eq!(&*record.0.borrow().label, "q", "the record reads the object's write");
+        assert_eq!(record.0.borrow().label, "q", "the record reads the object's write");
         assert_eq!(keys(&view(&record)), ["label", "x", "more"], "the record keeps the object's key order and extra property");
         assert!(plain.smelt_origin::<Point>().is_some_and(|back| ::std::rc::Rc::ptr_eq(&back.0, &record.0)));
     }
@@ -1714,8 +1715,8 @@ mod live_view_family {
         struct Marked(::std::rc::Rc<::std::cell::RefCell<f64>>);
         impl SmeltLiveObject for Marked {
             fn smelt_field_names(&self) -> &'static [&'static str] { &["__smelt_symbol:mark"] }
-            fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> { (*key == "__smelt_symbol:mark").then(|| SmeltUnknown::Number(*self.0.borrow())) }
-            fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> { if *key == "__smelt_symbol:mark" { *self.0.borrow_mut() = SmeltFromUnknown::smelt_from_unknown(value); Ok(()) } else { Err(value) } }
+            fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { (key == "__smelt_symbol:mark").then(|| SmeltUnknown::Number(*self.0.borrow())) }
+            fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> { if key == "__smelt_symbol:mark" { *self.0.borrow_mut() = SmeltFromUnknown::smelt_from_unknown(value); Ok(()) } else { Err(value) } }
             fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { vec![("__smelt_symbol:mark", SmeltUnknown::Number(*self.0.borrow()))] }
             fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
             fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize }

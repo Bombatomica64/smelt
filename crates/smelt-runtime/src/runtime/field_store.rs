@@ -482,7 +482,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ The record behind this view and its key's JavaScript spelling, when
     //~ this store is a live view and `key` is not one of the runtime's own.
     #[inline]
-    fn live_target<'a, Q: SmeltPropertyKey + ?Sized>(&self, key: &'a Q) -> Option<(::std::rc::Rc<dyn SmeltLiveObject>, &'a JsStr)> {
+    fn live_target<'a, Q: SmeltPropertyKey + ?Sized>(&self, key: &'a Q) -> Option<(::std::rc::Rc<dyn SmeltLiveObject>, JsStr<'a>)> {
         let live = self.live.borrow();
         let link = live.as_ref()?;
         let name = key.smelt_live_key()?;
@@ -490,7 +490,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         //~ prototype slot) unless the object owns it
         //~ (`SmeltLiveObject::smelt_owns_internal_key`): a symbol-keyed
         //~ property is stored under such a key and is the object's.
-        if name.smelt_is_internal_key() && !link.object.smelt_owns_internal_key(name) { return None; }
+        if name.units().smelt_is_internal_key() && !link.object.smelt_owns_internal_key(name) { return None; }
         Some((::std::rc::Rc::clone(&link.object), name))
     }
     //~ Read a data key of a live view from its record: `Store` when this

@@ -102,7 +102,8 @@ fn smelt_inspect_escape(out: &mut String, ch: char, quote: char) {
 // @smelt:if js_string
 /// `strEscape` over a JavaScript string: a lone surrogate shows as its
 /// `\uXXXX` escape in lowercase hex, as Node prints it.
-fn smelt_inspect_quote_js(value: &JsStr) -> String {
+fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
     let quote = smelt_inspect_quote_char(&value.to_string_lossy());
     let mut out = String::with_capacity(value.len() + 2);
     out.push(quote);
@@ -118,7 +119,8 @@ fn smelt_inspect_quote_js(value: &JsStr) -> String {
 
 /// `formatPrimitive` for a string entry: a long multi-line string is split at
 /// its newlines into `'line\n' +` pieces, one per row.
-fn smelt_inspect_string(ctx: &SmeltInspectContext, value: &JsStr) -> String {
+fn smelt_inspect_string(ctx: &SmeltInspectContext, value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
     let length = value.len();
     if length > 16 && length + ctx.indentation + 4 > 80 {
         let units = value.units();
@@ -352,7 +354,7 @@ impl SmeltInspect for bool {
 
 // @smelt:if js_string
 impl SmeltInspect for String {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, &JsString::from(self.as_str())) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, JsString::from(self.as_str())) }
     fn smelt_console_text(&self) -> String { self.clone() }
 }
 

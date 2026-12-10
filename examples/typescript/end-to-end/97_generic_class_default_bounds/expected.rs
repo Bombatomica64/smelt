@@ -84,7 +84,8 @@ fn smelt_string_to_number(text: &str) -> f64 {
 /// `StringToNumber` of a JavaScript string: past the white space it trims, a
 /// number is ASCII, so any other unit (a lone surrogate included) is `NaN`.
 #[allow(dead_code)]
-fn smelt_js_string_to_number(text: &JsStr) -> f64 {
+fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
+    let text = text.as_js_str();
     let text = text.trim();
     if text.units().iter().any(|unit| *unit >= 0x80) { return f64::NAN; }
     smelt_string_to_number(&text.to_string_lossy())
@@ -108,60 +109,63 @@ const fn smelt_units_from_number(number: f64) -> usize {
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JsString(::std::rc::Rc<Vec<u16>>);
 
-/// A borrowed JavaScript string: a slice of UTF-16 code units.
-#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(transparent)]
-pub struct JsStr([u16]);
+/// A borrowed JavaScript string: a view of UTF-16 code units.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JsStr<'a>(&'a [u16]);
 
-impl JsStr {
-    #[allow(unsafe_code)]
-    const fn from_units(units: &[u16]) -> &Self {
-        unsafe { &*(::std::ptr::from_ref::<[u16]>(units) as *const Self) }
+impl<'a> JsStr<'a> {
+    const fn from_units(units: &'a [u16]) -> Self {
+        Self(units)
     }
 
-    const fn units(&self) -> &[u16] {
-        &self.0
+    const fn units(self) -> &'a [u16] {
+        self.0
     }
 
-    const fn len(&self) -> usize {
+    #[allow(clippy::wrong_self_convention, clippy::trivially_copy_pass_by_ref)]
+    fn to_owned(&self) -> JsString {
+        JsString::from_units(self.0)
+    }
+
+    const fn len(self) -> usize {
         self.0.len()
     }
 
-    const fn is_empty(&self) -> bool {
+    const fn is_empty(self) -> bool {
         self.0.is_empty()
     }
 
-    fn unit_at(&self, index: usize) -> Option<u16> {
+    fn unit_at(self, index: usize) -> Option<u16> {
         self.0.get(index).copied()
     }
 
-    fn char_at(&self, index: usize) -> Option<JsString> {
+    fn char_at(self, index: usize) -> Option<JsString> {
         self.0.get(index).map(|unit| JsString::from_units(&[*unit]))
     }
 
-    fn code_point_at(&self, index: usize) -> Option<u32> {
+    fn code_point_at(self, index: usize) -> Option<u32> {
         let first = *self.0.get(index)?;
         let second = self.0.get(index + 1).copied().filter(|unit| (0xD800..0xDC00).contains(&first) && (0xDC00..0xE000).contains(unit));
         Some(second.map_or_else(|| u32::from(first), |second| 0x10000 + ((u32::from(first) - 0xD800) << 10) + (u32::from(second) - 0xDC00)))
     }
 
-    fn slice(&self, start: usize, end: usize) -> JsString {
+    fn slice(self, start: usize, end: usize) -> JsString {
         let end = end.min(self.0.len());
         if end <= start { return JsString::default(); }
         JsString::from_units(&self.0[start..end])
     }
 
-    fn sub(&self, start: usize, end: usize) -> &Self {
+    fn sub(self, start: usize, end: usize) -> Self {
         let end = end.min(self.0.len());
         Self::from_units(self.0.get(start.min(end)..end).unwrap_or(&[]))
     }
 
-    fn index_of(&self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> {
+    fn index_of(self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> {
         needle.with_units(|needle| self.index_of_units(needle, from))
     }
 
-    fn index_of_units(&self, needle: &[u16], from: usize) -> Option<usize> {
-        let haystack = &self.0;
+    fn index_of_units(self, needle: &[u16], from: usize) -> Option<usize> {
+        let haystack = self.0;
         let from = from.min(haystack.len());
         let Some((&first, rest)) = needle.split_first() else { return Some(from) };
         let last_start = haystack.len().checked_sub(needle.len())?;
@@ -174,49 +178,49 @@ impl JsStr {
         None
     }
 
-    fn last_index_of(&self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> {
+    fn last_index_of(self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> {
         needle.with_units(|needle| {
-        let haystack = &self.0;
+        let haystack = self.0;
         let last_start = haystack.len().checked_sub(needle.len())?;
         (0..=from.min(last_start)).rev().find(|at| haystack[*at..*at + needle.len()] == *needle)
         })
     }
 
-    fn contains(&self, needle: impl SmeltJsPattern) -> bool {
+    fn contains(self, needle: impl SmeltJsPattern) -> bool {
         self.index_of(needle, 0).is_some()
     }
 
-    fn starts_with(&self, prefix: impl SmeltJsPattern) -> bool {
+    fn starts_with(self, prefix: impl SmeltJsPattern) -> bool {
         prefix.with_units(|prefix| self.0.starts_with(prefix))
     }
 
-    fn ends_with(&self, suffix: impl SmeltJsPattern) -> bool {
+    fn ends_with(self, suffix: impl SmeltJsPattern) -> bool {
         suffix.with_units(|suffix| self.0.ends_with(suffix))
     }
 
-    fn trim(&self) -> &Self {
+    fn trim(self) -> Self {
         self.trim_start().trim_end()
     }
 
-    fn trim_start(&self) -> &Self {
+    fn trim_start(self) -> Self {
         let start = self.0.iter().position(|unit| !js_is_white_space(*unit)).unwrap_or(self.0.len());
         Self::from_units(&self.0[start..])
     }
 
-    fn trim_end(&self) -> &Self {
+    fn trim_end(self) -> Self {
         let end = self.0.iter().rposition(|unit| !js_is_white_space(*unit)).map_or(0, |last| last + 1);
         Self::from_units(&self.0[..end])
     }
 
-    fn repeat(&self, count: usize) -> JsString {
+    fn repeat(self, count: usize) -> JsString {
         JsString::from(self.0.repeat(count))
     }
 
-    fn split(&self, separator: impl SmeltJsPattern, limit: usize) -> Vec<JsString> {
+    fn split(self, separator: impl SmeltJsPattern, limit: usize) -> Vec<JsString> {
         separator.with_units(|separator| self.split_units(separator, limit))
     }
 
-    fn split_units(&self, separator: &[u16], limit: usize) -> Vec<JsString> {
+    fn split_units(self, separator: &[u16], limit: usize) -> Vec<JsString> {
         let mut pieces = Vec::new();
         if limit == 0 { return pieces; }
         if separator.is_empty() {
@@ -233,49 +237,51 @@ impl JsStr {
         pieces
     }
 
-    fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: &Self) -> JsString {
+    fn replace_first(self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
+        let replacement = replacement.as_js_str();
         pattern.with_units(|pattern| self.index_of_units(pattern, 0).map_or_else(|| self.to_owned(), |at| {
             let mut out = Vec::with_capacity(self.len() - pattern.len() + replacement.len());
             out.extend_from_slice(&self.0[..at]);
-            out.extend_from_slice(&replacement.0);
+            out.extend_from_slice(replacement.0);
             out.extend_from_slice(&self.0[at + pattern.len()..]);
             JsString::from(out)
         }))
     }
 
-    fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: &Self) -> JsString {
+    fn replace_all(self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
+        let replacement = replacement.as_js_str();
         pattern.with_units(|pattern| self.replace_all_units(pattern, replacement))
     }
 
-    fn replace_all_units(&self, pattern: &[u16], replacement: &Self) -> JsString {
+    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
         let mut out = Vec::with_capacity(self.len());
         if pattern.is_empty() {
-            for unit in &self.0 {
-                out.extend_from_slice(&replacement.0);
+            for unit in self.0 {
+                out.extend_from_slice(replacement.0);
                 out.push(*unit);
             }
-            out.extend_from_slice(&replacement.0);
+            out.extend_from_slice(replacement.0);
             return JsString::from(out);
         }
         let mut start = 0;
         while let Some(at) = self.index_of_units(pattern, start) {
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(&replacement.0);
+            out.extend_from_slice(replacement.0);
             start = at + pattern.len();
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
     }
 
-    fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ {
+    fn chars_lossless(self) -> impl Iterator<Item = Result<char, u16>> + 'a {
         char::decode_utf16(self.0.iter().copied()).map(|decoded| decoded.map_err(|lone| lone.unpaired_surrogate()))
     }
 
-    fn code_points(&self) -> impl Iterator<Item = u32> + '_ {
+    fn code_points(self) -> impl Iterator<Item = u32> + 'a {
         self.chars_lossless().map(|decoded| decoded.map_or_else(u32::from, u32::from))
     }
 
-    fn code_point_strings(&self) -> Vec<JsString> {
+    fn code_point_strings(self) -> Vec<JsString> {
         let mut pieces = Vec::with_capacity(self.len());
         let mut at = 0;
         while at < self.0.len() {
@@ -286,11 +292,11 @@ impl JsStr {
         pieces
     }
 
-    fn is_well_formed(&self) -> bool {
+    fn is_well_formed(self) -> bool {
         self.chars_lossless().all(|decoded| decoded.is_ok())
     }
 
-    fn to_well_formed(&self) -> JsString {
+    fn to_well_formed(self) -> JsString {
         if self.is_well_formed() { return self.to_owned(); }
         let mut out = Vec::with_capacity(self.len());
         for decoded in self.chars_lossless() {
@@ -300,26 +306,26 @@ impl JsStr {
         JsString::from(out)
     }
 
-    fn to_string_lossy(&self) -> String {
+    fn to_string_lossy(self) -> String {
         if self.0.iter().all(|unit| *unit < 0x80) {
             return self.0.iter().map(|unit| char::from(u8::try_from(*unit).unwrap_or(b'?'))).collect();
         }
         self.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
     }
 
-    fn to_str_exact(&self) -> Option<String> {
+    fn to_str_exact(self) -> Option<String> {
         self.chars_lossless().collect::<Result<String, u16>>().ok()
     }
 
-    fn to_upper_case(&self) -> JsString {
+    fn to_upper_case(self) -> JsString {
         self.map_case(u8::to_ascii_uppercase, str::to_uppercase)
     }
 
-    fn to_lower_case(&self) -> JsString {
+    fn to_lower_case(self) -> JsString {
         self.map_case(u8::to_ascii_lowercase, str::to_lowercase)
     }
 
-    fn map_case(&self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
+    fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
         if self.0.iter().all(|unit| *unit < 0x80) {
             return JsString::from(self.0.iter().map(|unit| u16::from(ascii(&u8::try_from(*unit).unwrap_or(b'?')))).collect::<Vec<u16>>());
         }
@@ -339,12 +345,12 @@ impl JsStr {
         JsString::from(out)
     }
 
-    fn eq_str_prefix(&self, prefix: &str) -> bool {
+    fn eq_str_prefix(self, prefix: &str) -> bool {
         let mut units = self.0.iter();
         prefix.encode_utf16().all(|unit| units.next() == Some(&unit))
     }
 
-    fn strip_str_prefix(&self, prefix: &str) -> Option<&Self> {
+    fn strip_str_prefix(self, prefix: &str) -> Option<Self> {
         let mut at = 0;
         for unit in prefix.encode_utf16() {
             if self.0.get(at) != Some(&unit) { return None; }
@@ -353,7 +359,7 @@ impl JsStr {
         Some(Self::from_units(&self.0[at..]))
     }
 
-    fn eq_str(&self, other: &str) -> bool {
+    fn eq_str(self, other: &str) -> bool {
         let mut units = other.encode_utf16();
         self.0.iter().all(|unit| units.next() == Some(*unit)) && units.next().is_none()
     }
@@ -372,64 +378,92 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
-    fn as_js_str(&self) -> &JsStr {
-        JsStr::from_units(&self.0)
-    }
-
-    fn push_str(&mut self, other: &JsStr) {
+    fn push_str(&mut self, other: impl SmeltJsText) {
+        let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(&other.0);
+        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
     }
 
     fn push_unit(&mut self, unit: u16) {
         ::std::rc::Rc::make_mut(&mut self.0).push(unit);
     }
 
-    fn join<I>(pieces: I, separator: &JsStr) -> Self
+    fn join<I>(pieces: I, separator: impl SmeltJsText) -> Self
     where
         I: IntoIterator,
-        I::Item: AsRef<JsStr>,
+        I::Item: SmeltJsText,
     {
+        let separator = separator.as_js_str();
         let mut out = Vec::new();
         for (index, piece) in pieces.into_iter().enumerate() {
-            if index > 0 { out.extend_from_slice(&separator.0); }
-            out.extend_from_slice(&piece.as_ref().0);
+            if index > 0 { out.extend_from_slice(separator.0); }
+            out.extend_from_slice(piece.as_js_str().0);
         }
         Self::from(out)
     }
 }
 
-impl ::std::ops::Deref for JsString {
-    type Target = JsStr;
+/// A JavaScript string, owned or borrowed: anything with a [`JsStr`] view.
+pub trait SmeltJsText {
+    fn as_js_str(&self) -> JsStr<'_>;
 
-    fn deref(&self) -> &JsStr {
-        JsStr::from_units(&self.0)
+    fn to_js_string(&self) -> JsString { self.as_js_str().to_owned() }
+    fn units(&self) -> &[u16] { self.as_js_str().units() }
+    fn len(&self) -> usize { self.as_js_str().len() }
+    fn is_empty(&self) -> bool { self.as_js_str().is_empty() }
+    fn unit_at(&self, index: usize) -> Option<u16> { self.as_js_str().unit_at(index) }
+    fn char_at(&self, index: usize) -> Option<JsString> { self.as_js_str().char_at(index) }
+    fn code_point_at(&self, index: usize) -> Option<u32> { self.as_js_str().code_point_at(index) }
+    fn slice(&self, start: usize, end: usize) -> JsString { self.as_js_str().slice(start, end) }
+    fn sub(&self, start: usize, end: usize) -> JsStr<'_> { self.as_js_str().sub(start, end) }
+    fn index_of(&self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> { self.as_js_str().index_of(needle, from) }
+    fn index_of_units(&self, needle: &[u16], from: usize) -> Option<usize> { self.as_js_str().index_of_units(needle, from) }
+    fn last_index_of(&self, needle: impl SmeltJsPattern, from: usize) -> Option<usize> { self.as_js_str().last_index_of(needle, from) }
+    fn contains(&self, needle: impl SmeltJsPattern) -> bool { self.as_js_str().contains(needle) }
+    fn starts_with(&self, prefix: impl SmeltJsPattern) -> bool { self.as_js_str().starts_with(prefix) }
+    fn ends_with(&self, suffix: impl SmeltJsPattern) -> bool { self.as_js_str().ends_with(suffix) }
+    fn trim(&self) -> JsStr<'_> { self.as_js_str().trim() }
+    fn trim_start(&self) -> JsStr<'_> { self.as_js_str().trim_start() }
+    fn trim_end(&self) -> JsStr<'_> { self.as_js_str().trim_end() }
+    fn repeat(&self, count: usize) -> JsString { self.as_js_str().repeat(count) }
+    fn split(&self, separator: impl SmeltJsPattern, limit: usize) -> Vec<JsString> { self.as_js_str().split(separator, limit) }
+    fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString { self.as_js_str().replace_first(pattern, replacement) }
+    fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString { self.as_js_str().replace_all(pattern, replacement) }
+    fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
+    fn code_points(&self) -> impl Iterator<Item = u32> + '_ { self.as_js_str().code_points() }
+    fn code_point_strings(&self) -> Vec<JsString> { self.as_js_str().code_point_strings() }
+    fn is_well_formed(&self) -> bool { self.as_js_str().is_well_formed() }
+    fn to_well_formed(&self) -> JsString { self.as_js_str().to_well_formed() }
+    fn to_string_lossy(&self) -> String { self.as_js_str().to_string_lossy() }
+    fn to_str_exact(&self) -> Option<String> { self.as_js_str().to_str_exact() }
+    fn to_upper_case(&self) -> JsString { self.as_js_str().to_upper_case() }
+    fn to_lower_case(&self) -> JsString { self.as_js_str().to_lower_case() }
+    fn eq_str_prefix(&self, prefix: &str) -> bool { self.as_js_str().eq_str_prefix(prefix) }
+    fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
+    fn eq_str(&self, other: &str) -> bool { self.as_js_str().eq_str(other) }
+}
+
+impl SmeltJsText for JsString {
+    fn as_js_str(&self) -> JsStr<'_> {
+        JsStr(&self.0)
     }
 }
 
-impl ::std::borrow::Borrow<JsStr> for JsString {
-    fn borrow(&self) -> &JsStr {
-        self
+impl SmeltJsText for JsStr<'_> {
+    fn as_js_str(&self) -> JsStr<'_> {
+        *self
     }
 }
 
-impl AsRef<JsStr> for JsString {
-    fn as_ref(&self) -> &JsStr {
-        self
+impl<T: SmeltJsText + ?Sized> SmeltJsText for &T {
+    fn as_js_str(&self) -> JsStr<'_> {
+        (**self).as_js_str()
     }
 }
 
-impl AsRef<Self> for JsStr {
-    fn as_ref(&self) -> &Self {
-        self
-    }
-}
-
-impl ToOwned for JsStr {
-    type Owned = JsString;
-
-    fn to_owned(&self) -> JsString {
-        JsString::from_units(&self.0)
+impl ::std::borrow::Borrow<[u16]> for JsString {
+    fn borrow(&self) -> &[u16] {
+        &self.0
     }
 }
 
@@ -464,8 +498,14 @@ impl From<char> for JsString {
     }
 }
 
-impl From<&JsStr> for JsString {
-    fn from(text: &JsStr) -> Self {
+impl From<JsStr<'_>> for JsString {
+    fn from(text: JsStr<'_>) -> Self {
+        text.to_owned()
+    }
+}
+
+impl From<&JsStr<'_>> for JsString {
+    fn from(text: &JsStr<'_>) -> Self {
         text.to_owned()
     }
 }
@@ -476,36 +516,45 @@ impl From<&Self> for JsString {
     }
 }
 
-impl ::std::ops::Add<&JsStr> for JsString {
+impl<T: SmeltJsText + ?Sized> ::std::ops::Add<&T> for JsString {
     type Output = Self;
 
-    fn add(mut self, other: &JsStr) -> Self {
+    fn add(mut self, other: &T) -> Self {
         self.push_str(other);
         self
     }
 }
 
-impl ::std::ops::AddAssign<&JsStr> for JsString {
-    fn add_assign(&mut self, other: &JsStr) {
+impl ::std::ops::Add<JsStr<'_>> for JsString {
+    type Output = Self;
+
+    fn add(mut self, other: JsStr<'_>) -> Self {
+        self.push_str(other);
+        self
+    }
+}
+
+impl<T: SmeltJsText + ?Sized> ::std::ops::AddAssign<&T> for JsString {
+    fn add_assign(&mut self, other: &T) {
         self.push_str(other);
     }
 }
 
-impl<P: AsRef<JsStr>> FromIterator<P> for JsString {
+impl<P: SmeltJsText> FromIterator<P> for JsString {
     fn from_iter<I: IntoIterator<Item = P>>(pieces: I) -> Self {
         let mut out = Vec::new();
-        for piece in pieces { out.extend_from_slice(&piece.as_ref().0); }
+        for piece in pieces { out.extend_from_slice(piece.as_js_str().0); }
         Self::from(out)
     }
 }
 
-impl PartialEq<str> for JsStr {
+impl PartialEq<str> for JsStr<'_> {
     fn eq(&self, other: &str) -> bool {
         self.eq_str(other)
     }
 }
 
-impl PartialEq<&str> for JsStr {
+impl PartialEq<&str> for JsStr<'_> {
     fn eq(&self, other: &&str) -> bool {
         self.eq_str(other)
     }
@@ -523,19 +572,19 @@ impl PartialEq<&str> for JsString {
     }
 }
 
-impl PartialEq<JsStr> for JsString {
-    fn eq(&self, other: &JsStr) -> bool {
-        **self == *other
+impl PartialEq<JsStr<'_>> for JsString {
+    fn eq(&self, other: &JsStr<'_>) -> bool {
+        self.as_js_str() == *other
     }
 }
 
-impl PartialEq<JsString> for JsStr {
+impl PartialEq<JsString> for JsStr<'_> {
     fn eq(&self, other: &JsString) -> bool {
-        *self == **other
+        *self == other.as_js_str()
     }
 }
 
-impl ::std::fmt::Display for JsStr {
+impl ::std::fmt::Display for JsStr<'_> {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         let mut buffer = [0u8; 256];
         let mut filled = 0;
@@ -552,11 +601,11 @@ impl ::std::fmt::Display for JsStr {
 
 impl ::std::fmt::Display for JsString {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Display::fmt(&**self, formatter)
+        ::std::fmt::Display::fmt(&self.as_js_str(), formatter)
     }
 }
 
-impl ::std::fmt::Debug for JsStr {
+impl ::std::fmt::Debug for JsStr<'_> {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         use ::std::fmt::Write as _;
         formatter.write_char('"')?;
@@ -572,7 +621,7 @@ impl ::std::fmt::Debug for JsStr {
 
 impl ::std::fmt::Debug for JsString {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&**self, formatter)
+        ::std::fmt::Debug::fmt(&self.as_js_str(), formatter)
     }
 }
 
@@ -598,9 +647,9 @@ impl SmeltJsPattern for String {
     }
 }
 
-impl SmeltJsPattern for JsStr {
+impl SmeltJsPattern for JsStr<'_> {
     fn with_units<R>(&self, read: impl FnOnce(&[u16]) -> R) -> R {
-        read(&self.0)
+        read(self.0)
     }
 }
 
@@ -624,11 +673,11 @@ pub trait SmeltJsKeyedMap<V> {
 
 impl<V, S: ::std::hash::BuildHasher> SmeltJsKeyedMap<V> for ::std::collections::HashMap<JsString, V, S> {
     fn get_text(&self, key: &str) -> Option<&V> {
-        key.with_units(|units| self.get(JsStr::from_units(units)))
+        key.with_units(|units| self.get(units))
     }
 }
 
-impl SmeltHostText for JsStr {
+impl SmeltHostText for JsStr<'_> {
     fn host_text(&self) -> ::std::borrow::Cow<'_, str> {
         ::std::borrow::Cow::Owned(self.to_string_lossy())
     }
@@ -784,23 +833,23 @@ impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) 
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
 pub trait SmeltObjectKey {
-    fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R;
+    fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
 }
 
 impl SmeltObjectKey for str {
-    fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R {
+    fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R {
         let mut buffer = [0u16; 64];
         if self.len() <= buffer.len() && self.is_ascii() {
             for (slot, byte) in buffer.iter_mut().zip(self.bytes()) { *slot = u16::from(byte); }
             return read(JsStr::from_units(&buffer[..self.len()]));
         }
-        read(&JsString::from(self))
+        read(JsString::from(self).as_js_str())
     }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { self.as_str().with_js_key(read) } }
-impl SmeltObjectKey for JsStr { fn with_js_key<R>(&self, read: impl FnOnce(&Self) -> R) -> R { read(self) } }
-impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { read(self) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { (**self).with_js_key(read) } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } }
+impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
+impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } }
 /// A reference-class handle seen through its shared cell (see `SmeltWeakReceiver`).
 trait SmeltReferenceHandle: Clone + 'static {
     type Cell: ?Sized;

@@ -111,7 +111,13 @@ the doubling for strings under ~40 characters.
 
 ### Recommendation
 
-An own runtime item, `JsString`, in a new `crates/smelt-runtime/src/runtime/js_string.rs`:
+An own runtime item, `JsString`, in a new `crates/smelt-runtime/src/runtime/js_string.rs`.
+
+> As built (2026-12): the borrowed view is `JsStr<'a>(&'a [u16])`, a `Copy` handle rather than
+> an unsized `&JsStr`, so cutting it needs no pointer cast and the runtime forbids `unsafe`. The
+> `SmeltJsText` trait plays the part of `Deref`: it gives `JsString`, `JsStr` and references to
+> either the view's read methods, and read-only parameters take `impl SmeltJsText`. Lookups by a
+> borrowed key go through `Borrow<[u16]>`. The sketch below is the original proposal.
 
 ```rust
 /// A JavaScript string: immutable UTF-16 code units, shared by reference count.

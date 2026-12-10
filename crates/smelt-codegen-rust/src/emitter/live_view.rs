@@ -316,7 +316,7 @@ impl FunctionEmitter<'_> {
             .iter()
             .map(|(key, statement)| {
                 format!(
-                    "if *key == {key:?} {{ {} }}",
+                    "if key == {key:?} {{ {} }}",
                     static_key_entry(key, statement)
                 )
             })
@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
                 .map(|fits| format!("if !{fits} {{ return Err(value); }} "))
                 .unwrap_or_default();
             set_arms.push_str(&format!(
-                "        if *key == {key:?} {{ {guard}let smelt_field_value = {converted}; {place} = smelt_field_value; return Ok(()); }}\n",
+                "        if key == {key:?} {{ {guard}let smelt_field_value = {converted}; {place} = smelt_field_value; return Ok(()); }}\n",
                 converted = converted.delimited()
             ));
         }
@@ -382,7 +382,7 @@ impl FunctionEmitter<'_> {
                  impl SmeltLiveObject for {rust_name} {{\n\
                  \x20   fn smelt_field_names(&self) -> &'static [&'static str] {{ &[{names}] }}\n\
                  \x20   #[allow(unused_mut, unused_variables)]\n\
-                 \x20   fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> {{\n\
+                 \x20   fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {{\n\
                  \x20       let smelt_object_value = self;\n\
                  \x20       let smelt_struct_value = self;\n\
                  \x20       let mut smelt_object_entries = SmeltLiveSlot(None);\n\
@@ -390,7 +390,7 @@ impl FunctionEmitter<'_> {
                  \x20       smelt_object_entries.0\n\
                  \x20   }}\n\
                  \x20   #[allow(unused_variables)]\n\
-                 \x20   fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {{\n\
+                 \x20   fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {{\n\
                  {set_arms}\
                  \x20       Err(value)\n\
                  \x20   }}\n\

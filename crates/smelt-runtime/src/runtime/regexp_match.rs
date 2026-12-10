@@ -60,7 +60,8 @@ impl SmeltMatch {
     //~ Build a `SmeltMatch` from a `regress` match over `input`'s code units;
     //~ `spans` keeps the group indices (the `d` flag). Every offset `regress`
     //~ reports is already a code unit index.
-    fn from_regress(found: &regress::Match, input: &JsStr, spans: bool) -> Self {
+    fn from_regress(found: &regress::Match, input: impl SmeltJsText, spans: bool) -> Self {
+        let input = input.as_js_str();
         let units = input.units();
         let text = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
         let ranges = ::std::iter::once(Some(found.range())).chain(found.captures.iter().cloned()).collect::<Vec<_>>();
@@ -86,7 +87,8 @@ impl SmeltMatch {
     //~ entries are the whole matches (all present), there are no named
     //~ groups, and `index` is 0 with `input` the searched string, which a
     //~ global match's reader does not consult.
-    fn from_global_matches(matches: Vec<JsString>, input: &JsStr) -> Self {
+    fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
+        let input = input.as_js_str();
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: 0, input: input.to_owned(), spans: None }
     }
 // @smelt:if smelt_list
@@ -109,8 +111,8 @@ impl SmeltMatch {
     }
 // @smelt:end
     //~ Read a numbered capture group (`match[n]`).
-    fn group(&self, index: usize) -> Option<&JsStr> {
-        self.groups.get(index).and_then(|value| value.as_deref())
+    fn group(&self, index: usize) -> Option<JsStr<'_>> {
+        self.groups.get(index).and_then(|value| value.as_ref().map(SmeltJsText::as_js_str))
     }
     //~ Read a numbered capture group as an owned optional string.
     //~
@@ -121,8 +123,8 @@ impl SmeltMatch {
         self.groups.get(index).cloned().flatten()
     }
     //~ Read a named capture group (`match.groups.name`).
-    fn named_group(&self, name: &str) -> Option<&JsStr> {
-        self.named.get(name).and_then(|value| value.as_deref())
+    fn named_group(&self, name: &str) -> Option<JsStr<'_>> {
+        self.named.get(name).and_then(|value| value.as_ref().map(SmeltJsText::as_js_str))
     }
     //~ Read a named capture group as an owned optional string.
     //~
@@ -136,8 +138,8 @@ impl SmeltMatch {
         self.match_index as f64
     }
     //~ The full searched string (`match.input`).
-    fn input(&self) -> &JsStr {
-        &self.input
+    fn input(&self) -> JsStr<'_> {
+        self.input.as_js_str()
     }
     //~ The full searched string as an owned value (`match.input`).
     pub fn input_owned(&self) -> JsString {

@@ -259,14 +259,16 @@ impl SmeltRegExp {
     //~ `RegExp.prototype[@@match]` IS `RegExpBuiltinExec` then). A global
     //~ regex resets `lastIndex` to 0 and answers every whole match; no match
     //~ at all is `None` (`null`).
-    pub fn match_string(&self, haystack: &JsStr) -> Option<SmeltMatch> {
+    pub fn match_string(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
+        let haystack = haystack.as_js_str();
         if !self.has_flag('g') { return self.exec(haystack); }
         self.match_all_strings(haystack).map(|matches| SmeltMatch::from_global_matches(matches, haystack))
     }
     //~ Every whole match of a GLOBAL String.prototype.match, or `None` (`null`).
     //~
     //~ The spec resets `lastIndex` to 0 first and leaves it there.
-    pub fn match_all_strings(&self, haystack: &JsStr) -> Option<Vec<JsString>> {
+    pub fn match_all_strings(&self, haystack: impl SmeltJsText) -> Option<Vec<JsString>> {
+        let haystack = haystack.as_js_str();
         *self.last_index.borrow_mut() = 0;
         let regex = self.compiled();
         let units = haystack.units();
@@ -280,7 +282,8 @@ impl SmeltRegExp {
     //~ the empty string); an empty match at the start of a piece is skipped,
     //~ so `"ab".split(/(?:)/)` is `["a", "b"]`. An empty subject is `[""]`
     //~ unless the regex matches it, then `[]`.
-    pub fn split_string(&self, haystack: &JsStr) -> Vec<JsString> {
+    pub fn split_string(&self, haystack: impl SmeltJsText) -> Vec<JsString> {
+        let haystack = haystack.as_js_str();
         let regex = self.compiled();
         let units = haystack.units();
         let piece = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
@@ -303,7 +306,8 @@ impl SmeltRegExp {
     //~
     //~ The replacement string is a PATTERN (`$&`, `` $` ``, `$'`, `$$`, `$n`,
     //~ `$<name>`; see `smelt_js_regex_substitution`), expanded per match.
-    pub fn replace_string(&self, haystack: &JsStr, replacement: &JsStr, force_all: bool) -> JsString {
+    pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText, force_all: bool) -> JsString {
+        let haystack = haystack.as_js_str(); let replacement = replacement.as_js_str();
         let units = haystack.units();
         let regex = self.compiled();
         let replace_all = force_all || self.has_flag('g');
@@ -320,7 +324,8 @@ impl SmeltRegExp {
     }
     //~ `String.prototype.replace` with a replacer function: each (or the
     //~ first) match is replaced by what `replacer` answers for it.
-    pub fn replace_with(&self, haystack: &JsStr, force_all: bool, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
+    pub fn replace_with(&self, haystack: impl SmeltJsText, force_all: bool, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
+        let haystack = haystack.as_js_str();
         let units = haystack.units();
         let regex = self.compiled();
         let replace_all = force_all || self.has_flag('g');
@@ -341,7 +346,8 @@ impl SmeltRegExp {
     //~ a FAILED stateful search resets it to 0, which is what makes `/a/g`
     //~ over "aa" answer true, true, false and then true again. A `y` match
     //~ must start exactly at `lastIndex`.
-    pub fn exec(&self, haystack: &JsStr) -> Option<SmeltMatch> {
+    pub fn exec(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
+        let haystack = haystack.as_js_str();
         let units = haystack.units();
         let regex = self.compiled();
         let stateful = self.is_stateful();
@@ -352,22 +358,26 @@ impl SmeltRegExp {
         Some(SmeltMatch::from_regress(&found, haystack, self.has_flag('d')))
     }
     //~ Return concrete `SmeltMatch` results for String.prototype.matchAll.
-    pub fn match_all_indices(&self, haystack: &JsStr) -> Vec<SmeltMatch> {
+    pub fn match_all_indices(&self, haystack: impl SmeltJsText) -> Vec<SmeltMatch> {
+        let haystack = haystack.as_js_str();
         let regex = self.compiled();
         self.find_all(&regex, haystack.units()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
     }
     //~ `String.prototype.search`: the code unit index of the first match, if any.
-    pub fn search_index(&self, haystack: &JsStr) -> Option<usize> {
+    pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
+        let haystack = haystack.as_js_str();
         let regex = self.compiled();
         self.find_from(&regex, haystack.units(), 0).map(|found| found.start())
     }
     //~ Whether the pattern matches anywhere, ignoring `lastIndex`: `test` on
     //~ a regex without `g` or `y`, whose `lastIndex` stays 0.
-    pub fn is_match(&self, haystack: &JsStr) -> bool {
+    pub fn is_match(&self, haystack: impl SmeltJsText) -> bool {
+        let haystack = haystack.as_js_str();
         self.search_index(haystack).is_some()
     }
     //~ Test this RegExp against a string with JavaScript lastIndex updates.
-    pub fn test(&self, haystack: &JsStr) -> bool {
+    pub fn test(&self, haystack: impl SmeltJsText) -> bool {
+        let haystack = haystack.as_js_str();
         self.exec(haystack).is_some()
     }
 }

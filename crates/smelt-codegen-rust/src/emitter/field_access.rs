@@ -185,7 +185,7 @@ impl FunctionEmitter<'_> {
             let lookup = if js_keyed && self.dict_uses_smelt_record(*key) {
                 format!("get_text({field_name:?})")
             } else if js_keyed {
-                format!("get(&*JsString::from({field_name:?}))")
+                format!("get(&JsString::from({field_name:?}))")
             } else {
                 format!("get({field_name:?})")
             };

@@ -89,7 +89,7 @@ fn smelt_test_elements(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
 /// The source-visible own keys of an erased record.
 #[allow(clippy::cast_lossless, clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::float_cmp, clippy::option_if_let_else, clippy::suboptimal_flops, clippy::too_many_lines, clippy::unreadable_literal, reason = "JavaScript numbers and a PRNG convert between f64 and integers on purpose")]
 fn smelt_test_own_keys(object: &SmeltObject) -> Vec<String> {
-    object.keys().iter().map(|key| key.to_string_lossy()).filter(|key| !key.starts_with("__smelt")).collect()
+    object.keys().iter().map(SmeltJsText::to_string_lossy).filter(|key| !key.starts_with("__smelt")).collect()
 }
 
 /// Whether a string, array, `Map`, `Set` or record has nothing in it.

@@ -397,11 +397,11 @@ fn smelt_class_value_view(map: &SmeltObject) -> Option<SmeltRecord<JsString, Sme
     }
     for (key, value) in map.iter() {
         let text = key.to_string_lossy();
-        if text.starts_with("__smelt") || text == "name" || view.contains_key(&*key) || methods.iter().any(|method| matches!(method, SmeltUnknown::String(method) if *method == key)) { continue; }
+        if text.starts_with("__smelt") || text == "name" || view.contains_key(&key) || methods.iter().any(|method| matches!(method, SmeltUnknown::String(method) if *method == key)) { continue; }
         view.insert(key, value);
     }
     for key in inherited {
-        if view.contains_key(&*key) { continue; }
+        if view.contains_key(&key) { continue; }
         let value = smelt_get_object_field(map, &*key.to_string_lossy());
         view.insert(JsString::from(format!("__smelt_proto:{}", key.to_string_lossy())), value);
     }

@@ -125,7 +125,7 @@ pub enum SmeltJsonKey<'a> {
     /// A declared property.
     Name(&'a str),
     /// A property whose key is a JavaScript string.
-    Text(&'a JsStr),
+    Text(JsStr<'a>),
 }
 
 impl SmeltJsonKey<'_> {
@@ -202,8 +202,9 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
 //~ string's UTF-16 code units: a run of plain ASCII is copied as bytes, a
 //~ surrogate pair is decoded to its character, and no UTF-8 copy of the whole
 //~ string is made first.
-fn smelt_json_quote(text: &JsStr, out: &mut String) {
+fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
+    let text = text.as_js_str();
     let units = text.units();
     out.reserve(units.len() + 2);
     out.push('"');
@@ -307,7 +308,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
             if let Some(elements) = smelt_host_buffer_own_elements(value) {
                 for (index, element) in elements.iter().enumerate() {
                     if index > 0 { out.push(','); }
-                    smelt_json_quote(&JsString::from(index.to_string()), out);
+                    smelt_json_quote(JsString::from(index.to_string()), out);
                     out.push(':');
                     smelt_json_write(element, replacer, out)?;
                 }
@@ -334,7 +335,7 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
             let mut first = true;
             for (key, entry) in entries {
                 let entry = smelt_resolve_accessor(entry, || value.clone());
-                let entry = smelt_json_property(replacer, value, SmeltJsonKey::Text(&key), entry);
+                let entry = smelt_json_property(replacer, value, SmeltJsonKey::Text(key.as_js_str()), entry);
                 if matches!(entry, SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_)) { continue; }
                 if !first { out.push(','); }
                 first = false;
@@ -416,7 +417,8 @@ fn smelt_json_field_nullable<T: IntoSmeltUnknown + Clone>(out: &mut String, firs
 /// Writes an erased property `key` of a record (one its type does not
 /// declare) unless its value has no JSON text.
 #[allow(dead_code)]
-fn smelt_json_entry(out: &mut String, first: &mut bool, key: &JsStr, value: &SmeltUnknown) -> Result<(), &'static str> {
+fn smelt_json_entry(out: &mut String, first: &mut bool, key: impl SmeltJsText, value: &SmeltUnknown) -> Result<(), &'static str> {
+    let key = key.as_js_str();
     let mark = out.len();
     if !*first { out.push(','); }
     smelt_json_quote(key, out);

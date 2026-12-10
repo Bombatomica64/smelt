@@ -1500,11 +1500,20 @@ impl FunctionEmitter<'_> {
         // which is exactly the previous text. The closure keeps a borrowed
         // receiver's temporaries alive for the whole read.
         let code_at = self.string_code_unit_at_text("smelt_text", "smelt_index");
+        let receiver = self.operand_borrow_expr(operand)?;
+        // A JavaScript receiver is read through its `JsStr` view, which a
+        // `JsString` or a view (at any reference depth) both give.
+        let (text_type, text) = if self.indexes_utf16() {
+            (
+                "JsStr<'_>",
+                format!("SmeltJsText::as_js_str(&{})", receiver.tight()),
+            )
+        } else {
+            ("&str", format!("&{}", receiver.tight()))
+        };
         Ok(RustExpr::atom(format!(
-            "(|smelt_text: &{text_type}, smelt_index: f64| if smelt_index < 0.0 {{ f64::NAN }} else {{ let smelt_index = smelt_index as usize; {code_at} }})(&{}, {} as f64)",
-            self.operand_borrow_expr(operand)?.tight(),
+            "(|smelt_text: {text_type}, smelt_index: f64| if smelt_index < 0.0 {{ f64::NAN }} else {{ let smelt_index = smelt_index as usize; {code_at} }})({text}, {} as f64)",
             self.operand_expr(index)?.as_cast_operand(),
-            text_type = if self.indexes_utf16() { "JsStr" } else { "str" },
         )))
     }
 

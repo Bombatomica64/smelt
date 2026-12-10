@@ -67,7 +67,8 @@ fn smelt_string_to_number(text: &str) -> f64 {
 /// `StringToNumber` of a JavaScript string: past the white space it trims, a
 /// number is ASCII, so any other unit (a lone surrogate included) is `NaN`.
 #[allow(dead_code)]
-fn smelt_js_string_to_number(text: &JsStr) -> f64 {
+fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
+    let text = text.as_js_str();
     let text = text.trim();
     if text.units().iter().any(|unit| *unit >= 0x80) { return f64::NAN; }
     smelt_string_to_number(&text.to_string_lossy())
