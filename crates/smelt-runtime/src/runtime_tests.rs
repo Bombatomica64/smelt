@@ -144,6 +144,25 @@ mod record_family {
         assert!(!store.contains_key(&*JsString::from("__smeltUser")), "removed again");
     }
 
+    /// An object holding a marker answers marker reads spelled as runtime
+    /// text from its fingerprint mask: the held marker is found, an absent
+    /// one of the same length is not, a removed one is gone, and ordinary
+    /// keys read as before.
+    #[test]
+    fn object_marker_reads_follow_the_held_markers() {
+        let object = SmeltObject::new(vec![("__smelt_call", SmeltUnknown::Number(1.0)), ("index", SmeltUnknown::Number(2.0))]);
+        assert!(object.contains_key("__smelt_call"), "the held marker is found");
+        assert_eq!(object.get("__smelt_call"), Some(SmeltUnknown::Number(1.0)));
+        assert!(!object.contains_key("__smelt_cell"), "a same-length marker is absent");
+        assert_eq!(object.get("__smelt_map"), None);
+        assert_eq!(object.get("index"), Some(SmeltUnknown::Number(2.0)), "an ordinary key reads as before");
+        object.insert("__smelt_map".to_owned(), SmeltUnknown::Bool(true));
+        assert_eq!(object.get("__smelt_map"), Some(SmeltUnknown::Bool(true)), "an inserted marker is found");
+        object.remove("__smelt_call");
+        assert!(!object.contains_key("__smelt_call"), "a removed marker is gone");
+        assert!(object.contains_key("__smelt_map"), "the other marker stays");
+    }
+
     /// With internal keys stored, every one of them is still found, a marker
     /// of another fingerprint is absent, and a removal keeps the others found
     /// (its stale mask bit may cost a scan, never a wrong answer). The

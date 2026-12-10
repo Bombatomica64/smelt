@@ -266,6 +266,11 @@ impl<K, V> SmeltFieldStore<K, V> {
     //~ answers all of them without scanning its entries once per marker.
     #[inline]
     fn has_internal_keys(&self) -> bool { self.internal != 0 }
+    //~ Whether no internal key of this store has `fingerprint`'s mask bit,
+    //~ so no key in the `__smelt` namespace with that fingerprint is held.
+    #[inline]
+    #[allow(dead_code)]
+    fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
