@@ -499,6 +499,18 @@ fn smelt_get_array_field(values: &SmeltArray, field: &(impl SmeltHostText + ?Siz
 //~ `Rc<dyn Fn(..)>` has nowhere to store them. Routing the read there is
 //~ what makes `f.prototype` an object rather than `undefined`, and what
 //~ lets a property source code wrote onto a function read back.
+/// What a read of `field` answers from a PLAIN object -- one holding no
+/// `__smelt` key, so no marker, slot, proxy or host member answers for it --
+/// whose own entry for `field` is `own`: the entry (an accessor called with
+/// `receiver()` as its `this`), else `Object.prototype`'s member. It is
+/// `smelt_get_unknown_field`'s answer for such an object, which reads
+/// through it; a typed record erased only to read one field asks it
+/// directly instead of building the whole object first.
+#[allow(dead_code)]
+fn smelt_plain_object_field(own: Option<SmeltUnknown>, field: &str, receiver: impl FnOnce() -> SmeltUnknown) -> SmeltUnknown {
+    match smelt_resolve_accessor(own.unwrap_or(SmeltUnknown::Undefined), receiver) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value }
+}
+
 /// Read a property off any erased value (JS `value.field`).
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     /*@if construct*/if let Some(answer) = smelt_proxy_get(value, field) { return answer; }/*@end*/
@@ -511,6 +523,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ header list's `get` rather than `undefined`. The sibling erased-read
         //~ path in `place.rs` already asked; this one did not, so the same read
         //~ answered differently depending on which spelling reached it.
+        SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
         SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         //~ `value.constructor` of a primitive or array is its builtin: the same
         //~ interned value the bare global reads, so `===` holds.

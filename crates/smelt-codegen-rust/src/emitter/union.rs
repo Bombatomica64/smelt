@@ -2024,6 +2024,68 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// An erased read of `value.field` on a concrete union whose every arm is
+    /// a plain interface record, answered from the matched arm's own field.
+    ///
+    /// [`Self::concrete_union_field_read_expr`] declines when the arms
+    /// declare the property at types no one Rust type spans; the read is then
+    /// erased, and erasing the whole union to read one field built the arm's
+    /// whole object (an owned key per field) only to look one key up and drop
+    /// it. An interface record erases to exactly its field entries -- no
+    /// class marker, prototype or own methods, host or statics marker, which
+    /// are all a class's -- so the arm's entry for `field`, rendered by the
+    /// same statement its erasure runs, is everything an erased read of it
+    /// sees; `smelt_plain_object_field` answers what that read answers from
+    /// it, and builds the whole arm only as an accessor's `this`. `None`
+    /// (keep the erased read) when any arm is not such a record or erases
+    /// `field` as no own entry.
+    pub(super) fn concrete_union_plain_field_read_expr(
+        &self,
+        base: LocalId,
+        field: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let base_ty = self.local_decl(base)?.ty;
+        let Some(members) = self.concrete_union_members(base_ty) else {
+            return Ok(None);
+        };
+        let field_name = self.symbol_source_name(field)?;
+        let union_enum_name = union_name(base_ty);
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
+                return Ok(None);
+            };
+            let plain = self.is_interface_record_type(*member)
+                && crate::classes::find_class(self.mir, *name).is_none()
+                && !self.is_reference_class_type(*member)
+                && !self.is_live_record_type(*member)
+                && !self.is_view_target_type(*member)
+                && !crate::json_extras::has_field(self.mir, self.context, *name)
+                && !crate::accessor_prelude::is_accessor_field(self.mir, *name, field)
+                && self.host_base_markers(*name)?.is_empty();
+            if !plain {
+                return Ok(None);
+            }
+            let conversion_entry =
+                helper_reservation::push_entry(&self.conversions.record_conversion_stack, *member);
+            let statements = self.record_view_field_statements(*member, *name);
+            drop(conversion_entry);
+            let Some((_, statement)) =
+                statements?.into_iter().find(|(key, _)| key.as_str() == field_name)
+            else {
+                return Ok(None);
+            };
+            arms.push(self.carrier_format(self.carrier()?, format_args!(
+                "{union_enum_name}::M{index}(smelt_union_arm) => {{ let smelt_object_value = smelt_union_arm.clone(); let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::with_capacity(1); {statement} smelt_plain_object_field(smelt_object_entries.pop().map(|(_, smelt_value)| smelt_value), {field_name:?}, || {union_enum_name}::M{index}(smelt_union_arm.clone()).into_smelt_unknown()) }}"
+            )));
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "match &{} {{ {} }}",
+            self.local_value(base)?.tight(),
+            arms.join(", ")
+        ))))
+    }
+
     /// `value.length` on a concrete union whose every arm has a length: each
     /// list arm answers its own `len()`, a tuple arm its fixed arity, a string
     /// arm its character count (the same count a `String` `.length` reads).

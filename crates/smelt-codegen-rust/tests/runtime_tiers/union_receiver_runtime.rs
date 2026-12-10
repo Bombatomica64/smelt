@@ -261,3 +261,47 @@ test('an instanceof guard selects the union arm that is that class', async () =>
 ";
     run_fixture(source, "smelt_union_instanceof_arm_tags");
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_field_of_differing_arm_types_reads_each_arms_own_entry() {
+    // `result.next` on a union of interface records whose `next` has a
+    // different type per arm is an erased read, answered from the matched
+    // arm's own entry without erasing the whole record. The values are the
+    // assertion: an absent optional `next` reads `undefined`, an explicit
+    // `undefined` too, a list arm hands back its very list, and an erased arm
+    // its value.
+    let source = r"
+import { test, expect } from 'vitest';
+
+interface Skip { done: boolean; hasNext: false; hasMany?: false; next?: undefined }
+interface Many { done: boolean; hasNext: true; hasMany: true; next: readonly unknown[] }
+interface Next { done: boolean; hasNext: true; hasMany?: false; next: unknown }
+type LazyResult = Skip | Many | Next;
+
+function step(item: unknown, mode: number): LazyResult {
+  if (mode === 0) { return { done: false, hasNext: false }; }
+  if (mode === 1) { return { done: false, hasNext: false, next: undefined }; }
+  if (Array.isArray(item)) { return { done: false, hasNext: true, hasMany: true, next: item }; }
+  return { done: true, hasNext: true, next: item };
+}
+
+function advance(item: unknown, mode: number): unknown {
+  const result = step(item, mode);
+  return result.next;
+}
+
+test('each arm answers its own next', () => {
+  expect(advance(1, 0)).toBeUndefined();
+  expect(advance(1, 1)).toBeUndefined();
+  const items = [1, 'two'];
+  const many = advance(items, 2);
+  expect(many).toBe(items);
+  expect(many).toEqual([1, 'two']);
+  expect(advance({ x: 3 }, 2)).toEqual({ x: 3 });
+  expect(advance('text', 2)).toBe('text');
+  expect(advance(null, 2)).toBeNull();
+});
+";
+    run_fixture(source, "smelt_union_differing_field_read");
+}

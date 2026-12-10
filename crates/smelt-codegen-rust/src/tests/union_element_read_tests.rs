@@ -58,3 +58,39 @@ fn tuple_element_missing_from_an_arm_reads_optional() {
     );
     assert!(!body.contains("if true"), "the stash test folded: {body}");
 }
+
+/// A lazy-pipeline result: three interface arms whose `next` has a different
+/// type on each (absent-or-`undefined`, a list, an erased value).
+const LAZY_RESULT: &str = r"
+interface Skip { done: boolean; hasNext: false; hasMany?: false; next?: undefined }
+interface Many { done: boolean; hasNext: true; hasMany: true; next: readonly unknown[] }
+interface Next { done: boolean; hasNext: true; hasMany?: false; next: unknown }
+type LazyResult = Skip | Many | Next;
+export function step(item: unknown, keep: boolean): LazyResult {
+  if (!keep) { return { done: false, hasNext: false }; }
+  if (Array.isArray(item)) { return { done: false, hasNext: true, hasMany: true, next: item }; }
+  return { done: true, hasNext: true, next: item };
+}
+export function advance(item: unknown, keep: boolean): unknown {
+  const result = step(item, keep);
+  return result.next;
+}
+";
+
+#[test]
+fn a_field_of_differing_arm_types_is_read_from_each_arm() {
+    let source = source_for(LAZY_RESULT);
+    let body = emitted_function_body(&source, "fn advance(");
+    // No one Rust type spans `undefined | unknown[] | unknown`, so the read is
+    // erased; each arm erases its own `next` entry rather than the whole
+    // record being erased to look one key up.
+    assert_eq!(
+        body.matches("smelt_plain_object_field(").count(),
+        3,
+        "each arm should answer its own `next` entry: {body}"
+    );
+    assert!(
+        !body.contains("smelt_get_unknown_field("),
+        "the read erased the whole union: {body}"
+    );
+}
