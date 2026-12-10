@@ -187,6 +187,25 @@ mod record_family {
         assert_ne!(units("__smelt_map"), units("__smelt_set"), "same-length markers fingerprint apart");
     }
 
+    /// A record conversion's member read answers what the erased property
+    /// read does, on a marker-free object (whose absent keys take the
+    /// shortcut) and on a marker-bearing one (which still takes the full read).
+    #[test]
+    fn erased_member_reads_agree_with_the_erased_property_read() {
+        let plain = object(&[("a", SmeltUnknown::Number(1.0))]);
+        let map = object(&[("__smelt_map", SmeltUnknown::Array(SmeltList::new(Vec::new()).into())), ("a", SmeltUnknown::Number(1.0))]);
+        let shape = |value: &Option<SmeltUnknown>| match value { None => "absent".to_owned(), Some(SmeltUnknown::Number(number)) => format!("number {number}"), Some(SmeltUnknown::Function(_)) => "function".to_owned(), Some(SmeltUnknown::Object(_)) => "object".to_owned(), Some(_) => "other".to_owned() };
+        for (name, target) in [("plain", &plain), ("map", &map)] {
+            for key in ["a", "missing", "toString", "hasOwnProperty", "constructor", "size"] {
+                let erased = match smelt_get_unknown_field(&SmeltUnknown::Object(target.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) };
+                assert_eq!(shape(&smelt_erased_member(target, key)), shape(&erased), "{name}.{key}");
+            }
+        }
+        assert_eq!(shape(&smelt_erased_member(&plain, "toString")), "function", "an absent key finds the Object.prototype member");
+        assert_eq!(shape(&smelt_erased_member(&plain, "missing")), "absent");
+        assert_eq!(shape(&smelt_erased_member(&map, "size")), "number 0", "a marker-bearing object keeps its modelled members");
+    }
+
     /// JS objects are references: a clone of a record is the same object.
     #[test]
     fn a_cloned_record_shares_its_fields() {
