@@ -174,7 +174,8 @@ fn smelt_field_fingerprint(bytes: &[u8]) -> u32 {
 fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
     let first = units.first().map_or(0, |unit| u32::from(*unit & 0xFF));
     let last = units.last().map_or(0, |unit| u32::from(*unit >> 8));
-    (((units.len() * 2) as u32) << 16) | (first << 8) | last
+    let bytes = u32::try_from(units.len()).unwrap_or(u32::MAX).wrapping_mul(2);
+    (bytes << 16) | (first << 8) | last
 }
 // @smelt:end
 
