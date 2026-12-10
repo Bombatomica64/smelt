@@ -592,7 +592,7 @@ impl SmeltCcTrace for SmeltUnknown {
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in &self.entries { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
-    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = None; self.internal = 0; }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = None; self.internal = 0; self.internal_prints = 0; }
     fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|entry| entry.key.smelt_cc_has_edges() || entry.value.smelt_cc_has_edges()) }
 }
 

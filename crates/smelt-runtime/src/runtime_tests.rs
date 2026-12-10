@@ -144,6 +144,30 @@ mod record_family {
         assert!(!store.contains_key(&*JsString::from("__smeltUser")), "removed again");
     }
 
+    /// With internal keys stored, every one of them is still found, a marker
+    /// of another fingerprint is absent, and a removal keeps the others found
+    /// (its stale mask bit may cost a scan, never a wrong answer). The
+    /// markers are the real ones the erased read probes, of one length and
+    /// one first character, so only the last unit tells many of them apart.
+    #[test]
+    fn internal_keys_are_found_through_the_fingerprint_mask() {
+        let markers = ["__smelt_map", "__smelt_set", "__smelt_call", "__smelt_class", "__smelt_error", "__smelt_buffer", "__smelt_method:get", "__smelt_proto:get", "__smelt_weakmap", "__smelt_global_object"];
+        for (count, stored) in (1..=markers.len()).map(|count| (count, &markers[..count])) {
+            let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
+            store.insert(JsString::from("index"), 0.0);
+            for (value, marker) in stored.iter().enumerate() { store.insert(JsString::from(*marker), value as f64); }
+            for (value, marker) in markers.iter().enumerate() {
+                let expected = (value < count).then_some(value as f64);
+                assert_eq!(store.get(&*JsString::from(*marker)).copied(), expected, "{marker} with the first {count} markers stored");
+            }
+            store.remove(&*JsString::from(stored[0]));
+            assert!(!store.contains_key(&*JsString::from(stored[0])), "{} removed", stored[0]);
+            for marker in &stored[1..] { assert!(store.contains_key(&*JsString::from(*marker)), "{marker} survives a removal"); }
+        }
+        let units = |text: &str| smelt_field_fingerprint_units(JsString::from(text).units());
+        assert_ne!(units("__smelt_map"), units("__smelt_set"), "same-length markers fingerprint apart");
+    }
+
     /// JS objects are references: a clone of a record is the same object.
     #[test]
     fn a_cloned_record_shares_its_fields() {
