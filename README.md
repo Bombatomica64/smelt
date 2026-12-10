@@ -280,18 +280,18 @@ shared build cache per machine instead of a `target/` per worktree. Install it
 with `cargo install corgi-build`. The tight loop:
 
 ```sh
-corgi check --workspace --lib
-corgi clippy --workspace --lib
-# TypeScript-only work: add --no-default-features to skip the Python stack
+scripts/check.sh        # corgi check + clippy on the library targets
+scripts/check.sh --ts   # TypeScript-only work: skips the Python stack
 ```
 
-Before a commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets`
-and `cargo test` (corgi cannot run the last two yet). CI's `ci-gates` job
+Before a commit, run `cargo fmt --all` and `scripts/check.sh --full` (clippy on
+every target, the source rules, `cargo test`). CI's `ci-gates` job
 checks formatting with `cargo fmt --all -- --check`, and fails on any rise in the per-crate clippy
-warning counts in `blocker-logs/clippy-baseline.json`. Everything else (the
-baselines and how to update them, the generated-test debugging workflow in
+warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
+in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
+debugging workflow is in
 [`skills/smelt-debug-workflow/SKILL.md`](skills/smelt-debug-workflow/SKILL.md),
-rules for subagents) is in [`AGENTS.md`](AGENTS.md).
+and the rules no check can enforce are in [`AGENTS.md`](AGENTS.md).
 
 Repository layout outside `crates/`:
 

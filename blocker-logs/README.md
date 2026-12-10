@@ -64,7 +64,7 @@ when that something closes.
 
 ## Investigation reports
 
-`AGENTS.md` sends `smelt rust-diagnostics`, `smelt rust-test-report` and debugging write-ups to
+Write `smelt rust-diagnostics`, `smelt rust-test-report` and debugging output to
 `blocker-logs/<name>.md`. Such a report is temporary:
 
 - `.gitignore` ignores `blocker-logs/*.md` except the files above, so a report stays local until

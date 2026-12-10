@@ -12,12 +12,19 @@ Rules:
                   helper, so every erasure carries a reason
   agent-docs      CLAUDE.md is the symlink to AGENTS.md, and every repository
                   path AGENTS.md names exists
+  agent-budget    AGENTS.md stays under a byte budget, and no other instruction
+                  file hides elsewhere in the tree
+  doc-links       no tracked file points at a document that does not exist
+  blocker-report  every tracked report in blocker-logs/ is listed in its README
+  library-name    the compiler names a probed library only in the host-module
+                  registry, so no rule fires for one library's spelling
 """
 
 import os
 import pathlib
 import posixpath
 import re
+import subprocess
 import sys
 import tomllib
 
@@ -38,6 +45,34 @@ AGENT_DOC_PATH = re.compile(
     r"`((?:crates|docs|scripts|blocker-logs|skills|examples|\.github|specs)/[\w./*-]+"
     r"|[\w-]+\.(?:toml|md|json))`"
 )
+
+# AGENTS.md is loaded into every agent session, so every byte is paid on every
+# task. A rule a check can enforce belongs in the check.
+AGENTS_BUDGET_BYTES = 4300
+INSTRUCTION_FILE = re.compile(r"(?:^|/)(?:AGENTS\.md|CLAUDE\.md|SKILL\.md|\.cursorrules|[^/]*\.mdc)\Z")
+ALLOWED_INSTRUCTION_FILE = re.compile(r"(?:AGENTS\.md|CLAUDE\.md|skills/[\w-]+/SKILL\.md)\Z")
+
+# A reference to a repository document, from code, CI or another document.
+DOC_LINK = re.compile(
+    r"(?<![\w./-])((?:docs|specs|blocker-logs|skills)/[\w./-]*?[\w-]\.md)(?![\w-])"
+)
+# How the repository cites a document that was deleted on purpose.
+DELETED_DOC_NOTE = re.compile(r"\A`*\)?\s*\((?:in git history|never committed)\)")
+DOC_LINK_SOURCES = (".rs", ".md", ".py", ".yml", ".yaml", ".toml", ".sh", ".ts", ".mjs")
+# Test fixtures spell paths that are meant not to exist; vendored trees are not ours.
+DOC_LINK_SKIP = (
+    "scripts/test_source_rules.py",
+    "third_party/",
+    "crates/smelt-ts-types/vendor/",
+    "devlog/posts/",  # dated drafts: a record of what was said, not a pointer to follow
+)
+
+# The libraries CI probes are the directories of .github/compat. `result` and
+# `returns` are left out: as literals they are ordinary English words.
+AMBIGUOUS_LIBRARY_NAMES = {"result", "returns"}
+EXTRA_LIBRARY_NAMES = {"lodash", "lodash-es"}
+# The one place a package spelling belongs: the table of modeled host modules.
+HOST_MODULE_REGISTRY = "crates/smelt-stdlib/src/host_modules.rs"
 
 
 def is_test_source(path):
@@ -141,6 +176,108 @@ def agent_doc_violations(agents_text, symlink_target, exists):
             )
     return found
 
+def agent_budget_violations(agents_bytes, tracked):
+    """AGENTS.md over budget, or an instruction file outside its places."""
+    found = []
+    if agents_bytes > AGENTS_BUDGET_BYTES:
+        found.append(
+            f"AGENTS.md is {agents_bytes} bytes; the budget is {AGENTS_BUDGET_BYTES}. Every "
+            f"session pays for it. Turn the new rule into a check whose error names the fix "
+            f"(this script, a lint in Cargo.toml, a test), or cut something that earns less."
+        )
+    for path in sorted(tracked):
+        if INSTRUCTION_FILE.search(path) and not ALLOWED_INSTRUCTION_FILE.match(path):
+            found.append(
+                f"{path}: an instruction file outside the root and skills/. Agents load it when "
+                f"they read files beside it, and nobody maintains it: delete it, or merge what "
+                f"is still true into AGENTS.md."
+            )
+    return found
+
+
+def doc_link_violations(texts, exists):
+    """References to repository documents that are not there."""
+    found = []
+    for path, text in sorted(texts.items()):
+        if path.startswith(DOC_LINK_SKIP):
+            continue
+        for match in DOC_LINK.finditer(text):
+            target = match.group(1)
+            sibling = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+            if exists(target) or exists(sibling):
+                continue
+            if DELETED_DOC_NOTE.match(text[match.end() : match.end() + 40]):
+                continue
+            line = text.count("\n", 0, match.start()) + 1
+            found.append(
+                f"{path}:{line}: points at `{target}`, which does not exist. State the reason "
+                f"where it is needed, point at the document that replaced it, or write "
+                f"`{target}` (in git history)."
+            )
+    return found
+
+
+def blocker_report_violations(tracked, readme):
+    """A committed report that the directory's index does not account for."""
+    found = []
+    for path in sorted(tracked):
+        directory, name = posixpath.split(path)
+        if directory != "blocker-logs" or not name.endswith(".md") or name == "README.md":
+            continue
+        if f"`{name}`" not in readme:
+            found.append(
+                f"{path}: committed but not listed in blocker-logs/README.md. Investigation "
+                f"reports are temporary: delete it and move what lasts to docs/ or a doc "
+                f"comment, or, if CI or README.md reads it, add its row to the README tables."
+            )
+    return found
+
+
+def library_name_violations(sources, libraries: set[str]):
+    """A probed library's package name in compiler code outside the registry."""
+    alternatives = "|".join(re.escape(name) for name in sorted(libraries, key=len, reverse=True))
+    literal = re.compile(r'"(?:@types/)?@?(?:' + alternatives + r')(?:/[^"\n]*)?"')
+    found = []
+    for path, text in sorted(sources.items()):
+        if is_test_source(path) or path == HOST_MODULE_REGISTRY:
+            continue
+        production = text.split("#[cfg(test)]\nmod tests {")[0]
+        for number, line in enumerate(production.split("\n"), start=1):
+            if line.lstrip().startswith("//"):
+                continue
+            for match in literal.finditer(line):
+                found.append(
+                    f"{path}:{number}: {match.group(0)} names one library. A rule that fires "
+                    f"for one library's spelling does not help the next program: lower the "
+                    f"language feature it uses. A host module that really is modeled goes in "
+                    f"{HOST_MODULE_REGISTRY}."
+                )
+    return found
+
+
+def tracked_files():
+    """Every file git tracks, by repo-relative path."""
+    listing = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout
+    return [path for path in listing.split("\0") if path]
+
+
+def load_documented_texts(tracked):
+    """The text of every tracked file that may cite a document."""
+    texts = {}
+    for path in tracked:
+        full = ROOT / path
+        if path.endswith(DOC_LINK_SOURCES) and full.is_file() and not full.is_symlink():
+            texts[path] = full.read_text(encoding="utf-8", errors="replace")
+    return texts
+
+
+def probed_libraries():
+    """The package names of the libraries CI probes."""
+    probes = {path.name for path in (ROOT / ".github/compat").iterdir() if path.is_dir()}
+    return (probes - AMBIGUOUS_LIBRARY_NAMES) | EXTRA_LIBRARY_NAMES
+
 
 def load_sources():
     """Every tracked `.rs` file under crates/, by repo-relative path."""
@@ -169,6 +306,8 @@ def main():
     corgi = tomllib.loads((ROOT / "corgi.toml").read_text(encoding="utf-8"))
     claude = ROOT / "CLAUDE.md"
     symlink_target = os.readlink(claude) if claude.is_symlink() else None
+    # A file deleted but not yet staged is gone as far as these rules care.
+    tracked = [path for path in tracked_files() if os.path.lexists(ROOT / path)]
     violations = (
         corgi_input_violations(sources, load_crate_roots(), corgi.get("extra-inputs", {}))
         + bare_erasure_violations(sources)
@@ -177,6 +316,12 @@ def main():
             symlink_target,
             lambda path: (ROOT / path).exists(),
         )
+        + agent_budget_violations((ROOT / "AGENTS.md").stat().st_size, tracked)
+        + doc_link_violations(load_documented_texts(tracked), lambda path: (ROOT / path).exists())
+        + blocker_report_violations(
+            tracked, (ROOT / "blocker-logs/README.md").read_text(encoding="utf-8")
+        )
+        + library_name_violations(sources, probed_libraries())
     )
     for violation in violations:
         print(violation)

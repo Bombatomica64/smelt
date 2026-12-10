@@ -103,5 +103,89 @@ class AgentDocs(unittest.TestCase):
         self.assertIn("ln -sf AGENTS.md CLAUDE.md", found[0])
 
 
+class AgentBudget(unittest.TestCase):
+    """`agent-budget`."""
+
+    def test_a_small_file_in_its_places_passes(self):
+        tracked = ["AGENTS.md", "CLAUDE.md", "skills/x/SKILL.md", "docs/a.md"]
+        self.assertEqual(rules.agent_budget_violations(rules.AGENTS_BUDGET_BYTES, tracked), [])
+
+    def test_one_byte_over_is_reported_with_the_fix(self):
+        found = rules.agent_budget_violations(rules.AGENTS_BUDGET_BYTES + 1, [])
+        self.assertEqual(len(found), 1)
+        self.assertIn("Turn the new rule into a check", found[0])
+
+    def test_an_instruction_file_anywhere_else_is_reported(self):
+        tracked = [
+            "third_party/old/AGENTS.md",
+            "crates/a/CLAUDE.md",
+            "crates/a/skills/x/SKILL.md",
+            ".cursorrules",
+            ".cursor/rules/x.mdc",
+        ]
+        self.assertEqual(len(rules.agent_budget_violations(0, tracked)), len(tracked))
+
+
+class DocLinks(unittest.TestCase):
+    """`doc-links`."""
+
+    def check(self, text, present=(), path="crates/a/src/lib.rs"):
+        """The violations for one file, given which documents exist."""
+        return rules.doc_link_violations({path: text}, lambda target: target in present)
+
+    def test_a_link_to_a_deleted_document_is_reported_with_its_line(self):
+        found = self.check("x\n//! See docs/design/gone.md for why.")
+        self.assertEqual(len(found), 1)
+        self.assertIn("lib.rs:2", found[0])
+
+    def test_an_existing_document_passes(self):
+        self.assertEqual(self.check("// docs/design/a.md", present={"docs/design/a.md"}), [])
+
+    def test_a_citation_marked_as_history_passes(self):
+        self.assertEqual(self.check("// `blocker-logs/old.md` (in git history)"), [])
+        self.assertEqual(self.check("// blocker-logs/old.md (never committed)"), [])
+
+    def test_a_placeholder_is_not_a_link(self):
+        self.assertEqual(self.check("write blocker-logs/<name>.md"), [])
+
+
+class BlockerReports(unittest.TestCase):
+    """`blocker-report`."""
+
+    def test_an_unlisted_report_is_reported(self):
+        found = rules.blocker_report_violations(["blocker-logs/my-debug.md"], "| `other.md` |")
+        self.assertEqual(len(found), 1)
+        self.assertIn("my-debug.md", found[0])
+
+    def test_listed_reports_baselines_and_the_index_pass(self):
+        tracked = ["blocker-logs/a.md", "blocker-logs/README.md", "blocker-logs/b.json"]
+        self.assertEqual(rules.blocker_report_violations(tracked, "| `a.md` | x |"), [])
+
+
+class LibraryNames(unittest.TestCase):
+    """`library-name`."""
+
+    LOWERING = "crates/smelt-frontend-ts/src/lowering/call.rs"
+
+    def check(self, text, path=LOWERING):
+        """The violations for one file."""
+        return rules.library_name_violations({path: text}, {"remeda", "lodash", "hono"})
+
+    def test_a_rule_keyed_on_a_library_is_reported(self):
+        for spelling in ('"remeda"', '"lodash/fp"', '"@hono/node-server"', '"@types/lodash"'):
+            self.assertEqual(len(self.check(f"if module == {spelling} {{}}")), 1, spelling)
+
+    def test_the_host_module_registry_may_name_packages(self):
+        self.assertEqual(self.check('&["@hono/node-server"]', rules.HOST_MODULE_REGISTRY), [])
+
+    def test_comments_and_tests_may_name_libraries(self):
+        self.assertEqual(self.check('// as in "remeda"'), [])
+        self.assertEqual(self.check('x\n#[cfg(test)]\nmod tests {\n    let a = "remeda";\n}'), [])
+        self.assertEqual(self.check('"remeda"', "crates/a/src/tests/a_tests.rs"), [])
+
+    def test_a_word_that_merely_contains_a_name_passes(self):
+        self.assertEqual(self.check('"honor" "remedal"'), [])
+
+
 if __name__ == "__main__":
     unittest.main()

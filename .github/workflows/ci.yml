@@ -90,7 +90,7 @@ jobs:
 
       # The source rules AGENTS.md used to state in prose; each violation names
       # the root-cause fix.
-      - name: Source rules (corgi inputs, bare erasure, agent docs)
+      - name: Source rules (corgi inputs, bare erasure, agent text, library names)
         run: python3 scripts/check_source_rules.py
 
       # rust-toolchain.toml carries rustfmt; formatting needs no build.
