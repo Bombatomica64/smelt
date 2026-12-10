@@ -165,13 +165,13 @@ fn smelt_record_property(record: &SmeltRecord<JsString, SmeltUnknown>, key: &(im
 // @smelt:item smelt_get_object_field
 // @smelt:if unknown
 fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
-// @smelt:end
     //~ Every branch below answers from a key in the runtime's own `__smelt`
     //~ namespace (a host or class marker, a prototype or method slot), so an
     //~ object holding none -- an object literal, a JSON value, a lazy result
     //~ -- is answered by its own entry alone, the read the last line makes,
     //~ instead of probing each marker in turn on every miss.
     if !map.store.borrow().has_internal_keys() { return smelt_resolve_accessor(map.get(field).unwrap_or(SmeltUnknown::Undefined), || SmeltUnknown::Object(map.clone())); }
+// @smelt:end
 // @smelt:if vitest_mock
     //~ Vitest exposes a `.mock` accessor on every mock function carrying
     //~ its recorded activity (`mockFn.mock.calls`, `mockFn.mock.results`).
