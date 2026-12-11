@@ -224,12 +224,14 @@ mod list_tests {
         let alias = source.clone();
         let mut copied = source.into_owned_vec_reserving(1);
         copied.push(3);
+        assert_eq!(copied, vec![1, 2, 3]);
         assert_eq!(alias.to_vec(), vec![1, 2], "a shared buffer is copied");
 
         let sole = SmeltList::new(vec![1, 2, 3, 4, 5]);
         let buffer = sole.borrow().as_ptr();
         let range = sole.into_owned_range(1, 3);
-        assert_eq!((range.as_ptr(), range.clone()), (buffer, vec![2, 3, 4]));
+        assert_eq!(range.as_ptr(), buffer);
+        assert_eq!(range, vec![2, 3, 4]);
         assert_eq!(SmeltList::new(vec![1, 2]).into_owned_range(5, 2), Vec::<i32>::new());
         let source = SmeltList::new(vec![1, 2, 3]);
         let alias = source.clone();
