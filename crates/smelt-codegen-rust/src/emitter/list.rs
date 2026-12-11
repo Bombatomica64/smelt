@@ -849,10 +849,15 @@ impl FunctionEmitter<'_> {
                     owned = owned.tight()
                 )));
             }
+            // Both bounds are clamped to `0..=len` and the length is
+            // `end - start` saturated at zero, so the range is always in
+            // bounds: a range copy clones the elements straight into a vector
+            // of the exact size (a `memcpy` for a `Copy` element), where an
+            // iterator chain pushed them one at a time.
             return Ok(RustExpr::atom_on(
                 &list_read,
                 format!(
-                    "{list_read}.iter().skip({start_text}).take({len_expr}).cloned().collect::<Vec<_>>()",
+                    "{{ let smelt_slice_start = {start_text}; let smelt_slice_len = {len_expr}; {list_read}[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() }}",
                     list_read = list_read.tight(),
                     start_text = start_text.delimited(),
                     len_expr = len_expr.delimited()

@@ -758,7 +758,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
+    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }

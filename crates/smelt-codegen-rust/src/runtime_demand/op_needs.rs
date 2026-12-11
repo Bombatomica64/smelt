@@ -624,6 +624,7 @@ impl RuntimeDemand {
             | Rvalue::ListSearch { .. }
             | Rvalue::ListCallback { .. }
             | Rvalue::ListFromLength { .. }
+            | Rvalue::ListWithCapacity { .. }
             | Rvalue::ListFromLengthMap { .. }
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }

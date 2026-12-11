@@ -853,6 +853,33 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// An empty list with room for `capacity` elements: the
+    /// [`Rvalue::ListWithCapacity`] MIR substitutes for a length allocation
+    /// whose every slot is written in order before it is read. The capacity is
+    /// the length the allocation would have had, computed the same way.
+    pub(super) fn list_with_capacity_expr(
+        &self,
+        capacity: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if !matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+            return Err(EmitError::new(
+                "reserved list allocation destination must be a list",
+            ));
+        }
+        if !matches!(
+            self.mir.types.get(self.operand_ty(capacity)?),
+            Some(Type::Int | Type::Float)
+        ) {
+            return Err(EmitError::new("list capacity must be numeric"));
+        }
+        let capacity_text = self.operand_expr(capacity)?;
+        Ok(RustExpr::atom(format!(
+            "Vec::with_capacity(({capacity_text} as f64).max(0.0).floor() as usize)",
+            capacity_text = capacity_text.as_cast_operand()
+        )))
+    }
+
     /// Converts an array reduce callback into Rust `fold` text.
     ///
     /// The emitted `fold` threads the accumulator through as `acc: dest_ty` and

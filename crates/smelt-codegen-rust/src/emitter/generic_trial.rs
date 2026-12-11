@@ -562,6 +562,16 @@ impl<'mir> FunctionEmitter<'mir> {
                             stored_into.entry(*base).or_default().push(operand.clone());
                         });
                     }
+                    // A push stores its item into the list as an element
+                    // write does.
+                    if let Statement::Assign {
+                        value: Rvalue::ListPush { list, item },
+                        ..
+                    } = statement
+                        && let Some(base) = whole_local(list)
+                    {
+                        stored_into.entry(base).or_default().push(item.clone());
+                    }
                 }
             }
             // A list nothing but this body ever names: every buffer it holds
@@ -675,6 +685,13 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let mut operands: Vec<Operand> = Vec::new();
                         value.reads(|operand| operands.push(operand.clone()));
+                        // A push writes its item into the list, exactly as the
+                        // element store `list[i] = item` does (a projected
+                        // write, never judged here): the list is mutated in
+                        // place, not read into a `T`-container.
+                        if let Rvalue::ListPush { list, .. } = value {
+                            operands.retain(|operand| operand != list);
+                        }
                         if recovers_shared(&operands, Some(*dest)) {
                             return Ok(false);
                         }

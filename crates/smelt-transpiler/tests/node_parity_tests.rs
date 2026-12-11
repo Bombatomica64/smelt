@@ -3783,3 +3783,46 @@ fn list_reuse_last_use() -> TestResult {
     }
     Ok(())
 }
+
+/// `list_ascending_fill`: a length allocation (`Array(n)`, `new Array(n)`)
+/// whose every slot a counting loop writes in order before any read is built
+/// by reserving and pushing, and agrees with Node; an allocation read in the
+/// loop (directly, through a closure, or by a `catch` after a throw), or one
+/// whose loop skips (`continue`) or leaves (`break`) a slot, keeps its holes,
+/// which Node prints as `undefined`. Also covers list stores that overwrite,
+/// append at the end and leave a gap.
+#[test]
+fn list_ascending_fill() -> TestResult {
+    let name = "list_ascending_fill";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let body_of = |function: &str| -> TestResult<String> {
+        program
+            .split(&format!("fn {function}"))
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .map(str::to_owned)
+            .ok_or_else(|| format!("no `{function}` in the generated program").into())
+    };
+    for filled in ["chunk", "squares", "grid"] {
+        let body = body_of(filled)?;
+        ensure(
+            body.contains("Vec::with_capacity(") && !body.contains("smelt_array_from_length"),
+            format!("`{filled}` still materialises the holes it overwrites:\n{body}"),
+        )?;
+    }
+    for observed in [
+        "peeks_ahead",
+        "skips_odd",
+        "stops_early",
+        "read_by_closure",
+        "caught_midway",
+    ] {
+        let body = body_of(observed)?;
+        ensure(
+            body.contains("smelt_array_from_length") && !body.contains("Vec::with_capacity("),
+            format!("`{observed}` lost holes a read can see:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

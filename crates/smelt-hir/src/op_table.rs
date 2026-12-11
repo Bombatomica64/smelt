@@ -1549,6 +1549,17 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("list_from_length {length}"));
+            /// An EMPTY list with room reserved for `capacity` elements. No
+            /// frontend produces it: MIR's `ListAscendingFill` rewrites a
+            /// [`ListFromLength`](Self::ListFromLength) into it once it proves
+            /// every slot is written, in ascending order, before any read, so
+            /// the holes the allocation would materialise are never observed.
+            ListWithCapacity {
+                /// Numeric capacity; floored and clamped at zero like a length.
+                capacity: one @READ,
+            }
+                fresh(true)
+                => (format!("list_with_capacity {capacity}"));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.
