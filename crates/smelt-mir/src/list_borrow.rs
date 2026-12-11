@@ -1,0 +1,1746 @@
+//! Which list element reads may keep the list borrowed across the code that
+//! runs in their statement.
+//!
+//! # Why this exists
+//!
+//! A JavaScript array lowers to `SmeltList<T>`, a shared `Rc<RefCell<Vec<T>>>`.
+//! Reading `items[i]` takes the `RefCell` borrow; the borrow lives until the end
+//! of the Rust statement the read is rendered in. When that statement is a call
+//! (`getValue(items[i], i)`), the list stays borrowed while the callee runs, and
+//! a callee that writes the list (`items.push(..)`) panics "already borrowed"
+//! where JavaScript runs on. Copying the element does not help by itself: the
+//! copy is made under the same statement-long borrow.
+//!
+//! A hand port of es-toolkit's `sumBy` does not copy at all:
+//! `fn sum_by<T>(items: &[T], get_value: impl Fn(&T) -> f64) -> f64` borrows
+//! the input for the whole loop and hands the callback `&T`. Mutating the input
+//! from the callback is not expressible against that signature; the team
+//! restructures the rare caller that does it. This module is the whole-program
+//! half of that decision: it finds the statements where code that may write a
+//! list runs while an element of the list is read, so codegen can give exactly
+//! those reads a borrow that ends before the code runs, and borrow everywhere
+//! else.
+//!
+//! # The question, per list local
+//!
+//! For a body `B` and a list local `L`, the answer is [`ElementBorrow::Release`]
+//! when some statement of `B` reads an element of `L` and runs source code (a
+//! call, a callback, a dispatched method, an `await`) that may write `L`'s
+//! buffer; otherwise it is [`ElementBorrow::Hold`]. Release is the fallback:
+//! unsure answers release.
+//!
+//! The code a statement runs is summarised as an [`Effect`]: which lists it may
+//! write (its own parameters, captures, lists minted by the body, or anything
+//! else) and which function values it may invoke without knowing them (its own
+//! parameters and captures). Static callees and closures created in the same
+//! body are expanded through their effects, computed as a least fixpoint over
+//! every function and closure.
+//!
+//! A function value `B` receives as a parameter (`getValue`) is not known in
+//! `B`. The question becomes a [requirement](ReqKey) on `B`'s callers: every
+//! value bound to that parameter must not write the list at stake. Smelt sees
+//! the whole program, so each requirement is checked at every call site that
+//! binds the parameter, following wrappers (`meanBy` passing its own `getValue`
+//! on) until it reaches the closures themselves, their captures and the lists
+//! those may alias. A parameter bound where Smelt cannot see it (a closure
+//! parameter, a method that may be dispatched) fails the requirement. A free
+//! function called only from outside the program has no binding site to check:
+//! its callers are Rust code holding the hand port's contract, the borrow the
+//! signature states.
+//!
+//! # Aliasing
+//!
+//! Two list locals of one body may name one buffer unless the analysis proves
+//! otherwise: a list minted in the body ([`rvalue_mints_fresh_list`]) is not a
+//! parameter or a capture (those were bound before it existed), and two lists
+//! minted at different statements are different buffers. Everything else may
+//! alias. A list `analyze_list_escapes` finds confined to its frame is reached
+//! by no other code at all.
+//!
+//! A list the body minted is also out of every other code's reach while each
+//! of its uses reads an element or the length, or passes it to a static callee
+//! that only reads it and keeps no handle ([`ReadOnlyArguments`]: such a
+//! callee hands it to no callback either). No code can write a list it cannot
+//! name, so a requirement whose list is such a list holds at that binding
+//! (`meanBy(Array.from(items), iteratee(f))` binds an untraceable `f` to a copy
+//! only `meanBy` and `sumBy` read).
+//!
+//! # Function values that flow through calls
+//!
+//! A function value may reach the invoking body through a call result
+//! (`iteratee(predicate)` returning `predicate`, or a closure it builds), a
+//! cast (`value as any`), a `??` fallback or a `this` binding. Each of those
+//! passes the value through: a cast or `??` names its operand, and a static
+//! call's result is resolved through the callee's `return` operands, with the
+//! callee's parameters bound to the call's arguments ([`Frame`]).
+//!
+//! # Soundness direction
+//!
+//! Every unmodelled construct answers [`ElementBorrow::Release`]: an
+//! unresolvable callee, a method dispatched at run time, an `await` or `yield`,
+//! a getter, a function value read out of a container, a list mutated through
+//! a projection. Release costs one element copy; a wrong hold costs a panic.
+
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+
+use smelt_hir::{Symbol, Type, TypeId};
+
+use crate::list_escape::{
+    BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
+    rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
+    rvalue_passed_through_operands, rvalue_runs_source_code,
+};
+use crate::{
+    BasicBlock, BuiltinFn, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId, Mir,
+    Operand, Place, Read, Rvalue, Statement, Terminator,
+};
+
+/// How codegen may read an element of one list local in one body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ElementBorrow {
+    /// No statement that reads an element of the list runs code that may
+    /// write it: the read may hold the list's borrow for its statement.
+    Hold,
+    /// Some statement reads an element and runs code that may write the list:
+    /// every element read must release the borrow before the statement goes on.
+    Release,
+}
+
+/// Why a list's element reads must release their borrow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HazardRoute {
+    /// Code that runs may write a list it is handed as an argument (a callback
+    /// receiving `(value, index, array)`, a helper mutating its parameter).
+    ArgumentMutated,
+    /// A closure that runs writes a list it captured, which may be the list
+    /// being read (a caller's alias of it).
+    CapturedAlias,
+    /// Code that runs writes a list reached through a container, a global or
+    /// a call result, which may be any list.
+    SharedState,
+    /// The code that runs cannot be named: a method dispatched at run time, a
+    /// function value Smelt cannot trace, an unresolvable callee, an `await`.
+    Dynamic,
+}
+
+impl HazardRoute {
+    /// A short stable label for reports.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ArgumentMutated => "argument-mutated",
+            Self::CapturedAlias => "captured-alias",
+            Self::SharedState => "shared-state",
+            Self::Dynamic => "dynamic",
+        }
+    }
+}
+
+/// The verdict on one element read in a statement that runs source code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiteVerdict {
+    /// The list is confined to its frame: no other code can reach it.
+    Confined,
+    /// The code the statement runs is known and writes no list the read may
+    /// name.
+    Resolved,
+    /// The statement invokes a function value of its body's parameters or
+    /// captures; every binding of it the program contains was checked.
+    /// `bindings` counts the call or creation sites checked, transitively;
+    /// zero means the function is called only from outside the program.
+    CallerChecked {
+        /// Binding sites checked.
+        bindings: u16,
+    },
+    /// The read must release its borrow.
+    Hazard(HazardRoute),
+}
+
+/// One element read in a statement that runs source code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ElementSite {
+    /// The body holding the statement.
+    pub body: BodyKey,
+    /// The list whose element is read.
+    pub list: LocalId,
+    /// The verdict on this read alone.
+    pub verdict: SiteVerdict,
+}
+
+/// The lists of each body whose element reads release their borrow.
+type ReleaseTable = HashMap<BodyKey, HashMap<LocalId, HazardRoute>>;
+
+/// The element-borrow facts of a whole program.
+#[derive(Debug, Clone, Default)]
+pub struct ListBorrowFacts {
+    /// Per body, the lists whose element reads must release their borrow.
+    release: ReleaseTable,
+    /// Every element read in a statement that runs source code.
+    sites: Vec<ElementSite>,
+}
+
+impl ListBorrowFacts {
+    /// Analyse every function and closure of `mir`.
+    #[must_use]
+    pub fn compute(mir: &Mir) -> Self {
+        let mut analysis = Analysis::new(mir);
+        analysis.solve_effects();
+        analysis.verdicts()
+    }
+
+    /// How element reads of `list` in `body` may borrow.
+    #[must_use]
+    pub fn element_borrow(&self, body: BodyKey, list: LocalId) -> ElementBorrow {
+        if self.release_route(body, list).is_some() {
+            ElementBorrow::Release
+        } else {
+            ElementBorrow::Hold
+        }
+    }
+
+    /// Why element reads of `list` in `body` release their borrow, if they do.
+    #[must_use]
+    pub fn release_route(&self, body: BodyKey, list: LocalId) -> Option<HazardRoute> {
+        self.release.get(&body)?.get(&list).copied()
+    }
+
+    /// Every element read in a statement that runs source code, with its
+    /// verdict, in body order.
+    #[must_use]
+    pub fn sites(&self) -> &[ElementSite] {
+        &self.sites
+    }
+}
+
+/// A statement position inside one body: block index and statement index
+/// (`u32::MAX` for the terminator).
+type Site = (u32, u32);
+
+/// Where a local's value may come from, as seen inside its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Origin {
+    /// Parameter at this position.
+    Param(usize),
+    /// Closure capture at this position.
+    Capture(usize),
+    /// A list buffer minted by the statement at this site.
+    Fresh(Site),
+    /// A closure value created by the statement at this site.
+    Closure(Site),
+    /// The result of the static call terminating the block at this site.
+    Returned(Site),
+    /// Anything else: a container read, a global, an unresolvable result.
+    Other,
+}
+
+impl Origin {
+    /// Whether a value of this origin existed before the body minted anything:
+    /// it may be any list the caller can name.
+    const fn pre_existing(self) -> bool {
+        matches!(
+            self,
+            Self::Param(_) | Self::Capture(_) | Self::Returned(_) | Self::Other
+        )
+    }
+
+    /// Whether a value of this origin may be a list the body minted and
+    /// published, read back.
+    const fn may_be_republished(self) -> bool {
+        matches!(self, Self::Returned(_) | Self::Other)
+    }
+}
+
+/// The code a statement or body may run, as it bears on list buffers, in the
+/// terms of one root body.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Effect {
+    /// Parameters whose list may be written.
+    mut_params: BTreeSet<usize>,
+    /// Captures whose list may be written.
+    mut_captures: BTreeSet<usize>,
+    /// Lists minted in the root body that may be written. Dropped from a
+    /// body's summary: a caller cannot name them.
+    mut_fresh: BTreeSet<Site>,
+    /// Parameters holding function values that may be invoked.
+    inv_params: BTreeSet<usize>,
+    /// Captures holding function values that may be invoked.
+    inv_captures: BTreeSet<usize>,
+    /// Anything else the code may do, by route: it is treated as writing any
+    /// list it can reach.
+    top: BTreeSet<HazardRoute>,
+}
+
+impl Effect {
+    /// Whether the code touches no list and invokes nothing.
+    fn is_empty(&self) -> bool {
+        self.mut_params.is_empty()
+            && self.mut_captures.is_empty()
+            && self.mut_fresh.is_empty()
+            && self.inv_params.is_empty()
+            && self.inv_captures.is_empty()
+            && self.top.is_empty()
+    }
+
+    /// Union `other` into `self`.
+    fn merge(&mut self, other: Self) {
+        self.mut_params.extend(other.mut_params);
+        self.mut_captures.extend(other.mut_captures);
+        self.mut_fresh.extend(other.mut_fresh);
+        self.inv_params.extend(other.inv_params);
+        self.inv_captures.extend(other.inv_captures);
+        self.top.extend(other.top);
+    }
+}
+
+/// A function value bound outside the body that invokes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum FnRoot {
+    /// The body's parameter at this position.
+    Param(usize),
+    /// The closure's capture at this position.
+    Capture(usize),
+}
+
+/// The list a requirement protects, as the requiring body names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Target {
+    /// The body's parameter at this position.
+    Param(usize),
+    /// The closure's capture at this position.
+    Capture(usize),
+    /// Any list that exists when the value is invoked.
+    Any,
+}
+
+/// "Every value bound to `root` of `body` must not write `target`."
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ReqKey {
+    /// The body that invokes the value.
+    body: BodyKey,
+    /// Where the value enters that body.
+    root: FnRoot,
+    /// The list at stake.
+    target: Target,
+}
+
+/// A list an effect must not write, as the root body names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocalTarget {
+    /// This local's buffer.
+    Local(LocalId),
+    /// Any list that exists when the code runs.
+    Any,
+}
+
+/// One body: its locals and blocks, with every local's [`Origin`]s.
+struct BodyFacts<'mir> {
+    /// Which body.
+    key: BodyKey,
+    /// Local declarations.
+    locals: &'mir [LocalDecl],
+    /// Blocks.
+    blocks: &'mir [BasicBlock],
+    /// Per local index, where its value may come from.
+    origins: Vec<BTreeSet<Origin>>,
+    /// Per local index, whether `analyze_list_escapes` confines it.
+    confined: Vec<bool>,
+    /// The operands of every `return`.
+    returns: Vec<&'mir Operand>,
+}
+
+/// What [`BodyFacts::new`] needs of a function or a closure.
+struct BodyParts<'mir> {
+    /// Which body.
+    key: BodyKey,
+    /// Parameter locals, in order.
+    params: &'mir [LocalId],
+    /// Capture target locals, in capture order.
+    captures: Vec<Option<LocalId>>,
+    /// Local declarations.
+    locals: &'mir [LocalDecl],
+    /// Blocks.
+    blocks: &'mir [BasicBlock],
+}
+
+impl<'mir> BodyFacts<'mir> {
+    /// Build the facts of one body. `resolves(func)` answers whether a static
+    /// call of `func` may be resolved through its `return`s.
+    fn new(parts: BodyParts<'mir>, confined: Vec<bool>, resolves: impl Fn(FuncId) -> bool) -> Self {
+        let BodyParts {
+            key,
+            params,
+            captures,
+            locals,
+            blocks,
+        } = parts;
+        let mut origins: Vec<BTreeSet<Origin>> = vec![BTreeSet::new(); locals.len()];
+        for (position, param) in params.iter().enumerate() {
+            insert(&mut origins, *param, Origin::Param(position));
+        }
+        for (position, target) in captures.iter().enumerate() {
+            if let Some(local) = target {
+                insert(&mut origins, *local, Origin::Capture(position));
+            }
+        }
+        // Each definition contributes an origin, or passes another local's
+        // value through: iterate the copies to the least fixpoint (they can
+        // form loops).
+        let mut copies: Vec<(LocalId, LocalId)> = Vec::new();
+        let mut returns = Vec::new();
+        for_each_site(blocks, |site, statement, terminator| {
+            match statement {
+                Some(
+                    Statement::Assign { dest, value }
+                    | Statement::AssignPlace {
+                        place: Place::Local(dest),
+                        value,
+                    },
+                ) => define(&mut origins, &mut copies, *dest, value, site),
+                Some(Statement::DictEntryUpdate { current, .. }) => {
+                    insert(&mut origins, *current, Origin::Other);
+                }
+                Some(Statement::AssignPlace { .. } | Statement::StorageLive(_)) | None => {}
+            }
+            match terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Static(func),
+                    dest,
+                    ..
+                }) if resolves(*func) => insert(&mut origins, *dest, Origin::Returned(site)),
+                Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. }) => {
+                    insert(&mut origins, *dest, Origin::Other);
+                }
+                Some(Terminator::Return(operand)) => returns.push(operand),
+                Some(
+                    Terminator::Goto(_)
+                    | Terminator::Switch { .. }
+                    | Terminator::Match { .. }
+                    | Terminator::Throw(_),
+                )
+                | None => {}
+            }
+        });
+        loop {
+            let mut changed = false;
+            for (dest, source) in &copies {
+                let from = origins
+                    .get(local_index(*source))
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(slot) = origins.get_mut(local_index(*dest)) {
+                    for origin in from {
+                        changed |= slot.insert(origin);
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Self {
+            key,
+            locals,
+            blocks,
+            origins,
+            confined,
+            returns,
+        }
+    }
+
+    /// The origins of `local`.
+    fn origins(&self, local: LocalId) -> &BTreeSet<Origin> {
+        static EMPTY: BTreeSet<Origin> = BTreeSet::new();
+        self.origins.get(local_index(local)).unwrap_or(&EMPTY)
+    }
+
+    /// The type of `local`.
+    fn local_ty(&self, local: LocalId) -> Option<TypeId> {
+        self.locals.get(local_index(local)).map(|decl| decl.ty)
+    }
+
+    /// The statement or terminator at `site`.
+    fn at(&self, site: Site) -> SiteCode<'mir> {
+        let Some(block) = usize::try_from(site.0)
+            .ok()
+            .and_then(|block| self.blocks.get(block))
+        else {
+            return (None, None);
+        };
+        if site.1 == u32::MAX {
+            return (None, block.terminator.as_ref());
+        }
+        let statement = usize::try_from(site.1)
+            .ok()
+            .and_then(|index| block.statements.get(index));
+        (statement, None)
+    }
+
+    /// The closure created at `site`: its id and capture operands.
+    fn closure_at(&self, site: Site) -> Option<CreatedClosure<'mir>> {
+        if let Rvalue::Closure { id, captures } = self.at(site).0?.value()? {
+            Some(CreatedClosure { id: *id, captures })
+        } else {
+            None
+        }
+    }
+
+    /// The static call terminating the block at `site`: callee and arguments.
+    fn call_at(&self, site: Site) -> Option<StaticCall<'mir>> {
+        if let Terminator::Call {
+            callee: Callee::Static(func),
+            args,
+            ..
+        } = self.at(site).1?
+        {
+            Some((*func, args.as_slice()))
+        } else {
+            None
+        }
+    }
+
+    /// Whether `left` and `right` may name one list buffer (see the module
+    /// docs).
+    fn may_alias(&self, left: LocalId, right: LocalId) -> bool {
+        left == right || origins_may_alias(self.origins(left), self.origins(right))
+    }
+
+    /// Whether `local` is a list confined to this frame.
+    fn is_confined(&self, local: LocalId) -> bool {
+        self.confined
+            .get(local_index(local))
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+/// Whether lists of these origins may be one buffer: two pre-existing lists
+/// may be; a list minted in the body is not one that existed before it, but
+/// may have been published and read back.
+fn origins_may_alias(left: &BTreeSet<Origin>, right: &BTreeSet<Origin>) -> bool {
+    let shares_mint = left
+        .iter()
+        .any(|origin| matches!(origin, Origin::Fresh(_)) && right.contains(origin));
+    let pre_existing = |set: &BTreeSet<Origin>| set.iter().any(|origin| origin.pre_existing());
+    let republished = |set: &BTreeSet<Origin>| set.iter().any(|origin| origin.may_be_republished());
+    let minted =
+        |set: &BTreeSet<Origin>| set.iter().any(|origin| matches!(origin, Origin::Fresh(_)));
+    shares_mint
+        || (pre_existing(left) && pre_existing(right))
+        || (republished(left) && minted(right))
+        || (republished(right) && minted(left))
+}
+
+/// The statement or the terminator at one [`Site`].
+type SiteCode<'mir> = (Option<&'mir Statement>, Option<&'mir Terminator>);
+
+/// A static call: its callee and its arguments.
+type StaticCall<'mir> = (FuncId, &'mir [Operand]);
+
+/// Per requirement: binding sites checked, or the route of a failure.
+type Solved = HashMap<ReqKey, Result<u32, HazardRoute>>;
+
+/// Per requirement: its own binding sites and its direct failure.
+type DirectOutcomes = HashMap<ReqKey, (u32, Option<HazardRoute>)>;
+
+/// A closure value as its creating statement builds it.
+#[derive(Clone, Copy)]
+struct CreatedClosure<'mir> {
+    /// The closure body.
+    id: ClosureId,
+    /// The capture operands, in the creating body's terms.
+    captures: &'mir [Operand],
+}
+
+/// Record the origins `value`, assigned to `dest` at `site`, gives it.
+fn define(
+    origins: &mut [BTreeSet<Origin>],
+    copies: &mut Vec<(LocalId, LocalId)>,
+    dest: LocalId,
+    value: &Rvalue,
+    site: Site,
+) {
+    if matches!(value, Rvalue::Closure { .. }) {
+        insert(origins, dest, Origin::Closure(site));
+        return;
+    }
+    if rvalue_mints_fresh_list(value) {
+        insert(origins, dest, Origin::Fresh(site));
+        return;
+    }
+    let passed = rvalue_passed_through_operands(value);
+    if passed.is_empty() {
+        insert(origins, dest, Origin::Other);
+    }
+    for operand in passed {
+        match operand {
+            Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)) => {
+                copies.push((dest, *source));
+            }
+            Operand::Copy(_) | Operand::Move(_) => insert(origins, dest, Origin::Other),
+            Operand::Const(_) => {}
+        }
+    }
+}
+
+/// Add `origin` to `local`'s set.
+fn insert(origins: &mut [BTreeSet<Origin>], local: LocalId, origin: Origin) {
+    if let Some(slot) = origins.get_mut(local_index(local)) {
+        slot.insert(origin);
+    }
+}
+
+/// A [`LocalId`] as a slice index.
+fn local_index(local: LocalId) -> usize {
+    usize::try_from(local.0).unwrap_or(usize::MAX)
+}
+
+/// Visit every statement and terminator of `blocks` with its [`Site`].
+fn for_each_site<'b>(
+    blocks: &'b [BasicBlock],
+    mut visit: impl FnMut(Site, Option<&'b Statement>, Option<&'b Terminator>),
+) {
+    for (block_position, block) in blocks.iter().enumerate() {
+        let block_index = u32::try_from(block_position).unwrap_or(u32::MAX);
+        for (statement_position, statement) in block.statements.iter().enumerate() {
+            let statement_index = u32::try_from(statement_position).unwrap_or(u32::MAX);
+            visit((block_index, statement_index), Some(statement), None);
+        }
+        if let Some(terminator) = &block.terminator {
+            visit((block_index, u32::MAX), None, Some(terminator));
+        }
+    }
+}
+
+/// A body seen from the root body an effect is stated for: the root itself,
+/// or a callee whose parameters are bound to a call's arguments in its
+/// caller's frame.
+#[derive(Clone, Copy)]
+struct Frame<'a, 'mir> {
+    /// The body this frame runs.
+    body: &'a BodyFacts<'mir>,
+    /// For a callee: the call's arguments in the calling frame.
+    caller: Option<Bound<'a, 'mir>>,
+    /// How many calls and closures resolution went through to reach here.
+    depth: usize,
+}
+
+impl<'a, 'mir> Frame<'a, 'mir> {
+    /// The root frame of `body`.
+    const fn root(body: &'a BodyFacts<'mir>) -> Self {
+        Self {
+            body,
+            caller: None,
+            depth: 0,
+        }
+    }
+
+    /// This frame, one resolution step deeper.
+    const fn deeper(self) -> Self {
+        Self {
+            depth: self.depth.saturating_add(1),
+            ..self
+        }
+    }
+}
+
+/// Call arguments, in the frame that evaluates them.
+#[derive(Clone, Copy)]
+struct Bound<'a, 'mir> {
+    /// The frame the arguments belong to.
+    frame: &'a Frame<'a, 'mir>,
+    /// The arguments.
+    args: &'a [Operand],
+}
+
+/// How deep call and closure resolution goes before answering "unknown".
+const RESOLUTION_DEPTH: usize = 8;
+
+/// The whole-program analysis state.
+struct Analysis<'mir> {
+    /// The program.
+    mir: &'mir Mir,
+    /// Every function body by `FuncId` index, then every closure body.
+    bodies: Vec<BodyFacts<'mir>>,
+    /// Functions a static call cannot resolve to their body (async,
+    /// generator, overridable).
+    unresolvable: HashSet<usize>,
+    /// Functions whose parameters may be bound other than by a positional
+    /// static call: those, class members (dispatched on a receiver), and
+    /// rest-parameter functions.
+    dynamic_entry: HashSet<usize>,
+    /// `(class, field)` pairs read through a getter.
+    accessors: HashSet<(Symbol, Symbol)>,
+    /// Which static call arguments a callee only reads and keeps no handle on.
+    read_only: ReadOnlyArguments,
+    /// Every body's effect, at the current fixpoint iteration.
+    effects: HashMap<BodyKey, Effect>,
+}
+
+impl<'mir> Analysis<'mir> {
+    /// Gather every body and the program-wide tables.
+    fn new(mir: &'mir Mir) -> Self {
+        let mut confined: HashMap<BodyKey, Vec<bool>> = HashMap::new();
+        for body in analyze_list_escapes(mir) {
+            let slots = confined.entry(body.key).or_default();
+            for fact in &body.locals {
+                let position = local_index(fact.local);
+                if slots.len() <= position {
+                    slots.resize(position.saturating_add(1), false);
+                }
+                if let Some(slot) = slots.get_mut(position) {
+                    *slot = fact.class != ListLocalClass::Escaping;
+                }
+            }
+        }
+        let overridable = overridable_methods(mir);
+        let mut unresolvable = HashSet::new();
+        let mut dynamic_entry = HashSet::new();
+        for (position, function) in mir.functions.iter().enumerate() {
+            if function.is_async || function.is_generator || overridable.contains(&position) {
+                unresolvable.insert(position);
+                dynamic_entry.insert(position);
+            }
+            if function.rest.is_some() {
+                dynamic_entry.insert(position);
+            }
+        }
+        for class in &mir.classes {
+            for func in class
+                .methods
+                .iter()
+                .chain(&class.static_methods)
+                .chain(class.constructor.iter())
+            {
+                if let Ok(position) = usize::try_from(func.0) {
+                    dynamic_entry.insert(position);
+                }
+            }
+        }
+        let resolves = |func: FuncId| {
+            usize::try_from(func.0).is_ok_and(|position| {
+                position < mir.functions.len() && !unresolvable.contains(&position)
+            })
+        };
+        let mut bodies = Vec::new();
+        for function in &mir.functions {
+            let key = BodyKey::Function(function.id);
+            let parts = BodyParts {
+                key,
+                params: &function.params,
+                captures: Vec::new(),
+                locals: &function.locals,
+                blocks: &function.blocks,
+            };
+            bodies.push(BodyFacts::new(
+                parts,
+                confined.remove(&key).unwrap_or_default(),
+                resolves,
+            ));
+        }
+        for closure in &mir.closures {
+            let key = BodyKey::Closure(closure.id);
+            let parts = BodyParts {
+                key,
+                params: &closure.params,
+                captures: closure
+                    .captures
+                    .iter()
+                    .map(|capture| capture.target_local)
+                    .collect(),
+                locals: &closure.locals,
+                blocks: &closure.blocks,
+            };
+            bodies.push(BodyFacts::new(
+                parts,
+                confined.remove(&key).unwrap_or_default(),
+                resolves,
+            ));
+        }
+        Self {
+            mir,
+            bodies,
+            unresolvable,
+            dynamic_entry,
+            accessors: mir.accessor_fields.iter().copied().collect(),
+            read_only: ReadOnlyArguments::compute(mir),
+            effects: HashMap::new(),
+        }
+    }
+
+    /// The body of function `func`.
+    fn function_body(&self, func: FuncId) -> Option<&BodyFacts<'mir>> {
+        self.bodies.get(usize::try_from(func.0).ok()?)
+    }
+
+    /// Iterate every body's effect to the least fixpoint.
+    fn solve_effects(&mut self) {
+        loop {
+            let mut changed = false;
+            for position in 0..self.bodies.len() {
+                let Some(body) = self.bodies.get(position) else {
+                    continue;
+                };
+                let frame = Frame::root(body);
+                let mut effect = Effect::default();
+                for_each_site(body.blocks, |_, statement, terminator| {
+                    effect.merge(self.site_effect(frame, statement, terminator));
+                });
+                effect.mut_fresh.clear();
+                let key = body.key;
+                if self.effects.get(&key) != Some(&effect) {
+                    self.effects.insert(key, effect);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// Classify every element read in a statement that runs source code.
+    fn verdicts(&self) -> ListBorrowFacts {
+        let mut sites = Vec::new();
+        let mut pending: Vec<PendingSite> = Vec::new();
+        let mut release = ReleaseTable::new();
+        for body in &self.bodies {
+            let frame = Frame::root(body);
+            for_each_site(body.blocks, |_, statement, terminator| {
+                let effect = self.site_effect(frame, statement, terminator);
+                if effect.is_empty() && !site_runs_code(statement, terminator) {
+                    return;
+                }
+                for list in self.element_reads(body, statement, terminator) {
+                    let outcome = if body.is_confined(list) || self.unpublished(body, list) {
+                        Ok(SiteVerdict::Confined)
+                    } else {
+                        Self::interpret(body, &effect, LocalTarget::Local(list))
+                            .map(|requirements| {
+                                if requirements.is_empty() {
+                                    SiteVerdict::Resolved
+                                } else {
+                                    pending.push(PendingSite {
+                                        position: sites.len(),
+                                        requirements,
+                                    });
+                                    SiteVerdict::CallerChecked { bindings: 0 }
+                                }
+                            })
+                            .map_err(|route| {
+                                if route == HazardRoute::CapturedAlias
+                                    && self.passes_alias(body, statement, terminator, list)
+                                {
+                                    HazardRoute::ArgumentMutated
+                                } else {
+                                    route
+                                }
+                            })
+                    };
+                    let verdict = outcome.unwrap_or_else(SiteVerdict::Hazard);
+                    if let SiteVerdict::Hazard(route) = verdict {
+                        release
+                            .entry(body.key)
+                            .or_default()
+                            .entry(list)
+                            .or_insert(route);
+                    }
+                    sites.push(ElementSite {
+                        body: body.key,
+                        list,
+                        verdict,
+                    });
+                }
+            });
+        }
+        let solved = self.solve_requirements(
+            pending
+                .iter()
+                .flat_map(|site| site.requirements.iter().copied()),
+        );
+        for PendingSite {
+            position,
+            requirements,
+        } in pending
+        {
+            let Some(site) = sites.get_mut(position) else {
+                continue;
+            };
+            let mut bindings = 0u32;
+            let mut failure = None;
+            for requirement in &requirements {
+                match solved.get(requirement) {
+                    Some(Ok(count)) => bindings = bindings.saturating_add(*count),
+                    Some(Err(route)) => failure = failure.or(Some(*route)),
+                    None => failure = failure.or(Some(HazardRoute::Dynamic)),
+                }
+            }
+            site.verdict = match failure {
+                Some(route) => {
+                    release
+                        .entry(site.body)
+                        .or_default()
+                        .entry(site.list)
+                        .or_insert(route);
+                    SiteVerdict::Hazard(route)
+                }
+                None => SiteVerdict::CallerChecked {
+                    bindings: u16::try_from(bindings).unwrap_or(u16::MAX),
+                },
+            };
+        }
+        ListBorrowFacts { release, sites }
+    }
+
+    /// Whether `effect`, stated for `body`, may write `target`: the route of a
+    /// write, or the requirements on `body`'s callers that rule one out.
+    fn interpret(
+        body: &BodyFacts<'_>,
+        effect: &Effect,
+        target: LocalTarget,
+    ) -> Result<Vec<ReqKey>, HazardRoute> {
+        if let Some(route) = effect.top.iter().next() {
+            return Err(*route);
+        }
+        let (pre_existing, republished, minted) = match target {
+            LocalTarget::Any => (true, true, None),
+            LocalTarget::Local(list) => {
+                let origins = body.origins(list);
+                (
+                    origins.iter().any(|origin| origin.pre_existing()),
+                    origins.iter().any(|origin| origin.may_be_republished()),
+                    Some(origins),
+                )
+            }
+        };
+        if pre_existing && !(effect.mut_params.is_empty() && effect.mut_captures.is_empty()) {
+            return Err(HazardRoute::CapturedAlias);
+        }
+        let hits_mint = effect.mut_fresh.iter().any(|site| {
+            republished || minted.is_none_or(|origins| origins.contains(&Origin::Fresh(*site)))
+        });
+        if hits_mint {
+            return Err(HazardRoute::CapturedAlias);
+        }
+        let lifted = lift_target(body, target);
+        Ok(effect
+            .inv_params
+            .iter()
+            .map(|param| FnRoot::Param(*param))
+            .chain(
+                effect
+                    .inv_captures
+                    .iter()
+                    .map(|capture| FnRoot::Capture(*capture)),
+            )
+            .map(|root| ReqKey {
+                body: body.key,
+                root,
+                target: lifted,
+            })
+            .collect())
+    }
+
+    /// The list locals whose elements `statement`/`terminator` reads.
+    fn element_reads(
+        &self,
+        body: &BodyFacts<'_>,
+        statement_at: Option<&Statement>,
+        terminator_at: Option<&Terminator>,
+    ) -> Vec<LocalId> {
+        let mut lists = Vec::new();
+        let mut visit = |operand: &Operand| {
+            if let Operand::Copy(Place::Index { base, .. })
+            | Operand::Move(Place::Index { base, .. }) = operand
+                && self.is_list(body, *base)
+                && !lists.contains(base)
+            {
+                lists.push(*base);
+            }
+        };
+        if let Some(statement) = statement_at {
+            statement.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    visit(operand);
+                }
+            });
+        }
+        if let Some(terminator) = terminator_at {
+            terminator.reads(&mut visit);
+            if let Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            } = terminator
+            {
+                value.reads(&mut visit);
+            }
+        }
+        lists
+    }
+
+    /// Whether `local` of `body` is list-typed.
+    fn is_list(&self, body: &BodyFacts<'_>, local: LocalId) -> bool {
+        body.local_ty(local)
+            .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::List(_))))
+    }
+
+    /// Whether the statement hands a list that may alias `list` to the code
+    /// it runs (names a hazard's route only).
+    fn passes_alias(
+        &self,
+        body: &BodyFacts<'_>,
+        statement: Option<&Statement>,
+        terminator: Option<&Terminator>,
+        list: LocalId,
+    ) -> bool {
+        let mut passed: Vec<&Operand> = Vec::new();
+        if let Some(Terminator::Call { args, callee, .. }) = terminator {
+            passed.extend(args.iter());
+            if let Callee::Op(value, _) = callee {
+                passed.extend(rvalue_called_operands(value));
+            }
+        }
+        if let Some(value) = statement.and_then(Statement::value) {
+            passed.extend(rvalue_called_operands(value));
+        }
+        passed.into_iter().any(|operand| {
+            operand
+                .local()
+                .is_some_and(|local| self.is_list(body, local) && body.may_alias(local, list))
+        })
+    }
+
+    /// The effect of one statement or terminator of `frame`'s body.
+    fn site_effect(
+        &self,
+        frame: Frame<'_, '_>,
+        statement_at: Option<&Statement>,
+        terminator_at: Option<&Terminator>,
+    ) -> Effect {
+        let mut effect = Effect::default();
+        if let Some(statement) = statement_at {
+            match statement {
+                Statement::AssignPlace { place, value } => {
+                    self.place_write(frame, place, &mut effect);
+                    self.rvalue_effect(frame, value, &mut effect);
+                }
+                Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. } => {
+                    self.rvalue_effect(frame, value, &mut effect);
+                }
+                Statement::StorageLive(_) => {}
+            }
+            statement.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    self.getter_read(frame.body, operand, &mut effect);
+                }
+            });
+        }
+        if let Some(terminator) = terminator_at {
+            terminator.reads(|operand| self.getter_read(frame.body, operand, &mut effect));
+            match terminator {
+                Terminator::Call { callee, args, .. } => match callee {
+                    Callee::Static(func) => self.static_call(frame, *func, args, &mut effect),
+                    Callee::Indirect(value) => {
+                        self.invoke(
+                            frame,
+                            value,
+                            Some(Bound {
+                                frame: &frame,
+                                args,
+                            }),
+                            &mut effect,
+                        );
+                    }
+                    Callee::Builtin(builtin) => {
+                        self.builtin_call(frame, *builtin, args, &mut effect);
+                    }
+                    Callee::Op(value, _) => self.rvalue_effect(frame, value, &mut effect),
+                    Callee::BaseInit(_) => {
+                        effect.top.insert(HazardRoute::Dynamic);
+                    }
+                },
+                Terminator::Await { .. } => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
+                Terminator::Goto(_)
+                | Terminator::Switch { .. }
+                | Terminator::Match { .. }
+                | Terminator::Return(_)
+                | Terminator::Throw(_) => {}
+            }
+        }
+        effect
+    }
+
+    /// A read of a field stored as an accessor runs its getter.
+    fn getter_read(&self, body: &BodyFacts<'_>, operand: &Operand, effect: &mut Effect) {
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && self.is_accessor(body, place)
+        {
+            effect.top.insert(HazardRoute::Dynamic);
+        }
+    }
+
+    /// Whether `place` names a field stored as an accessor.
+    fn is_accessor(&self, body: &BodyFacts<'_>, place: &Place) -> bool {
+        let Place::Field { base, field } = place else {
+            return false;
+        };
+        match body.local_ty(*base).and_then(|ty| self.mir.types.get(ty)) {
+            Some(Type::Class { name, .. }) => self.accessors.contains(&(*name, *field)),
+            _ => false,
+        }
+    }
+
+    /// The write a projected assignment makes.
+    fn place_write(&self, frame: Frame<'_, '_>, place: &Place, effect: &mut Effect) {
+        match place {
+            Place::Index { base, .. } if self.is_list(frame.body, *base) => {
+                Self::mutate_local(frame, *base, effect);
+            }
+            Place::Field { .. } if self.is_accessor(frame.body, place) => {
+                effect.top.insert(HazardRoute::Dynamic);
+            }
+            Place::Global {
+                base,
+                projection: GlobalProjection::Index { .. },
+            } => {
+                let is_list = usize::try_from(*base)
+                    .ok()
+                    .and_then(|position| self.mir.globals.get(position))
+                    .is_some_and(|global| {
+                        matches!(self.mir.types.get(global.ty), Some(Type::List(_)))
+                    });
+                if is_list {
+                    effect.top.insert(HazardRoute::SharedState);
+                }
+            }
+            Place::Local(_) | Place::Index { .. } | Place::Field { .. } | Place::Global { .. } => {}
+        }
+    }
+
+    /// The writes and calls `value` makes.
+    fn rvalue_effect(&self, frame: Frame<'_, '_>, value: &Rvalue, effect: &mut Effect) {
+        for operand in rvalue_mutated_list_operands(value) {
+            Self::mutate(frame, operand, effect);
+        }
+        if let Rvalue::ClosureCall { callee, args } = value {
+            self.invoke(
+                frame,
+                callee,
+                Some(Bound {
+                    frame: &frame,
+                    args,
+                }),
+                effect,
+            );
+        } else if let Rvalue::ClosureCallSpread { callee, .. }
+        | Rvalue::ClosureCallRest { callee, .. } = value
+        {
+            self.invoke(frame, callee, None, effect);
+        } else if matches!(
+            value,
+            Rvalue::OptionalMethod { .. }
+                | Rvalue::UnionMethod { .. }
+                | Rvalue::BoundMethod { .. }
+                | Rvalue::BoundField { .. }
+                | Rvalue::ExternalClassInstance { .. }
+                | Rvalue::Await(..)
+                | Rvalue::GeneratorYield { .. }
+        ) {
+            // Dispatch on a receiver, a getter through a bound, an imported
+            // constructor, a suspension: the code that runs is not named here.
+            effect.top.insert(HazardRoute::Dynamic);
+        } else if rvalue_runs_source_code(value) {
+            let called = rvalue_called_operands(value);
+            if called.is_empty() {
+                // A stated side effect with no operand to follow (a
+                // constructor by name, an async op).
+                effect.top.insert(HazardRoute::Dynamic);
+            }
+            for operand in called {
+                if self.may_be_callable(frame.body, operand) {
+                    self.invoke(frame, operand, None, effect);
+                }
+            }
+        }
+    }
+
+    /// Whether `operand` may hold a function value: anything but a scalar,
+    /// a string or a collection.
+    fn may_be_callable(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
+        let Some(local) = operand.local() else {
+            return false;
+        };
+        !matches!(
+            body.local_ty(local).and_then(|ty| self.mir.types.get(ty)),
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::PyInt
+                    | Type::Float
+                    | Type::FixedInt(_)
+                    | Type::BigInt
+                    | Type::String
+                    | Type::PyStr
+                    | Type::Symbol
+                    | Type::PropKey
+                    | Type::None
+                    | Type::List(_)
+                    | Type::Set(_)
+                    | Type::Dict(..)
+                    | Type::JsMap(..)
+                    | Type::Tuple(_)
+            )
+        )
+    }
+
+    /// A builtin's effect: console output reads; the erased write-back writes
+    /// the lists it is handed.
+    fn builtin_call(
+        &self,
+        frame: Frame<'_, '_>,
+        builtin: BuiltinFn,
+        args: &[Operand],
+        effect: &mut Effect,
+    ) {
+        let _ = self;
+        match builtin {
+            BuiltinFn::ConsoleLog { .. }
+            | BuiltinFn::ConsoleWrite
+            | BuiltinFn::ConsoleErrorWrite => {}
+            BuiltinFn::ErasedListWriteBack => {
+                for arg in args {
+                    Self::mutate(frame, arg, effect);
+                }
+                effect.top.insert(HazardRoute::SharedState);
+            }
+        }
+    }
+
+    /// The effect of a static call of `func` with `args`, made in `frame`.
+    fn static_call(
+        &self,
+        frame: Frame<'_, '_>,
+        func: FuncId,
+        args: &[Operand],
+        effect: &mut Effect,
+    ) {
+        let resolvable = usize::try_from(func.0).ok().and_then(|position| {
+            let function = self.mir.functions.get(position)?;
+            (!self.unresolvable.contains(&position)
+                && function.rest.is_none()
+                && args.len() <= function.params.len())
+            .then_some(())
+        });
+        if resolvable.is_none() {
+            effect.top.insert(HazardRoute::Dynamic);
+            return;
+        }
+        let Some(callee) = self.effects.get(&BodyKey::Function(func)) else {
+            return;
+        };
+        effect.top.extend(callee.top.iter().copied());
+        for param in &callee.mut_params {
+            // An omitted argument takes its default, which no caller names.
+            if let Some(arg) = args.get(*param) {
+                Self::mutate(frame, arg, effect);
+            }
+        }
+        for param in &callee.inv_params {
+            if let Some(arg) = args.get(*param) {
+                self.invoke(frame.deeper(), arg, None, effect);
+            }
+        }
+    }
+
+    /// The effect of invoking the function value `callee` of `frame`, with
+    /// `args` in their own frame (`None`: arguments the root does not see).
+    fn invoke(
+        &self,
+        frame: Frame<'_, '_>,
+        callee: &Operand,
+        args: Option<Bound<'_, '_>>,
+        effect: &mut Effect,
+    ) {
+        let local = match callee {
+            Operand::Const(_) => return,
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => *local,
+            Operand::Copy(_) | Operand::Move(_) => {
+                effect.top.insert(HazardRoute::Dynamic);
+                return;
+            }
+        };
+        if frame.depth > RESOLUTION_DEPTH {
+            effect.top.insert(HazardRoute::Dynamic);
+            return;
+        }
+        let next = frame.deeper();
+        for origin in frame.body.origins(local) {
+            match (origin, frame.caller) {
+                (Origin::Param(param), Some(call)) => {
+                    if let Some(arg) = call.args.get(*param) {
+                        let caller = Frame {
+                            depth: next.depth,
+                            ..*call.frame
+                        };
+                        self.invoke(caller, arg, args, effect);
+                    }
+                }
+                (Origin::Param(param), None) => {
+                    effect.inv_params.insert(*param);
+                }
+                (Origin::Capture(capture), None) => {
+                    effect.inv_captures.insert(*capture);
+                }
+                (Origin::Closure(site), _) => match frame.body.closure_at(*site) {
+                    Some(created) => self.expand_closure(next, created, args, effect),
+                    None => {
+                        effect.top.insert(HazardRoute::Dynamic);
+                    }
+                },
+                (Origin::Returned(site), _) => self.invoke_returned(next, *site, args, effect),
+                (Origin::Capture(_) | Origin::Fresh(_) | Origin::Other, _) => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
+            }
+        }
+    }
+
+    /// The effect of invoking a function value the static call at `site` of
+    /// `frame` returned: each `return` operand of the callee, in a frame that
+    /// binds its parameters to the call's arguments.
+    fn invoke_returned(
+        &self,
+        frame: Frame<'_, '_>,
+        site: Site,
+        args: Option<Bound<'_, '_>>,
+        effect: &mut Effect,
+    ) {
+        let Some((func, call_args)) = frame.body.call_at(site) else {
+            effect.top.insert(HazardRoute::Dynamic);
+            return;
+        };
+        let Some(callee) = self.function_body(func) else {
+            effect.top.insert(HazardRoute::Dynamic);
+            return;
+        };
+        let callee_frame = Frame {
+            body: callee,
+            caller: Some(Bound {
+                frame: &frame,
+                args: call_args,
+            }),
+            depth: frame.depth,
+        };
+        for operand in &callee.returns {
+            self.invoke(callee_frame, operand, args, effect);
+        }
+    }
+
+    /// The effect of running `created`, a closure built in `frame`, invoked
+    /// with `args`.
+    fn expand_closure(
+        &self,
+        frame: Frame<'_, '_>,
+        created: CreatedClosure<'_>,
+        args: Option<Bound<'_, '_>>,
+        effect: &mut Effect,
+    ) {
+        let Some(closure) = self.effects.get(&BodyKey::Closure(created.id)) else {
+            return;
+        };
+        effect.top.extend(closure.top.iter().copied());
+        for param in &closure.mut_params {
+            match args {
+                Some(call) => {
+                    if let Some(arg) = call.args.get(*param) {
+                        Self::mutate(*call.frame, arg, effect);
+                    }
+                }
+                None => {
+                    effect.top.insert(HazardRoute::ArgumentMutated);
+                }
+            }
+        }
+        for capture in &closure.mut_captures {
+            match created.captures.get(*capture) {
+                Some(operand) => Self::mutate(frame, operand, effect),
+                None => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
+            }
+        }
+        for param in &closure.inv_params {
+            match args.and_then(|call| Some((call.frame, call.args.get(*param)?))) {
+                Some((outer, arg)) => {
+                    let arg_frame = Frame {
+                        depth: frame.depth,
+                        ..*outer
+                    };
+                    self.invoke(arg_frame, arg, None, effect);
+                }
+                None => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
+            }
+        }
+        for capture in &closure.inv_captures {
+            match created.captures.get(*capture) {
+                Some(operand) => self.invoke(frame, operand, None, effect),
+                None => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
+            }
+        }
+    }
+
+    /// Record a write to the list `operand` of `frame` names.
+    fn mutate(frame: Frame<'_, '_>, operand: &Operand, effect: &mut Effect) {
+        match operand {
+            Operand::Const(_) => {}
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                Self::mutate_local(frame, *local, effect);
+            }
+            Operand::Copy(_) | Operand::Move(_) => {
+                effect.top.insert(HazardRoute::SharedState);
+            }
+        }
+    }
+
+    /// Record a write to `local`'s list, in the root's terms.
+    fn mutate_local(frame: Frame<'_, '_>, local: LocalId, effect: &mut Effect) {
+        for origin in frame.body.origins(local) {
+            match (origin, frame.caller) {
+                (Origin::Param(param), Some(call)) => {
+                    if let Some(arg) = call.args.get(*param) {
+                        Self::mutate(*call.frame, arg, effect);
+                    }
+                }
+                (Origin::Param(param), None) => {
+                    effect.mut_params.insert(*param);
+                }
+                (Origin::Capture(capture), None) => {
+                    effect.mut_captures.insert(*capture);
+                }
+                (Origin::Fresh(site), None) => {
+                    effect.mut_fresh.insert(*site);
+                }
+                // A list a callee minted is no list the root named before
+                // the call, but it may have been published: any list.
+                (
+                    Origin::Capture(_)
+                    | Origin::Fresh(_)
+                    | Origin::Closure(_)
+                    | Origin::Returned(_)
+                    | Origin::Other,
+                    _,
+                ) => {
+                    effect.top.insert(HazardRoute::SharedState);
+                }
+            }
+        }
+    }
+
+    /// Check every requirement reachable from `roots`: per requirement, the
+    /// binding sites checked, or the route of a failure.
+    fn solve_requirements(&self, roots: impl Iterator<Item = ReqKey>) -> Solved {
+        let mut children: HashMap<ReqKey, Vec<ReqKey>> = HashMap::new();
+        let mut direct = DirectOutcomes::new();
+        let mut queue: VecDeque<ReqKey> = roots.collect();
+        while let Some(requirement) = queue.pop_front() {
+            if direct.contains_key(&requirement) {
+                continue;
+            }
+            let mut found = Vec::new();
+            let outcome = self.check_requirement(requirement, &mut found);
+            direct.insert(requirement, outcome);
+            queue.extend(found.iter().filter(|child| !direct.contains_key(child)));
+            children.insert(requirement, found);
+        }
+        // A requirement fails when it fails directly or any requirement it
+        // rests on fails: propagate failures to their dependents.
+        let mut dependents: HashMap<ReqKey, Vec<ReqKey>> = HashMap::new();
+        for (parent, kids) in &children {
+            for kid in kids {
+                dependents.entry(*kid).or_default().push(*parent);
+            }
+        }
+        let mut failed: HashMap<ReqKey, HazardRoute> = direct
+            .iter()
+            .filter_map(|(key, (_, failure))| failure.map(|route| (*key, route)))
+            .collect();
+        let mut work: VecDeque<ReqKey> = failed.keys().copied().collect();
+        while let Some(key) = work.pop_front() {
+            let route = failed.get(&key).copied().unwrap_or(HazardRoute::Dynamic);
+            for parent in dependents.get(&key).into_iter().flatten() {
+                if !failed.contains_key(parent) {
+                    failed.insert(*parent, route);
+                    work.push_back(*parent);
+                }
+            }
+        }
+        // A passing requirement counts its own binding sites and those of
+        // every requirement it rests on.
+        let mut solved = HashMap::new();
+        for key in direct.keys() {
+            if let Some(route) = failed.get(key) {
+                solved.insert(*key, Err(*route));
+                continue;
+            }
+            let mut seen = HashSet::new();
+            let mut stack = vec![*key];
+            let mut count = 0u32;
+            while let Some(next) = stack.pop() {
+                if !seen.insert(next) {
+                    continue;
+                }
+                count =
+                    count.saturating_add(direct.get(&next).map_or(0, |(bindings, _)| *bindings));
+                stack.extend(children.get(&next).into_iter().flatten().copied());
+            }
+            solved.insert(*key, Ok(count));
+        }
+        solved
+    }
+
+    /// Check one requirement at every site that binds its value: the number
+    /// of binding sites and the route of a direct failure. Requirements it
+    /// rests on are pushed to `children`.
+    fn check_requirement(
+        &self,
+        requirement: ReqKey,
+        children: &mut Vec<ReqKey>,
+    ) -> (u32, Option<HazardRoute>) {
+        match (requirement.body, requirement.root) {
+            (BodyKey::Function(func), FnRoot::Param(param)) => {
+                let dynamic = usize::try_from(func.0)
+                    .map_or(true, |position| self.dynamic_entry.contains(&position));
+                if dynamic {
+                    return (0, Some(HazardRoute::Dynamic));
+                }
+                let mut bindings = 0u32;
+                for caller in &self.bodies {
+                    let mut failure = None;
+                    for_each_site(caller.blocks, |_, _, terminator| {
+                        let Some(Terminator::Call {
+                            callee: Callee::Static(callee),
+                            args,
+                            ..
+                        }) = terminator
+                        else {
+                            return;
+                        };
+                        if *callee != func || failure.is_some() {
+                            return;
+                        }
+                        bindings = bindings.saturating_add(1);
+                        let Some(value) = args.get(param) else {
+                            return;
+                        };
+                        let target = match requirement.target {
+                            Target::Param(list) => match args.get(list) {
+                                Some(operand) => operand_target(operand),
+                                // An omitted list argument takes its default,
+                                // which no caller names.
+                                None => return,
+                            },
+                            Target::Capture(_) | Target::Any => LocalTarget::Any,
+                        };
+                        if let Err(route) = self.check_value(caller, value, target, children) {
+                            failure = Some(route);
+                        }
+                    });
+                    if failure.is_some() {
+                        return (bindings, failure);
+                    }
+                }
+                (bindings, None)
+            }
+            (BodyKey::Closure(id), FnRoot::Capture(capture)) => {
+                let mut bindings = 0u32;
+                for creator in &self.bodies {
+                    let mut failure = None;
+                    for_each_site(creator.blocks, |_, statement, _| {
+                        let Some(Rvalue::Closure {
+                            id: created,
+                            captures,
+                        }) = statement.and_then(Statement::value)
+                        else {
+                            return;
+                        };
+                        if *created != id || failure.is_some() {
+                            return;
+                        }
+                        bindings = bindings.saturating_add(1);
+                        let Some(value) = captures.get(capture) else {
+                            failure = Some(HazardRoute::Dynamic);
+                            return;
+                        };
+                        let target = match requirement.target {
+                            Target::Capture(list) => {
+                                captures.get(list).map_or(LocalTarget::Any, operand_target)
+                            }
+                            Target::Param(_) | Target::Any => LocalTarget::Any,
+                        };
+                        if let Err(route) = self.check_value(creator, value, target, children) {
+                            failure = Some(route);
+                        }
+                    });
+                    if failure.is_some() {
+                        return (bindings, failure);
+                    }
+                }
+                (bindings, None)
+            }
+            // A closure's parameters are bound by whoever invokes the closure
+            // value, which no static site names; a function has no captures.
+            (BodyKey::Closure(_), FnRoot::Param(_))
+            | (BodyKey::Function(_), FnRoot::Capture(_)) => (0, Some(HazardRoute::Dynamic)),
+        }
+    }
+
+    /// Whether `list` of `body` is a list the body minted and never handed to
+    /// anything that could keep it or pass it on: its every use reads an
+    /// element or the length, or passes it to a static callee that only reads
+    /// it and keeps no handle (which also rules out handing it to a callback).
+    ///
+    /// No code but the body's own statements can name such a list, so no code
+    /// a statement runs can write it.
+    fn unpublished(&self, body: &BodyFacts<'_>, list: LocalId) -> bool {
+        let origins = body.origins(list);
+        if origins.is_empty()
+            || !origins
+                .iter()
+                .all(|origin| matches!(origin, Origin::Fresh(_)))
+        {
+            return false;
+        }
+        let names = |operand: &Operand| operand.local() == Some(list);
+        let mut published = false;
+        for_each_site(body.blocks, |_, statement_at, terminator_at| {
+            if published {
+                return;
+            }
+            if let Some(statement) = statement_at {
+                // The length or an element of the list, read and nothing else.
+                let reads_length = matches!(
+                    statement.value(),
+                    Some(Rvalue::Len { operand }) if names(operand)
+                );
+                statement.reads(|read| match read {
+                    Read::Base(local) => published |= local == list,
+                    Read::Operand(operand) => published |= names(operand) && !reads_length,
+                });
+            }
+            if let Some(terminator) = terminator_at {
+                match terminator {
+                    Terminator::Call {
+                        callee: Callee::Static(func),
+                        args,
+                        ..
+                    } => {
+                        for (position, arg) in args.iter().enumerate() {
+                            if names(arg)
+                                && !self.read_only.argument_is_read_only(
+                                    *func,
+                                    position,
+                                    args.len(),
+                                )
+                            {
+                                published = true;
+                            }
+                        }
+                    }
+                    Terminator::Call {
+                        callee: Callee::Op(value, _),
+                        ..
+                    } => {
+                        value.reads(|operand| published |= names(operand));
+                        terminator.reads(|operand| published |= names(operand));
+                    }
+                    Terminator::Call { .. }
+                    | Terminator::Goto(_)
+                    | Terminator::Await { .. }
+                    | Terminator::Switch { .. }
+                    | Terminator::Match { .. }
+                    | Terminator::Return(_)
+                    | Terminator::Throw(_) => {
+                        terminator.reads(|operand| published |= names(operand));
+                    }
+                }
+            }
+        });
+        !published
+    }
+
+    /// Check that the function value `value`, as `body` binds it, writes no
+    /// list `target` may name when invoked with arguments `body` does not see.
+    fn check_value(
+        &self,
+        body: &BodyFacts<'_>,
+        value: &Operand,
+        target: LocalTarget,
+        children: &mut Vec<ReqKey>,
+    ) -> Result<(), HazardRoute> {
+        if let LocalTarget::Local(list) = target
+            && self.unpublished(body, list)
+        {
+            return Ok(());
+        }
+        let mut effect = Effect::default();
+        self.invoke(Frame::root(body), value, None, &mut effect);
+        children.extend(Self::interpret(body, &effect, target)?);
+        Ok(())
+    }
+}
+
+/// One element read whose verdict waits on requirements.
+struct PendingSite {
+    /// Index into the site list.
+    position: usize,
+    /// The requirements it rests on.
+    requirements: Vec<ReqKey>,
+}
+
+/// The list an argument or capture operand names.
+const fn operand_target(operand: &Operand) -> LocalTarget {
+    match operand {
+        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+            LocalTarget::Local(*local)
+        }
+        Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => LocalTarget::Any,
+    }
+}
+
+/// Whether a statement or terminator runs source code at all.
+fn site_runs_code(statement: Option<&Statement>, terminator: Option<&Terminator>) -> bool {
+    let statement_runs = statement
+        .and_then(Statement::value)
+        .is_some_and(rvalue_runs_source_code);
+    let terminator_runs = match terminator {
+        Some(Terminator::Call { callee, .. }) => match callee {
+            Callee::Builtin(_) => false,
+            Callee::Op(value, _) => rvalue_runs_source_code(value),
+            Callee::Static(_) | Callee::Indirect(_) | Callee::BaseInit(_) => true,
+        },
+        Some(Terminator::Await { .. }) => true,
+        _ => false,
+    };
+    statement_runs || terminator_runs
+}
+
+/// `target`, a list of `body`, as `body`'s callers name it.
+fn lift_target(body: &BodyFacts<'_>, target: LocalTarget) -> Target {
+    let LocalTarget::Local(local) = target else {
+        return Target::Any;
+    };
+    let mut origins = body.origins(local).iter();
+    match (origins.next(), origins.next()) {
+        (Some(Origin::Param(param)), None) => Target::Param(*param),
+        (Some(Origin::Capture(capture)), None) => Target::Capture(*capture),
+        _ => Target::Any,
+    }
+}
+
+#[cfg(test)]
+mod tests;
