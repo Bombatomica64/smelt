@@ -305,8 +305,12 @@ function concatImplementation<T1, T2>(arr1: T1, arr2: T2): unknown[] {
 ",
     );
 
+    // Old requirement: the concatenation is spelled `.iter().cloned().chain(`.
+    // New (Dec 11, last-read buffer reuse): an operand read for the last time
+    // gives its buffer to the result (`smelt_concat.extend(`), so either
+    // spelling of a real concatenation satisfies what this test guards.
     assert!(
-        source.contains(".iter().cloned().chain("),
+        source.contains(".iter().cloned().chain(") || source.contains("smelt_concat.extend("),
         "generic iterable spread concat should not collapse to a default vector: {source}"
     );
     assert!(

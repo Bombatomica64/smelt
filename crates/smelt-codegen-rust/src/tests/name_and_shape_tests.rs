@@ -128,8 +128,12 @@ export function useTotal(): number {
     );
 
     let body = emitted_function_body(&source, "fn use_total");
+    // Old requirement: the concatenation is spelled `.chain(`.
+    // New (Dec 11, last-read buffer reuse): an operand read for the last time
+    // gives its buffer to the result (`smelt_concat.extend(`), so either
+    // spelling of a real concatenation satisfies what this test guards.
     assert!(
-        body.contains(".chain("),
+        body.contains(".chain(") || body.contains("smelt_concat.extend("),
         "a spread of two lists must emit a concatenation:\n{body}"
     );
     assert!(

@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// `list.copy()` is a new list. Old expectation: `values.fresh_copy()`. New
+/// (Dec 11, last-read buffer reuse): `values` is never read again, so the copy
+/// takes its buffer when no other handle holds it (`into_owned_vec`) and copies
+/// otherwise; either way `copied` is a new list with the same items.
 #[test]
 fn emits_python_list_copy_method() {
     let source = source_for_py(
@@ -16,7 +20,7 @@ def run() -> None:
         rust_fn(&source, "run"),
         r"fn run() -> () {
 let values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items }));
-let copied: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(values.fresh_copy());
+let copied: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from(values.into_owned_vec()));
 return;
 }"
     );

@@ -177,8 +177,12 @@ export function widen(a: number[] | string[]): unknown[] {
         source.contains("SmeltList<SmeltUnknown>"),
         "erased concat receiver should extract to an unknown list: {source}"
     );
+    // Old requirement: the concatenation is spelled `.iter().cloned().chain(`.
+    // New (Dec 11, last-read buffer reuse): an operand read for the last time
+    // gives its buffer to the result (`smelt_concat.extend(`), so either
+    // spelling of a real concatenation satisfies what this test guards.
     assert!(
-        source.contains(".iter().cloned().chain("),
+        source.contains(".iter().cloned().chain(") || source.contains("smelt_concat.extend("),
         "concat should chain the appended values onto the receiver: {source}"
     );
     assert!(
