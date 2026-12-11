@@ -3779,6 +3779,11 @@ fn list_reuse_last_use() -> TestResult {
         ensure(
             body.contains(".into_owned_vec()"),
             format!("`{function}` copies an array read for the last time:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `list_ascending_fill`: a length allocation (`Array(n)`, `new Array(n)`)
 /// whose every slot a counting loop writes in order before any read is built
 /// by reserving and pushing, and agrees with Node; an allocation read in the
