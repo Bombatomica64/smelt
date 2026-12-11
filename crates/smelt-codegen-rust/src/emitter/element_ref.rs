@@ -239,6 +239,12 @@ impl FunctionEmitter<'_> {
             let Some(body) = self.list_body else {
                 return HashMap::new();
             };
+            // The facts are a whole-program analysis computed on first
+            // request; a body with no element read (`x = list[i]`) has no
+            // element local, so it never asks for them.
+            if !self.body_reads_an_element() {
+                return HashMap::new();
+            }
             let facts = self.context.list_borrow_facts(self.mir);
             facts
                 .element_locals()
@@ -252,6 +258,21 @@ impl FunctionEmitter<'_> {
                 })
                 .map(|local| (local.local, local.list))
                 .collect()
+        })
+    }
+
+    /// Whether some statement of this body reads a list element as its whole
+    /// value: the only shape an element local is defined by.
+    fn body_reads_an_element(&self) -> bool {
+        self.function.blocks.iter().any(|block| {
+            block.statements.iter().any(|statement| {
+                matches!(
+                    statement.value(),
+                    Some(Rvalue::Use(
+                        Operand::Copy(Place::Index { .. }) | Operand::Move(Place::Index { .. })
+                    ))
+                )
+            })
         })
     }
 
