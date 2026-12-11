@@ -54,11 +54,16 @@ impl FunctionEmitter<'_> {
 
     /// Whether every element read of the list local `base` must end its
     /// borrow before its statement goes on ([`ElementBorrow::Release`]).
+    /// A list local emitted as a plain `Vec<T>` (`vec_list_locals`) has no
+    /// shared borrow to hold or release: only its frame names it, so its reads
+    /// keep the `Vec` indexing.
     pub(super) fn element_read_releases(&self, base: LocalId) -> Result<bool, EmitError> {
-        Ok(matches!(
-            self.mir.types.get(self.local_decl(base)?.ty),
-            Some(Type::List(_))
-        ) && self.element_borrow(base) == Some(ElementBorrow::Release))
+        Ok(!self.local_is_vec_list(base)
+            && matches!(
+                self.mir.types.get(self.local_decl(base)?.ty),
+                Some(Type::List(_))
+            )
+            && self.element_borrow(base) == Some(ElementBorrow::Release))
     }
 
     /// `read`, an element read of a list whose reads release their borrow,
@@ -91,7 +96,8 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(*base)?.ty) else {
             return Ok(None);
         };
-        if self.element_borrow(*base) != Some(ElementBorrow::Hold)
+        if self.local_is_vec_list(*base)
+            || self.element_borrow(*base) != Some(ElementBorrow::Hold)
             || !self.copy_may_allocate(*item_ty)
             || self.place_reads_through_shared_capture(place)
             || self.local_is_maybe_unbound(*base)?

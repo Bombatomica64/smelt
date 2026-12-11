@@ -3940,6 +3940,9 @@ fn list_ascending_fill() -> TestResult {
             format!("`{observed}` lost holes a read can see:\n{body}"),
         )?;
     }
+    Ok(())
+}
+
 /// The body of the generated function `name`, up to its closing brace.
 fn generated_fn_body<'a>(program: &'a str, name: &str) -> Result<&'a str, String> {
     program

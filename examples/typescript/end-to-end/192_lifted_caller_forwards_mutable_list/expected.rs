@@ -919,6 +919,14 @@ fn smelt_next_object_id() -> usize {
     SMELT_NEXT_OBJECT_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id })
 }
 
+/// One element of a list read in place: a `&T` view that keeps the list
+/// borrowed while it lives, or the missing value of an out-of-range read.
+#[allow(dead_code)]
+pub enum SmeltElementRef<'a, T> {
+    Slot(::std::cell::Ref<'a, T>),
+    Missing(T),
+}
+impl<T> ::std::ops::Deref for SmeltElementRef<'_, T> { type Target = T; #[inline] fn deref(&self) -> &T { match self { Self::Slot(value) => value, Self::Missing(value) => value } } }
 /// A JavaScript array: a reference identity plus a shared backing buffer.
 pub struct SmeltList<T> {
     id: usize,
@@ -935,6 +943,7 @@ impl<T> SmeltList<T> {
     fn id(&self) -> usize { self.id }
     fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { self.values.borrow() }
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { self.values.borrow_mut() }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     fn len(&self) -> usize { self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.values.borrow().is_empty() }
     fn replace_all(&self, values: Vec<T>) { *self.values.borrow_mut() = values; }
@@ -4757,14 +4766,14 @@ pub(crate) fn sift_down<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
     let _smelt_tmp_8: bool = left < _smelt_tmp_7;
     let mut _smelt_tmp_9: bool = false;
     if _smelt_tmp_8 {
-    _smelt_tmp_10 = compare(&heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()), &heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
+    _smelt_tmp_10 = compare(&({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }), &({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }));
     _smelt_tmp_9 = _smelt_tmp_10 < 0.0;
     } else {
     _smelt_tmp_9 = false;
     }
     if _smelt_tmp_9 {
-    held = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
-    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize(smelt_assign_index, smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
+    held = ({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element });
+    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = ({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }); let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize(smelt_assign_index, smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
     { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = held; let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize(smelt_assign_index, smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
     }
     return;
