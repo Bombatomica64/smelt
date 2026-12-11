@@ -5694,7 +5694,6 @@ thread_local! {
 }
 
 fn smelt_global_init__verbs__11() -> SmeltList<JsString> {
-    smelt_reset_this();
     let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("get"), JsString::from("post")]; smelt_list_items }));
     return _smelt_tmp_0;
 }
@@ -5833,7 +5832,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 impl TableRouter {
     fn new() -> Self {
-    smelt_reset_this();
     let mut this: Self = TableRouter(::std::rc::Rc::new(::std::cell::RefCell::new(TableRouterInner { name: JsString::new(), table: SmeltRecord::new(), match_: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { SmeltList::new(Vec::<JsString>::new()) }); smelt_default_callback } })));
     this.0.borrow_mut().name = JsString::from("TableRouter");
     let _smelt_tmp_1: SmeltRecord<JsString, SmeltList<JsString>> = SmeltRecord::from([]);
@@ -5867,7 +5865,6 @@ impl TableRouter {
     return;
     }
     fn count(&self, pairs: SmeltList<(JsString, JsString)>) -> f64 {
-    smelt_reset_this();
     let mut __smelt_for_item: (JsString, JsString);
     let mut lookup: JsString;
     let mut p: JsString;
@@ -5916,7 +5913,6 @@ impl TableRouter {
 
 impl SmartRouter {
     fn new(routers: SmeltList<Router>) -> Self {
-    smelt_reset_this();
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<SmartRouter>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouterInner { name: JsString::new(), _routers: SmeltList::new(Vec::<Router>::new()), match_: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { SmeltList::new(Vec::<JsString>::new()) }); smelt_default_callback } })))));
     (*smelt_capture_this.borrow()).0.borrow_mut().name = JsString::from("SmartRouter");
     let _smelt_tmp_2 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_this); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
@@ -5986,7 +5982,6 @@ impl SmartRouter {
 
 impl App {
     fn new() -> Self {
-    smelt_reset_this();
     let mut verb: JsString;
     let mut _smelt_tmp_8: usize;
     let mut _smelt_tmp_9: bool;
@@ -6006,7 +6001,7 @@ impl App {
     _smelt_tmp_10 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { this.smelt_cc_edges(smelt_cc); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let mut this = this.clone();
     let verb = verb.clone();
-    move |closure_arg_0: JsString| -> Result<f64, Box<dyn std::error::Error>> { smelt_reset_this();
+    move |closure_arg_0: JsString| -> Result<f64, Box<dyn std::error::Error>> {
     let _smelt_tmp_3: JsString = verb.clone().to_upper_case();
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &closure_arg_0;
@@ -6110,7 +6105,7 @@ pub(crate) fn match_(method: JsString, path: JsString) -> SmeltList<JsString> {
     let _smelt_tmp_7 = ::std::rc::Rc::new({
     let none = none.clone();
     let table = table.clone();
-    move |closure_arg_0: JsString, closure_arg_1: JsString| { smelt_reset_this();
+    move |closure_arg_0: JsString, closure_arg_1: JsString| {
     let _smelt_tmp_4: JsString = closure_arg_0 + &JsString::from(" ");
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &closure_arg_1;
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(match table.get(&_smelt_tmp_5) { Some(smelt_value) => smelt_value, None => none.clone() });
