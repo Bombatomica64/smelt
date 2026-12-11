@@ -53,12 +53,14 @@ struct ClassCounts {
     local_immutable: usize,
     /// Confined, single-named, written through in place.
     local_mutated: usize,
+    /// Single-named and frame-owned until a move of that name hands it out.
+    handed_off: usize,
 }
 
 impl ClassCounts {
     /// Total list-typed locals counted.
     const fn total(self) -> usize {
-        self.escaping + self.aliased + self.local_immutable + self.local_mutated
+        self.escaping + self.aliased + self.local_immutable + self.local_mutated + self.handed_off
     }
 
     /// Confined lists — the population a tiered representation could take.
@@ -73,6 +75,7 @@ impl ClassCounts {
             ListLocalClass::Aliased => self.aliased += 1,
             ListLocalClass::LocalImmutable => self.local_immutable += 1,
             ListLocalClass::LocalMutated => self.local_mutated += 1,
+            ListLocalClass::HandedOff => self.handed_off += 1,
         }
     }
 }
@@ -192,6 +195,10 @@ fn render_markdown(
                 closures.local_immutable,
             ),
         ),
+        (
+            "handed-off",
+            (all.handed_off, functions.handed_off, closures.handed_off),
+        ),
     ] {
         push_fmt(
             &mut out,
@@ -250,6 +257,7 @@ fn render_markdown(
             buffers.local_immutable,
             product_buffers.local_immutable,
         ),
+        ("handed-off", buffers.handed_off, product_buffers.handed_off),
     ] {
         push_fmt(
             &mut out,
@@ -287,6 +295,7 @@ fn render_markdown(
             product.local_immutable,
             tests.local_immutable,
         ),
+        ("handed-off", product.handed_off, tests.handed_off),
     ] {
         push_fmt(
             &mut out,
@@ -332,7 +341,14 @@ fn render_reasons_and_top_bodies(
     );
     let mut reasons: BTreeMap<&'static str, (bool, usize)> = BTreeMap::new();
     for body in bodies {
-        for reason in body.locals.iter().filter_map(|fact| fact.reason) {
+        // A handed-off list carries the reason it is handed off for; only the
+        // escaping ones are counted here.
+        for reason in body
+            .locals
+            .iter()
+            .filter(|fact| fact.class == ListLocalClass::Escaping)
+            .filter_map(|fact| fact.reason)
+        {
             let entry = reasons
                 .entry(reason.label())
                 .or_insert((reason.is_genuine(), 0));
@@ -483,6 +499,7 @@ fn render_json(
             "aliased": all.aliased,
             "local_mutated": all.local_mutated,
             "local_immutable": all.local_immutable,
+            "handed_off": all.handed_off,
             "total": all.total(),
         },
         "buffer_totals": {
@@ -490,6 +507,7 @@ fn render_json(
             "aliased": buffers.aliased,
             "local_mutated": buffers.local_mutated,
             "local_immutable": buffers.local_immutable,
+            "handed_off": buffers.handed_off,
             "total": buffers.total(),
         },
         "bodies": body_entries,

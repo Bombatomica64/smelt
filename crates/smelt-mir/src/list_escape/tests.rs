@@ -53,8 +53,15 @@ fn class_of(source: &str, function: &str, binding: &str) -> (ListLocalClass, Opt
     )
 }
 
+/// A list returned by a move is handed off, not escaping.
+///
+/// Old requirement: any returned list is `Escaping` (reason `returned`).
+/// New requirement: `return acc` is `acc`'s last use, so the frame owns the
+/// buffer until it hands it to the caller; the class is `HandedOff` and the
+/// reason still says how it leaves. A return through a *copy* cannot happen
+/// (nothing runs after a return), so this is the only shape a return takes.
 #[test]
-fn returned_list_is_escaping() {
+fn returned_list_is_handed_off() {
     let (class, reason) = class_of(
         "export function build(count: number): number[] {\n\
          \x20 const acc: number[] = [];\n\
@@ -64,12 +71,36 @@ fn returned_list_is_escaping() {
         "build",
         "acc",
     );
-    assert_eq!(class, ListLocalClass::Escaping);
+    assert_eq!(class, ListLocalClass::HandedOff);
     assert_eq!(reason, Some(EscapeReason::Returned));
 }
 
+/// A list stored into an object and used afterwards is escaping: the push
+/// after the store must be visible through `box.items`.
+///
+/// Old fixture: the list's last use was the store, and the requirement was
+/// `Escaping`. That shape is now `HandedOff` (see
+/// [`list_stored_by_its_last_use_is_handed_off`]); this fixture keeps the
+/// requirement for the shape that genuinely needs the shared buffer.
 #[test]
 fn list_stored_into_an_object_is_escaping() {
+    let (class, reason) = class_of(
+        "export function wrap(value: number): { items: number[] } {\n\
+         \x20 const items: number[] = [value];\n\
+         \x20 const box = { items: items };\n\
+         \x20 items.push(value);\n\
+         \x20 return box;\n\
+         }\n",
+        "wrap",
+        "items",
+    );
+    assert_eq!(class, ListLocalClass::Escaping);
+    assert_eq!(reason, Some(EscapeReason::StoredInContainer));
+}
+
+/// A list whose last use stores it into an object is handed off there.
+#[test]
+fn list_stored_by_its_last_use_is_handed_off() {
     let (class, reason) = class_of(
         "export function wrap(value: number): { items: number[] } {\n\
          \x20 const items: number[] = [value];\n\
@@ -79,7 +110,7 @@ fn list_stored_into_an_object_is_escaping() {
         "wrap",
         "items",
     );
-    assert_eq!(class, ListLocalClass::Escaping);
+    assert_eq!(class, ListLocalClass::HandedOff);
     assert_eq!(reason, Some(EscapeReason::StoredInContainer));
 }
 
@@ -91,12 +122,33 @@ fn list_passed_to_a_retaining_call_is_escaping() {
         "function keep(values: number[]): number[] { return values; }\n\
          export function run(): number {\n\
          \x20 const numbers: number[] = [1, 2, 3];\n\
+         \x20 const kept = keep(numbers);\n\
+         \x20 numbers.push(4);\n\
+         \x20 return kept.length;\n\
+         }\n",
+        "run",
+        "numbers",
+    );
+    // Old fixture: `return keep(numbers).length`, `Escaping`. There the call
+    // is `numbers`' last use, now `HandedOff` (see
+    // `list_moved_into_a_retaining_call_is_handed_off`); the push after the
+    // call is what makes the shared buffer necessary.
+    assert_eq!(class, ListLocalClass::Escaping);
+    assert_eq!(reason, Some(EscapeReason::CallArgument));
+}
+
+#[test]
+fn list_moved_into_a_retaining_call_is_handed_off() {
+    let (class, reason) = class_of(
+        "function keep(values: number[]): number[] { return values; }\n\
+         export function run(): number {\n\
+         \x20 const numbers: number[] = [1, 2, 3];\n\
          \x20 return keep(numbers).length;\n\
          }\n",
         "run",
         "numbers",
     );
-    assert_eq!(class, ListLocalClass::Escaping);
+    assert_eq!(class, ListLocalClass::HandedOff);
     assert_eq!(reason, Some(EscapeReason::CallArgument));
 }
 
@@ -240,7 +292,7 @@ fn a_map_receiver_escapes_into_its_callback() {
         "export function run(): number {\n\
          \x20 const numbers: number[] = [1, 2, 3];\n\
          \x20 const doubled = numbers.map(value => value * 2);\n\
-         \x20 return doubled.length;\n\
+         \x20 return doubled.length + numbers.length;\n\
          }\n",
         "run",
         "numbers",
@@ -361,8 +413,10 @@ fn an_argument_to_a_non_retaining_callee_is_confined_in_the_caller() {
     let source = "function total(values: number[]): number { return values.length; }\n\
                   export function run(): number {\n\
                   \x20 const numbers: number[] = [1, 2, 3];\n\
-                  \x20 return total(numbers);\n\
+                  \x20 return total(numbers) + numbers.length;\n\
                   }\n";
+    // The trailing `numbers.length` keeps the argument a copy: a moved
+    // argument is a hand-off even per body.
     assert_eq!(
         per_body_class_of(source, "run", "numbers"),
         ListLocalClass::Escaping,
@@ -479,7 +533,7 @@ fn mutual_recursion_propagates_a_real_escape_through_the_cycle() {
                   }\n\
                   export function run(): number {\n\
                   \x20 const numbers: number[] = [1, 2, 3];\n\
-                  \x20 return even(numbers, 4).length;\n\
+                  \x20 return even(numbers, 4).length + numbers.length;\n\
                   }\n";
     assert_eq!(
         summary_of(source, "odd").param_escapes().first(),
@@ -537,7 +591,7 @@ fn a_closure_call_is_an_unknown_callee_and_its_argument_escapes() {
         "export function run(): number {\n\
          \x20 const numbers: number[] = [1, 2, 3];\n\
          \x20 const total = (values: number[]): number => values.length;\n\
-         \x20 return total(numbers);\n\
+         \x20 return total(numbers) + numbers.length;\n\
          }\n",
         "run",
         "numbers",

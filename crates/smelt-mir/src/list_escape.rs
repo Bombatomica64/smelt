@@ -10,13 +10,11 @@
 //! run time in the array-heavy cases, so halving the allocation count for
 //! lists that provably do not need a shared buffer is worth pricing.
 //!
-//! This module does not change codegen. It **measures the population**: how
-//! many list-typed locals could, in principle, be lowered to a plain `Vec<T>`
-//! (a hypothetical "tiered" representation), and how many could not. Any
-//! decision about actually building that tiering should be made from these
-//! numbers, not from intuition.
+//! The Rust backend reads these classes to keep a frame-owned list in a plain
+//! `Vec<T>` (`smelt-codegen-rust`'s `vec_list_locals`), and the
+//! `list-escape-report` command prints the population.
 //!
-//! # The three classes
+//! # The classes
 //!
 //! Every list-typed local in a body ([`MirFunction`] or [`MirClosure`]) is put
 //! in exactly one class:
@@ -32,6 +30,11 @@
 //!   for its whole lifetime and nothing outside the frame can see it. This is
 //!   the tierable population, reported split by whether the list is ever
 //!   mutated in place.
+//! * [`ListLocalClass::HandedOff`] — as local as the two above until a *move*
+//!   of its only name hands the buffer out (`return xs`, `out.push(chunk)`,
+//!   `[yes, no]`). A move is the name's last use, so the frame never observes
+//!   the buffer after it: the frame may keep a `Vec<T>` and build the shared
+//!   buffer from it at the move.
 //!
 //! # Soundness direction
 //!
@@ -135,6 +138,16 @@ pub enum ListLocalClass {
     LocalImmutable,
     /// Confined to this frame and named by exactly one local, mutated in place.
     LocalMutated,
+    /// Named by exactly one local until a *move* of that local hands the
+    /// buffer out of the frame (a return, a store into a container, a call
+    /// argument), after which the frame no longer names it.
+    ///
+    /// Up to the hand-off nothing outside the frame can observe the buffer,
+    /// and after it the frame holds no handle, so the frame may keep the
+    /// elements in a plain `Vec<T>` and wrap them into the shared buffer only
+    /// at the moving operand. The move is the soundness hinge: a `Copy`
+    /// operand leaves the local live and is an ordinary escape.
+    HandedOff,
 }
 
 impl ListLocalClass {
@@ -146,6 +159,7 @@ impl ListLocalClass {
             Self::Aliased => "aliased",
             Self::LocalImmutable => "local-immutable",
             Self::LocalMutated => "local-mutated",
+            Self::HandedOff => "handed-off",
         }
     }
 }
@@ -189,6 +203,9 @@ impl EscapeReason {
     }
 
     /// Whether this reason is a real escape rather than a conservative guess.
+    ///
+    /// A genuine escape through a moved operand is a hand-off
+    /// ([`ListLocalClass::HandedOff`]); a conservative one never is.
     #[must_use]
     pub const fn is_genuine(self) -> bool {
         matches!(
@@ -220,7 +237,8 @@ pub struct ListLocalFact {
     pub name: Option<String>,
     /// The class this local landed in.
     pub class: ListLocalClass,
-    /// Why it escapes, when it does. `None` for `Aliased` and `Local` lists.
+    /// Why it escapes, when it does; for a `HandedOff` list, how it is handed
+    /// off. `None` for `Aliased` and `Local` lists.
     pub reason: Option<EscapeReason>,
     /// Whether the list is mutated in place anywhere in the body.
     pub mutated: bool,
@@ -504,6 +522,15 @@ struct Groups {
     /// tracked in [`Groups::entry`] and [`Groups::returned`] instead of being
     /// folded into one verdict here.
     escaped_external: HashMap<u32, EscapeReason>,
+    /// How each root's buffer is handed out of the frame by a moved operand,
+    /// when that is its only way out ([`ListLocalClass::HandedOff`]).
+    ///
+    /// Kept apart from [`Groups::escaped`] because the per-body verdict differs
+    /// (the frame owns the buffer up to the move), while the summary does not:
+    /// a hand-off still publishes the buffer, so it is recorded in
+    /// [`Groups::escaped_external`] (or [`Groups::returned`]) exactly as the
+    /// same escape through a copied operand is.
+    handed_off: HashMap<u32, EscapeReason>,
     /// Roots that contain a parameter or a closure capture target.
     entry: HashMap<u32, bool>,
     /// Roots that reach a [`Terminator::Return`] operand.
@@ -526,6 +553,7 @@ impl Groups {
             parent: (0..u32::try_from(len).unwrap_or(u32::MAX)).collect(),
             escaped: HashMap::new(),
             escaped_external: HashMap::new(),
+            handed_off: HashMap::new(),
             entry: HashMap::new(),
             returned: HashMap::new(),
             mutated: HashMap::new(),
@@ -581,6 +609,9 @@ impl Groups {
         if let Some(reason) = self.escaped_external.remove(&right_root) {
             self.escaped_external.entry(left_root).or_insert(reason);
         }
+        if let Some(reason) = self.handed_off.remove(&right_root) {
+            self.handed_off.entry(left_root).or_insert(reason);
+        }
         if self.entry.remove(&right_root) == Some(true) {
             self.entry.insert(left_root, true);
         }
@@ -602,6 +633,26 @@ impl Groups {
         let root = self.find(local);
         Self::record(&mut self.escaped, root, reason);
         Self::record(&mut self.escaped_external, root, reason);
+    }
+
+    /// Record that a move of `local` hands its group's buffer out of the frame
+    /// for the genuine `reason`: the summary sees the same escape a copied
+    /// operand would publish, the per-body verdict a hand-off.
+    fn hand_off(&mut self, local: u32, reason: EscapeReason) {
+        let root = self.find(local);
+        self.handed_off.entry(root).or_insert(reason);
+        Self::record(&mut self.escaped_external, root, reason);
+    }
+
+    /// Record that a moved `local` is handed back to the caller by a
+    /// [`Terminator::Return`]: [`Groups::escape_via_return`] for the summary,
+    /// a hand-off for the per-body verdict.
+    fn hand_off_via_return(&mut self, local: u32) {
+        let root = self.find(local);
+        self.returned.insert(root, true);
+        self.handed_off
+            .entry(root)
+            .or_insert(EscapeReason::Returned);
     }
 
     /// Insert `reason` for `root` under the "a genuine escape may replace a
@@ -654,15 +705,18 @@ impl Groups {
     /// name makes it `Aliased`; otherwise it is local, mutated or not.
     fn fact(&mut self, local: LocalId, name: Option<String>) -> ListLocalFact {
         let root = self.find(local.0);
-        let reason = self.escaped.get(&root).copied();
+        let escaped = self.escaped.get(&root).copied();
+        let handed_off = self.handed_off.get(&root).copied();
         let mutated = self.mutated.get(&root).copied().unwrap_or(false);
         let aliased = self.aliased.get(&root).copied().unwrap_or(false);
-        let class = match (reason, aliased, mutated) {
-            (Some(_), _, _) => ListLocalClass::Escaping,
-            (None, true, _) => ListLocalClass::Aliased,
-            (None, false, true) => ListLocalClass::LocalMutated,
-            (None, false, false) => ListLocalClass::LocalImmutable,
+        let class = match (escaped, aliased, handed_off, mutated) {
+            (Some(_), _, _, _) => ListLocalClass::Escaping,
+            (None, true, _, _) => ListLocalClass::Aliased,
+            (None, false, Some(_), _) => ListLocalClass::HandedOff,
+            (None, false, None, true) => ListLocalClass::LocalMutated,
+            (None, false, None, false) => ListLocalClass::LocalImmutable,
         };
+        let reason = escaped.or(handed_off);
         ListLocalFact {
             local,
             group: LocalId(root),
@@ -1011,7 +1065,11 @@ impl<'a> BodyWalk<'a> {
         match operand.place() {
             Some(&Place::Local(named)) if self.is_list(named) => {
                 self.touch(named);
-                self.groups.escape_via_return(named.0);
+                if matches!(operand, Operand::Move(_)) {
+                    self.groups.hand_off_via_return(named.0);
+                } else {
+                    self.groups.escape_via_return(named.0);
+                }
             }
             // Returning `obj.items` hands back a buffer that also lives inside
             // the container, which no summary can call uniquely owned.
@@ -1045,11 +1103,15 @@ impl<'a> BodyWalk<'a> {
     }
 
     /// Mark every list local an operand names as escaping for `reason`.
+    ///
+    /// A genuine escape through a moved local is a hand-off instead: the
+    /// operand is the local's last use (see [`Groups::union`] on what a
+    /// `Move` guarantees), so the frame stops naming the buffer there.
     fn escape_operand(&mut self, operand: &Operand, reason: EscapeReason) {
         match operand.place() {
             Some(&Place::Local(named)) if self.is_list(named) => {
                 self.touch(named);
-                self.groups.escape(named.0, reason);
+                self.escape_local(named, reason, matches!(operand, Operand::Move(_)));
             }
             // A projected read pulls a value *out* of the base; the base itself
             // is only read.
@@ -1066,6 +1128,17 @@ impl<'a> BodyWalk<'a> {
         }
     }
 
+    /// Record that list local `local`, read by a moved operand when `moved`,
+    /// escapes for `reason`: a hand-off when the move publishes it for a
+    /// genuine reason, an escape otherwise.
+    fn escape_local(&mut self, local: LocalId, reason: EscapeReason, moved: bool) {
+        if moved && reason.is_genuine() {
+            self.groups.hand_off(local.0, reason);
+        } else {
+            self.groups.escape(local.0, reason);
+        }
+    }
+
     /// Apply the role table of `value`.
     ///
     /// `dest` is the local the result is bound to, when there is one. `None`
@@ -1076,7 +1149,8 @@ impl<'a> BodyWalk<'a> {
         // `(local, concurrent)`: `concurrent` is false for a move, which
         // transfers the buffer instead of creating a second live name.
         let mut alias_sources: Vec<(LocalId, bool)> = Vec::new();
-        let mut reads: Vec<(LocalId, OperandRole)> = Vec::new();
+        // `(local, role, moved)`.
+        let mut reads: Vec<(LocalId, OperandRole, bool)> = Vec::new();
         let mut bases: Vec<LocalId> = Vec::new();
         value.reads(|operand| {
             // Any operand the role table did not name is unmodelled, so it
@@ -1094,7 +1168,7 @@ impl<'a> BodyWalk<'a> {
                     if let OperandRole::ResultAlias { .. } = role {
                         alias_sources.push((*local, matches!(operand, Operand::Copy(_))));
                     }
-                    reads.push((*local, role));
+                    reads.push((*local, role, matches!(operand, Operand::Move(_))));
                 }
                 // A read through a projection also touches the base local, and
                 // reaching into a container through a list base is a plain read.
@@ -1111,7 +1185,7 @@ impl<'a> BodyWalk<'a> {
                 self.touch(base);
             }
         }
-        for (local, role) in reads {
+        for (local, role, moved) in reads {
             if !self.is_list(local) {
                 continue;
             }
@@ -1123,7 +1197,7 @@ impl<'a> BodyWalk<'a> {
                         self.groups.mutate(local.0);
                     }
                 }
-                OperandRole::Escapes(reason) => self.groups.escape(local.0, reason),
+                OperandRole::Escapes(reason) => self.escape_local(local, reason, moved),
             }
         }
         alias_sources.retain(|(local, _)| self.is_list(*local));
@@ -1131,9 +1205,8 @@ impl<'a> BodyWalk<'a> {
         let Some(target) = dest else {
             // The result is stored into a container, so anything the result
             // would have aliased is published with it.
-            for (source, _) in alias_sources {
-                self.groups
-                    .escape(source.0, EscapeReason::StoredInContainer);
+            for (source, concurrent) in alias_sources {
+                self.escape_local(source, EscapeReason::StoredInContainer, !concurrent);
             }
             return;
         };
