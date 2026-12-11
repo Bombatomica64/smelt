@@ -554,9 +554,10 @@ impl FunctionEmitter<'_> {
         if self.list_concat_is_rendered_twice(left, right) {
             return Ok(None);
         }
-        let owned_left = self.owned_last_list_handle(left)?;
-        let owned_right = self.owned_last_list_handle(right)?;
-        let text = match (owned_left, owned_right) {
+        let text = match (
+            self.owned_last_list_handle(left)?,
+            self.owned_last_list_handle(right)?,
+        ) {
             (None, None) => return Ok(None),
             (Some(owned_left), Some(owned_right)) => format!(
                 "{{ let smelt_rest = {}.into_owned_vec(); let mut smelt_concat = {}.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat }}",
@@ -723,15 +724,26 @@ impl FunctionEmitter<'_> {
     /// ([`Self::inline_list_concat_operand_expr`]). Its operands are then read
     /// twice in the Rust text, so neither may be moved out by the first.
     fn list_concat_is_rendered_twice(&self, left: &Operand, right: &Operand) -> bool {
-        let statements = || self.function.blocks.iter().flat_map(|block| &block.statements);
+        let statements = || {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+        };
         statements().any(|statement| {
-            let Statement::Assign { dest, value: Rvalue::ListConcat { left: l, right: r } } =
-                statement
+            let Statement::Assign {
+                dest,
+                value:
+                    Rvalue::ListConcat {
+                        left: concat_left,
+                        right: concat_right,
+                    },
+            } = statement
             else {
                 return false;
             };
-            l == left
-                && r == right
+            concat_left == left
+                && concat_right == right
                 && statements().any(|other| {
                     matches!(
                         other,

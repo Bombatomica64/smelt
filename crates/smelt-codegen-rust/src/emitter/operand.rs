@@ -176,7 +176,10 @@ impl FunctionEmitter<'_> {
         };
         if self.folded_throw_payload_expr(*local)?.is_some()
             || self.move_reads_through_reference(place)?
-            || !matches!(self.mir.types.get(self.place_ty(place)?), Some(Type::List(_)))
+            || !matches!(
+                self.mir.types.get(self.place_ty(place)?),
+                Some(Type::List(_))
+            )
         {
             return Ok(None);
         }
