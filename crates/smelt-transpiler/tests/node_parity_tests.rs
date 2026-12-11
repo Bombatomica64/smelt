@@ -3956,7 +3956,12 @@ fn receiver_channel_elision() -> TestResult {
         .map(|(file, text)| (file.as_str(), text.as_str()))
         .collect();
     ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
-    run_in_zone(&project, name, smelt_stdlib::NODE_PROFILE_TIMEZONE, &expected)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
     let mut program = String::new();
     for entry in fs::read_dir(project.path().join("dist/src"))? {
         program.push_str(&fs::read_to_string(entry?.path())?);

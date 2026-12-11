@@ -29,17 +29,23 @@ fn needs_reset(source: &str, name: &str) -> bool {
         .iter()
         .find(|function| mir.symbols.get(function.name) == Some(name))
         .unwrap_or_else(|| {
-            let names: Vec<_> = mir.functions.iter().map(|function| mir.symbols.get(function.name)).collect();
+            let names: Vec<_> = mir
+                .functions
+                .iter()
+                .map(|function| mir.symbols.get(function.name))
+                .collect();
             panic!("no function `{name}` among {names:?}")
         });
     plan.frame_needs_reset(&mir, &function.blocks, &function.locals)
 }
 
-const READER: &str = "function whoAmI(this: any): string { return this === undefined ? 'u' : 'r'; }\n";
+const READER: &str =
+    "function whoAmI(this: any): string { return this === undefined ? 'u' : 'r'; }\n";
 
 #[test]
 fn a_leaf_needs_no_discard() {
-    let source = format!("{READER}export function double(x: number): number {{ return x * 2 + 1; }}\n");
+    let source =
+        format!("{READER}export function double(x: number): number {{ return x * 2 + 1; }}\n");
     assert!(!needs_reset(&source, "double"));
 }
 
@@ -60,7 +66,9 @@ fn a_call_of_a_frame_that_discards_for_itself_needs_none() {
 
 #[test]
 fn a_called_function_value_keeps_the_discard() {
-    let source = format!("{READER}export function viaCallback(run: () => string): string {{ return run(); }}\n");
+    let source = format!(
+        "{READER}export function viaCallback(run: () => string): string {{ return run(); }}\n"
+    );
     assert!(needs_reset(&source, "via_callback"));
 }
 
@@ -100,6 +108,8 @@ fn a_callable_type_parameter_keeps_the_discard_and_an_unbounded_one_does_not() {
 
 #[test]
 fn an_erased_operand_keeps_the_discard() {
-    let source = format!("{READER}export function text(value: any): string {{ return String(value) + '!'; }}\n");
+    let source = format!(
+        "{READER}export function text(value: any): string {{ return String(value) + '!'; }}\n"
+    );
     assert!(needs_reset(&source, "text"));
 }

@@ -47,14 +47,13 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{ClosureThis, Symbol, Type, TypeId};
 
-use crate::{
-    BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
-};
+use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
-/// Whether `blocks` read the `this` of the frame they belong to: a
-/// `Rvalue::ThisRead`, `RequirePromiseReceiver` or `BindOwnThis`, or an ARROW
-/// created there that reads it (at any depth of arrows). Such a frame takes the
-/// channel's receiver at entry.
+/// Whether `blocks` read the `this` of the frame they belong to.
+///
+/// A `Rvalue::ThisRead`, `RequirePromiseReceiver` or `BindOwnThis` does, and
+/// so does an ARROW created there that reads it (at any depth of arrows). Such
+/// a frame takes the channel's receiver at entry.
 #[must_use]
 pub fn blocks_read_frame_this(mir: &Mir, blocks: &[BasicBlock]) -> bool {
     blocks_need_enclosing_this(mir, blocks, 0)
@@ -64,8 +63,8 @@ pub fn blocks_read_frame_this(mir: &Mir, blocks: &[BasicBlock]) -> bool {
 /// (directly or through a nested arrow); `false` for any other closure, whose
 /// `this` is its own.
 #[must_use]
-pub fn arrow_reads_frame_this(mir: &Mir, closure: crate::ClosureId) -> bool {
-    mir.closure(closure).is_some_and(|closure| {
+pub fn arrow_reads_frame_this(mir: &Mir, id: crate::ClosureId) -> bool {
+    mir.closure(id).is_some_and(|closure| {
         closure.this_binding == ClosureThis::Lexical
             && blocks_need_enclosing_this(mir, &closure.blocks, 1)
     })
@@ -90,6 +89,8 @@ fn blocks_need_enclosing_this(mir: &Mir, blocks: &[BasicBlock], depth: usize) ->
     })
 }
 
+/// Whether evaluating `value` reads the `this` of the frame it is in (see
+/// [`blocks_need_enclosing_this`]).
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `ThisRead`, `RequirePromiseReceiver`, `BindOwnThis` and an arrow `Closure` read the frame's `this`; every other rvalue reads only its operands"
@@ -172,7 +173,11 @@ impl ThisChannelPlan {
             .iter()
             .flat_map(|function| &function.type_params)
             .chain(mir.classes.iter().flat_map(|class| &class.type_params))
-            .chain(mir.interfaces.iter().flat_map(|interface| &interface.type_params));
+            .chain(
+                mir.interfaces
+                    .iter()
+                    .flat_map(|interface| &interface.type_params),
+            );
         let mut callable = HashSet::new();
         let mut declared = HashSet::new();
         for param in declarations {
@@ -190,28 +195,40 @@ impl ThisChannelPlan {
     /// Whether a frame whose body is `blocks` (over `locals`) must discard the
     /// channel's receiver at entry; see the module documentation for the rule.
     #[must_use]
-    pub fn frame_needs_reset(&self, mir: &Mir, blocks: &[BasicBlock], locals: &[LocalDecl]) -> bool {
+    pub fn frame_needs_reset(
+        &self,
+        mir: &Mir,
+        blocks: &[BasicBlock],
+        locals: &[LocalDecl],
+    ) -> bool {
         blocks.iter().any(|block| {
             block
                 .statements
                 .iter()
                 .filter_map(Statement::value)
                 .any(|value| self.rvalue_may_reach_reader(mir, locals, value))
-                || block
-                    .terminator
-                    .as_ref()
-                    .is_some_and(|terminator| self.terminator_may_reach_reader(mir, locals, terminator))
+                || block.terminator.as_ref().is_some_and(|terminator| {
+                    self.terminator_may_reach_reader(mir, locals, terminator)
+                })
         })
     }
 
-    fn terminator_may_reach_reader(&self, mir: &Mir, locals: &[LocalDecl], terminator: &Terminator) -> bool {
+    /// Whether `terminator` may call a reader without installing a receiver.
+    fn terminator_may_reach_reader(
+        &self,
+        mir: &Mir,
+        locals: &[LocalDecl],
+        terminator: &Terminator,
+    ) -> bool {
         match terminator {
             Terminator::Call { callee, args, .. } => match callee {
                 // The callee frame discards or takes at its own entry; only a
                 // taking one reads what this frame left in the channel.
-                Callee::Static(function) => {
-                    self.function_takes.get(function.index()).copied().unwrap_or(true)
-                }
+                Callee::Static(function) => self
+                    .function_takes
+                    .get(function.index())
+                    .copied()
+                    .unwrap_or(true),
                 // A function value may be any frame, or a runtime prototype
                 // method; a base constructor's body is re-emitted over the
                 // derived instance and not asked here.
@@ -234,6 +251,10 @@ impl ThisChannelPlan {
     /// receiver: it runs source code of its own, or it is an operation (not a
     /// construction or copy, which never call what they hold) handed an
     /// operand that may hold a function.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every operation of the op table answers by one rule, from its `side_effect` fact and its operands' types; only the constructions and copies, and the static dispatch, are named"
+    )]
     fn rvalue_may_reach_reader(&self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) -> bool {
         match value {
             Rvalue::Use(_)
@@ -256,7 +277,9 @@ impl ThisChannelPlan {
             _ if value.runs_source_code() => true,
             _ => {
                 let mut may = false;
-                value.reads(|operand| may = may || self.operand_may_hold_function(mir, locals, operand));
+                value.reads(|operand| {
+                    may = may || self.operand_may_hold_function(mir, locals, operand);
+                });
                 may
             }
         }
@@ -266,7 +289,12 @@ impl ThisChannelPlan {
     ///
     /// A projected place answers for its whole base: the base's type covers
     /// every field and element it holds.
-    fn operand_may_hold_function(&self, mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+    fn operand_may_hold_function(
+        &self,
+        mir: &Mir,
+        locals: &[LocalDecl],
+        operand: &Operand,
+    ) -> bool {
         let (base_ty, index) = match operand {
             Operand::Const(_) => return false,
             Operand::Copy(place) | Operand::Move(place) => match place {
@@ -286,7 +314,7 @@ impl ThisChannelPlan {
             },
         };
         base_ty.is_none_or(|ty| self.type_may_hold_function(mir, ty))
-            || index.is_some_and(|index| self.operand_may_hold_function(mir, locals, index))
+            || index.is_some_and(|key| self.operand_may_hold_function(mir, locals, key))
     }
 
     /// Whether a value of type `ty` may hold a function value, anywhere
@@ -306,7 +334,13 @@ impl ThisChannelPlan {
     /// named; anywhere else it is a function's own and may be instantiated
     /// with a function. A class name that is not declared (a runtime-modelled
     /// host class) may hold one: its methods run the runtime's code.
-    fn walk_type(&self, mir: &Mir, ty: TypeId, in_fields: bool, seen: &mut HashSet<(TypeId, bool)>) -> bool {
+    fn walk_type(
+        &self,
+        mir: &Mir,
+        ty: TypeId,
+        in_fields: bool,
+        seen: &mut HashSet<(TypeId, bool)>,
+    ) -> bool {
         if !seen.insert((ty, in_fields)) {
             return false;
         }
@@ -336,19 +370,25 @@ impl ThisChannelPlan {
                 self.walk_type(mir, *inner, in_fields, seen)
             }
             Type::Dict(key, value) | Type::JsMap(key, value) => {
-                self.walk_type(mir, *key, in_fields, seen) || self.walk_type(mir, *value, in_fields, seen)
+                self.walk_type(mir, *key, in_fields, seen)
+                    || self.walk_type(mir, *value, in_fields, seen)
             }
-            Type::Tuple(items) | Type::Union(items) => {
-                items.iter().any(|item| self.walk_type(mir, *item, in_fields, seen))
-            }
-            Type::GeneratorResult { yield_ty, return_ty } => {
+            Type::Tuple(items) | Type::Union(items) => items
+                .iter()
+                .any(|item| self.walk_type(mir, *item, in_fields, seen)),
+            Type::GeneratorResult {
+                yield_ty,
+                return_ty,
+            } => {
                 self.walk_type(mir, *yield_ty, in_fields, seen)
                     || self.walk_type(mir, *return_ty, in_fields, seen)
             }
             Type::Class { name, args } => {
                 !self.declared_names.contains(name)
                     || self.callable_names.contains(name)
-                    || args.iter().any(|arg| self.walk_type(mir, *arg, in_fields, seen))
+                    || args
+                        .iter()
+                        .any(|arg| self.walk_type(mir, *arg, in_fields, seen))
             }
         }
     }
@@ -385,8 +425,16 @@ impl ThisChannelPlan {
                     .iter()
                     .chain(&class.static_methods)
                     .chain(&class.constructor)
-                    .any(|function| self.function_takes.get(function.index()).copied().unwrap_or(true));
-                if takes || fields_may(&class.fields) || mir.json_extras_records.contains(&class.name) {
+                    .any(|function| {
+                        self.function_takes
+                            .get(function.index())
+                            .copied()
+                            .unwrap_or(true)
+                    });
+                if takes
+                    || fields_may(&class.fields)
+                    || mir.json_extras_records.contains(&class.name)
+                {
                     roots.insert(groups.root(class.name));
                 }
             }
@@ -415,10 +463,13 @@ impl ThisChannelPlan {
 /// The connected components of the extends/implements graph over declared
 /// class and interface names, as a union-find.
 struct HeritageGroups {
+    /// Each name's parent in the union-find; a root is its own parent.
     parent: HashMap<Symbol, Symbol>,
 }
 
 impl HeritageGroups {
+    /// The groups over `declared`, joined along every extends, implements and
+    /// statics-of edge of `mir`.
     fn of(mir: &Mir, declared: &HashSet<Symbol>) -> Self {
         let mut groups = Self {
             parent: declared.iter().map(|name| (*name, *name)).collect(),
@@ -442,26 +493,31 @@ impl HeritageGroups {
         groups
     }
 
+    /// The representative of `name`'s group.
     fn root(&self, name: Symbol) -> Symbol {
         let mut root = name;
-        while let Some(parent) = self.parent.get(&root).copied().filter(|parent| *parent != root) {
+        while let Some(parent) = self
+            .parent
+            .get(&root)
+            .copied()
+            .filter(|parent| *parent != root)
+        {
             root = parent;
         }
         root
     }
 
-    /// Joins the groups of `a` and `b`; a name that is not declared (a host
+    /// Joins the groups of `child` and `parent`; a name that is not declared (a host
     /// base class such as `Error`) joins nothing.
-    fn join(&mut self, a: Symbol, b: Symbol) {
-        if self.parent.contains_key(&a) && self.parent.contains_key(&b) {
-            let (root_a, root_b) = (self.root(a), self.root(b));
+    fn join(&mut self, child: Symbol, parent: Symbol) {
+        if self.parent.contains_key(&child) && self.parent.contains_key(&parent) {
+            let (root_a, root_b) = (self.root(child), self.root(parent));
             if root_a != root_b {
                 self.parent.insert(root_a, root_b);
             }
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests;
