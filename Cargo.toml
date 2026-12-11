@@ -89,7 +89,7 @@ workspace-hack = { path = "crates/workspace-hack" }
 
 [workspace.lints.rust]
 # Hard errors for soundness / correctness.
-unsafe_code          = "deny"
+unsafe_code          = "forbid"
 unused               = { level = "deny", priority = -1 }
 missing_docs         = "warn"
 # Catches common footguns.

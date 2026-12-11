@@ -54,7 +54,6 @@ pub mod source;
 /// changing the bytes of every generated crate; see `Cargo.toml`.
 #[cfg(feature = "compiled")]
 #[allow(
-    unsafe_code,
     unused_imports,
     unused_variables,
     unused_mut,

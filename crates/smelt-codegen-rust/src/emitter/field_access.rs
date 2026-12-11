@@ -179,13 +179,12 @@ impl FunctionEmitter<'_> {
             && self.mir.types.get(*key).is_some_and(Type::is_text)
         {
             let field_name = self.symbol_source_name(field)?;
-            // The lookup of a source property name: a JavaScript record or map
-            // is keyed by `JsString`, which a `&str` does not borrow as.
-            let js_keyed = self.mir.types.get(*key) == Some(&Type::String);
-            let lookup = if js_keyed && self.dict_uses_smelt_record(*key) {
+            // The lookup of a source property name. A JavaScript string key
+            // always backs onto `SmeltRecord` (`dict_key_uses_smelt_record`),
+            // keyed by `JsString`, which a `&str` does not borrow as: its
+            // `get_text` reads by the spelled name without building a key.
+            let lookup = if self.mir.types.get(*key) == Some(&Type::String) {
                 format!("get_text({field_name:?})")
-            } else if js_keyed {
-                format!("get(&*JsString::from({field_name:?}))")
             } else {
                 format!("get({field_name:?})")
             };

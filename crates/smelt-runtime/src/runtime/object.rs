@@ -43,10 +43,10 @@ impl SmeltWeakObject {
 impl<V> SmeltRecord<JsString, V> {
     //~ Whether the record has the key spelled by the runtime text `key`.
     #[allow(dead_code)]
-    fn has_text_key(&self, key: &str) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key)/*@if live_views*/)/*@end*/) }
+    fn has_text_key(&self, key: &str) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
     //~ The value at the key spelled by the runtime text `key`.
     #[allow(dead_code)]
-    fn get_text(&self, key: &str) -> Option<V> where V: Clone { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/) }
+    fn get_text(&self, key: &str) -> Option<V> where V: Clone { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
 }
 // @smelt:item-end
 
@@ -56,23 +56,23 @@ impl<V> SmeltRecord<JsString, V> {
 //~ stack when they are short, so a marker probe allocates nothing.
 pub trait SmeltObjectKey {
     //~ Calls `read` with the key as a JavaScript string.
-    fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R;
+    fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
 }
 
 impl SmeltObjectKey for str {
-    fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R {
+    fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R {
         let mut buffer = [0u16; 64];
         if self.len() <= buffer.len() && self.is_ascii() {
             for (slot, byte) in buffer.iter_mut().zip(self.bytes()) { *slot = u16::from(byte); }
             return read(JsStr::from_units(&buffer[..self.len()]));
         }
-        read(&JsString::from(self))
+        read(JsString::from(self).as_js_str())
     }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { self.as_str().with_js_key(read) } }
-impl SmeltObjectKey for JsStr { fn with_js_key<R>(&self, read: impl FnOnce(&Self) -> R) -> R { read(self) } }
-impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { read(self) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(&JsStr) -> R) -> R { (**self).with_js_key(read) } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } }
+impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
+impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } }
 // @smelt:item-end
 
 // @smelt:item impl_SmeltObject when unknown
@@ -108,16 +108,16 @@ impl SmeltObject {
     fn from_unknown_record(record: SmeltRecord<JsString, SmeltUnknown>) -> Self { Self { id: record.id, store: record.store } }
     fn len(&self) -> usize { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
     #[inline]
-    fn contains_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key)/*@if live_views*/)/*@end*/) }
+    fn contains_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
     #[inline]
     //~ An erased view of a concrete `Date` (`IntoSmeltUnknown for SmeltDate`
     //~ keeps the date as the store's origin) IS that date: its time value is
     //~ the date's current one, which a write through the concrete handle may
     //~ have changed since the view was made.
 // @smelt:if date
-    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key) { return found; } /*@end*/if *key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key).cloned() }) }
+    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key.units()) { return found; } /*@end*/if key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key.units()).cloned() }) }
 // @smelt:else
-//=     fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/) }
+//=     fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
 // @smelt:end
     //~ [`Self::get`] spelled like a record's text-keyed read.
     #[allow(dead_code)]
@@ -138,7 +138,7 @@ impl SmeltObject {
 // @smelt:else
 //=     fn insert(&self, key: impl Into<JsString>, value: SmeltUnknown) -> Option<SmeltUnknown> { /*@if live_views*/let key = key.into(); if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key.into(), value) }
 // @smelt:end
-    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key)/*@if live_views*/ }/*@end*/) }
+    fn remove(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/{ self.store.sync(); self.store.live_remove(key.units()); /*@end*/self.store.borrow_mut().remove(key.units())/*@if live_views*/ }/*@end*/) }
     fn iter(&self) -> ::std::vec::IntoIter<(JsString, SmeltUnknown)> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
     fn keys(&self) -> Vec<JsString> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys; } /*@end*/self.store.borrow().entries().iter().map(|entry| entry.key.clone()).collect() }
     fn values(&self) -> Vec<SmeltUnknown> { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| entry.value.clone()).collect() }

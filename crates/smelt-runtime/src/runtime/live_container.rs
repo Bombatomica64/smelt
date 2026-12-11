@@ -257,7 +257,7 @@ fn smelt_list_slot_unknown<T: 'static>(value: T, erase: &impl Fn(T) -> SmeltUnkn
 //~ Whether `key` names a class's prototype member or method hook on its
 //~ erased view (`__smelt_method:`, `__smelt_proto:`): a function value each
 //~ erasure mints afresh, which says nothing about the object's content.
-fn smelt_live_member_key(key: &JsStr) -> bool { key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") }
+fn smelt_live_member_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") }
 
 /// Whether two erased values hold the same content, ignoring object identity.
 //~

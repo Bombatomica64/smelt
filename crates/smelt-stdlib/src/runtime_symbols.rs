@@ -939,6 +939,6 @@ pub mod number_text {
     pub const PY_FLOAT_REPR_FN: &str = "smelt_py_float_repr";
     /// The emitted helper's name, so emit sites and the prelude agree on it.
     pub const STRING_TO_NUMBER_FN: &str = "smelt_string_to_number";
-    /// The emitted helper over a JavaScript string (`&JsStr`).
+    /// The emitted helper over a JavaScript string (`impl SmeltJsText`).
     pub const JS_STRING_TO_NUMBER_FN: &str = "smelt_js_string_to_number";
 }

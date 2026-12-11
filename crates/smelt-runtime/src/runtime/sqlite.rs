@@ -181,7 +181,7 @@ impl<T: SmeltSqliteBind> SmeltSqliteBind for Option<T> {
 /// A string-keyed record is a named-parameter object (`{ id: 1 }`).
 impl<V: SmeltSqliteBind + Clone> SmeltSqliteBind for SmeltRecord<JsString, V> {
     fn smelt_sqlite_value(&self, position: usize) -> Result<rusqlite::types::Value, Box<dyn ::std::error::Error>> { Err(smelt_sqlite_unbindable(position)) }
-    fn smelt_sqlite_named(&self, name: &str, position: usize) -> Option<Result<rusqlite::types::Value, Box<dyn ::std::error::Error>>> { self.get(&*JsString::from(name)).map(|value| value.smelt_sqlite_value(position)) }
+    fn smelt_sqlite_named(&self, name: &str, position: usize) -> Option<Result<rusqlite::types::Value, Box<dyn ::std::error::Error>>> { self.get(&JsString::from(name)).map(|value| value.smelt_sqlite_value(position)) }
     fn smelt_sqlite_is_named(&self) -> bool { true }
 }
 

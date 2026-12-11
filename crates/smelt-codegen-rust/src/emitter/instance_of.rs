@@ -110,7 +110,7 @@ impl FunctionEmitter<'_> {
                     .join(" || ")
             } else {
                 self.carrier_format(self.carrier()?, format_args!(
-                    "matches!(smelt_value.get(\"{SMELT_ERROR}\"), Some(SmeltUnknown::String(smelt_error_class)) if &*smelt_error_class == {class_name:?})"
+                    "matches!(smelt_value.get(\"{SMELT_ERROR}\"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == {class_name:?})"
                 ))
             };
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {

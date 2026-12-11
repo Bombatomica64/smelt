@@ -149,7 +149,7 @@ impl SmeltUnknown {
     pub fn includes<T: IntoSmeltUnknown>(&self, needle: T) -> bool {
         let needle = needle.into_smelt_unknown();
         match (self, needle) {
-            (Self::String(haystack), Self::String(needle)) => haystack.contains(&*needle),
+            (Self::String(haystack), Self::String(needle)) => haystack.contains(needle),
             (Self::Array(values), needle) => values.iter().any(|value| value == needle),
             _ => false,
         }

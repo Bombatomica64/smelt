@@ -33,13 +33,13 @@ pub trait SmeltLiveObject {
     fn smelt_field_names(&self) -> &'static [&'static str];
     //~ The current value of the declared property `key`, or `None` when the
     //~ record type declares no such property or an optional one is absent.
-    fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown>;
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown>;
     //~ Assign the declared property `key`. The value is handed back when the
     //~ record type does not declare `key`, and when it declares it at a type
     //~ this value is not of (JavaScript lets `p.name = {..}` through an `any`
     //~ view of a record whose `name` is a string; a typed field cannot hold
     //~ that, and coercing it would invent a value nobody wrote).
-    fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown>;
+    fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown>;
     //~ Every declared property that is present, in declaration order.
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)>;
     //~ The record's cell: the allocation its identity and open shape hang on.
@@ -62,12 +62,12 @@ pub trait SmeltLiveObject {
     //~ Delete the property `key` from an object that can lose one (a typed
     //~ dictionary). `false` for a record: a typed field cannot be absent, so
     //~ a view hides a deleted one instead (`smelt_live_remove`).
-    fn smelt_field_remove(&self, _key: &JsStr) -> bool { false }
+    fn smelt_field_remove(&self, _key: JsStr<'_>) -> bool { false }
     //~ Whether `key`, spelled in the runtime's own `__smelt` namespace, is a
     //~ property of this object rather than a view's bookkeeping: a record
     //~ owns the keys it declares (a symbol-keyed member is declared under its
     //~ storage spelling), a dictionary its symbol keys.
-    fn smelt_owns_internal_key(&self, key: &JsStr) -> bool { self.smelt_field_names().iter().any(|declared| *key == **declared) }
+    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { self.smelt_field_names().iter().any(|declared| key == **declared) }
 }
 
 /// Where a live record's `smelt_field_get` leaves the one value it reads.
@@ -151,7 +151,7 @@ fn smelt_live_is_open<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
 #[allow(dead_code)]
 fn smelt_live_has<T: ?Sized>(cell: &::std::rc::Rc<T>, key: &str, declared: bool) -> bool {
     smelt_open_shape_read(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, |shape| {
-        if declared { !shape.deleted.iter().any(|name| **name == *key) } else { shape.extras.iter().any(|(name, _)| **name == *key) }
+        if declared { !shape.deleted.iter().any(|name| name.as_js_str() == key) } else { shape.extras.iter().any(|(name, _)| name.as_js_str() == key) }
     })
     .unwrap_or(declared)
 }
@@ -189,10 +189,11 @@ fn smelt_open_shape_write<R>(object: &dyn SmeltLiveObject, write: impl FnOnce(&m
 }
 
 /// The value of the data key `key` of the record behind a view, if it has one.
-fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) -> Option<SmeltUnknown> {
+fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) -> Option<SmeltUnknown> {
+    let key = key.as_js_str();
     let open = smelt_open_shape_read(object.smelt_live_address(), |shape| {
-        if let Some((_, value)) = shape.extras.iter().find(|(name, _)| **name == *key) { return Some(Some(value.clone())); }
-        if shape.deleted.iter().any(|name| **name == *key) { return Some(None); }
+        if let Some((_, value)) = shape.extras.iter().find(|(name, _)| name.as_js_str() == key) { return Some(Some(value.clone())); }
+        if shape.deleted.iter().any(|name| name.as_js_str() == key) { return Some(None); }
         None
     });
     match open { Some(Some(found)) => found, _ => object.smelt_field_get(key) }
@@ -200,22 +201,23 @@ fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) -> O
 
 /// Write the data key `key` of the record behind a view: into its field when
 /// the record type declares it, else as an undeclared property of the object.
-fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, value: SmeltUnknown) {
+fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText, value: SmeltUnknown) {
+    let key = key.as_js_str();
     //~ An absent optional property written through a view is a NEW own
     //~ property, last in key order (`{ b }` typed `{ a?, b }` lists `b, a`
     //~ once `a` is set): the shape opens with the keys present before it.
-    let filled = !object.smelt_fields_always_present() && object.smelt_field_names().iter().any(|name| *key == **name) && smelt_live_get(object, key).is_none();
+    let filled = !object.smelt_fields_always_present() && object.smelt_field_names().iter().any(|name| key == **name) && smelt_live_get(object, key).is_none();
     if filled { smelt_open_shape_write(&**object, |_| ()); }
     match object.smelt_field_set(key, value) {
         Ok(()) => {
-            if filled { smelt_open_shape_write(&**object, |shape| if !shape.order.iter().any(|name| **name == *key) { shape.order.push(key.to_owned()); }); }
+            if filled { smelt_open_shape_write(&**object, |shape| if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_js_string()); }); }
             //~ A deleted property written again is a NEW property: last in key
             //~ order. A field that holds its value again is no longer shadowed.
-            let (revived, shadowed) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.deleted.iter().any(|name| **name == *key), shape.extras.iter().any(|(name, _)| **name == *key))).unwrap_or((false, false));
+            let (revived, shadowed) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.deleted.iter().any(|name| name.as_js_str() == key), shape.extras.iter().any(|(name, _)| name.as_js_str() == key))).unwrap_or((false, false));
             if revived || shadowed {
                 let shadow = smelt_open_shape_write(&**object, |shape| {
-                    if revived { shape.deleted.retain(|name| **name != *key); shape.order.retain(|name| **name != *key); shape.order.push(key.to_owned()); }
-                    shape.extras.iter().position(|(name, _)| **name == *key).map(|position| shape.extras.remove(position))
+                    if revived { shape.deleted.retain(|name| name.as_js_str() != key); shape.order.retain(|name| name.as_js_str() != key); shape.order.push(key.to_js_string()); }
+                    shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position))
                 });
                 drop(shadow);
             }
@@ -224,11 +226,11 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, valu
             //~ The value this replaces is dropped after the table is released:
             //~ dropping it can run code that reads the table.
             let replaced = smelt_open_shape_write(&**object, |shape| {
-                if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| **name == *key) { return Some(::std::mem::replace(&mut slot.1, value)); }
-                shape.extras.push((key.to_owned(), value));
+                if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| name.as_js_str() == key) { return Some(::std::mem::replace(&mut slot.1, value)); }
+                shape.extras.push((key.to_js_string(), value));
                 //~ A declared key keeps its place; a deleted one comes back last.
-                shape.deleted.retain(|name| **name != *key);
-                if !shape.order.iter().any(|name| **name == *key) { shape.order.push(key.to_owned()); }
+                shape.deleted.retain(|name| name.as_js_str() != key);
+                if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_js_string()); }
                 None
             });
             drop(replaced);
@@ -240,17 +242,18 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr, valu
 //~
 //~ A typed field cannot be absent, so a deleted declared property keeps its
 //~ last value in the record and is hidden from every view instead.
-fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: &JsStr) {
+fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
+    let key = key.as_js_str();
     if smelt_live_get(object, key).is_none() { return; }
     //~ A dictionary loses the key itself; only an open shape (a value of
     //~ another type written through a view) has more to forget.
     if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
-    let declared = object.smelt_field_names().iter().any(|name| *key == **name);
+    let declared = object.smelt_field_names().iter().any(|name| key == **name);
     //~ As in `smelt_live_set`, the removed value outlives the table borrow.
     let removed = smelt_open_shape_write(&**object, |shape| {
-        let removed = shape.extras.iter().position(|(name, _)| **name == *key).map(|position| shape.extras.remove(position));
-        shape.order.retain(|name| **name != *key);
-        if declared && !shape.deleted.iter().any(|name| **name == *key) { shape.deleted.push(key.to_owned()); }
+        let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
+        shape.order.retain(|name| name.as_js_str() != key);
+        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
@@ -357,22 +360,22 @@ impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: se
 
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
-    fn smelt_field_get(&self, key: &JsStr) -> Option<SmeltUnknown> { self.record.get(key).map(|value| (self.erase)(&value)) }
-    fn smelt_field_set(&self, key: &JsStr, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.record.get(key.units()).map(|value| (self.erase)(&value)) }
+    fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         //~ The value fits when the dictionary's own erasure of its
         //~ conversion is of the written value's kind: a number stays a
         //~ number, an absent value stays absent.
         let typed = V::smelt_from_unknown(value.clone());
         if ::std::mem::discriminant(&(self.erase)(&typed)) != ::std::mem::discriminant(&value) { return Err(value); }
-        drop(self.record.insert(key.to_owned(), typed));
+        drop(self.record.insert(key.to_js_string(), typed));
         Ok(())
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
     fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
     //~ A symbol key is stored under its `__smelt_symbol` spelling
     //~ (`smelt_symbol_property_key`); every other `__smelt` key is a marker.
-    fn smelt_owns_internal_key(&self, key: &JsStr) -> bool { key.eq_str_prefix("__smelt_symbol") }
-    fn smelt_field_remove(&self, key: &JsStr) -> bool { drop(self.record.remove(key)); true }
+    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
+    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.record.remove(key.units())); true }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.record.store.clone() }
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }

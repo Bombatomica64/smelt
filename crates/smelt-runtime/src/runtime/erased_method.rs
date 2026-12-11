@@ -110,7 +110,7 @@ fn smelt_erased_number_is(value: &SmeltUnknown, test: impl FnOnce(f64) -> bool) 
 fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
     match value {
         SmeltUnknown::String(text) => text.clone(),
-        SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), &JsString::from(",")),
+        SmeltUnknown::Array(values) => JsString::join(values.iter().map(|item| match item { SmeltUnknown::Null | SmeltUnknown::Undefined => JsString::new(), other => smelt_erased_to_js_string(&other) }), JsString::from(",")),
         SmeltUnknown::Object(object) if !object.contains_key("__smelt_error") => JsString::from(smelt_erased_object_to_string(object)),
         other => JsString::from(smelt_builtin_receiver_text(other)),
     }
@@ -268,7 +268,7 @@ fn smelt_prototype_method_apply(family: SmeltPrototypeFamily, name: &'static str
         (SmeltPrototypeFamily::Number, _) => Err(smelt_prototype_type_error(format!("Number.prototype.{name} requires that 'this' be a Number"))),
         (_, SmeltUnknown::Null | SmeltUnknown::Undefined) => Err(nullish()),
         (SmeltPrototypeFamily::String, SmeltUnknown::String(text)) => Ok(smelt_string_prototype_apply(&text, name, args)),
-        (SmeltPrototypeFamily::String, other) => Ok(smelt_string_prototype_apply(&smelt_erased_to_js_string(&other), name, args)),
+        (SmeltPrototypeFamily::String, other) => Ok(smelt_string_prototype_apply(smelt_erased_to_js_string(&other), name, args)),
         (SmeltPrototypeFamily::Array, SmeltUnknown::Array(values)) => Ok(smelt_array_prototype_apply(&values, name, args)),
         (SmeltPrototypeFamily::Array, other) => {
             let items: Vec<SmeltUnknown> = match &other {
@@ -412,7 +412,8 @@ fn smelt_erased_array_iterator(receiver: SmeltArray, kind: u8) -> SmeltUnknown {
 }
 
 /// Pad `text` to `target` code units with repetitions of `fill` (`padStart`/`padEnd`).
-fn smelt_erased_padding(len: usize, target: f64, fill: &JsStr) -> JsString {
+fn smelt_erased_padding(len: usize, target: f64, fill: impl SmeltJsText) -> JsString {
+    let fill = fill.as_js_str();
     let target_units = smelt_units_from_number(target);
     if fill.is_empty() || target_units <= len { return JsString::new(); }
     let needed = target_units - len;
@@ -430,7 +431,8 @@ fn smelt_erased_unit_index(value: &SmeltUnknown, len: usize) -> Option<usize> {
 /// Apply `String.prototype[name]` to an erased string receiver.
 //~
 //~ Positions count UTF-16 code units, as JavaScript's do.
-fn smelt_string_prototype_apply(text: &JsStr, name: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+    let text = text.as_js_str();
     let arg = |index: usize| args.get(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::clone);
     let arg_text = |index: usize| smelt_erased_to_js_string(&arg(index));
     let len = text.len();
@@ -442,7 +444,7 @@ fn smelt_string_prototype_apply(text: &JsStr, name: &str, args: Vec<SmeltUnknown
             || if name == "charCodeAt" { SmeltUnknown::Number(f64::NAN) } else { SmeltUnknown::Undefined },
             |index| { let code = if name == "charCodeAt" { text.unit_at(index).map_or(0, u32::from) } else { text.code_point_at(index).unwrap_or(0) }; SmeltUnknown::Number(f64::from(code)) },
         ),
-        "concat" => { let mut result = text.to_owned(); for argument in &args { result.push_str(&smelt_erased_to_js_string(argument)); } string(result) }
+        "concat" => { let mut result = text.to_js_string(); for argument in &args { result.push_str(smelt_erased_to_js_string(argument)); } string(result) }
         "includes" | "indexOf" => { let needle = arg_text(0); let from = smelt_erased_clamped_position(args.get(1), len, 0); let found = text.index_of(&needle, from); if name == "includes" { SmeltUnknown::Bool(found.is_some()) } else { SmeltUnknown::Number(found.map_or(-1.0, smelt_units_to_number)) } }
         "lastIndexOf" => {
             let needle = arg_text(0);
@@ -454,17 +456,17 @@ fn smelt_string_prototype_apply(text: &JsStr, name: &str, args: Vec<SmeltUnknown
         "padStart" | "padEnd" => {
             let fill = match args.get(1) { None | Some(SmeltUnknown::Undefined) => JsString::from(" "), Some(value) => smelt_erased_to_js_string(value) };
             let padding = smelt_erased_padding(len, smelt_erased_integer(&arg(0)), &fill);
-            string(if name == "padStart" { padding + text } else { text.to_owned() + &padding })
+            string(if name == "padStart" { padding + text } else { text.to_js_string() + &padding })
         }
         "repeat" => { let count = smelt_erased_integer(&arg(0)); if count < 0.0 || count.is_infinite() { smelt_throw_builtin_error("RangeError", format!("Invalid count value: {}", smelt_erased_to_js_string(&arg(0)))) } string(text.repeat(count as usize)) }
         "slice" => { let start = smelt_erased_relative_position(args.first(), len, 0); let end = smelt_erased_relative_position(args.get(1), len, len); string(text.slice(start, end)) }
         "substring" => { let start = smelt_erased_clamped_position(args.first(), len, 0); let end = smelt_erased_clamped_position(args.get(1), len, len); string(text.slice(start.min(end), start.max(end))) }
         "toLowerCase" => string(text.to_lower_case()),
         "toUpperCase" => string(text.to_upper_case()),
-        "trim" => string(text.trim().to_owned()),
-        "trimStart" => string(text.trim_start().to_owned()),
-        "trimEnd" => string(text.trim_end().to_owned()),
-        "toString" => string(text.to_owned()),
+        "trim" => string(text.trim().to_js_string()),
+        "trimStart" => string(text.trim_start().to_js_string()),
+        "trimEnd" => string(text.trim_end().to_js_string()),
+        "toString" => string(text.to_js_string()),
         _ => SmeltUnknown::Undefined,
     }
 }

@@ -646,7 +646,7 @@ fn smelt_assign_host_slots(target: &SmeltUnknown, source: &SmeltUnknown) {
     //~ prototype takes them, as the copy `Object.assign` made before it wrote
     //~ in place did.
     if smelt_reflected_marker_class(from).is_some() && let (Some(SmeltUnknown::Object(own)), SmeltUnknown::Object(theirs)) = (smelt_recorded_object_prototype(into.id), smelt_prototype_sentinel(source)) && own.id == theirs.id {
-        for (key, value) in from.iter() { if into.get(&*key).is_none() { into.insert(key, value); } }
+        for (key, value) in from.iter() { if into.get(&key).is_none() { into.insert(key, value); } }
     }
 }
 // @smelt:item-end
