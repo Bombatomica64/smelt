@@ -509,7 +509,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
         let fresh = wrap(fresh);
         if let Ok(store) = self.cell.try_borrow() && store.len() != 0 && let Some(cached) = store.get(key) && same(cached, &fresh) { return SmeltLiveRead::Record(Some(cached.clone())); }
-        if keeps(&fresh) && let Ok(mut store) = self.cell.try_borrow_mut() { drop(store.insert(own(name.to_owned()), fresh.clone())); }
+        if keeps(&fresh) && let Ok(mut store) = self.cell.try_borrow_mut() { drop(store.insert(own(name.to_js_string()), fresh.clone())); }
         SmeltLiveRead::Record(Some(fresh))
     }
     //~ Whether the record behind a live view has the data key `key`; `None`

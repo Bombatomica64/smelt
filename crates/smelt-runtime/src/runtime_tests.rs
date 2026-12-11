@@ -1202,6 +1202,17 @@ mod js_string_family {
     /// times. A copy per append would move it every time and make the loop
     /// quadratic.
     #[test]
+    fn an_owned_string_shares_its_buffer_and_a_view_copies() {
+        let text = JsString::from("shared");
+        let shared = text.to_js_string();
+        assert_eq!(shared.units().as_ptr(), text.units().as_ptr(), "a JsString's to_js_string is a clone of the handle");
+        assert_eq!((&text).to_js_string().units().as_ptr(), text.units().as_ptr(), "a reference forwards to the JsString");
+        let copied = text.as_js_str().to_js_string();
+        assert_ne!(copied.units().as_ptr(), text.units().as_ptr(), "a view's to_js_string owns a copy");
+        assert_eq!(copied, text);
+    }
+
+    #[test]
     #[expect(clippy::assign_op_pattern, reason = "the emitter's spelling of `text += piece`")]
     fn a_unique_builder_appends_in_place() {
         let piece = JsString::from("xy");

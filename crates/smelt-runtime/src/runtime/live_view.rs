@@ -210,13 +210,13 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
     if filled { smelt_open_shape_write(&**object, |_| ()); }
     match object.smelt_field_set(key, value) {
         Ok(()) => {
-            if filled { smelt_open_shape_write(&**object, |shape| if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_owned()); }); }
+            if filled { smelt_open_shape_write(&**object, |shape| if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_js_string()); }); }
             //~ A deleted property written again is a NEW property: last in key
             //~ order. A field that holds its value again is no longer shadowed.
             let (revived, shadowed) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.deleted.iter().any(|name| name.as_js_str() == key), shape.extras.iter().any(|(name, _)| name.as_js_str() == key))).unwrap_or((false, false));
             if revived || shadowed {
                 let shadow = smelt_open_shape_write(&**object, |shape| {
-                    if revived { shape.deleted.retain(|name| name.as_js_str() != key); shape.order.retain(|name| name.as_js_str() != key); shape.order.push(key.to_owned()); }
+                    if revived { shape.deleted.retain(|name| name.as_js_str() != key); shape.order.retain(|name| name.as_js_str() != key); shape.order.push(key.to_js_string()); }
                     shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position))
                 });
                 drop(shadow);
@@ -227,10 +227,10 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
             //~ dropping it can run code that reads the table.
             let replaced = smelt_open_shape_write(&**object, |shape| {
                 if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| name.as_js_str() == key) { return Some(::std::mem::replace(&mut slot.1, value)); }
-                shape.extras.push((key.to_owned(), value));
+                shape.extras.push((key.to_js_string(), value));
                 //~ A declared key keeps its place; a deleted one comes back last.
                 shape.deleted.retain(|name| name.as_js_str() != key);
-                if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_owned()); }
+                if !shape.order.iter().any(|name| name.as_js_str() == key) { shape.order.push(key.to_js_string()); }
                 None
             });
             drop(replaced);
@@ -253,7 +253,7 @@ fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl Smel
     let removed = smelt_open_shape_write(&**object, |shape| {
         let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
         shape.order.retain(|name| name.as_js_str() != key);
-        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_owned()); }
+        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
@@ -367,7 +367,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
         //~ number, an absent value stays absent.
         let typed = V::smelt_from_unknown(value.clone());
         if ::std::mem::discriminant(&(self.erase)(&typed)) != ::std::mem::discriminant(&value) { return Err(value); }
-        drop(self.record.insert(key.to_owned(), typed));
+        drop(self.record.insert(key.to_js_string(), typed));
         Ok(())
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }

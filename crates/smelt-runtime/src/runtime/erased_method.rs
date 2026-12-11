@@ -444,7 +444,7 @@ fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<Sm
             || if name == "charCodeAt" { SmeltUnknown::Number(f64::NAN) } else { SmeltUnknown::Undefined },
             |index| { let code = if name == "charCodeAt" { text.unit_at(index).map_or(0, u32::from) } else { text.code_point_at(index).unwrap_or(0) }; SmeltUnknown::Number(f64::from(code)) },
         ),
-        "concat" => { let mut result = text.to_owned(); for argument in &args { result.push_str(smelt_erased_to_js_string(argument)); } string(result) }
+        "concat" => { let mut result = text.to_js_string(); for argument in &args { result.push_str(smelt_erased_to_js_string(argument)); } string(result) }
         "includes" | "indexOf" => { let needle = arg_text(0); let from = smelt_erased_clamped_position(args.get(1), len, 0); let found = text.index_of(&needle, from); if name == "includes" { SmeltUnknown::Bool(found.is_some()) } else { SmeltUnknown::Number(found.map_or(-1.0, smelt_units_to_number)) } }
         "lastIndexOf" => {
             let needle = arg_text(0);
@@ -456,17 +456,17 @@ fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<Sm
         "padStart" | "padEnd" => {
             let fill = match args.get(1) { None | Some(SmeltUnknown::Undefined) => JsString::from(" "), Some(value) => smelt_erased_to_js_string(value) };
             let padding = smelt_erased_padding(len, smelt_erased_integer(&arg(0)), &fill);
-            string(if name == "padStart" { padding + text } else { text.to_owned() + &padding })
+            string(if name == "padStart" { padding + text } else { text.to_js_string() + &padding })
         }
         "repeat" => { let count = smelt_erased_integer(&arg(0)); if count < 0.0 || count.is_infinite() { smelt_throw_builtin_error("RangeError", format!("Invalid count value: {}", smelt_erased_to_js_string(&arg(0)))) } string(text.repeat(count as usize)) }
         "slice" => { let start = smelt_erased_relative_position(args.first(), len, 0); let end = smelt_erased_relative_position(args.get(1), len, len); string(text.slice(start, end)) }
         "substring" => { let start = smelt_erased_clamped_position(args.first(), len, 0); let end = smelt_erased_clamped_position(args.get(1), len, len); string(text.slice(start.min(end), start.max(end))) }
         "toLowerCase" => string(text.to_lower_case()),
         "toUpperCase" => string(text.to_upper_case()),
-        "trim" => string(text.trim().to_owned()),
-        "trimStart" => string(text.trim_start().to_owned()),
-        "trimEnd" => string(text.trim_end().to_owned()),
-        "toString" => string(text.to_owned()),
+        "trim" => string(text.trim().to_js_string()),
+        "trimStart" => string(text.trim_start().to_js_string()),
+        "trimEnd" => string(text.trim_end().to_js_string()),
+        "toString" => string(text.to_js_string()),
         _ => SmeltUnknown::Undefined,
     }
 }

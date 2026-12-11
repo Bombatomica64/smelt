@@ -72,7 +72,7 @@ fn smelt_is_for_in_record_key<V>(record: &SmeltRecord<JsString, V>, key: impl Sm
 //~ itself is recorded by reference in `SMELT_OBJECT_PROTOTYPES`, keyed by
 //~ object identity, so no hidden entry has to be filtered out of this walk.
 /// Every key JavaScript `for...in` yields for an erased object, prototype chain included.
-fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> {/*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_for_in_record_keys(&view); }/*@end*/ let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_owned(); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
+fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> {/*@if class_value*/ if let Some(view) = smelt_class_value_view(map) { return smelt_for_in_record_keys(&view); }/*@end*/ let mut keys = Vec::new(); let mut seen = ::std::collections::HashSet::new(); let shape = smelt_for_in_object_shape(map); for key in map.keys() { if key.eq_str_prefix("__smelt_proto:") { continue; } if smelt_is_for_in_shape_key(shape, &key) && seen.insert(key.clone()) { keys.push(key); } } for key in map.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { let inherited = inherited.to_js_string(); if seen.insert(inherited.clone()) { keys.push(inherited); } } } keys }
 
 /// Every key JavaScript `for...in` yields for a typed record, prototype chain included.
 //~ A record's own keys are already unique (its field store replaces on
@@ -80,7 +80,7 @@ fn smelt_for_in_object_keys(map: &SmeltObject) -> Vec<JsString> {/*@if class_val
 //~ those are rare, so they are checked against the list instead of
 //~ hashing every key of every record walked (this runs per response in
 //~ Hono's `#newResponse`; `hono-crud-perf-round2.md` (never committed)).
-fn smelt_for_in_record_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<JsString> { let mut keys = Vec::new(); let mut has_inherited = false; for key in record.keys() { if key.eq_str_prefix("__smelt_proto:") { has_inherited = true; continue; } if smelt_is_for_in_record_key(record, &key) { keys.push(key); } } if has_inherited { for key in record.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { if !keys.iter().any(|existing| existing.as_js_str() == inherited) { keys.push(inherited.to_owned()); } } } } keys }
+fn smelt_for_in_record_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<JsString> { let mut keys = Vec::new(); let mut has_inherited = false; for key in record.keys() { if key.eq_str_prefix("__smelt_proto:") { has_inherited = true; continue; } if smelt_is_for_in_record_key(record, &key) { keys.push(key); } } if has_inherited { for key in record.keys() { if let Some(inherited) = key.strip_str_prefix("__smelt_proto:") { if !keys.iter().any(|existing| existing.as_js_str() == inherited) { keys.push(inherited.to_js_string()); } } } } keys }
 
 //~ Own-property enumeration over a `SmeltJsMap` backing.
 //~

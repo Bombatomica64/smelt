@@ -115,9 +115,14 @@ An own runtime item, `JsString`, in a new `crates/smelt-runtime/src/runtime/js_s
 
 > As built (2026-12): the borrowed view is `JsStr<'a>(&'a [u16])`, a `Copy` handle rather than
 > an unsized `&JsStr`, so cutting it needs no pointer cast and the runtime forbids `unsafe`. The
-> `SmeltJsText` trait plays the part of `Deref`: it gives `JsString`, `JsStr` and references to
-> either the view's read methods, and read-only parameters take `impl SmeltJsText`. Lookups by a
-> borrowed key go through `Borrow<[u16]>`. The sketch below is the original proposal.
+> `SmeltJsText` trait plays the part of `Deref`: the read-only methods are its default methods,
+> written once, so `JsString`, `JsStr` and references to either all answer them, and read-only
+> parameters take `impl SmeltJsText`. The methods returning part of the string (`sub`, `trim*`,
+> `strip_str_prefix`, the iterators) stay on `JsStr<'a>` so their result lives for `'a`, and the
+> trait forwards them. An owned copy is `to_js_string()`, a shared handle for a `JsString`.
+> Lookups by a borrowed key go through `Borrow<[u16]>`. The emitter may not write a `&*` on a
+> `JsString` (it has no `Deref`); `deref_template_tests.rs` holds every emitted `&*` to a
+> reviewed list. The sketch below is the original proposal.
 
 ```rust
 /// A JavaScript string: immutable UTF-16 code units, shared by reference count.

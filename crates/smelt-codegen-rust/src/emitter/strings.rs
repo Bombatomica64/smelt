@@ -157,9 +157,16 @@ impl FunctionEmitter<'_> {
             smelt_hir::StringTrimSide::Start => "trim_start",
             smelt_hir::StringTrimSide::End => "trim_end",
         };
+        // The trimmed view, owned: a `JsStr` view's `to_js_string`, a `&str`'s
+        // `to_owned`.
+        let to_owned = if self.indexes_utf16() {
+            "to_js_string"
+        } else {
+            "to_owned"
+        };
         Ok({
             let receiver = self.operand_expr(operand)?;
-            receiver.postfix(format!(".{method_name}().to_owned()"))
+            receiver.postfix(format!(".{method_name}().{to_owned}()"))
         })
     }
 

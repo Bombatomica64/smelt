@@ -11,7 +11,7 @@ fn main() {
     let word: JsString = JsString::from("Smelt");
     let lower: JsString = word.clone().to_lower_case();
     let upper: JsString = word.clone().to_upper_case();
-    let trimmed: JsString = word.clone().trim().to_owned();
+    let trimmed: JsString = word.clone().trim().to_js_string();
     let _smelt_tmp_16: JsString = word.clone();
     let _smelt_tmp_17: JsString = JsString::from("Sm");
     let starts: bool = word.clone().starts_with(&_smelt_tmp_17);
