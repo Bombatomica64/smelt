@@ -48,7 +48,8 @@
 //! * The loop does not `yield`: a suspended generator's `finally`, run by
 //!   `.return()`, could read `L` through no edge the proof sees.
 //!
-//! Type preservation: `L` keeps its declared list type; the reserved list is
+//! Type preservation: only a store that converts nothing is rewritten (the
+//! stored value already has `L`'s element type). `L` keeps its declared list type; the reserved list is
 //! the same Rust list type, and the push stores the value the index store
 //! stored, at the list's element type. The push's result goes to a new unread
 //! temporary typed `None`.
@@ -659,7 +660,12 @@ impl Graph<'_> {
                     return None;
                 };
                 let index_is_counter = plain_local(stored_at) == Some(found.counter);
-                if *base != list || !index_is_counter || item.reads_local(list) || store.is_some() {
+                if *base != list
+                    || !index_is_counter
+                    || item.reads_local(list)
+                    || !self.stores_at_element_type(list, item)
+                    || store.is_some()
+                {
                     return None;
                 }
                 store = Some((index, at));
@@ -683,6 +689,40 @@ impl Graph<'_> {
                     .contains(&found.latch)
         };
         dominates.then_some((store_block, store_at))
+    }
+
+    /// Whether `item` already has `list`'s element type, so storing it
+    /// converts nothing: a local of that type, an element of a list of that
+    /// element type, or a number constant into a number list. A store that
+    /// converts (a `T` into an `unknown[]`) is left as it is: the push would
+    /// render that conversion through another seam than the store does, and
+    /// the generic decision judges the two differently.
+    fn stores_at_element_type(&self, list: LocalId, item: &Operand) -> bool {
+        let element_of = |local: LocalId| {
+            self.body
+                .local_decl(local)
+                .and_then(|decl| match self.types.get(decl.ty) {
+                    Some(Type::List(element)) => Some(*element),
+                    _ => None,
+                })
+        };
+        let Some(element) = element_of(list) else {
+            return false;
+        };
+        match item {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => self
+                .body
+                .local_decl(*local)
+                .is_some_and(|decl| decl.ty == element),
+            Operand::Copy(Place::Index { base, .. }) | Operand::Move(Place::Index { base, .. }) => {
+                element_of(*base) == Some(element)
+            }
+            Operand::Const(Constant::Float(_)) => {
+                matches!(self.types.get(element), Some(Type::Float))
+            }
+            Operand::Const(Constant::Int(_)) => matches!(self.types.get(element), Some(Type::Int)),
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        }
     }
 
     /// No block outside the entry, the header, the loop and what follows the

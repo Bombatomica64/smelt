@@ -525,7 +525,7 @@ export function build(total: number): number[] {
 
     assert_eq!(
         rust_fn(&source, "build"),
-        r#"fn build(total: f64) -> SmeltList<f64> {
+        r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
 let mut result: SmeltList<f64> = Into::<SmeltList<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
@@ -537,7 +537,7 @@ _smelt_tmp_6 = { let smelt_push_item = i; result.borrow_mut().push(smelt_push_it
 i = i + 1.0;
 }
 return result;
-}"#
+}"
     );
 }
 
