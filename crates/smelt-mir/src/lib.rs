@@ -42,6 +42,8 @@ mod erased_record_promote;
 /// Compact MIR formatting utilities.
 mod format;
 pub mod index;
+/// Which list element reads may hold the list's borrow across the code their statement runs.
+pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
 /// HIR-to-MIR lowering pipeline.
