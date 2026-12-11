@@ -16,18 +16,18 @@ first. They would allocate fewer, flatter values. The numbers below say whether 
   `@hono/node-server` modeled natively), transpiled by `smelt build` at `origin/main` 6ea120ce9. Built with
   `corgi build --release`, which does not apply the crate's fat-LTO profile, so the release build is thinner
   than the one `benchmarks/hono_crud` measures. mimalloc is the global allocator, as `Smelt.toml` sets.
-* Driver: `benchmarks/hono_crud/alloc-probe/drive.sh`. One keep-alive connection sends requests strictly
+* Driver: a shell loop over one keep-alive connection that sends requests strictly
   one after another, so one request's allocations never interleave with another's. Every scenario seeds
   20 rows, runs a warm-up pass, then 1000 measured requests. The scenarios match `benchmarks/hono_crud`:
   `list` (GET /todos, 20 rows), `get`, `badid` (400), `nope` (404), `update` (PATCH), `delete` (a miss,
   404), `create` (POST). This is not the HTTP throughput benchmark, and it measures no requests/s.
-* Lifetime probe: `alloc-probe/alloc_probe.rs`, a `GlobalAlloc` wrapping mimalloc that stamps each block
-  with the number of the request it was allocated in. `patch_crate.py <crate> probe` installs it and
-  marks the request boundary in `smelt_http_dispatch`: from entry until the hyper response is built.
+* Lifetime probe: a `GlobalAlloc` wrapping mimalloc that stamps each block with the number of the
+  request it was allocated in, installed in a scratch copy of the generated crate. It marks the request
+  boundary in `smelt_http_dispatch`: from entry until the hyper response is built.
   It also flags frees made inside `smelt_cc_collect` and inside the three side-table sweeps
   (`smelt_sweep_address_table`, `smelt_sweep_object_prototypes`, `smelt_sweep_array_props`).
 * CPU: `perf record` (frame pointers, and separately DWARF) on the uninstrumented build under the same
-  driver. A/B: `alloc-probe/ab.sh` interleaves base and prototype, with a fresh server per round, and
+  driver. A/B: base and prototype are interleaved, with a fresh server per round, and
   reads `perf stat -e instructions:u,cycles:u` over exactly the measured requests. The minimum over
   rounds is reported. The host ran at load 15–33 throughout.
 
@@ -92,7 +92,7 @@ glue row is saved only if the region also skips destructors, which §5 shows the
 
 ## 4. Prototype: an allocator-level request region (no codegen change)
 
-`alloc-probe/region_alloc.rs`, installed by `patch_crate.py <crate> region`:
+A second `GlobalAlloc`, installed the same way in another scratch copy of the generated crate:
 
 * While a dispatch is in flight (`RegionGuard`, which also ends on a cancelled dispatch future), blocks
   ≤ 1 KiB are bump-allocated from 64 KiB chunks. The chunks are carved from one reserved address range,
@@ -208,14 +208,9 @@ path.
 
 ## Reproducing
 
-```sh
-smelt build                                    # in a copy of examples/typescript/hono_crud
-cp -r dist-smelt probe && benchmarks/hono_crud/alloc-probe/patch_crate.py probe probe
-cp -r dist-smelt region && benchmarks/hono_crud/alloc-probe/patch_crate.py region region
-corgi build --release                          # in each of dist-smelt, probe, region
-alloc-probe/drive.sh probe/target/release/hono_crud 3977 1000               # lifetimes
-alloc-probe/ab.sh 5 1000 base=dist-smelt/…/hono_crud region=region/…/hono_crud  # A/B
-```
-
-`region_alloc.rs` has `COUNT = true` (chunk statistics, and atomic counters on the hot path). Set it to
-`false` for the A/B build, as the numbers above did.
+The two instruments (the lifetime probe and the region allocator) are `GlobalAlloc` implementations,
+which Rust cannot write without `unsafe`. The repository forbids `unsafe` everywhere (#650), measurement
+code included, so they are not kept in the tree. To repeat the measurement, write them again in a scratch
+copy of the generated crate (`smelt build` in a copy of `examples/typescript/hono_crud`) as described in
+§1 and §4, with the hot-path counters off for the A/B build. The results they produced are in
+`benchmarks/hono_crud/results/region/`.
