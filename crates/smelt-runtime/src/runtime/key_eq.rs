@@ -93,3 +93,12 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 }
 
 // @smelt:item-end
+
+// A typed list used as a `Map`/`WeakMap` key compares by the array's reference
+// identity, the same `id` its erased `SmeltArray` view carries, so an alias or a
+// value round-tripped through `unknown` finds the entry and an equal-content
+// copy does not. Separate from the trait's region because a crate can erase
+// without ever building a typed list.
+// @smelt:item impl_SmeltJsKeyEq_for_SmeltList when unknown & smelt_list
+impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
+// @smelt:item-end

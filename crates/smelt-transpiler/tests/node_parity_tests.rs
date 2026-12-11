@@ -3743,3 +3743,12 @@ fn module_const_slots() -> TestResult {
     }
     Ok(())
 }
+
+/// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
+/// keys compare which array, so an alias, a value read back from a container
+/// and one round-tripped through `unknown`/`any`/a generic is the same array,
+/// while a copy (`slice`, spread, `map`) or an equal-content chunk is not.
+#[test]
+fn typed_list_identity() -> TestResult {
+    verify_node_parity("typed_list_identity")
+}

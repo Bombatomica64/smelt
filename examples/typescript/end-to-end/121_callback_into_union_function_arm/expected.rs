@@ -1820,6 +1820,7 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
     }
 }
 
+impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
 #[derive(Debug)]
 pub struct SmeltObject {
     id: usize,

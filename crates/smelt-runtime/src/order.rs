@@ -94,6 +94,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltJsSet"),
     Entry::Item("smelt_js_member_hash_key"),
     Entry::Item("SmeltJsKeyEq"),
+    Entry::Item("impl_SmeltJsKeyEq_for_SmeltList"),
     Entry::Item("SmeltObject"),
     Entry::Item("impl_SmeltRecord_JsString_V"),
     Entry::Item("SmeltObjectKey"),
