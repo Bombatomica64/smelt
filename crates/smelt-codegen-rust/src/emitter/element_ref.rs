@@ -55,12 +55,10 @@ impl FunctionEmitter<'_> {
     /// Whether every element read of the list local `base` must end its
     /// borrow before its statement goes on ([`ElementBorrow::Release`]).
     pub(super) fn element_read_releases(&self, base: LocalId) -> Result<bool, EmitError> {
-        Ok(
-            matches!(
-                self.mir.types.get(self.local_decl(base)?.ty),
-                Some(Type::List(_))
-            ) && self.element_borrow(base) == Some(ElementBorrow::Release),
-        )
+        Ok(matches!(
+            self.mir.types.get(self.local_decl(base)?.ty),
+            Some(Type::List(_))
+        ) && self.element_borrow(base) == Some(ElementBorrow::Release))
     }
 
     /// `read`, an element read of a list whose reads release their borrow,

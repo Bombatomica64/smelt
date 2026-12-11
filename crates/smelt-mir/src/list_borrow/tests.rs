@@ -224,8 +224,10 @@ fn a_statement_writing_the_list_it_reads_releases_the_borrow() {
          }\n";
     let outcome = borrow_of(source, "shift_left", "xs");
     assert!(
-        outcome.as_ref().is_ok_and(|(borrow, verdicts)| *borrow == ElementBorrow::Release
-            && verdicts.contains(&SiteVerdict::Hazard(HazardRoute::StatementWrite))),
+        outcome
+            .as_ref()
+            .is_ok_and(|(borrow, verdicts)| *borrow == ElementBorrow::Release
+                && verdicts.contains(&SiteVerdict::Hazard(HazardRoute::StatementWrite))),
         "{outcome:?}"
     );
 }

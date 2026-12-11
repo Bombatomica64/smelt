@@ -1093,8 +1093,9 @@ impl<'mir> Analysis<'mir> {
             for operand in rvalue_mutated_list_operands(value) {
                 Self::mutate(frame, operand, &mut effect);
             }
-        } else if let Some(Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. }) =
-            statement
+        } else if let Some(
+            Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. },
+        ) = statement
         {
             for operand in rvalue_mutated_list_operands(value) {
                 Self::mutate(frame, operand, &mut effect);
