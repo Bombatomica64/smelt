@@ -138,7 +138,8 @@ impl FunctionEmitter<'_> {
                 // gives, for the same reason (the cell keeps owning the value).
                 // A `Copy` scalar is excluded exactly as it is there.
                 // A possibly-unbound binding reads as `(*binding.bound())`, a
-                // place behind a reference, which no move can take either.
+                // place behind a reference, which no move can take either; so
+                // does an element view binding, `(*item)` (`element_ref`).
                 // A binding that is itself a borrow (`&self`, a `name: &T`
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move

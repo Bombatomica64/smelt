@@ -5879,7 +5879,7 @@ impl TableRouter {
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
     __smelt_for_item = pairs.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| (JsString::new(), JsString::new()));
-    lookup = __smelt_for_item.clone().0.clone();
+    lookup = __smelt_for_item.0.clone();
     p = __smelt_for_item.1.clone();
     _smelt_tmp_11 = lookup + &p;
     _smelt_tmp_12 = _smelt_tmp_11.len() as f64;

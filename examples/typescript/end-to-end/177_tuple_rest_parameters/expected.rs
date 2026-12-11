@@ -823,9 +823,9 @@ fn main() {
     let _smelt_tmp_26: JsString;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
     let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
-    let _smelt_tmp_5: JsString = args.clone().0.clone();
+    let _smelt_tmp_5: JsString = args.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &_smelt_tmp_5;
-    let _smelt_tmp_7: f64 = args.clone().1.clone();
+    let _smelt_tmp_7: f64 = args.1.clone();
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     let _smelt_tmp_9: bool = args.2.clone();
     let _smelt_tmp_10: JsString = _smelt_tmp_8 + &JsString::from(_smelt_tmp_9.to_string());
@@ -880,7 +880,7 @@ impl Box_ {
     }
     fn put(&self, args__0: JsString, args__1: f64) -> JsString {
     let args: (JsString, f64) = (args__0, args__1);
-    let _smelt_tmp_5: JsString = args.clone().0.clone();
+    let _smelt_tmp_5: JsString = args.0.clone();
     let _smelt_tmp_6: f64 = args.1.clone();
     let _smelt_tmp_7: JsString = _smelt_tmp_5.repeat(_smelt_tmp_6 as usize);
     return _smelt_tmp_7;
@@ -936,7 +936,7 @@ pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
     let args: (JsString, Option<f64>) = (args__0, args__1.clone());
     let _smelt_tmp_5: bool = !(args__1.is_none());
     let smelt_args_length: f64 = if _smelt_tmp_5 { 2.0 } else { 1.0 };
-    _smelt_tmp_7 = args.clone().0.clone();
+    _smelt_tmp_7 = args.0.clone();
     _smelt_tmp_8 = JsString::new() + &_smelt_tmp_7;
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(":");
     _smelt_tmp_10 = args.1.clone();

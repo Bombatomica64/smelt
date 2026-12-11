@@ -4952,7 +4952,7 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     } else {
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
     _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().0.clone();
+    let _smelt_tmp_1: JsString = closure_arg_0.0.clone();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
     let _smelt_tmp_3: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_4: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_3));
@@ -4960,7 +4960,7 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     _smelt_tmp_5
     });
     _smelt_tmp_7 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.clone().0.clone();
+    let _smelt_tmp_1: JsString = closure_arg_0.0.clone();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
     let _smelt_tmp_3: f64 = closure_arg_0.1.clone();
     let _smelt_tmp_4: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_3));
@@ -5001,7 +5001,7 @@ pub(crate) fn total(rows: SmeltUnion7) -> JsString {
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
     row = _smelt_tmp_6.borrow().get(_smelt_tmp_7).cloned().unwrap_or_else(|| (0.0, 0.0));
-    _smelt_tmp_10 = row.clone().0.clone();
+    _smelt_tmp_10 = row.0.clone();
     _smelt_tmp_11 = row.1.clone();
     _smelt_tmp_12 = _smelt_tmp_10 * _smelt_tmp_11;
     sum = sum + _smelt_tmp_12;

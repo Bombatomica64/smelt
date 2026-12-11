@@ -35,6 +35,29 @@
 //! Only a plain `List` local is rewritten. A list read through shared closure
 //! storage or a maybe-unbound binding keeps its own receiver path; synthetic
 //! emitters with no MIR body key keep the copying form.
+//!
+//! # Element locals
+//!
+//! A local bound to an element read, `const item = arr[i]`, is the hand port's
+//! `let item = &arr[i]` when the analysis answers
+//! [`smelt_mir::list_borrow::ElementLocalVerdict::View`] (every use only looks
+//! at the value; nothing writes, rebinds or moves the list from the definition
+//! until it runs again) and the Rust binding allows it
+//! ([`FunctionEmitter::element_views`]). The local is then declared
+//! `SmeltElementRef<'_, T>`, assigned `arr.element_ref(i, || missing)`, and
+//! every read of it is the place `(*item)`: a borrow use lends `&(*item)`, a
+//! use needing a `T` copies out of it (`(*item).clone()`, never a move).
+//!
+//! Requirements, checked by the `list_element_local_view` node-parity fixture
+//! (and its planted defect: forcing a view over a released local panics
+//! "already borrowed") and the analysis tests:
+//!
+//! - behaviour: `(*item)` is the element the copying read would have copied,
+//!   or the missing value past the end; the guard lives until the local is
+//!   assigned again or the frame ends, which is exactly the range the analysis
+//!   checked, so no write of the list can meet it.
+//! - types: `(*item)` has the element's own type `T`; every consumer sees the
+//!   type it saw before.
 
 use super::*;
 use crate::rust::{RustExpr, RustType};

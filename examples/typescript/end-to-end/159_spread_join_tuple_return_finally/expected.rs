@@ -5965,7 +5965,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_4: JsString = with_defaults(None::<SmeltRecord<JsString, JsString>>);
     let _ = { println!("{} {}", _smelt_tmp_3, _smelt_tmp_4); };
     let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(JsString::from("json"));
-    consumed = _smelt_tmp_6.clone().0.clone();
+    consumed = _smelt_tmp_6.0.clone();
     accept = _smelt_tmp_6.1.clone();
     _smelt_tmp_9 = accept.as_ref().map(|_smelt_value| _smelt_value.0.borrow().type_.clone());
     let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(JsString::new());

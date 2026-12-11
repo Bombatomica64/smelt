@@ -5051,7 +5051,7 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
 }
 
 pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> f64 {
-    let mut item: T;
+    let mut item: SmeltElementRef<'_, T>;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;
@@ -5061,8 +5061,8 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
     _smelt_tmp_4 = items.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    item = items.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| smelt_missing());
-    _smelt_tmp_6 = matches!((item).into_smelt_unknown(), SmeltUnknown::String(_));
+    item = items.element_ref(_smelt_tmp_3, || smelt_missing());
+    _smelt_tmp_6 = matches!((((*item)).clone()).into_smelt_unknown(), SmeltUnknown::String(_));
     if _smelt_tmp_6 {
     count = count + 1.0;
     } else {
@@ -5088,7 +5088,7 @@ pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
 }
 
 pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> JsString {
-    let mut item: T;
+    let mut item: SmeltElementRef<'_, T>;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: JsString;
@@ -5100,8 +5100,8 @@ pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     _smelt_tmp_5 = items.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    item = items.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| smelt_missing());
-    _smelt_tmp_7 = JsString::from(smelt_typeof(&(item).into_smelt_unknown()));
+    item = items.element_ref(_smelt_tmp_4, || smelt_missing());
+    _smelt_tmp_7 = JsString::from(smelt_typeof(&(((*item)).clone()).into_smelt_unknown()));
     _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; kinds.borrow_mut().push(smelt_push_item); kinds.len() as f64 };
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
