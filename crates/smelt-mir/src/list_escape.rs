@@ -151,6 +151,16 @@ pub enum ListLocalClass {
 }
 
 impl ListLocalClass {
+    /// Whether the function's own frame owns the buffer: no other name, and
+    /// no observer outside the frame before a move hands it out.
+    #[must_use]
+    pub const fn is_frame_owned(self) -> bool {
+        matches!(
+            self,
+            Self::LocalImmutable | Self::LocalMutated | Self::HandedOff
+        )
+    }
+
     /// A short stable label used in report tables.
     #[must_use]
     pub const fn label(self) -> &'static str {

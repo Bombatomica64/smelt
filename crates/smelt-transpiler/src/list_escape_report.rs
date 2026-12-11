@@ -93,11 +93,58 @@ pub(crate) fn list_escape_report(
         .krate;
     let mir = lowering::lower_to_optimized_mir(&krate)?;
     let bodies = smelt_mir::analyze_list_escapes(&mir);
+    let lowered = LoweredCounts::of(&bodies, &smelt_codegen_rust::vec_list_locals(&mir)?);
 
     Ok(match options.format {
-        ReportFormat::Markdown => render_markdown(config.project_name(), &bodies, options),
-        ReportFormat::Json => render_json(config.project_name(), &bodies)?,
+        ReportFormat::Markdown => {
+            render_markdown(config.project_name(), &bodies, &lowered, options)
+        }
+        ReportFormat::Json => render_json(config.project_name(), &bodies, &lowered)?,
     })
+}
+
+/// How many list locals, and buffers, the Rust backend emits as `Vec<T>`.
+#[derive(Debug, Default, Clone, Copy)]
+struct LoweredCounts {
+    /// Locals, every body.
+    locals: usize,
+    /// Buffer groups, every body.
+    buffers: usize,
+    /// Locals outside `#[test]` bodies.
+    non_test_locals: usize,
+    /// Buffer groups outside `#[test]` bodies.
+    non_test_buffers: usize,
+}
+
+impl LoweredCounts {
+    /// Count the facts of `bodies` whose local the backend lowers (`lowered`).
+    fn of(
+        bodies: &[BodyListEscape],
+        lowered: &std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>,
+    ) -> Self {
+        let mut counts = Self::default();
+        for body in bodies {
+            let BodyKey::Function(id) = body.key else {
+                continue;
+            };
+            let Some(locals) = lowered.get(&id) else {
+                continue;
+            };
+            let mut groups = BTreeSet::new();
+            let mut count = 0;
+            for fact in body.locals.iter().filter(|fact| locals.contains(&fact.local)) {
+                count += 1;
+                groups.insert(fact.group.0);
+            }
+            counts.locals += count;
+            counts.buffers += groups.len();
+            if !body.is_test {
+                counts.non_test_locals += count;
+                counts.non_test_buffers += groups.len();
+            }
+        }
+        counts
+    }
 }
 
 /// Sum the class counts of every body matching `keep`.
@@ -140,6 +187,7 @@ fn tally_buffers(bodies: &[BodyListEscape], keep: impl Fn(&BodyListEscape) -> bo
 fn render_markdown(
     project: &str,
     bodies: &[BodyListEscape],
+    lowered: &LoweredCounts,
     options: &ListEscapeReportOptions<'_>,
 ) -> String {
     let mut out = String::new();
@@ -225,6 +273,16 @@ fn render_markdown(
             "Confined (`local-*`, the tierable population): **{}** of {} list locals.\n\n",
             count_share(all.confined(), all.total()),
             all.total()
+        ),
+    );
+
+    push_fmt(
+        &mut out,
+        format_args!(
+            "Lowered to a plain `Vec<T>` by the Rust backend (frame-owned, and every \
+            definition and read spelled against a `Vec`): **{}** list locals in {} buffers \
+            ({} locals in {} buffers outside tests).\n\n",
+            lowered.locals, lowered.buffers, lowered.non_test_locals, lowered.non_test_buffers
         ),
     );
 
@@ -464,6 +522,7 @@ fn render_reasons_and_top_bodies(
 fn render_json(
     project: &str,
     bodies: &[BodyListEscape],
+    lowered: &LoweredCounts,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let all = tally(bodies, |_| true);
     let buffers = tally_buffers(bodies, |_| true);
@@ -509,6 +568,12 @@ fn render_json(
             "local_immutable": buffers.local_immutable,
             "handed_off": buffers.handed_off,
             "total": buffers.total(),
+        },
+        "lowered_to_vec": {
+            "locals": lowered.locals,
+            "buffers": lowered.buffers,
+            "non_test_locals": lowered.non_test_locals,
+            "non_test_buffers": lowered.non_test_buffers,
         },
         "bodies": body_entries,
     });

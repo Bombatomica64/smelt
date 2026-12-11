@@ -154,6 +154,24 @@ function maybeEarly(flag: boolean): number[] {
   return a;
 }
 
+// Pre-sized and written by index, each row handed off into its slot.
+function rowsByIndex(n: number): number[][] {
+  const out: number[][] = Array(n);
+  for (let i = 0; i < n; i++) {
+    const row: number[] = [i, i * 2];
+    out[i] = row;
+  }
+  return out;
+}
+
+// A write past the end grows the list.
+function grownByWrite(): number {
+  const g: number[] = [];
+  g[2] = 5;
+  g[0] = 1;
+  return g.length * 10 + g[2];
+}
+
 console.log(partitionEven([1, 2, 3, 4, 5]));
 console.log(chunkBy([1, 2, 3, 4, 5, 6, 7], 3));
 console.log(sumSquares(10));
@@ -168,3 +186,5 @@ console.log(useFresh());
 console.log(sliced([1, 2, 3]));
 console.log(grownByCaller());
 console.log(maybeEarly(true), maybeEarly(false));
+console.log(rowsByIndex(3));
+console.log(grownByWrite());

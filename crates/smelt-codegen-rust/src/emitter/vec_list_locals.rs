@@ -50,19 +50,22 @@
 //!   `Into::<Vec<_>>::into`, which takes the elements of the one handle.
 //!
 //! Reads:
-//! * the receiver of `push` and of a length read (`Vec` has both);
+//! * the receiver of `push` and of a length read (`Vec` has both), and the
+//!   base of an element write `xs[i] = v` (grown with `resize`, written
+//!   through `IndexMut`);
 //! * the base of an element read `xs[i]`, in any position (rendered through
 //!   [`super::list_read_expr`], which reads a `Vec` in place);
 //! * a hand-off: the moved operand of a `return`, a tuple/list/struct
-//!   literal element, a pushed item, or a plain `let`/assignment. The
+//!   literal element, a pushed item, a stored element, or a plain
+//!   `let`/assignment. The
 //!   operand renders `SmeltList::from(xs)`, or the bare `Vec` when the
 //!   destination is itself an accepted local.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{
-    Callee, LocalId, LocalInit, Mir, MirFunction, Operand, Place, Read, Rvalue, Statement,
+    Callee, FuncId, LocalId, LocalInit, Mir, MirFunction, Operand, Place, Read, Rvalue, Statement,
     Terminator,
 };
 
@@ -106,6 +109,29 @@ pub(super) fn vec_list_locals(
     }
 }
 
+/// [`vec_list_locals`] for every function of `mir`, from the same MIR verdict
+/// the emitter reads; functions with none are left out.
+pub(crate) fn by_function(mir: &Mir) -> HashMap<FuncId, HashSet<LocalId>> {
+    let context_free = smelt_mir::analyze_list_escapes(mir);
+    context_free
+        .into_iter()
+        .filter_map(|body| {
+            let smelt_mir::BodyKey::Function(id) = body.key else {
+                return None;
+            };
+            let function = mir.functions.get(usize::try_from(id.0).ok()?)?;
+            let owned = body
+                .locals
+                .iter()
+                .filter(|fact| fact.class.is_frame_owned())
+                .map(|fact| fact.local)
+                .collect::<HashSet<_>>();
+            let lowered = vec_list_locals(mir, function, &owned);
+            (!lowered.is_empty()).then_some((id, lowered))
+        })
+        .collect()
+}
+
 /// Whether `local` is an ordinary definitely-assigned, non-parameter local of
 /// a plain list type (not optional, not erased).
 fn is_plain_list_local(mir: &Mir, function: &MirFunction, local: LocalId) -> bool {
@@ -116,6 +142,14 @@ fn is_plain_list_local(mir: &Mir, function: &MirFunction, local: LocalId) -> boo
         .locals
         .get(usize::try_from(local.0).unwrap_or(usize::MAX))
         .is_some_and(|decl| decl.init == LocalInit::Definite && is_list_ty(mir, decl.ty))
+}
+
+/// The declared type of `local`.
+fn local_ty(function: &MirFunction, local: LocalId) -> Option<TypeId> {
+    function
+        .locals
+        .get(usize::try_from(local.0).unwrap_or(usize::MAX))
+        .map(|decl| decl.ty)
 }
 
 /// Whether `ty` is `Type::List`.
@@ -143,7 +177,7 @@ fn every_definition_is_supported(
                 | Statement::DictEntryUpdate { .. }
                 | Statement::StorageLive(_) => continue,
             };
-            if dest == local && !is_supported_definition(value, candidates) {
+            if dest == local && !is_supported_definition(function, local, value, candidates) {
                 return false;
             }
         }
@@ -176,9 +210,20 @@ fn every_definition_is_supported(
 /// list and its elements taken (`Into::<Vec<_>>::into`), which is free for
 /// the bare `Vec` most of them build and unwraps the uniquely held buffer of
 /// the rest.
-fn is_supported_definition(value: &Rvalue, candidates: &HashSet<LocalId>) -> bool {
+///
+/// A move passes the `Vec` itself, so both locals must hold the same list
+/// type; a move that converts the elements (`string[]` into `unknown[]`) is
+/// not a bare move.
+fn is_supported_definition(
+    function: &MirFunction,
+    local: LocalId,
+    value: &Rvalue,
+    candidates: &HashSet<LocalId>,
+) -> bool {
     match value {
-        Rvalue::Use(Operand::Move(Place::Local(source))) => candidates.contains(source),
+        Rvalue::Use(Operand::Move(Place::Local(source))) => {
+            candidates.contains(source) && local_ty(function, *source) == local_ty(function, local)
+        }
         _ => smelt_mir::rvalue_mints_fresh_list(value),
     }
 }
@@ -227,8 +272,17 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> usize {
             place: Place::Local(_),
             value,
         } => value,
-        // An index or field write through the list, a write into a container
-        // and a fused dict update are not spelled against a `Vec`.
+        // `xs[i] = v` grows and writes the `Vec` in place; the base is the
+        // one read of `local` the place itself makes.
+        Statement::AssignPlace {
+            place: Place::Index { base, index, .. },
+            value,
+        } => {
+            return usize::from(*base == local && !index.reads_local(local))
+                .saturating_add(value_hand_offs(value, local));
+        }
+        // A field write through the list, a write into a global and a fused
+        // dict update are not spelled against a `Vec`.
         Statement::AssignPlace { .. }
         | Statement::DictEntryUpdate { .. }
         | Statement::StorageLive(_) => return 0,
@@ -262,6 +316,16 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> usize {
         .filter(|operand| is_hand_off(operand, local))
         .count();
     receiver_reads.saturating_add(hand_offs)
+}
+
+/// How many operands of a value stored into another list's element move
+/// `local`: `out[i] = cur` hands `cur` off.
+fn value_hand_offs(value: &Rvalue, local: LocalId) -> usize {
+    if let Rvalue::Use(operand) = value {
+        usize::from(is_hand_off(operand, local))
+    } else {
+        0
+    }
 }
 
 /// Whether `operand` moves `local` itself: a hand-off of its buffer.

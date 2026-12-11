@@ -161,6 +161,19 @@ pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
     emitter::typedness::measure(&settled_mir)
 }
 
+/// Per function, the list locals the Rust backend emits as a plain `Vec<T>`
+/// rather than a shared `SmeltList<T>` (see `emitter::vec_list_locals`).
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from settling `mir` for emission.
+pub fn vec_list_locals(
+    mir: &Mir,
+) -> Result<std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>, EmitError> {
+    let settled_mir = settled(mir)?;
+    Ok(emitter::vec_list_locals_by_function(&settled_mir))
+}
+
 /// `mir` ready for emission: its implicit type parameters and argument lists
 /// settled (`implicit_generics`) and its class getter slots stored as
 /// accessors (`class_getter_slots`). Borrowed when the transpiler already

@@ -223,6 +223,7 @@ mod typed_array;
 pub(crate) use type_facts::{dict_key_uses_smelt_record, dict_renders_as_index_map};
 mod typeof_str_locals;
 mod vec_list_locals;
+pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
 /// Property writes through an erased view of a reference-class instance.
@@ -1225,14 +1226,7 @@ impl EmitContext {
                         let owned = body
                             .locals
                             .iter()
-                            .filter(|fact| {
-                                matches!(
-                                    fact.class,
-                                    smelt_mir::ListLocalClass::LocalImmutable
-                                        | smelt_mir::ListLocalClass::LocalMutated
-                                        | smelt_mir::ListLocalClass::HandedOff
-                                )
-                            })
+                            .filter(|fact| fact.class.is_frame_owned())
                             .map(|fact| fact.local)
                             .collect::<HashSet<_>>();
                         (!owned.is_empty()).then_some((function, owned))

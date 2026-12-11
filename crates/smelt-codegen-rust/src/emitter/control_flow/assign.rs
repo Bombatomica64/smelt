@@ -464,7 +464,9 @@ impl FunctionEmitter<'_> {
                 // A program that links typed lists to `unknown[]` views
                 // (`crate::list_links`) stores through `set_index`, which
                 // keeps a linked view in step by the one element written.
-                if self.context.demand().has(Need::ListLinks) {
+                // A plain `Vec` list (`emitter::vec_list_locals`) is linked to
+                // no view, and is written in place below.
+                if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
                     out.push_str(&format!(
                         "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),

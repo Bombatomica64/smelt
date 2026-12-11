@@ -3442,8 +3442,8 @@ fn generated_fn<'program>(program: &'program str, name: &str) -> TestResult<&'pr
 /// `SmeltList<T>`. Behaviour matches Node on each of those observers: a second
 /// live name, a capturing closure, `===` identity, a store before a push, a
 /// mutating callee, a callee that keeps the list it returns, a fresh call
-/// result, a slice, a returned list the caller grows, and a hand-off on one
-/// path only.
+/// result, a slice, a returned list the caller grows, a hand-off on one path
+/// only, rows handed off into index slots, and a write past the end.
 ///
 /// Types, on the same source: the owned accumulators are declared `Vec<f64>` /
 /// `Vec<SmeltList<f64>>` and handed off as `SmeltList::from(..)`; the observed
@@ -3468,6 +3468,8 @@ fn list_vec_lowering() -> TestResult {
         ("use_fresh", "let mut f: Vec<f64>;"),
         ("sliced", "let mut head: Vec<f64> ="),
         ("maybe_early", "let mut a: Vec<f64> = vec![1.0];"),
+        ("rows_by_index", "out: Vec<SmeltList<f64>>"),
+        ("grown_by_write", "let mut g: Vec<f64> = Vec::new();"),
     ] {
         ensure(
             generated_fn(&program, function)?.contains(owned),
