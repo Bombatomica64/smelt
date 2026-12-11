@@ -149,14 +149,14 @@ fn main() {
     let mut x: f64;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+    let xs: Vec<f64> = vec![1.0, 2.0, 3.0];
     let mut sum: f64 = 0.0;
     let mut _smelt_tmp_4: usize = 0;
     loop {
     _smelt_tmp_5 = xs.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    x = xs.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = xs.get(_smelt_tmp_4).cloned().unwrap_or_else(|| smelt_number_hole());
     sum = sum + x;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }

@@ -4897,7 +4897,7 @@ impl Registry {
     _smelt_tmp_3
     }
 });
-    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from(":");
@@ -4905,7 +4905,7 @@ impl Registry {
     _smelt_tmp_3
     }
 }); let smelt_array = prefix; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_3;
+    return SmeltList::from(_smelt_tmp_3);
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

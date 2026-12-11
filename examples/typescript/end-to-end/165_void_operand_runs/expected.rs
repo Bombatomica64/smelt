@@ -4858,7 +4858,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let mut label: JsString;
     let _smelt_tmp_4: f64;
     let _smelt_tmp_5: bool;
-    let _smelt_tmp_7: SmeltList<JsString>;
+    let _smelt_tmp_7: Vec<JsString>;
     let mut _smelt_tmp_8: usize;
     let mut _smelt_tmp_9: usize;
     let mut _smelt_tmp_10: bool;
@@ -4871,13 +4871,13 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_4 = SMELT_GLOBAL_COUNT_0.with(::std::cell::Cell::get);
     _smelt_tmp_5 = true;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_4), _smelt_tmp_5); };
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("from callback")]; smelt_list_items }));
+    _smelt_tmp_7 = vec![JsString::from("from callback")];
     _smelt_tmp_8 = 0;
     loop {
     _smelt_tmp_9 = _smelt_tmp_7.len();
     _smelt_tmp_10 = _smelt_tmp_8 < _smelt_tmp_9;
     if !(_smelt_tmp_10) { break; }
-    label = _smelt_tmp_7.borrow().get(_smelt_tmp_8).cloned().unwrap_or_else(|| JsString::new());
+    label = _smelt_tmp_7.get(_smelt_tmp_8).cloned().unwrap_or_else(|| JsString::new());
     let _smelt_tmp_11 = SmeltFuture::from_future_primed(Box::pin(later(label)));
     _smelt_tmp_12 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_11.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     _smelt_tmp_8 = _smelt_tmp_8 + 1;

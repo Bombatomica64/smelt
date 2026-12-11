@@ -4894,7 +4894,7 @@ fn main() {
     let _smelt_tmp_6: (JsString, JsString);
     let _smelt_tmp_7: SmeltList<(JsString, JsString)>;
     let _smelt_tmp_10: SmeltRecord<JsString, JsString>;
-    let _smelt_tmp_13: SmeltList<JsString>;
+    let _smelt_tmp_13: Vec<JsString>;
     let _smelt_tmp_14: SmeltList<SmeltList<JsString>>;
     let _smelt_tmp_15: SmeltHeaders;
     let _smelt_tmp_18: SmeltRecord<JsString, JsString>;
@@ -4910,8 +4910,8 @@ fn main() {
     _smelt_tmp_10 = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("record"))]);
     let _smelt_tmp_11: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_10), JsString::from("x-kind"));
     let _ = { println!("{}", _smelt_tmp_11); };
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-kind"), JsString::from("headers")]; smelt_list_items }));
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_13.clone()]; smelt_list_items }));
+    _smelt_tmp_13 = vec![JsString::from("x-kind"), JsString::from("headers")];
+    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![SmeltList::from(_smelt_tmp_13)]; smelt_list_items }));
     _smelt_tmp_15 = SmeltHeaders::from_pairs(_smelt_tmp_14.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_16: JsString = header_of(SmeltUnion6::M2(_smelt_tmp_15), JsString::from("x-kind"));
     let _ = { println!("{}", _smelt_tmp_16); };

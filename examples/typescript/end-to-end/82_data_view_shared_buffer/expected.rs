@@ -5626,7 +5626,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_73: bool;
     let _smelt_tmp_74: f64;
     let _smelt_tmp_78: JsString;
-    let _smelt_tmp_79: SmeltList<JsString>;
+    let _smelt_tmp_79: Vec<JsString>;
     let _smelt_tmp_80: f64;
     let _smelt_tmp_82: JsString;
     let _smelt_tmp_83: JsString;
@@ -5704,7 +5704,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_76: f64 = smelt_data_view_get_throwing(&shared_view, SmeltTypedArrayKind::Uint8, (0.0) as f64, false)?;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_76)); };
     _smelt_tmp_78 = JsString::from(smelt_json_stringify(&view.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    _smelt_tmp_79 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_79 = Vec::new();
     _smelt_tmp_80 = _smelt_tmp_79.len() as f64;
     let _ = { println!("{} {}", _smelt_tmp_78, smelt_console_number(_smelt_tmp_80)); };
     _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&(view.clone().into_smelt_unknown())));

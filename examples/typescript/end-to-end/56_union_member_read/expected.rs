@@ -5095,7 +5095,7 @@ fn main() {
     let _smelt_tmp_7: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_8: SmeltResponse;
     let _smelt_tmp_11: InitLike;
-    let _smelt_tmp_14: SmeltList<JsString>;
+    let _smelt_tmp_14: Vec<JsString>;
     let _smelt_tmp_15: SmeltList<SmeltList<JsString>>;
     let _smelt_tmp_16: SmeltHeaders;
     let _smelt_tmp_17: InitLike;
@@ -5104,8 +5104,8 @@ fn main() {
     let _smelt_tmp_24: InitLike;
     let _smelt_tmp_29: InitLike;
     let _smelt_tmp_32: SmeltResponse;
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-a"), JsString::from("from-init")]; smelt_list_items }));
-    let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone()]; smelt_list_items }));
+    let _smelt_tmp_1: Vec<JsString> = vec![JsString::from("x-a"), JsString::from("from-init")];
+    let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![SmeltList::from(_smelt_tmp_1)]; smelt_list_items }));
     let _smelt_tmp_3: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_2.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let init: InitLike = InitLike { headers: Some(_smelt_tmp_3), status: None::<f64> };
     let _smelt_tmp_5: JsString = header_of(SmeltUnion7::M0(init), JsString::from("x-a"));
@@ -5117,8 +5117,8 @@ fn main() {
     _smelt_tmp_11 = InitLike { headers: None::<SmeltHeaders>, status: Some(204.0) };
     let _smelt_tmp_12: JsString = header_of(SmeltUnion7::M0(_smelt_tmp_11), JsString::from("x-a"));
     let _ = { println!("{}", _smelt_tmp_12); };
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-b"), JsString::from("init")]; smelt_list_items }));
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_14.clone()]; smelt_list_items }));
+    _smelt_tmp_14 = vec![JsString::from("x-b"), JsString::from("init")];
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![SmeltList::from(_smelt_tmp_14)]; smelt_list_items }));
     _smelt_tmp_16 = SmeltHeaders::from_pairs(_smelt_tmp_15.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     _smelt_tmp_17 = InitLike { headers: Some(_smelt_tmp_16), status: None::<f64> };
     let _smelt_tmp_18: JsString = status_header_of(SmeltUnion3::M1(_smelt_tmp_17));

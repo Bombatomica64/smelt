@@ -912,18 +912,18 @@ pub(crate) fn labels() -> SmeltList<JsString> {
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: JsString;
     let mut _smelt_tmp_9: f64;
-    let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    let row: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items }));
+    let mut out: Vec<JsString> = Vec::new();
+    let row: Vec<f64> = vec![10.0, 20.0, 30.0];
     let mut i: usize = 0;
     let len: usize = row.len();
     loop {
     _smelt_tmp_7 = i < len;
     if !(_smelt_tmp_7) { break; }
-    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
-    _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row.get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.push(smelt_push_item); out.len() as f64 };
     i = i + 1;
     }
-    return out;
+    return SmeltList::from(out);
 }
 
 pub(crate) fn inclusive(xs: SmeltList<f64>) -> f64 {

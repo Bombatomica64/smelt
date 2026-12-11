@@ -5925,9 +5925,9 @@ fn main() {
     let mut _smelt_tmp_57: f64;
     let mut _smelt_tmp_58: JsString;
     let mut _smelt_tmp_61: JsString;
-    let mut _smelt_tmp_63: SmeltList<f64>;
-    let mut _smelt_tmp_64: SmeltList<f64>;
-    let mut _smelt_tmp_65: SmeltList<f64>;
+    let mut _smelt_tmp_63: Vec<f64>;
+    let mut _smelt_tmp_64: Vec<f64>;
+    let mut _smelt_tmp_65: Vec<f64>;
     let mut _smelt_tmp_67: JsString;
     let mut _smelt_tmp_70: JsString;
     let mut _smelt_tmp_73: JsString;
@@ -5996,10 +5996,10 @@ fn main() {
     empty = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items }));
     _smelt_tmp_61 = JsString::from(smelt_json_text(&empty).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_61); };
-    _smelt_tmp_63 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-    _smelt_tmp_64 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    _smelt_tmp_65 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
-    nested = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_63.clone(), _smelt_tmp_64.clone(), _smelt_tmp_65.clone()]; smelt_list_items }));
+    _smelt_tmp_63 = vec![1.0, 2.0];
+    _smelt_tmp_64 = Vec::new();
+    _smelt_tmp_65 = vec![3.0];
+    nested = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![SmeltList::from(_smelt_tmp_63), SmeltList::from(_smelt_tmp_64), SmeltList::from(_smelt_tmp_65)]; smelt_list_items }));
     _smelt_tmp_67 = JsString::from(smelt_json_text(&nested).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_67); };
     sparse = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(JsString::from("a")), None::<JsString>, Some(JsString::from("c"))]; smelt_list_items }));

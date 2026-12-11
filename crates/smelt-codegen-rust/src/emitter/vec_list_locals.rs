@@ -220,11 +220,10 @@ fn is_supported_definition(
     value: &Rvalue,
     candidates: &HashSet<LocalId>,
 ) -> bool {
-    match value {
-        Rvalue::Use(Operand::Move(Place::Local(source))) => {
-            candidates.contains(source) && local_ty(function, *source) == local_ty(function, local)
-        }
-        _ => smelt_mir::rvalue_mints_fresh_list(value),
+    if let Rvalue::Use(Operand::Move(Place::Local(source))) = value {
+        candidates.contains(source) && local_ty(function, *source) == local_ty(function, local)
+    } else {
+        smelt_mir::rvalue_mints_fresh_list(value)
     }
 }
 

@@ -5306,7 +5306,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 let smelt_local = tokio::task::LocalSet::new();
 smelt_local.block_on(&smelt_runtime, async move {
-    let groups: SmeltList<JsString>;
+    let groups: Vec<JsString>;
     let message: SmeltTypedArray;
     let empty: SmeltTypedArray;
     let _smelt_tmp_9: bool;
@@ -5350,15 +5350,15 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_14 = id.clone().to_lower_case();
     _smelt_tmp_15 = _smelt_tmp_14 == id.clone();
     let _ = { println!("{}", _smelt_tmp_15); };
-    groups = Into::<SmeltList<_>>::into({ let smelt_haystack = id.clone(); let smelt_separator = JsString::from("-"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    groups = Into::<Vec<_>>::into({ let smelt_haystack = id.clone(); let smelt_separator = JsString::from("-"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     _smelt_tmp_18 = groups.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_18)); };
-    _smelt_tmp_20 = groups.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
-    _smelt_tmp_21 = groups.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
-    _smelt_tmp_22 = groups.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
+    _smelt_tmp_20 = groups.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
+    _smelt_tmp_21 = groups.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
+    _smelt_tmp_22 = groups.get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_20), smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22)); };
-    _smelt_tmp_24 = groups.borrow().get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
-    _smelt_tmp_25 = groups.borrow().get({ let smelt_normalized = 4_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
+    _smelt_tmp_24 = groups.get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
+    _smelt_tmp_25 = groups.get({ let smelt_normalized = 4_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).len() as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_24), smelt_console_number(_smelt_tmp_25)); };
     _smelt_tmp_27 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_28 = _smelt_tmp_27.is_match(&id);

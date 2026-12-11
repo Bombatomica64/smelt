@@ -6010,9 +6010,9 @@ impl StrictYear {
 impl Lists {
     fn new() -> Self {
     let mut this: Self = Lists { items: SmeltList::new(Vec::<SmeltList<JsString>>::new()) };
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items }));
+    let _smelt_tmp_1: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")];
+    let _smelt_tmp_2: Vec<JsString> = vec![JsString::from("c")];
+    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![SmeltList::from(_smelt_tmp_1), SmeltList::from(_smelt_tmp_2)]; smelt_list_items }));
     this.items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
     return this;
     }
@@ -6021,11 +6021,11 @@ impl Lists {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
     });
-    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: i64, _arg1: &SmeltList<SmeltList<JsString>>| {
+    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: &SmeltList<JsString>, _arg0: i64, _arg1: &SmeltList<SmeltList<JsString>>| {
     let _smelt_tmp_2: JsString = fn_(closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = self.items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_3;
+    return SmeltList::from(_smelt_tmp_3);
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

@@ -1210,7 +1210,7 @@ impl Index {
     _smelt_tmp_3
     }
 });
-    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
@@ -1218,7 +1218,7 @@ impl Index {
     _smelt_tmp_3
     }
 }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_3;
+    return SmeltList::from(_smelt_tmp_3);
     }
     fn label(&self, keys: SmeltList<JsString>, suffix: JsString) -> SmeltList<JsString> {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
@@ -1236,7 +1236,7 @@ impl Index {
     _smelt_tmp_5
     }
 });
-    let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_4: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let suffix = suffix.clone();
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
@@ -1251,6 +1251,6 @@ impl Index {
     _smelt_tmp_5
     }
 }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_4;
+    return SmeltList::from(_smelt_tmp_4);
     }
 }

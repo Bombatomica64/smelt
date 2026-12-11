@@ -798,7 +798,7 @@ fn main() {
     let mut unsigned: f64;
     let mut rest: f64;
     let mut flipped: f64;
-    let values: SmeltList<f64>;
+    let values: Vec<f64>;
     let mut hash: f64;
     let mut value: f64;
     let mut _smelt_tmp_28: usize;
@@ -825,14 +825,14 @@ fn main() {
     flipped = 6.0;
     flipped = ({ let smelt_bit_lhs = { let smelt_bit_v = (flipped as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (3.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as f64 });
     let _ = { println!("{}", smelt_console_number(flipped)); };
-    values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items }));
+    values = vec![1.0, 2.0, 3.0, 4.0];
     hash = 0.0;
     _smelt_tmp_28 = 0;
     loop {
     _smelt_tmp_29 = values.len();
     _smelt_tmp_30 = _smelt_tmp_28 < _smelt_tmp_29;
     if !(_smelt_tmp_30) { break; }
-    value = values.borrow().get(_smelt_tmp_28).cloned().unwrap_or_else(|| smelt_number_hole());
+    value = values.get(_smelt_tmp_28).cloned().unwrap_or_else(|| smelt_number_hole());
     hash = ({ let smelt_bit_lhs = { let smelt_bit_v = (hash as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (value as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     _smelt_tmp_28 = _smelt_tmp_28 + 1;
     }

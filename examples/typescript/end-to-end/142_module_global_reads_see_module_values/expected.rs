@@ -1093,8 +1093,8 @@ fn smelt_global_init__p__2() -> SmeltRecord<JsString, (f64, JsString)> {
 }
 
 fn smelt_global_init__zs__0() -> SmeltList<f64> {
-    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    return _smelt_tmp_0;
+    let _smelt_tmp_0: Vec<f64> = Vec::new();
+    return SmeltList::from(_smelt_tmp_0);
 }
 
 fn smelt_global_init__table__3() -> SmeltRecord<JsString, f64> {

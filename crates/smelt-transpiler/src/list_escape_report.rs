@@ -59,8 +59,10 @@ struct ClassCounts {
 
 impl ClassCounts {
     /// Total list-typed locals counted.
-    const fn total(self) -> usize {
-        self.escaping + self.aliased + self.local_immutable + self.local_mutated + self.handed_off
+    fn total(self) -> usize {
+        [self.escaping, self.aliased, self.local_immutable, self.local_mutated, self.handed_off]
+            .into_iter()
+            .fold(0, usize::saturating_add)
     }
 
     /// Confined lists — the population a tiered representation could take.
@@ -70,13 +72,14 @@ impl ClassCounts {
 
     /// Add one classified local.
     const fn add(&mut self, class: ListLocalClass) {
-        match class {
-            ListLocalClass::Escaping => self.escaping += 1,
-            ListLocalClass::Aliased => self.aliased += 1,
-            ListLocalClass::LocalImmutable => self.local_immutable += 1,
-            ListLocalClass::LocalMutated => self.local_mutated += 1,
-            ListLocalClass::HandedOff => self.handed_off += 1,
-        }
+        let slot = match class {
+            ListLocalClass::Escaping => &mut self.escaping,
+            ListLocalClass::Aliased => &mut self.aliased,
+            ListLocalClass::LocalImmutable => &mut self.local_immutable,
+            ListLocalClass::LocalMutated => &mut self.local_mutated,
+            ListLocalClass::HandedOff => &mut self.handed_off,
+        };
+        *slot = slot.saturating_add(1);
     }
 }
 
@@ -130,17 +133,14 @@ impl LoweredCounts {
             let Some(locals) = lowered.get(&id) else {
                 continue;
             };
-            let mut groups = BTreeSet::new();
-            let mut count = 0;
-            for fact in body.locals.iter().filter(|fact| locals.contains(&fact.local)) {
-                count += 1;
-                groups.insert(fact.group.0);
-            }
-            counts.locals += count;
-            counts.buffers += groups.len();
+            let lowered_facts = body.locals.iter().filter(|fact| locals.contains(&fact.local));
+            let count = lowered_facts.clone().count();
+            let buffers = lowered_facts.map(|fact| fact.group.0).collect::<BTreeSet<_>>().len();
+            counts.locals = counts.locals.saturating_add(count);
+            counts.buffers = counts.buffers.saturating_add(buffers);
             if !body.is_test {
-                counts.non_test_locals += count;
-                counts.non_test_buffers += groups.len();
+                counts.non_test_locals = counts.non_test_locals.saturating_add(count);
+                counts.non_test_buffers = counts.non_test_buffers.saturating_add(buffers);
             }
         }
         counts

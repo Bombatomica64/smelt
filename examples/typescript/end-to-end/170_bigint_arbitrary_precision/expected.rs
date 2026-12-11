@@ -5584,7 +5584,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {} {} {}", JsString::from("typeof:"), JsString::from("bigint"), JsString::from("bigint"), JsString::from("number")); };
     let _smelt_tmp_130: SmeltList<::num_bigint::BigInt> = both(two_53.clone(), huge.clone());
     _smelt_tmp_131 = -(&::num_bigint::BigInt::from(1_i64));
-    let _smelt_tmp_132: SmeltList<::num_bigint::BigInt> = both(::num_bigint::BigInt::from(1_i64), _smelt_tmp_131);
+    let _smelt_tmp_132: Vec<::num_bigint::BigInt> = Into::<Vec<_>>::into(both(::num_bigint::BigInt::from(1_i64), _smelt_tmp_131));
     _smelt_tmp_133 = _smelt_tmp_132.len() as f64;
     let _ = { println!("{} {} {}", JsString::from("generic:"), SmeltInspect::smelt_console_text(&_smelt_tmp_130), smelt_console_number(_smelt_tmp_133)); };
     counter = two_53.clone();
@@ -5684,6 +5684,6 @@ pub(crate) fn power(base: ::num_bigint::BigInt, exponent: ::num_bigint::BigInt) 
 }
 
 pub(crate) fn both<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(first: T, second: T) -> SmeltList<T> {
-    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![first.clone(), second.clone()]; smelt_list_items }));
-    return _smelt_tmp_2;
+    let _smelt_tmp_2: Vec<T> = vec![first.clone(), second.clone()];
+    return SmeltList::from(_smelt_tmp_2);
 }

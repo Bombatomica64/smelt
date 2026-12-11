@@ -477,6 +477,17 @@ enum OperandRole {
     Escapes(EscapeReason),
 }
 
+/// One read of a bare local by an rvalue operand.
+#[derive(Debug, Clone, Copy)]
+struct LocalRead {
+    /// The local read.
+    local: LocalId,
+    /// What the read does to the list it names.
+    role: OperandRole,
+    /// Whether the operand moves the local (its last use).
+    moved: bool,
+}
+
 /// Whether `value` reads its operand at `position` (in [`Rvalue::reads`]
 /// order) only for its elements: the operation keeps no handle on that list's
 /// buffer and does not write through it ([`OperandRole::Read`] or a
@@ -1159,8 +1170,7 @@ impl<'a> BodyWalk<'a> {
         // `(local, concurrent)`: `concurrent` is false for a move, which
         // transfers the buffer instead of creating a second live name.
         let mut alias_sources: Vec<(LocalId, bool)> = Vec::new();
-        // `(local, role, moved)`.
-        let mut reads: Vec<(LocalId, OperandRole, bool)> = Vec::new();
+        let mut reads: Vec<LocalRead> = Vec::new();
         let mut bases: Vec<LocalId> = Vec::new();
         value.reads(|operand| {
             // Any operand the role table did not name is unmodelled, so it
@@ -1178,7 +1188,11 @@ impl<'a> BodyWalk<'a> {
                     if let OperandRole::ResultAlias { .. } = role {
                         alias_sources.push((*local, matches!(operand, Operand::Copy(_))));
                     }
-                    reads.push((*local, role, matches!(operand, Operand::Move(_))));
+                    reads.push(LocalRead {
+                        local: *local,
+                        role,
+                        moved: matches!(operand, Operand::Move(_)),
+                    });
                 }
                 // A read through a projection also touches the base local, and
                 // reaching into a container through a list base is a plain read.
@@ -1195,7 +1209,7 @@ impl<'a> BodyWalk<'a> {
                 self.touch(base);
             }
         }
-        for (local, role, moved) in reads {
+        for LocalRead { local, role, moved } in reads {
             if !self.is_list(local) {
                 continue;
             }

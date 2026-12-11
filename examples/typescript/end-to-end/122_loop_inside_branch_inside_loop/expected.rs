@@ -780,7 +780,7 @@ impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let mut row: SmeltList<f64>;
+    let mut row: Vec<f64>;
     let mut i_1: usize;
     let mut len_1: usize;
     let mut total: f64;
@@ -789,7 +789,7 @@ fn main() {
     let mut x: JsString;
     let mut x_1: JsString;
     let mut seen: SmeltList<JsString>;
-    let mut rows: SmeltList<SmeltList<JsString>>;
+    let mut rows: Vec<SmeltList<JsString>>;
     let mut r: usize;
     let mut j_1: usize;
     let mut row_count: usize;
@@ -807,8 +807,8 @@ fn main() {
     let mut _smelt_tmp_33: bool;
     let mut _smelt_tmp_34: usize;
     let mut _smelt_tmp_35: bool;
-    let mut _smelt_tmp_43: SmeltList<JsString>;
-    let mut _smelt_tmp_44: SmeltList<JsString>;
+    let mut _smelt_tmp_43: Vec<JsString>;
+    let mut _smelt_tmp_44: Vec<JsString>;
     let mut _smelt_tmp_46: bool;
     let mut _smelt_tmp_48: bool;
     let mut _smelt_tmp_49: bool;
@@ -830,13 +830,13 @@ fn main() {
     loop {
     _smelt_tmp_18 = i < len;
     if !(_smelt_tmp_18) { break; }
-    row = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0]; smelt_list_items }));
+    row = vec![10.0, 20.0];
     _smelt_tmp_20 = i != 1;
     if _smelt_tmp_20 {
     i_1 = 0;
     len_1 = row.len();
     while i_1 < len_1 {
-    _smelt_tmp_23 = JsString::new() + &JsString::from(smelt_number_to_string(row.borrow().get(i_1).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_23 = JsString::new() + &JsString::from(smelt_number_to_string(row.get(i_1).cloned().unwrap_or_else(|| smelt_number_hole())));
     _smelt_tmp_24 = { let smelt_push_item = _smelt_tmp_23; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
     i_1 = i_1 + 1;
     }
@@ -879,9 +879,9 @@ fn main() {
     let _ = { println!("{}", x_1); };
     let _ = { println!("{}", x); };
     seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_43 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("*")]; smelt_list_items }));
-    _smelt_tmp_44 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b")]; smelt_list_items }));
-    rows = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_43.clone(), _smelt_tmp_44.clone()]; smelt_list_items }));
+    _smelt_tmp_43 = vec![JsString::from("a"), JsString::from("*")];
+    _smelt_tmp_44 = vec![JsString::from("b")];
+    rows = vec![SmeltList::from(_smelt_tmp_43), SmeltList::from(_smelt_tmp_44)];
     r = 0;
     loop {
     _smelt_tmp_46 = r < 2;
@@ -894,7 +894,7 @@ fn main() {
     _smelt_tmp_50 = { let smelt_push_item = JsString::from("last"); seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     } else {
     }
-    _smelt_tmp_51 = Into::<SmeltList<_>>::into(rows.borrow().get(j_1).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
+    _smelt_tmp_51 = Into::<SmeltList<_>>::into(rows.get(j_1).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));
     _smelt_tmp_52 = 0;
     loop {
     _smelt_tmp_53 = _smelt_tmp_51.len();

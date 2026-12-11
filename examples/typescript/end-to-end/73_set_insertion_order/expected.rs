@@ -4859,7 +4859,7 @@ fn main() {
     let mut numbers: SmeltJsSet<f64>;
     let mut flags: SmeltPrimSet<bool>;
     let mut same: SmeltPrimSet<JsString>;
-    let _smelt_tmp_17: SmeltList<JsString>;
+    let _smelt_tmp_17: Vec<JsString>;
     let mut _smelt_tmp_18: usize;
     let mut _smelt_tmp_19: usize;
     let mut _smelt_tmp_20: bool;
@@ -4897,13 +4897,13 @@ fn main() {
     let _smelt_tmp_14: JsString = JsString::join(_smelt_tmp_13.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_14); };
     seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_17 = Into::<SmeltList<_>>::into(letters.iter().collect::<Vec<_>>());
+    _smelt_tmp_17 = Into::<Vec<_>>::into(letters.iter().collect::<Vec<_>>());
     _smelt_tmp_18 = 0;
     loop {
     _smelt_tmp_19 = _smelt_tmp_17.len();
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
     if !(_smelt_tmp_20) { break; }
-    value = _smelt_tmp_17.borrow().get(_smelt_tmp_18).cloned().unwrap_or_else(|| JsString::new());
+    value = _smelt_tmp_17.get(_smelt_tmp_18).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_21 = { let smelt_push_item = value; seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     _smelt_tmp_18 = _smelt_tmp_18 + 1;
     }

@@ -902,7 +902,7 @@ fn main() {
     let _smelt_tmp_9: f64 = b.reduce_right(&*_smelt_tmp_8, 5.0);
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
     let _smelt_tmp_11: JsString = b.map(JsString::from("m"));
-    let _smelt_tmp_12: SmeltList<f64> = b.filter(1.0);
+    let _smelt_tmp_12: Vec<f64> = Into::<Vec<_>>::into(b.filter(1.0));
     _smelt_tmp_13 = _smelt_tmp_12.len() as f64;
     let _smelt_tmp_14: JsString = b.find(JsString::from("get"));
     let _smelt_tmp_15: JsString = b.some(true);
@@ -1025,14 +1025,14 @@ impl Bag {
     _smelt_tmp_2
     }
 });
-    let _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_3: Vec<f64> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let n = n.clone();
     move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: bool = closure_arg_0 > n;
     _smelt_tmp_2
     }
 }); let smelt_array = self.items.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_3;
+    return SmeltList::from(_smelt_tmp_3);
     }
     fn find(&self, name: JsString) -> JsString {
     let _smelt_tmp_2: JsString = JsString::from("found ") + &name;

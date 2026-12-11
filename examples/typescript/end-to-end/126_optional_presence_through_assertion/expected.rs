@@ -5469,7 +5469,7 @@ impl Table {
     let mut _smelt_tmp_17: HandlerParamsSet;
     let mut _smelt_tmp_18: JsString;
     let mut _smelt_tmp_19: f64;
-    let mut found: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let mut found: Vec<JsString> = Vec::new();
     let mut i: usize = 0;
     loop {
     _smelt_tmp_7 = self.0.borrow().methods.clone().len();
@@ -5487,13 +5487,13 @@ impl Table {
     _smelt_tmp_16 = _smelt_tmp_15.0.borrow().handler.clone() + &JsString::from(":");
     _smelt_tmp_17 = set.expect("optional value was absent after narrowing");
     _smelt_tmp_18 = _smelt_tmp_16 + &JsString::from(smelt_number_to_string(_smelt_tmp_17.0.borrow().score.clone()));
-    _smelt_tmp_19 = { let smelt_push_item = _smelt_tmp_18; found.borrow_mut().push(smelt_push_item); found.len() as f64 };
+    _smelt_tmp_19 = { let smelt_push_item = _smelt_tmp_18; found.push(smelt_push_item); found.len() as f64 };
     } else {
     }
     i = i + 1;
     continue;
     }
-    return found;
+    return SmeltList::from(found);
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

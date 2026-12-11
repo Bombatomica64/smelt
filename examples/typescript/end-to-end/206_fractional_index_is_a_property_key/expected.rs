@@ -4771,13 +4771,13 @@ fn main() {
     let _smelt_tmp_14: f64 = (2.0 as f64).powf(60.0 as f64);
     let _smelt_tmp_15: f64 = (2.0 as f64).powf(60.0 as f64);
     let _smelt_tmp_16: f64 = -_smelt_tmp_15;
-    let keys: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, _smelt_tmp_10, 1.5, _smelt_tmp_11, f64::NAN, f64::INFINITY, _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14, _smelt_tmp_16, 2.0]; smelt_list_items }));
+    let keys: Vec<f64> = vec![1.0, _smelt_tmp_10, 1.5, _smelt_tmp_11, f64::NAN, f64::INFINITY, _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14, _smelt_tmp_16, 2.0];
     let mut _smelt_tmp_18: usize = 0;
     loop {
     _smelt_tmp_19 = keys.len();
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
     if !(_smelt_tmp_20) { break; }
-    k = keys.borrow().get(_smelt_tmp_18).cloned().unwrap_or_else(|| smelt_number_hole());
+    k = keys.get(_smelt_tmp_18).cloned().unwrap_or_else(|| smelt_number_hole());
     _smelt_tmp_21 = JsString::from("xs[") + &JsString::from(smelt_number_to_string(k));
     _smelt_tmp_22 = _smelt_tmp_21 + &JsString::from("] = ");
     let _smelt_tmp_23: Option<f64> = read_at(xs.clone(), k);
@@ -4825,7 +4825,7 @@ fn main() {
     _smelt_tmp_54 = keys.len();
     _smelt_tmp_55 = _smelt_tmp_53 < _smelt_tmp_54;
     if !(_smelt_tmp_55) { break; }
-    k_1 = keys.borrow().get(_smelt_tmp_53).cloned().unwrap_or_else(|| smelt_number_hole());
+    k_1 = keys.get(_smelt_tmp_53).cloned().unwrap_or_else(|| smelt_number_hole());
     value = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = k_1; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
     _smelt_tmp_56 = !(value.is_none());
     if _smelt_tmp_56 {

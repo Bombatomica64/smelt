@@ -6262,13 +6262,13 @@ pub(crate) fn double(mut sizes: &mut SmeltRecord<JsString, f64>) -> () {
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: f64;
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(sizes.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&sizes.clone(), smelt_key)).collect::<Vec<_>>());
+    let _smelt_tmp_2: Vec<JsString> = Into::<Vec<_>>::into(sizes.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&sizes.clone(), smelt_key)).collect::<Vec<_>>());
     let mut _smelt_tmp_3: usize = 0;
     loop {
     _smelt_tmp_4 = _smelt_tmp_2.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
-    key = _smelt_tmp_2.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_2.get(_smelt_tmp_3).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_6 = sizes.get(&key.clone()).unwrap_or(0.0) * 2.0;
     sizes.insert(key.clone(), _smelt_tmp_6);
     _smelt_tmp_3 = _smelt_tmp_3 + 1;

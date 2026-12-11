@@ -5286,14 +5286,14 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) fn map_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> R + ?Sized>(items: SmeltList<T>, fn_: &F0) -> SmeltList<R> {
-    let _smelt_tmp_2: SmeltList<R> = Into::<SmeltList<_>>::into({ let smelt_callback = fn_; items.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
-    return _smelt_tmp_2;
+    let _smelt_tmp_2: Vec<R> = Into::<Vec<_>>::into({ let smelt_callback = fn_; items.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
+    return SmeltList::from(_smelt_tmp_2);
 }
 
 pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let is_even: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<bool>>;
     let scored: ::std::rc::Rc<dyn Fn(JsString) -> SmeltRecord<JsString, f64>>;
-    let tallies: SmeltList<SmeltRecord<JsString, f64>>;
+    let tallies: Vec<SmeltRecord<JsString, f64>>;
     let _smelt_tmp_14: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<bool>>;
     let _smelt_tmp_16: bool;
     let _smelt_tmp_18: bool;
@@ -5360,11 +5360,11 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     });
     scored = _smelt_tmp_20.clone();
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_22: SmeltList<SmeltRecord<JsString, f64>> = map_all(_smelt_tmp_21, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } });
-    tallies = Into::<SmeltList<_>>::into(_smelt_tmp_22);
+    let _smelt_tmp_22: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_21, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
+    tallies = _smelt_tmp_22;
     _smelt_tmp_23 = tallies.len() as f64;
-    _smelt_tmp_24 = tallies.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new());
-    _smelt_tmp_25 = JsString::from(smelt_json_stringify(&tallies.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_24 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new());
+    _smelt_tmp_25 = JsString::from(smelt_json_stringify(&tallies.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_24.get(&JsString::from("a").clone()).unwrap_or(0.0)), _smelt_tmp_25); };
     return Ok(());
 }

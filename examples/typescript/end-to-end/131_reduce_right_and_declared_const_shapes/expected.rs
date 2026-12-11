@@ -5127,18 +5127,18 @@ thread_local! {
 fn smelt_global_init__paths__10() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
     let _smelt_tmp_0: (JsString, f64) = (JsString::from("id"), 0.0);
     let _smelt_tmp_1: (JsString, f64) = (JsString::from("post"), 1.0);
-    let _smelt_tmp_2: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_0.clone(), _smelt_tmp_1.clone()]; smelt_list_items }));
-    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = (0.0, _smelt_tmp_2);
+    let _smelt_tmp_2: Vec<(JsString, f64)> = vec![_smelt_tmp_0.clone(), _smelt_tmp_1.clone()];
+    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = (0.0, SmeltList::from(_smelt_tmp_2));
     let _smelt_tmp_4: (JsString, f64) = (JsString::from("tag"), 2.0);
-    let _smelt_tmp_5: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_4.clone()]; smelt_list_items }));
-    let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = (1.0, _smelt_tmp_5);
+    let _smelt_tmp_5: Vec<(JsString, f64)> = vec![_smelt_tmp_4.clone()];
+    let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = (1.0, SmeltList::from(_smelt_tmp_5));
     let _smelt_tmp_7: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(JsString::from("/users/:id/posts/:post"), _smelt_tmp_3), (JsString::from("/tags/:tag"), _smelt_tmp_6)]);
     return _smelt_tmp_7;
 }
 
 fn smelt_global_init__replacement__12() -> SmeltList<f64> {
-    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
-    return _smelt_tmp_0;
+    let _smelt_tmp_0: Vec<f64> = vec![3.0, 1.0, 2.0];
+    return SmeltList::from(_smelt_tmp_0);
 }
 
 fn main() {
@@ -5152,11 +5152,11 @@ fn main() {
     let _smelt_tmp_30: JsString;
     let _smelt_tmp_2: (JsString, f64) = (JsString::from("id"), 0.0);
     let _smelt_tmp_3: (JsString, f64) = (JsString::from("post"), 1.0);
-    let _smelt_tmp_4: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items }));
-    let _smelt_tmp_5: (f64, SmeltList<(JsString, f64)>) = (0.0, _smelt_tmp_4);
+    let _smelt_tmp_4: Vec<(JsString, f64)> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()];
+    let _smelt_tmp_5: (f64, SmeltList<(JsString, f64)>) = (0.0, SmeltList::from(_smelt_tmp_4));
     let _smelt_tmp_6: (JsString, f64) = (JsString::from("tag"), 2.0);
-    let _smelt_tmp_7: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_6.clone()]; smelt_list_items }));
-    let _smelt_tmp_8: (f64, SmeltList<(JsString, f64)>) = (1.0, _smelt_tmp_7);
+    let _smelt_tmp_7: Vec<(JsString, f64)> = vec![_smelt_tmp_6.clone()];
+    let _smelt_tmp_8: (f64, SmeltList<(JsString, f64)>) = (1.0, SmeltList::from(_smelt_tmp_7));
     let paths: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(JsString::from("/users/:id/posts/:post"), _smelt_tmp_5), (JsString::from("/tags/:tag"), _smelt_tmp_8)]);
     let replacement: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
     let _smelt_tmp_11: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/users/:id/posts/:post"));

@@ -38,11 +38,14 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
-        let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| match place {
-            Place::Local(local) if self.local_is_vec_list(*local) => {
+        let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
+            if let Place::Local(local) = place
+                && self.local_is_vec_list(*local)
+            {
                 self.vec_list_assignment_expr(value, dest_ty)
+            } else {
+                self.rvalue_expr_for_dest(value, dest_ty)
             }
-            _ => self.rvalue_expr_for_dest(value, dest_ty),
         });
         let rendered_value = rendered?;
         if let Place::Local(local) = place

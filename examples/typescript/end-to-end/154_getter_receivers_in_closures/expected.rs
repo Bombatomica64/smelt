@@ -4994,8 +4994,8 @@ impl Request {
     return _smelt_tmp_2;
     }
     fn names(&self) -> SmeltList<JsString> {
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.headers.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol")).collect::<Vec<_>>());
-    return _smelt_tmp_1;
+    let _smelt_tmp_1: Vec<JsString> = Into::<Vec<_>>::into(self.headers.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol")).collect::<Vec<_>>());
+    return SmeltList::from(_smelt_tmp_1);
     }
     fn has(&self, name: JsString) -> bool {
     let _smelt_tmp_2: bool = self.headers.contains_key(&name);
@@ -5087,7 +5087,7 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     _smelt_tmp_5
     }
 });
-    let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_5: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let c = c.clone();
     let known = known.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
@@ -5102,5 +5102,5 @@ pub(crate) fn present(c: Context, names: SmeltList<JsString>) -> SmeltList<JsStr
     _smelt_tmp_5
     }
 }); let smelt_array = names; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
-    return _smelt_tmp_5;
+    return SmeltList::from(_smelt_tmp_5);
 }

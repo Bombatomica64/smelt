@@ -5177,8 +5177,8 @@ fn smelt_global_init__cache__4() -> SmeltRecord<JsString, (JsString, JsString, b
 }
 
 fn smelt_global_init__seen__5() -> SmeltList<JsString> {
-    let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    return _smelt_tmp_0;
+    let _smelt_tmp_0: Vec<JsString> = Vec::new();
+    return SmeltList::from(_smelt_tmp_0);
 }
 
 fn main() {

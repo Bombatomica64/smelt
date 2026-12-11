@@ -273,18 +273,20 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         list_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        match value {
-            Rvalue::List(items) => self.vec_list_literal_expr(items, list_ty),
-            Rvalue::Use(Operand::Move(Place::Local(source))) if self.local_is_vec_list(*source) => {
-                Ok(RustExpr::path(self.local_name(*source)?.into_owned()))
-            }
-            _ if smelt_mir::rvalue_mints_fresh_list(value) => {
-                self.fresh_vec_list_expr(value, list_ty)
-            }
-            _ => Err(EmitError::new(
-                "internal: a Vec list local is assigned a value vec_list_locals does not admit",
-            )),
+        if let Rvalue::List(items) = value {
+            return self.vec_list_literal_expr(items, list_ty);
         }
+        if let Rvalue::Use(Operand::Move(Place::Local(source))) = value
+            && self.local_is_vec_list(*source)
+        {
+            return Ok(RustExpr::path(self.local_name(*source)?.into_owned()));
+        }
+        if smelt_mir::rvalue_mints_fresh_list(value) {
+            return self.fresh_vec_list_expr(value, list_ty);
+        }
+        Err(EmitError::new(
+            "internal: a Vec list local is assigned a value vec_list_locals does not admit",
+        ))
     }
 
     /// A list literal assigned to a local held in a plain `Vec<T>`
