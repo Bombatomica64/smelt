@@ -741,6 +741,9 @@ impl<T> SmeltList<T> {
 impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
@@ -1224,7 +1227,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_31); };
     _smelt_tmp_33 = Into::<SmeltList<_>>::into(SmeltList::new(response.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>()));
     _smelt_tmp_34 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_35 = Into::<SmeltList<_>>::into(_smelt_tmp_33.borrow().iter().cloned().chain(_smelt_tmp_34.borrow().iter().cloned()).collect::<Vec<_>>());
+    _smelt_tmp_35 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_34.into_owned_vec(); let mut smelt_concat = _smelt_tmp_33.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_36 = JsString::join(_smelt_tmp_35.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_36); };
     _smelt_tmp_38 = Into::<SmeltList<_>>::into(SmeltList::new(response.entries_sorted().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>()));

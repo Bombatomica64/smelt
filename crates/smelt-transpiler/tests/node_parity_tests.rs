@@ -3752,3 +3752,34 @@ fn module_const_slots() -> TestResult {
 fn typed_list_identity() -> TestResult {
     verify_node_parity("typed_list_identity")
 }
+
+/// A new array built from an array read for the last time (`[...a, x]`,
+/// `a.concat(b)`, `a.slice(i)`, `a.with(i, v)`) matches Node whether the
+/// source is still reachable through another name (a binding, an object
+/// field, a closure, a `Map` value, an outer array, an `unknown[]` view) or
+/// not, and is a new identity either way.
+///
+/// The generated program takes the source's buffer over at those last reads
+/// (`into_owned_vec`, which moves the elements only when no other handle holds
+/// them): `appendAll`'s accumulator and `shiftLeft`'s two slices are built in
+/// place. Planted defect (Dec 11): `into_owned_vec` taking the elements
+/// without the uniqueness check printed the aliased lines wrong
+/// (`alias`, `holder.list`, the `Map` value, `outer[0]` emptied or grown).
+#[test]
+fn list_reuse_last_use() -> TestResult {
+    let name = "list_reuse_last_use";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for function in ["fn append_all", "fn shift_left"] {
+        let body = program
+            .split(function)
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .ok_or_else(|| format!("no `{function}` in the generated program"))?;
+        ensure(
+            body.contains(".into_owned_vec()"),
+            format!("`{function}` copies an array read for the last time:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

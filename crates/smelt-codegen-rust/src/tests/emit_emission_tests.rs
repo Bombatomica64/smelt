@@ -496,6 +496,11 @@ fn emits_runtime_branch_for_an_optional_sort_comparator() {
     // runtime and be matched, NOT be wrapped in an erased callback whose absent
     // call yields `undefined` (which the numeric coercion reads as 0, making
     // every comparison `Equal` and the whole sort a silent no-op).
+    //
+    // Old expectation: `keys.slice()` clones the range out of `keys`. New
+    // (Dec 11, last-read buffer reuse): `keys` is not read again, so the slice
+    // takes the range of its buffer when no other handle holds it
+    // (`into_owned_range`) and copies the range otherwise.
     let source = source_for(
         r"
 export function sortKeysLike(keys: string[], compare?: (a: string, b: string) => number): string[] {
@@ -507,7 +512,7 @@ export function sortKeysLike(keys: string[], compare?: (a: string, b: string) =>
     assert_eq!(
         rust_items(&source, &["fn sort_keys_like"]),
         r"fn sort_keys_like(keys: SmeltList<JsString>, compare: Option<::std::rc::Rc<dyn Fn(JsString, JsString) -> f64>>) -> SmeltList<JsString> {
-let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(keys.borrow().iter().skip(0usize).take(keys.len().saturating_sub(0usize)).cloned().collect::<Vec<_>>());
+let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_slice_skip = 0usize; let smelt_slice_take = keys.len().saturating_sub(0usize); keys.into_owned_range(smelt_slice_skip, smelt_slice_take) });
 let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ match compare { Some(smelt_comparator) => { _smelt_tmp_2.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); } None => { _smelt_tmp_2.borrow_mut().sort_by(|left, right| left.cmp(right)); } }; _smelt_tmp_2.clone() });
 return _smelt_tmp_3;
 }"

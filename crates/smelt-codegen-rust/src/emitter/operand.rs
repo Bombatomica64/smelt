@@ -134,9 +134,7 @@ impl FunctionEmitter<'_> {
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
                 // copies the referent out (`name.clone()` is a `T`).
-                if (self.place_reads_through_shared_capture(place)
-                    || self.place_reads_through_binding(place)?
-                    || self.local_binding_is_borrowed(place)?)
+                if self.move_reads_through_reference(place)?
                     && !self.place_type_is_copy_scalar(place)?
                     && !matches!(
                         self.mir.types.get(self.place_ty(place)?),
@@ -149,6 +147,43 @@ impl FunctionEmitter<'_> {
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }
+    }
+
+    /// Whether a move out of `place` has to copy the value, because its Rust
+    /// binding only reaches it through a reference (a shared capture cell, a
+    /// possibly-unbound binding, a borrowed parameter).
+    fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
+        Ok(self.place_reads_through_shared_capture(place)
+            || self.place_reads_through_binding(place)?
+            || self.local_binding_is_borrowed(place)?)
+    }
+
+    /// The owned handle of a typed list read for the last time: `list` is a
+    /// move of a local whose binding holds the `SmeltList` itself, so the
+    /// rendered text gives up this function's handle rather than cloning it.
+    /// `None` for any other operand (a copy, a projection, a borrowed binding,
+    /// a non-list), which the caller reads by borrow as before.
+    ///
+    /// A new array built from such a handle may take over its buffer
+    /// (`SmeltList::into_owned_vec`): MIR proved no later read through this
+    /// name, and the runtime checks that no other handle holds the buffer.
+    pub(super) fn owned_last_list_handle(
+        &self,
+        list: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Operand::Move(place @ Place::Local(local)) = list else {
+            return Ok(None);
+        };
+        if self.folded_throw_payload_expr(*local)?.is_some()
+            || self.move_reads_through_reference(place)?
+            || !matches!(
+                self.mir.types.get(self.place_ty(place)?),
+                Some(Type::List(_))
+            )
+        {
+            return Ok(None);
+        }
+        self.place_expr(place).map(Some)
     }
 
     /// Whether `place` is a bare local whose Rust binding is a borrow of the

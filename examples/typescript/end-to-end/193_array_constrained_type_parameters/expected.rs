@@ -929,6 +929,9 @@ impl<T> SmeltList<T> {
 impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
@@ -4838,7 +4841,7 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
     _smelt_tmp_11 = predicate(&item, index as f64, &data);
     _smelt_tmp_12 = !(_smelt_tmp_11);
     if _smelt_tmp_12 {
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into(data.borrow().iter().skip({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take(data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
+    _smelt_tmp_13 = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = data.len().saturating_sub({ let smelt_len = data.len() as i64; let smelt_index = index as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); data.into_owned_range(smelt_slice_skip, smelt_slice_take) });
     return _smelt_tmp_13;
     } else {
     _smelt_tmp_6 = _smelt_tmp_6 + 1;

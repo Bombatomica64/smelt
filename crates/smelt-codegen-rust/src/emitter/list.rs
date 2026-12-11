@@ -518,17 +518,66 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(*right_item)
             )));
         }
+        if let Some(concat) = self.list_concat_reusing_expr(left, right)? {
+            return Ok(concat);
+        }
+        // Both sides are only read (`.borrow().iter()`), so neither handle is
+        // cloned: a cloned `Rc` would be released again at the end of the
+        // statement, having bought nothing.
         Ok({
-            let receiver = list_read_expr(&self.operand_expr(left)?);
+            let receiver = list_read_expr(&self.operand_borrow_expr(left)?);
             RustExpr::atom_on(
                 &receiver,
                 format!(
                     "{receiver}.iter().cloned().chain({}.iter().cloned()).collect::<Vec<_>>()",
-                    list_read_expr(&self.operand_expr(right)?).tight(),
+                    list_read_expr(&self.operand_borrow_expr(right)?).tight(),
                     receiver = receiver.tight()
                 ),
             )
         })
+    }
+
+    /// `[...left, ...right]` of one element type where either side is read for
+    /// the last time: that side's elements move into the result
+    /// (`SmeltList::into_owned_vec`, which moves them only when no other handle
+    /// holds the buffer and copies otherwise), and a last-read left side lends
+    /// the result its buffer. `None` when neither side is a last read.
+    ///
+    /// Requirement: the result holds left's elements then right's, as the
+    /// chained copy does, and neither operand changes: an operand another
+    /// handle still reads is copied, one no handle reads is gone.
+    fn list_concat_reusing_expr(
+        &self,
+        left: &Operand,
+        right: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if self.list_concat_is_rendered_twice(left, right) {
+            return Ok(None);
+        }
+        let text = match (
+            self.owned_last_list_handle(left)?,
+            self.owned_last_list_handle(right)?,
+        ) {
+            (None, None) => return Ok(None),
+            (Some(owned_left), Some(owned_right)) => format!(
+                "{{ let smelt_rest = {}.into_owned_vec(); let mut smelt_concat = {}.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat }}",
+                owned_right.tight(),
+                owned_left.tight()
+            ),
+            (Some(owned_left), None) => format!(
+                "{{ let mut smelt_concat = {}.into_owned_vec_reserving({right}.len()); smelt_concat.extend({right_read}.iter().cloned()); smelt_concat }}",
+                owned_left.tight(),
+                right = self.operand_borrow_expr(right)?.tight(),
+                right_read = list_read_expr(&self.operand_borrow_expr(right)?).tight()
+            ),
+            (None, Some(owned_right)) => format!(
+                "{{ let smelt_rest = {}.into_owned_vec(); let mut smelt_concat = Vec::with_capacity({left}.len().saturating_add(smelt_rest.len())); smelt_concat.extend({left_read}.iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat }}",
+                owned_right.tight(),
+                left = self.operand_borrow_expr(left)?.tight(),
+                left_read = list_read_expr(&self.operand_borrow_expr(left)?).tight()
+            ),
+        };
+        Ok(Some(RustExpr::atom(text)))
     }
 
     /// Find the narrowest already-interned `List<E>` whose element type `E`
@@ -670,6 +719,54 @@ impl FunctionEmitter<'_> {
         Ok(false)
     }
 
+    /// Whether the concatenation `left ++ right` is rendered a second time,
+    /// inline, as the argument vector of a spread call of its result
+    /// ([`Self::inline_list_concat_operand_expr`]). Its operands are then read
+    /// twice in the Rust text, so neither may be moved out by the first.
+    fn list_concat_is_rendered_twice(&self, left: &Operand, right: &Operand) -> bool {
+        let statements = || {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+        };
+        statements().any(|statement| {
+            let Statement::Assign {
+                dest,
+                value:
+                    Rvalue::ListConcat {
+                        left: concat_left,
+                        right: concat_right,
+                    },
+            } = statement
+            else {
+                return false;
+            };
+            concat_left == left
+                && concat_right == right
+                && statements().any(|other| {
+                    matches!(
+                        other,
+                        Statement::Assign {
+                            value: Rvalue::ClosureCallSpread {
+                                args: Operand::Copy(Place::Local(args))
+                                    | Operand::Move(Place::Local(args)),
+                                ..
+                            },
+                            ..
+                        } | Statement::AssignPlace {
+                            value: Rvalue::ClosureCallSpread {
+                                args: Operand::Copy(Place::Local(args))
+                                    | Operand::Move(Place::Local(args)),
+                                ..
+                            },
+                            ..
+                        } if args == dest
+                    )
+                })
+        })
+    }
+
     /// Inline a local list-concat temporary when it is consumed as a spread
     /// argument vector before regular statement emission preserved it.
     pub(super) fn inline_list_concat_operand_expr(
@@ -741,6 +838,17 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&sliced, list_ty, dest_ty, &self.render_scope());
         };
         if source_item_ty == dest_item_ty {
+            // The source's last read: the bounds are read off it first, then
+            // the slice keeps that range of its buffer when no other handle
+            // holds it (`into_owned_vec`), instead of cloning the range out.
+            if let Some(owned) = self.owned_last_list_handle(list)? {
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_slice_skip = {start_text}; let smelt_slice_take = {len_expr}; {owned}.into_owned_range(smelt_slice_skip, smelt_slice_take) }}",
+                    start_text = start_text.delimited(),
+                    len_expr = len_expr.delimited(),
+                    owned = owned.tight()
+                )));
+            }
             return Ok(RustExpr::atom_on(
                 &list_read,
                 format!(
@@ -1079,6 +1187,14 @@ impl FunctionEmitter<'_> {
         }
         // A JS array copy produces a NEW reference, so mint a fresh id rather
         // than sharing the source list's identity (`SmeltList::clone` shares it).
+        // At the source's last use the new array takes over its elements when
+        // no other handle holds them (`into_owned_vec`).
+        if let Some(owned) = self.owned_last_list_handle(list)? {
+            return Ok(RustExpr::atom(format!(
+                "SmeltList::from({}.into_owned_vec())",
+                owned.tight()
+            )));
+        }
         Ok(self.operand_expr(list)?.postfix(".fresh_copy()"))
     }
 
@@ -1102,12 +1218,19 @@ impl FunctionEmitter<'_> {
         // The emitted body appends its own `.clone()` to the backing `Vec`: cloning
         // the `SmeltList` handle would share the array, and `with` leaves its input
         // alone.
-        let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
+        // At the receiver's last read its buffer is reused when no other
+        // handle holds it (`into_owned_vec`).
+        let items_text = match self.owned_last_list_handle(list)? {
+            Some(owned) => format!("{}.into_owned_vec()", owned.tight()),
+            None => format!(
+                "{}.clone()",
+                list_read_expr(&self.operand_borrow_expr(list)?).tight()
+            ),
+        };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
         let value_text = self.operand_expr(value)?;
         Ok(RustExpr::atom(format!(
-            "{{ let mut smelt_with_items = {list_text}.clone(); let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
-            list_text = list_text.tight(),
+            "{{ let mut smelt_with_items = {items_text}; let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
             value_text = value_text.delimited()
         )))
     }
