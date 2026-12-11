@@ -1321,6 +1321,11 @@ return this;
 /// only known at runtime and the parameter is source `any`. What it resolves to is
 /// observed in `class_inheritance_behaviour`. The read is one runtime call
 /// (`smelt_index_key`, `emitter/erased_index.rs`), not an inline `match`.
+///
+/// Requirement refined: the frame used to open with `smelt_reset_this();`.
+/// Its only operation is that erased read, whose getters run under a receiver
+/// the runtime installs, so no call in it can reach a `this`-channel reader
+/// without one and it keeps no prologue (`smelt_mir::this_channel`).
 #[test]
 fn a_dynamic_global_object_read_resolves_a_modeled_builtin_constructor() {
     let source =
@@ -1328,7 +1333,6 @@ fn a_dynamic_global_object_read_resolves_a_modeled_builtin_constructor() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r"fn f(name: SmeltUnknown) -> SmeltUnknown {
-smelt_reset_this();
 let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
 return smelt_index_key(&_smelt_tmp_1, name.clone());
 }"
