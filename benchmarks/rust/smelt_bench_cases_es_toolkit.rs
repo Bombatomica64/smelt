@@ -29,23 +29,14 @@ fn hash_list(h: u32, list: &SmeltList<SmeltUnknown>) -> u32 {
     acc
 }
 
-/// Fold a JS Map the way the JS side folds the object/Map it gets back:
-/// insertion order, key then value.
-fn hash_map_of_lists(h: u32, map: &SmeltJsMap<SmeltUnknown, SmeltList<SmeltUnknown>>) -> u32 {
-    let mut acc = mix(h, map.len() as u32);
-    for (k, v) in map.iter() {
-        acc = hash_unknown(acc, &k);
-        acc = hash_list(acc, &v);
-    }
-    acc
-}
-
-/// Folds a JS `Map` with `f64` values in insertion order.
-fn hash_map_of_numbers(h: u32, map: &SmeltJsMap<SmeltUnknown, f64>) -> u32 {
-    let mut acc = mix(h, map.len() as u32);
-    for (k, v) in map.iter() {
-        acc = hash_unknown(acc, &k);
-        acc = hash_number(acc, v);
+/// Folds a string-keyed record the way the JS side folds the object it gets back:
+/// size, then each key and value in insertion order (`hash_unknown`'s object fold).
+fn hash_record<V: Clone>(h: u32, record: &SmeltPropKeyRecord<V>, value: impl Fn(u32, &V) -> u32) -> u32 {
+    let entries = record.string_entries();
+    let mut acc = mix(h, entries.len() as u32);
+    for (k, v) in &entries {
+        acc = hash_string(acc, k);
+        acc = value(acc, v);
     }
     acc
 }
@@ -99,7 +90,7 @@ pub fn run_case(name: &str) -> Option<Measurement> {
                     .collect::<Vec<_>>(),
             );
             measure(
-                || entry_flatten(nested.clone(), Some(SmeltUnknown::Number(1.0))),
+                || entry_flatten(nested.clone(), Some(1.0)),
                 |out| hash_list(0, out),
             )
         }
@@ -142,12 +133,12 @@ pub fn run_case(name: &str) -> Option<Measurement> {
         "group_by" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
             let key = |item: &SmeltUnknown, _i: f64, _all: &SmeltList<SmeltUnknown>| field(item, "group");
-            measure(|| entry_group_by(data.clone(), &key), |out| hash_map_of_lists(0, out))
+            measure(|| entry_group_by(data.clone(), &key), |out| hash_record(0, out, |h, v| hash_list(h, v)))
         }
         "count_by" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
             let key = |item: &SmeltUnknown, _i: f64, _all: &SmeltList<SmeltUnknown>| field(item, "group");
-            measure(|| entry_count_by(data.clone(), &key), |out| hash_map_of_numbers(0, out))
+            measure(|| entry_count_by(data.clone(), &key), |out| hash_record(0, out, |h, v| hash_number(h, *v)))
         }
         "unique_by" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
@@ -244,22 +235,22 @@ pub fn run_case(name: &str) -> Option<Measurement> {
         "deep_equal" => {
             let a = arr(records(N_SMALL, 9));
             let b = arr(records(N_SMALL, 9));
-            measure(|| entry_is_equal(a.clone(), b.clone()), |out: &bool| hash_bool(0, *out))
+            measure(|| entry_is_equal(a.clone(), b.clone()).unwrap(), |out: &bool| hash_bool(0, *out))
         }
         "clone_deep" => {
             let a = arr(records(N_SMALL, 9));
-            measure(|| entry_clone_deep(a.clone()), |out| hash_unknown(0, out))
+            measure(|| entry_clone_deep(a.clone()).unwrap(), |out| hash_unknown(0, out))
         }
 
         // --- strings ---
         "camel_case" => {
-            let data: Vec<String> = strings(N_STR, 10)
+            let data: Vec<JsString> = strings(N_STR, 10)
                 .into_iter()
-                .map(|v| match v { SmeltUnknown::String(s) => s.to_string(), _ => String::new() })
+                .map(|v| match v { SmeltUnknown::String(s) => s, _ => JsString::new() })
                 .collect();
             measure(
                 || data.iter().map(|s| entry_camel_case(s.clone())).collect::<Vec<_>>(),
-                |out: &Vec<String>| {
+                |out: &Vec<JsString>| {
                     let mut h = mix(0, out.len() as u32);
                     for s in out {
                         h = hash_string(h, s);
@@ -269,13 +260,13 @@ pub fn run_case(name: &str) -> Option<Measurement> {
             )
         }
         "kebab_case" => {
-            let data: Vec<String> = strings(N_STR, 10)
+            let data: Vec<JsString> = strings(N_STR, 10)
                 .into_iter()
-                .map(|v| match v { SmeltUnknown::String(s) => s.to_string(), _ => String::new() })
+                .map(|v| match v { SmeltUnknown::String(s) => s, _ => JsString::new() })
                 .collect();
             measure(
                 || data.iter().map(|s| entry_kebab_case(s.clone())).collect::<Vec<_>>(),
-                |out: &Vec<String>| {
+                |out: &Vec<JsString>| {
                     let mut h = mix(0, out.len() as u32);
                     for s in out {
                         h = hash_string(h, s);

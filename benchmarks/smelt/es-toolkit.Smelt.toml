@@ -5,7 +5,6 @@ description = "es-toolkit Smelt probe"
 
 [sources]
 roots = ["src"]
-
 entries = ["src/index.ts"]
 # Spec files excluded from the whole-crate build because they depend on host
 # globals Smelt's non-DOM profile deliberately does not model, or hit a known

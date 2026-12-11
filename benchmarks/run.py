@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -38,7 +39,6 @@ RUST_BIN = {
 
 def run_json(cmd: list[str], env_extra: dict[str, str], cwd: pathlib.Path) -> dict | None:
     """Run one bench process and parse the single JSON object it prints."""
-    import os
 
     env = dict(os.environ)
     env.update(env_extra)
@@ -64,7 +64,8 @@ def rust_cases(lib: str) -> list[str]:
     return out.stdout.split()
 
 
-NODE = "node"
+# The pinned Node that `prepare.py` installs (`tools/package.json`).
+NODE = str(BENCH / "tools/node_modules/.bin/node")
 
 
 def main() -> int:
@@ -105,6 +106,7 @@ def main() -> int:
                 continue
             plan.append((lib, case, False))
 
+    load_before = os.getloadavg()
     best: dict[tuple[str, str], dict] = {}
     for repeat in range(args.repeats):
         for lib, case, has_ts in plan:
@@ -124,6 +126,10 @@ def main() -> int:
         "quick": args.quick,
         "node": subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip(),
         "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip(),
+        "commit": git_commit(),
+        # Contention makes runs slower and noisier; the load says how comparable two runs are.
+        "loadavg_before": [round(x, 2) for x in load_before],
+        "loadavg_after": [round(x, 2) for x in os.getloadavg()],
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
@@ -132,6 +138,13 @@ def main() -> int:
     out.write_text(json.dumps(results, indent=2))
     print(f">> wrote {out}", file=sys.stderr)
     return 0
+
+
+def git_commit() -> str:
+    """The checkout's HEAD, marked `-dirty` when tracked files differ from it."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", *a], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    return git("rev-parse", "--short=9", "HEAD") + ("-dirty" if git("status", "--porcelain", "-uno") else "")
 
 
 def keep_best(entry: dict, side: str, result: dict | None) -> None:

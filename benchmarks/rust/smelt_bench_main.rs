@@ -24,6 +24,10 @@ fn json_escape(s: &str) -> String {
 
 /// Benchmark runner entry point: dispatches `list`, `run <case>`, and `baseline`.
 fn main() {
+    // The generated `main`, renamed by `prepare.py`: it runs the module initializers,
+    // the twin of Node evaluating the bundle on import.
+    smelt_generated_main().expect("module initialization failed");
+
     let argv: Vec<String> = std::env::args().collect();
     let cmd = argv.get(1).map(String::as_str).unwrap_or("list");
 
@@ -55,12 +59,10 @@ fn main() {
         std::process::exit(2);
     };
     let (user, sys) = smelt_bench_harness::cpu_seconds();
-    let (lists, promises, functions) = smelt_bench_harness::identity_table_sizes();
     println!(
         "{{\"kind\":\"result\",\"case\":\"{}\",\"ns_per_op_median\":{},\"ns_per_op_best\":{},\
 \"ops_per_sec\":{},\"samples\":{},\"iterations\":{},\"checksum\":{},\
-\"peak_rss_bytes\":{},\"rss_bytes\":{},\"cpu_user_s\":{},\"cpu_sys_s\":{},\
-\"identity_lists\":{},\"identity_promises\":{},\"identity_functions\":{}}}",
+\"peak_rss_bytes\":{},\"rss_bytes\":{},\"cpu_user_s\":{},\"cpu_sys_s\":{}}}",
         json_escape(&case),
         m.ns_per_op_median,
         m.ns_per_op_best,
@@ -71,9 +73,6 @@ fn main() {
         smelt_bench_harness::peak_rss_bytes(),
         smelt_bench_harness::current_rss_bytes(),
         user,
-        sys,
-        lists,
-        promises,
-        functions
+        sys
     );
 }

@@ -17,27 +17,35 @@ where the answer is "not close yet", and it names the construct responsible.
 ## Reproducing
 
 ```sh
-# 1. transpile both libraries at their pinned refs and build the bench binaries
-python3 benchmarks/prepare.py
-
-# 2. run every case on both sides (~40 min for 3 repeats; use --quick to smoke-test)
-python3 benchmarks/run.py --repeats 3
-
-# 3. render the Markdown report
-python3 benchmarks/report.py
+just bench            # prepare + 7 interleaved repeats + table against the baseline
+just bench-baseline   # adopt that run as the committed baseline, regenerate RESULTS.md
 ```
 
-`prepare.py` also rebuilds the bundled TypeScript in `benchmarks/ts/vendor/` on every run when `bun` is available (without `bun` it leaves the existing bundle as-is). To regenerate it by hand:
+`just bench` runs three steps, which also work on their own:
 
 ```sh
-bun build target/compat-repos/remeda/packages/remeda/src/index.ts \
-  --target=node --format=esm --outfile benchmarks/ts/vendor/remeda.mjs
-bun build target/compat-repos/es-toolkit/src/index.ts \
-  --target=node --format=esm --outfile benchmarks/ts/vendor/es-toolkit.mjs
+# 1. install the pinned Node + Bun, transpile both libraries at their pinned refs,
+#    build the bench binaries (Cargo runs as $CARGO when set, else `cargo`)
+python3 benchmarks/prepare.py
+
+# 2. run every case on both sides, one process per case (~1 h for 7 repeats;
+#    --quick smoke-tests the plumbing in a few minutes)
+python3 benchmarks/run.py --repeats 7 --out benchmarks/results/latest.json
+
+# 3. print the table against the committed baseline, `results/results.json`
+python3 benchmarks/compare.py
 ```
 
-Bun is used only as a bundler; the benchmark itself always runs on Node, so both
-sides are compared against one JavaScript engine.
+`compare.py` exits non-zero when a case's TS and Rust checksums disagree, a checksum
+differs from the baseline's, or a baseline case is missing; speed never fails it.
+`report.py` renders `RESULTS.md` from `results/results.json`.
+
+A fresh checkout needs only Python 3, npm, git and a Rust toolchain. `prepare.py`
+installs the Node and Bun pinned in `tools/package.json` (Node 22.22.2, the engine
+both earlier result sets used) and bundles the TypeScript with that Bun; remeda's own
+npm dependencies are installed too, because the type checker reads them. Bun is used
+only as a bundler; the benchmark itself always runs on the pinned Node, so both sides
+are compared against one JavaScript engine.
 
 ## Method
 
@@ -70,7 +78,7 @@ runners enforce this.
 and `/proc/self/stat` (utime, stime) rather than each using its own runtime's memory
 API, which would be measuring two different things and calling them one.
 
-**Noise.** The whole sweep is repeated (default 3×) with TS and Rust interleaved, and
+**Noise.** The whole sweep is repeated (7× under `just bench`) with TS and Rust interleaved, and
 the *fastest* observation of each side is reported: contention on a shared machine can
 only make a run slower, so the minimum is the least-biased estimate available without
 a dedicated quiet box. The report includes a per-row best/worst spread so the reader
@@ -81,8 +89,10 @@ can see how noisy the machine was.
 | Path | What it is |
 | --- | --- |
 | `prepare.py` | clones both libraries at pinned refs, transpiles, injects the bench modules, builds |
-| `run.py` | runs every case on both sides, one process per case, writes `results/results.json` |
+| `run.py` | runs every case on both sides, one process per case, writes a results JSON |
 | `report.py` | renders `RESULTS.md` from that JSON |
+| `compare.py` | prints a run against the committed baseline, checks checksums |
+| `tools/package.json` | the pinned Node and Bun |
 | `ts/harness.mjs` | data generation, checksums, footprint, timing protocol (JS side) |
 | `ts/cases.mjs` | the case table, shared by both libraries |
 | `ts/run.mjs` | per-process Node runner |
@@ -96,8 +106,10 @@ can see how noisy the machine was.
 Everything the emitter produces — including `SmeltList`, `SmeltUnknown` and the
 generated functions themselves — is `pub(crate)`, so an external crate cannot call it.
 Rather than patch visibility (which would change the code under measurement),
-`prepare.py` copies three modules into the generated `src/` and replaces the generated
-`fn main() {}`. The generated files themselves are left byte-for-byte as emitted, which
+`prepare.py` copies three modules into the generated `src/`, renames the generated
+`fn main` (which runs the module initializers) to `smelt_generated_main`, and appends
+a bench `main` that calls it once before any case, the twin of Node evaluating the
+bundle on import. The other generated files are left byte-for-byte as emitted, which
 also preserves the mtimes that let Cargo reuse incremental artifacts.
 
 The generated function names carry emitter-assigned indices (`chunk_15`, `uniq_64`)
