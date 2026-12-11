@@ -130,6 +130,17 @@ pub(super) struct PendingLocal {
     pub(super) requirements: Vec<ReqKey>,
 }
 
+/// One walk over a view's range: the list at stake, the body's cached site
+/// effects, and the caller requirements found so far.
+struct RangeWalk<'e> {
+    /// The list the view borrows.
+    list: LocalId,
+    /// Each site's effect, shared by the body's candidates.
+    effects: &'e mut HashMap<Site, Effect>,
+    /// Requirements on callers the range rests on.
+    requirements: HashSet<ReqKey>,
+}
+
 /// One definition `local = list[..]` found in a body.
 struct Candidate {
     /// The defined local.
@@ -140,16 +151,20 @@ struct Candidate {
     site: Site,
 }
 
+/// Every element local found, and those whose verdict waits on caller
+/// requirements.
+pub(super) type FoundLocals = (Vec<ElementLocal>, Vec<PendingLocal>);
+
 impl Analysis<'_> {
     /// Every element local of every body, with the requirements still to be
     /// solved for those whose range runs caller-bound code.
-    pub(super) fn element_locals(&self) -> (Vec<ElementLocal>, Vec<PendingLocal>) {
+    pub(super) fn element_locals(&self) -> FoundLocals {
         let mut locals = Vec::new();
         let mut pending = Vec::new();
         for body in &self.bodies {
             let mut effects = HashMap::new();
             for candidate in self.candidates(body) {
-                let verdict = match Self::owned_use(body, candidate.local) {
+                let outcome = match Self::owned_use(body, candidate.local) {
                     Some(owned) => Err(ElementLocalVerdict::Owned(owned)),
                     None if self.body_suspends(body.key) => {
                         Err(ElementLocalVerdict::Released(RangeHazard::Suspends))
@@ -158,7 +173,7 @@ impl Analysis<'_> {
                         .range_requirements(body, &candidate, &mut effects)
                         .map_err(ElementLocalVerdict::Released),
                 };
-                let verdict = match verdict {
+                let verdict = match outcome {
                     Ok(requirements) => {
                         if !requirements.is_empty() {
                             pending.push(PendingLocal {
@@ -168,7 +183,7 @@ impl Analysis<'_> {
                         }
                         ElementLocalVerdict::View
                     }
-                    Err(verdict) => verdict,
+                    Err(failed) => failed,
                 };
                 locals.push(ElementLocal {
                     body: body.key,
@@ -200,9 +215,12 @@ impl Analysis<'_> {
             let element = body
                 .local_ty(*base)
                 .and_then(|ty| self.mir.types.get(ty))
-                .and_then(|ty| match ty {
-                    smelt_hir::Type::List(item) => Some(*item),
-                    _ => None,
+                .and_then(|ty| {
+                    if let smelt_hir::Type::List(item) = ty {
+                        Some(*item)
+                    } else {
+                        None
+                    }
                 });
             if element.is_some() && element == body.local_ty(*dest) {
                 found.push(Candidate {
@@ -246,8 +264,8 @@ impl Analysis<'_> {
         let mut note = |found: OwnedUse| {
             owned = owned.or(Some(found));
         };
-        super::for_each_site(body.blocks, |_, statement, terminator| {
-            if let Some(statement) = statement {
+        super::for_each_site(body.blocks, |_, statement_at, terminator_at| {
+            if let Some(statement) = statement_at {
                 if statement.defs() == Some(local) {
                     definitions = definitions.saturating_add(1);
                 }
@@ -260,14 +278,12 @@ impl Analysis<'_> {
                     rvalue_owned_use(value, local, &mut note);
                 }
             }
-            if let Some(terminator) = terminator {
+            if let Some(terminator) = terminator_at {
                 if terminator.defs() == Some(local) {
                     definitions = definitions.saturating_add(1);
                 }
                 match terminator {
-                    Terminator::Return(operand) | Terminator::Throw(operand)
-                        if names(operand) =>
-                    {
+                    Terminator::Return(operand) | Terminator::Throw(operand) if names(operand) => {
                         note(OwnedUse::Returned);
                     }
                     Terminator::Call { callee, args, .. } => match callee {
@@ -316,7 +332,11 @@ impl Analysis<'_> {
             .map(|(position, block)| (block.id, position))
             .collect();
         let (def_block, def_statement) = candidate.site;
-        let mut requirements: HashSet<ReqKey> = HashSet::new();
+        let mut walk = RangeWalk {
+            list: candidate.list,
+            effects,
+            requirements: HashSet::new(),
+        };
         let mut visited = vec![false; body.blocks.len()];
         // (block, first statement): the definition's own block resumes right
         // after it; every other block is entered at its top, and entering the
@@ -335,12 +355,12 @@ impl Analysis<'_> {
             let count = u32::try_from(block.statements.len()).unwrap_or(u32::MAX);
             let last = if reenters { def_statement } else { count };
             for statement_index in first..last {
-                self.check_range_site(body, candidate.list, (block_index, statement_index), effects, &mut requirements)?;
+                self.check_range_site(body, (block_index, statement_index), &mut walk)?;
             }
             if reenters || block.terminator.is_none() {
                 continue;
             }
-            self.check_range_site(body, candidate.list, (block_index, u32::MAX), effects, &mut requirements)?;
+            self.check_range_site(body, (block_index, u32::MAX), &mut walk)?;
             for edge in block.terminator.iter().flat_map(Terminator::edges) {
                 let Some(next) = positions.get(&edge.target).copied() else {
                     return Err(RangeHazard::Write(HazardRoute::Dynamic));
@@ -353,44 +373,44 @@ impl Analysis<'_> {
                 }
             }
         }
-        Ok(requirements.into_iter().collect())
+        Ok(walk.requirements.into_iter().collect())
     }
 
     /// Check the statement or terminator at `site`, in a view's range,
-    /// against `list`: it must not rebind or move the list, and the code it
-    /// runs must not write it except under caller requirements.
+    /// against the walk's list: it must not rebind or move the list, and the
+    /// code it runs must not write it except under caller requirements.
     fn check_range_site(
         &self,
         body: &BodyFacts<'_>,
-        list: LocalId,
         site: Site,
-        effects: &mut HashMap<Site, Effect>,
-        requirements: &mut HashSet<ReqKey>,
+        walk: &mut RangeWalk<'_>,
     ) -> Result<(), RangeHazard> {
-        let (statement, terminator) = body.at(site);
-        let defines_list = statement.and_then(Statement::defs) == Some(list)
-            || terminator.and_then(Terminator::defs) == Some(list);
+        let list = walk.list;
+        let (statement_at, terminator_at) = body.at(site);
+        let defines_list = statement_at.and_then(Statement::defs) == Some(list)
+            || terminator_at.and_then(Terminator::defs) == Some(list);
         let mut moves_list = false;
         let mut visit = |operand: &Operand| {
             moves_list |= matches!(operand, Operand::Move(Place::Local(local)) if *local == list);
         };
-        if let Some(statement) = statement {
+        if let Some(statement) = statement_at {
             statement.reads(|read| {
                 if let Read::Operand(operand) = read {
                     visit(operand);
                 }
             });
         }
-        if let Some(terminator) = terminator {
+        if let Some(terminator) = terminator_at {
             terminator.reads(&mut visit);
         }
         if defines_list || moves_list {
             return Err(RangeHazard::ListRebound);
         }
-        let effect = effects
+        let effect = walk
+            .effects
             .entry(site)
-            .or_insert_with(|| self.site_effect(Frame::root(body), statement, terminator));
-        requirements.extend(
+            .or_insert_with(|| self.site_effect(Frame::root(body), statement_at, terminator_at));
+        walk.requirements.extend(
             Self::interpret(body, effect, LocalTarget::Local(list)).map_err(RangeHazard::Write)?,
         );
         Ok(())

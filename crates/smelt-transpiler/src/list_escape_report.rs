@@ -711,7 +711,7 @@ fn render_element_locals(
                 .map(|closure| &closure.locals),
         };
         decls
-            .and_then(|decls| decls.get(usize::try_from(local.local.0).ok()?))
+            .and_then(|locals| locals.get(usize::try_from(local.local.0).ok()?))
             .is_some_and(|decl| may_allocate(mir, decl.ty))
     };
     let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -742,13 +742,15 @@ fn render_element_locals(
     );
     push_fmt(
         out,
-        format_args!("| verdict | locals | record, class or type-parameter elements |\n|---|---:|---:|\n"),
+        format_args!(
+            "| verdict | locals | record, class or type-parameter elements |\n|---|---:|---:|\n"
+        ),
     );
-    for (label, (locals, allocating)) in &counts {
+    for (label, (locals, allocating_locals)) in &counts {
         push_fmt(
             out,
             format_args!(
-                "| {label} | {} | {allocating} |\n",
+                "| {label} | {} | {allocating_locals} |\n",
                 count_share(*locals, total)
             ),
         );

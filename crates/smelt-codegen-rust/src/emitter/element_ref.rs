@@ -284,17 +284,21 @@ impl FunctionEmitter<'_> {
     /// type marks the parameter mutable or is not known.
     fn lends_mutably(&self, local: LocalId) -> bool {
         let names = |operand: &Operand| operand.local() == Some(local);
-        let lends_to_value = |callee: &Operand, args: &[Operand]| {
-            let function = callee
+        let lends_to_value = |value: &Operand, args: &[Operand]| {
+            let value_type = value
                 .local()
-                .and_then(|callee| self.local_decl(callee).ok())
-                .and_then(|decl| match self.mir.types.get(decl.ty) {
-                    Some(Type::Function(function)) => Some(function),
-                    _ => None,
+                .and_then(|value_local| self.local_decl(value_local).ok())
+                .and_then(|decl| {
+                    if let Some(Type::Function(function)) = self.mir.types.get(decl.ty) {
+                        Some(function)
+                    } else {
+                        None
+                    }
                 });
             args.iter().enumerate().any(|(index, arg)| {
                 names(arg)
-                    && function.is_none_or(|function| self.param_passed_by_mut_ref(function, index))
+                    && value_type
+                        .is_none_or(|function| self.param_passed_by_mut_ref(function, index))
             })
         };
         self.function.blocks.iter().any(|block| {
@@ -308,14 +312,14 @@ impl FunctionEmitter<'_> {
                 Some(Terminator::Call { callee, args, .. }) => match callee {
                     Callee::Static(func) => args.iter().enumerate().any(|(index, arg)| {
                         names(arg)
-                            && self.function_by_id(*func).is_none_or(|callee| {
-                                !matches!(callee.origin, HirOrigin::Body(_))
-                                    || callee.params.get(index).is_none_or(|param| {
-                                        self.parameter_needs_mutable_reference_in(callee, *param)
+                            && self.function_by_id(*func).is_none_or(|target| {
+                                !matches!(target.origin, HirOrigin::Body(_))
+                                    || target.params.get(index).is_none_or(|param| {
+                                        self.parameter_needs_mutable_reference_in(target, *param)
                                     })
                             })
                     }),
-                    Callee::Indirect(callee) => lends_to_value(callee, args),
+                    Callee::Indirect(value) => lends_to_value(value, args),
                     Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
                         args.iter().any(names)
                     }

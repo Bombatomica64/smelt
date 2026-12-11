@@ -175,6 +175,9 @@ pub struct ElementSite {
     pub verdict: SiteVerdict,
 }
 
+/// Per body, the element locals that may be views, with their list.
+type ViewTable = HashMap<BodyKey, HashMap<LocalId, LocalId>>;
+
 /// The lists of each body whose element reads release their borrow.
 type ReleaseTable = HashMap<BodyKey, HashMap<LocalId, HazardRoute>>;
 
@@ -188,7 +191,7 @@ pub struct ListBorrowFacts {
     /// Every local bound to an element read, with its verdict.
     element_locals: Vec<ElementLocal>,
     /// Per body, the element locals that may be views, with their list.
-    views: HashMap<BodyKey, HashMap<LocalId, LocalId>>,
+    views: ViewTable,
 }
 
 impl ListBorrowFacts {
@@ -902,19 +905,25 @@ impl<'mir> Analysis<'mir> {
             requirements,
         } in pending_locals
         {
-            let failure = requirements.iter().find_map(|requirement| match solved.get(requirement) {
-                Some(Ok(_)) => None,
-                Some(Err(route)) => Some(*route),
-                None => Some(HazardRoute::Dynamic),
-            });
+            let failure =
+                requirements
+                    .iter()
+                    .find_map(|requirement| match solved.get(requirement) {
+                        Some(Ok(_)) => None,
+                        Some(Err(route)) => Some(*route),
+                        None => Some(HazardRoute::Dynamic),
+                    });
             if let (Some(route), Some(local)) = (failure, element_locals.get_mut(position)) {
                 local.verdict = ElementLocalVerdict::Released(RangeHazard::Write(route));
             }
         }
-        let mut views: HashMap<BodyKey, HashMap<LocalId, LocalId>> = HashMap::new();
+        let mut views = ViewTable::new();
         for local in &element_locals {
             if local.verdict == ElementLocalVerdict::View {
-                views.entry(local.body).or_default().insert(local.local, local.list);
+                views
+                    .entry(local.body)
+                    .or_default()
+                    .insert(local.local, local.list);
             }
         }
         for PendingSite {
