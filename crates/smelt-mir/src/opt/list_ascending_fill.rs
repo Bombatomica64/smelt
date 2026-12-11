@@ -72,28 +72,51 @@ impl Pass for ListAscendingFill {
     /// true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
         let captured = captured_locals_by_body(mir);
+        let function_fills: Vec<Vec<Fill>> = mir
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(index, function)| {
+                let shut = captured.functions.get(index).cloned().unwrap_or_default();
+                find_fills(function.body(), &shut, &mir.types)
+            })
+            .collect();
+        let closure_fills: Vec<Vec<Fill>> = mir
+            .closures
+            .iter()
+            .enumerate()
+            .map(|(index, closure)| {
+                let mut shut = captured.closures.get(index).cloned().unwrap_or_default();
+                // A capture's target local is the enclosing function's binding.
+                shut.extend(
+                    closure
+                        .captures
+                        .iter()
+                        .filter_map(|capture| capture.target_local),
+                );
+                let body = Body {
+                    locals: &closure.locals,
+                    blocks: &closure.blocks,
+                };
+                find_fills(body, &shut, &mir.types)
+            })
+            .collect();
+        if function_fills
+            .iter()
+            .chain(&closure_fills)
+            .all(Vec::is_empty)
+        {
+            return false;
+        }
+        // Interned only when there is a push to type, so a program with no
+        // fill keeps its type table unchanged.
         let none_ty = mir.types.intern(Type::None);
         let mut changed = false;
-        for (index, function) in mir.functions.iter_mut().enumerate() {
-            let shut = captured.functions.get(index).cloned().unwrap_or_default();
-            let fills = find_fills(function.body(), &shut, &mir.types);
-            changed |= rewrite(&mut function.locals, &mut function.blocks, &fills, none_ty);
+        for (function, fills) in mir.functions.iter_mut().zip(&function_fills) {
+            changed |= rewrite(&mut function.locals, &mut function.blocks, fills, none_ty);
         }
-        for (index, closure) in mir.closures.iter_mut().enumerate() {
-            let mut shut = captured.closures.get(index).cloned().unwrap_or_default();
-            // A capture's target local is the enclosing function's binding.
-            shut.extend(
-                closure
-                    .captures
-                    .iter()
-                    .filter_map(|capture| capture.target_local),
-            );
-            let body = Body {
-                locals: &closure.locals,
-                blocks: &closure.blocks,
-            };
-            let fills = find_fills(body, &shut, &mir.types);
-            changed |= rewrite(&mut closure.locals, &mut closure.blocks, &fills, none_ty);
+        for (closure, fills) in mir.closures.iter_mut().zip(&closure_fills) {
+            changed |= rewrite(&mut closure.locals, &mut closure.blocks, fills, none_ty);
         }
         changed
     }
