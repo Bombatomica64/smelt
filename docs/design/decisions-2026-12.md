@@ -206,3 +206,39 @@ Planted defect (recorded 2026-12-05): ignoring the touched names (treating every
   before this decision (above). A read of a brand member on it (`res._data`) is a lowering blocker, as it was
   before (the generated crate does not compile: `SmeltResponse` has no such field); erasing instead loses the
   host methods (`res.text()` fails on the erased value). Pre-existing, not changed here.
+
+## H. Minting a list identity only where it is observed: decision: keep minting, measured
+
+**Question.** `SmeltList<T>` carries `id: usize` from `smelt_next_object_id()`. Should an analysis prove
+which lists never reach an identity observation (`===`, `Object.is`, Map/Set/WeakMap keys, the integrity and
+array-property tables, erasure round-trips) and skip the id for them, or should the id be derived lazily from
+the `Rc` address?
+
+**Measured (2026-12-11, es-toolkit bench crate at #651, fixed-iteration CPU time from rusage, min of 8
+interleaved runs, checksums unchanged).** Upper bound first: a variant that drops the field from the struct
+(16 → 8 bytes, no mint, `id()` answered from the `Rc` address):
+
+| case | base (µs/op) | no id field (µs/op) |
+|---|---|---|
+| chunk_typed | 119.0 | 119.5 (one outlier at 102.5) |
+| partition_typed | 32.2 | 31.8 |
+
+The distributions overlap completely; the harness's best-batch figures agree (chunk 72.1 vs 68.9 µs, partition
+21.7 vs 21.4 µs, within the run-to-run spread at load 15). Minting the id alone (`id: 0`, field kept) was also
+indistinguishable. The mint is a `const` thread-local increment; each list's cost is its two allocations (the
+`Rc<RefCell<..>>` box and the `Vec` buffer) and, with `list_links`, the sync check on every borrow. Those are
+owned by the plain-Vec lowering and small-inline-list work.
+
+**Decision.** No analysis and no lazy derivation. Neither has a measurable effect to buy. The lazy form would also be
+wrong as it stands: identity outlives storage (`with_id` rebuilds the buffer when an erased array is read at a
+typed list type, and two typed reads of one erased array must stay `===`), and the integrity and array-property
+tables key by id after the handle is gone, where a reused address would alias a new list.
+
+**What landed instead.** A typed list could not be a `Map`/`WeakMap` key (`SmeltJsKeyEq` had no `SmeltList`
+impl; the crate failed to compile). It now keys by its id, like `SmeltRecord`. `typed_list_identity` pins
+`===`, `Object.is`, Map/Set/WeakMap keying, container read-back and the round-trips through `unknown`, `any`
+and generics against Node, so a representation change that drops identity is caught.
+
+Planted defects (recorded 2026-12-11): structural `same_js_key` for `SmeltList` fails `typed_list_identity`
+(the Map holds one entry, `byList.get(xs)` answers `sliced`); `SmeltList::with_id` minting a fresh id fails it
+on the erased-born array (`false false undefined` for `true true parsed`).
