@@ -179,7 +179,7 @@ impl FunctionEmitter<'_> {
         let available = [
             "smelt_value".to_owned(),
             "smelt_name.clone()".to_owned(),
-            format!("{receiver}.clone()", receiver = receiver.tight()),
+            format!("{receiver}", receiver = receiver.cloned_value().tight()),
         ];
         let forwarded = available
             .iter()

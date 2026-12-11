@@ -5457,7 +5457,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_18 = source.clone().body_used();
     _smelt_tmp_19 = copied.clone().body_used();
     let _ = { println!("{} {}", _smelt_tmp_18, _smelt_tmp_19); };
-    let _smelt_tmp_21: SmeltFuture<JsString> = { let smelt_request = copied.clone().clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_request.take_text()?)) })) };
+    let _smelt_tmp_21: SmeltFuture<JsString> = { let smelt_request = copied.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_request.take_text()?)) })) };
     _smelt_tmp_22 = _smelt_tmp_21.await?;
     let _ = { println!("{}", _smelt_tmp_22); };
     _smelt_tmp_24 = source.body_used();

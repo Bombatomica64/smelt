@@ -303,7 +303,8 @@ impl FunctionEmitter<'_> {
                 // Answers the response so the statement has a value to discard
                 // and `res.setHeader(..)` composes like the other members.
                 RustExpr::atom(format!(
-                    "{{ {receiver}.set_header(&{name}, &{value}); {receiver}.clone() }}",
+                    "{{ {receiver}.set_header(&{name}, &{value}); {receiver_owned} }}",
+                    receiver_owned = receiver.cloned_value().tight(),
                     receiver = receiver.tight(),
                     name = name.tight(),
                     value = value.tight()

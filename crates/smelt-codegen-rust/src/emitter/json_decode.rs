@@ -623,9 +623,9 @@ impl FunctionEmitter<'_> {
         }
         let receiver_text = self.operand_expr(receiver)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_body_owner = {receiver_text}.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_body_owner.take_text()?; {decode}(&smelt_text) }})) }}",
+            "{{ let smelt_body_owner = {receiver_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_body_owner.take_text()?; {decode}(&smelt_text) }})) }}",
             decode = json_decode_entry_name(target),
-            receiver_text = receiver_text.tight()
+            receiver_text = receiver_text.cloned_value().tight()
         )))
     }
 }

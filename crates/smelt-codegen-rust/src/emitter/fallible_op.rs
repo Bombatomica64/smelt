@@ -304,9 +304,9 @@ impl FunctionEmitter<'_> {
         let list_text = super::list_read_expr(&self.operand_borrow_expr(list)?);
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {list_text}.clone(); let mut smelt_best = None; for smelt_item in smelt_items {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
+                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {list_text}; let mut smelt_best = None; for smelt_item in smelt_items {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
                 closure = closure_expr.delimited(),
-                list_text = list_text.tight(),
+                list_text = list_text.cloned_value().tight(),
                 item_arg = item_arg.delimited(),
             ))),
             item_ty,

@@ -695,7 +695,8 @@ impl FunctionEmitter<'_> {
                         // the caller-visible case its own `&mut` ABI). The copy is per
                         // CALL and only in bodies that need it, never per element.
                         owned_param_prelude.push_str(&format!(
-                            "let {mutability}{name}: {local_ty_text} = {name}.clone(); ",
+                            "let {mutability}{name}: {local_ty_text} = {name_owned}; ",
+                            name_owned = name.cloned_value().tight(),
                             name = name.tight()
                         ));
                         return Ok(format!("{name}: &{local_ty_text}", name = name.delimited()));

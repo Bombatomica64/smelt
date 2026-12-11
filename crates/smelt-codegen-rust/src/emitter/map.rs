@@ -462,7 +462,8 @@ impl FunctionEmitter<'_> {
         let key_text = self.dict_key_operand_expr(key, *key_ty)?;
         let value_text = self.value_at_type(value, *value_ty)?;
         Ok(RustExpr::atom(format!(
-            "{{ {dict_text}.insert({key_text}, {value_text}); {dict_text}.clone() }}",
+            "{{ {dict_text}.insert({key_text}, {value_text}); {dict_text_owned} }}",
+            dict_text_owned = dict_text.cloned_value().tight(),
             dict_text = dict_text.tight(),
             key_text = key_text.delimited(),
             value_text = value_text.delimited()
@@ -932,15 +933,18 @@ impl FunctionEmitter<'_> {
         let target_place = target.local();
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
-            let final_value = format!("{target_text}.clone()", target_text = target_text.tight());
+            let final_value = format!(
+                "{target_text}",
+                target_text = target_text.cloned_value().tight()
+            );
             (target_text.into_string(), Vec::new(), final_value)
         } else {
             let target_text = self.operand_expr(target)?;
             (
                 "smelt_assigned".to_owned(),
                 vec![format!(
-                    "let mut smelt_assigned = {target_text}.clone();",
-                    target_text = target_text.tight()
+                    "let mut smelt_assigned = {target_text};",
+                    target_text = target_text.cloned_value().tight()
                 )],
                 "smelt_assigned".to_owned(),
             )
@@ -1095,13 +1099,16 @@ impl FunctionEmitter<'_> {
         // keeps its previous byte-identical emission.
         let source_ty = self.operand_ty(source)?;
         let scrutinee_text = if matches!(self.mir.types.get(source_ty), Some(Type::Unknown)) {
-            format!("{source_text}.clone()", source_text = source_text.tight())
+            format!(
+                "{source_text}",
+                source_text = source_text.cloned_value().tight()
+            )
         } else {
             self.carrier_format(
                 self.carrier()?,
                 format_args!(
-                    "IntoSmeltUnknown::into_smelt_unknown({source_text}.clone())",
-                    source_text = source_text.tight()
+                    "IntoSmeltUnknown::into_smelt_unknown({source_text})",
+                    source_text = source_text.cloned_value().tight()
                 ),
             )
         };
@@ -1166,8 +1173,8 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(self.carrier_format(
                         self.carrier()?,
                         format_args!(
-                            "({dict_text}.clone()).into_smelt_unknown()",
-                            dict_text = dict_text.tight()
+                            "({dict_text}).into_smelt_unknown()",
+                            dict_text = dict_text.cloned_value().tight()
                         ),
                     ))
                 };

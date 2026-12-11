@@ -309,7 +309,7 @@ impl FunctionEmitter<'_> {
             let erased_return = self.erase_rendered(&returned, target_function.return_ty)?;
             let length = source_function.params.len();
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_callback = {value_text}.clone(); SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let smelt_arg0: {rest_text} = SmeltList::from(smelt_args); {erased_return} }}), length: {length}.0, object: None }} }}", value_text = value_text.tight(), erased_return = erased_return.delimited()
+                "{{ let smelt_callback = {value_text}; SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let smelt_arg0: {rest_text} = SmeltList::from(smelt_args); {erased_return} }}), length: {length}.0, object: None }} }}", value_text = value_text.cloned_value().tight(), erased_return = erased_return.delimited()
             )))));
         }
         let target_text = self.rendered_type(target)?;
@@ -335,9 +335,9 @@ impl FunctionEmitter<'_> {
             ("", "")
         };
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_callback = {value_text}.clone();{keep} let smelt_adapted: {target_text} = ::std::rc::Rc::new(move |{}| {returned});{link} smelt_adapted }}",
+            "{{ let smelt_callback = {value_text};{keep} let smelt_adapted: {target_text} = ::std::rc::Rc::new(move |{}| {returned});{link} smelt_adapted }}",
             arg_decls.join(", "),
-            value_text = value_text.tight(),
+            value_text = value_text.cloned_value().tight(),
             returned = returned.delimited()
         ))))
     }
@@ -551,9 +551,9 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(format!("(smelt_async_callback)({args})"))
                 };
                 RustExpr::atom(format!(
-                    "{{ let smelt_async_callback = {function_text}.clone(); {} }}",
+                    "{{ let smelt_async_callback = {function_text}; {} }}",
                     async_adapter_future_expr(&async_call, &awaited).delimited(),
-                    function_text = function_text.tight()
+                    function_text = function_text.cloned_value().tight()
                 ))
             }
         } else if source.may_throw && !source_returns_future && target_function.may_throw {
@@ -646,16 +646,16 @@ impl FunctionEmitter<'_> {
                 RustExpr::loose(format!("&mut {closure}"))
             } else {
                 RustExpr::loose(format!(
-                    "&mut {{ let smelt_callback = {function_text}.clone(); {closure} }}",
-                    function_text = function_text.tight()
+                    "&mut {{ let smelt_callback = {function_text}; {closure} }}",
+                    function_text = function_text.cloned_value().tight()
                 ))
             }
         } else if is_borrowed_param {
             RustExpr::loose(format!("::std::rc::Rc::new({closure})"))
         } else {
             RustExpr::atom(format!(
-                "{{ let smelt_callback = {function_text}.clone(); ::std::rc::Rc::new({closure}) }}",
-                function_text = function_text.tight()
+                "{{ let smelt_callback = {function_text}; ::std::rc::Rc::new({closure}) }}",
+                function_text = function_text.cloned_value().tight()
             ))
         }))
     }
@@ -951,10 +951,18 @@ impl FunctionEmitter<'_> {
         // `&mut *` reborrow through the shared reference would fail to compile
         // (E0596); the fresh `move` wrapper closure below supplies whatever
         // `FnMut` shape the target expects on its own.
-        let function_text = if self.is_function_parameter_place(place)? {
-            format!("&*{}", self.place_expr(place)?.tight())
+        // `function_owned` is the owned copy the adapter keeps: one clone of
+        // the place, never a second clone of a place read that already copied.
+        let (function_text, function_owned) = if self.is_function_parameter_place(place)? {
+            let text = format!("&*{}", self.place_expr(place)?.tight());
+            let owned = format!("{text}.clone()");
+            (text, owned)
         } else {
-            self.place_expr(place)?.into_string()
+            let place_text = self.place_expr(place)?;
+            (
+                place_text.delimited().to_owned(),
+                place_text.cloned_value().into_string(),
+            )
         };
         // The adapter's declarations spell the TARGET's parameter types, which
         // at a static call site belong to the callee. When this site pinned the
@@ -1033,9 +1041,7 @@ impl FunctionEmitter<'_> {
         let (call_text, callback_prelude) = if source_is_erased && !source_is_borrowed {
             (
                 RustExpr::chain(format!("_smelt_adapted_callback.call({forwarded})")),
-                Some(format!(
-                    "let _smelt_adapted_callback = {function_text}.clone();"
-                )),
+                Some(format!("let _smelt_adapted_callback = {function_owned};")),
             )
         } else if source_is_borrowed {
             (
@@ -1050,9 +1056,7 @@ impl FunctionEmitter<'_> {
             // rewrite (below) also only `.clone()`s it, so no `mut` is required.
             (
                 RustExpr::atom(format!("(_smelt_adapted_callback)({forwarded})")),
-                Some(format!(
-                    "let _smelt_adapted_callback = {function_text}.clone();"
-                )),
+                Some(format!("let _smelt_adapted_callback = {function_owned};")),
             )
         };
         let uses_adapted_callback = callback_prelude.is_some();
@@ -1344,7 +1348,7 @@ impl FunctionEmitter<'_> {
             && !source_rendered.contains('\'')
         {
             return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_identity_source = {function_text}.clone(); let smelt_adapted_callable = {adapter}; smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }}",
+                "{{ let smelt_identity_source = {function_owned}; let smelt_adapted_callable = {adapter}; smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }}",
                 adapter = adapter.delimited()
             ))));
         }

@@ -6689,9 +6689,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_4: bool = _smelt_tmp_3 == "POST";
     if _smelt_tmp_4 {
     _smelt_tmp_5 = closure_arg_1.clone().set_status_code(201.0);
-    _smelt_tmp_6 = { closure_arg_1.clone().set_header(&JsString::from("content-type"), &JsString::from("application/json")); closure_arg_1.clone().clone() };
+    _smelt_tmp_6 = { closure_arg_1.clone().set_header(&JsString::from("content-type"), &JsString::from("application/json")); closure_arg_1.clone() };
     } else {
-    _smelt_tmp_7 = { closure_arg_1.clone().set_header(&JsString::from("x-set-first"), &JsString::from("kept")); closure_arg_1.clone().clone() };
+    _smelt_tmp_7 = { closure_arg_1.clone().set_header(&JsString::from("x-set-first"), &JsString::from("kept")); closure_arg_1.clone() };
     _smelt_tmp_8 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("application/json"))]);
     _smelt_tmp_9 = closure_arg_1.clone().write_head(200.0, Some(SmeltHeaders::from_pairs(_smelt_tmp_8.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()).entries_in_insertion_order()));
     }

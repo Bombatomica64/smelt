@@ -308,8 +308,8 @@ impl FunctionEmitter<'_> {
             RustExpr::loose(format!("::std::rc::Rc::new({closure})"))
         } else {
             RustExpr::atom(format!(
-                "{{ let smelt_callback = {function_text}.clone(); ::std::rc::Rc::new({closure}) }}",
-                function_text = function_text.tight()
+                "{{ let smelt_callback = {function_text}; ::std::rc::Rc::new({closure}) }}",
+                function_text = function_text.cloned_value().tight()
             ))
         }))
     }
@@ -596,10 +596,10 @@ impl FunctionEmitter<'_> {
         // for — is `Copy`, so `.clone()` on it yields the same shared reference
         // and that emission is unchanged.
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_handle_callback = {function_text}.clone(); \
+            "{{ let smelt_handle_callback = {function_text}; \
              ::std::rc::Rc::new(move |{}| (smelt_handle_callback)({args})) }}",
             params.join(", "),
-            function_text = function_text.tight()
+            function_text = function_text.cloned_value().tight()
         )))
     }
 }

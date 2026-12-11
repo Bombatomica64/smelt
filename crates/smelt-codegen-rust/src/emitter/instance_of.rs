@@ -650,12 +650,15 @@ impl FunctionEmitter<'_> {
             self.carrier_format(
                 self.carrier()?,
                 format_args!(
-                    "{value_text}.clone().unwrap_or(SmeltUnknown::Undefined)",
-                    value_text = value_text.tight()
+                    "{value_text}.unwrap_or(SmeltUnknown::Undefined)",
+                    value_text = value_text.cloned_value().tight()
                 ),
             )
         } else {
-            format!("{value_text}.clone()", value_text = value_text.tight())
+            format!(
+                "{value_text}",
+                value_text = value_text.cloned_value().tight()
+            )
         };
         let marker_list = markers
             .iter()

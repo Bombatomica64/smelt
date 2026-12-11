@@ -1014,8 +1014,8 @@ impl FunctionEmitter<'_> {
             )
         } else {
             format!(
-                "{borrowed_list_text}.clone()",
-                borrowed_list_text = borrowed_list_text.tight()
+                "{borrowed_list_text}",
+                borrowed_list_text = borrowed_list_text.cloned_value().tight()
             )
         };
         let callback_closure = match self.closure_operand_expr_for_declared_type(callback) {

@@ -6254,7 +6254,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_87 = as_buffer.byte_length();
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_87), false); };
     second = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_bytes(bytes.to_bytes()), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    let _smelt_tmp_90: SmeltFuture<SmeltTypedArray> = { let smelt_request = second.clone().clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) })) };
+    let _smelt_tmp_90: SmeltFuture<SmeltTypedArray> = { let smelt_request = second.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) })) };
     _smelt_tmp_91 = _smelt_tmp_90.await?;
     _smelt_tmp_92 = _smelt_tmp_91.length();
     _smelt_tmp_93 = second.body_used();

@@ -1346,7 +1346,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_113); };
     conjunction = SmeltRecord::from([]);
     _smelt_tmp_116 = conjunction.clone().get(&JsString::from("a"));
-    _smelt_tmp_117 = _smelt_tmp_116.clone().is_some_and(|value| value != 0.0 && !value.is_nan());
+    _smelt_tmp_117 = _smelt_tmp_116.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
     if _smelt_tmp_117 {
     __smelt_logical_value_24 = 9.0;
     conjunction.insert(JsString::from("a"), __smelt_logical_value_24);
@@ -1358,7 +1358,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_121); };
     present = SmeltRecord::from([(JsString::from("a"), 3.0)]);
     _smelt_tmp_124 = present.clone().get(&JsString::from("a"));
-    _smelt_tmp_125 = _smelt_tmp_124.clone().is_some_and(|value| value != 0.0 && !value.is_nan());
+    _smelt_tmp_125 = _smelt_tmp_124.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
     if _smelt_tmp_125 {
     __smelt_logical_value_26 = 9.0;
     present.insert(JsString::from("a"), __smelt_logical_value_26);

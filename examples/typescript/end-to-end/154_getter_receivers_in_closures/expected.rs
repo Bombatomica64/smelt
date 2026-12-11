@@ -5020,7 +5020,7 @@ fn main() {
     let _smelt_tmp_4: bool;
     let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req().clone();
     let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
-    _smelt_tmp_4 = _smelt_tmp_3.clone().clone().is_some_and(|value| !value.is_empty());
+    _smelt_tmp_4 = _smelt_tmp_3.as_ref().is_some_and(|value| !value.is_empty());
     if _smelt_tmp_4 {
     accept = _smelt_tmp_3.expect("optional value was absent after narrowing");
     } else {

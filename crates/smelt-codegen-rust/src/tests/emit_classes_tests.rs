@@ -1823,6 +1823,9 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// Expectation corrected (branch rejoin at the post-dominator): the old text nested the rest of the
 /// body in the `else` of a branch whose arm throws/returns; the same statements now follow the `if`
 /// once. Behaviour is unchanged.
+/// Expectation corrected: it pinned `..unwrap_or_else(..).clone().clone()`; a second `.clone()` of an
+/// owned temporary (and a clone taken only to test an `Option`) computes
+/// nothing, so it now pins `..unwrap_or_else(..).clone()`.
 #[test]
 fn a_throwing_getter_read_is_fallible_in_both_enclosures() {
     let source = source_for(
@@ -1864,7 +1867,7 @@ return Ok(self.inner.clone());
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone().clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
+let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
 return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_2.clone()));
 }
 

@@ -772,8 +772,8 @@ fn erased_function_field_expr(
         ))
     } else {
         RustExpr::from(adapter(&format!(
-            "{value_text}.clone()",
-            value_text = value_text.tight()
+            "{value_text}",
+            value_text = value_text.cloned_value().tight()
         )))
     })
 }

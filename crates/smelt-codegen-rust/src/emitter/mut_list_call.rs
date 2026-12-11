@@ -522,13 +522,13 @@ impl FunctionEmitter<'_> {
                     // `text` is already `(*smelt_capture_x.borrow())`, so the read
                     // clones through the shared borrow; the write needs its own
                     // short-lived `borrow_mut()` of the same cell.
-                    read: format!("{text}.clone()", text = text.tight()),
+                    read: format!("{text}", text = text.cloned_value().tight()),
                     assign_target: format!("*{cell}.borrow_mut()"),
                     mut_borrow: None,
                 })
             }
             MutListPlaceStorage::Owned => Ok(MutListPlaceAccess {
-                read: format!("{text}.clone()", text = text.tight()),
+                read: format!("{text}", text = text.cloned_value().tight()),
                 assign_target: text.clone().into_string(),
                 mut_borrow: Some(text.into_string()),
             }),

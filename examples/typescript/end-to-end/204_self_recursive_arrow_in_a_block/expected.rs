@@ -5340,7 +5340,7 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     }
 })) };
     { let smelt_next_value = _smelt_tmp_6.clone(); (*smelt_capture_sum.borrow_mut()).bind(smelt_next_value); }
-    _smelt_tmp_7 = { let smelt_push_item = { let smelt_identity_source = (*(*smelt_capture_sum.borrow()).bound()).clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = (*(*smelt_capture_sum.borrow()).bound()).clone(); move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; fns.push(smelt_push_item); fns.len() as f64 };
+    _smelt_tmp_7 = { let smelt_push_item = { let smelt_identity_source = ((*(*smelt_capture_sum.borrow()).bound())).clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = ((*(*smelt_capture_sum.borrow()).bound())).clone(); move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; fns.push(smelt_push_item); fns.len() as f64 };
     i = i_1;
     i = i + 1.0;
     }
