@@ -162,14 +162,15 @@ fn smelt_field_hash_units(units: &[u16]) -> u64 {
 #[inline]
 fn smelt_field_fingerprint(bytes: &[u8]) -> u32 { smelt_field_fingerprint_of(bytes.len(), bytes.first().copied().unwrap_or(0), bytes.last().copied().unwrap_or(0)) }
 
-//~ The fingerprint of a key of code units (a JavaScript string): its unit
-//~ count and the low bytes of its first and last unit. Its byte view would
-//~ end in the HIGH byte of the last unit, zero for every ASCII key, and leave
-//~ same-length keys starting alike -- every `__smelt` marker -- told apart by
-//~ nothing.
+//~ The marker print of a key of code units (a JavaScript string): its unit
+//~ count and the low bytes of its first and last unit, which is an ASCII
+//~ text's `smelt_field_fingerprint` of its bytes. The entry fingerprint of a
+//~ code-unit key is its byte view's, which ends in the HIGH byte of the last
+//~ unit, zero for every ASCII key, and would leave same-length markers starting
+//~ alike (every `__smelt` marker) sharing one bit of `internal_prints`.
 #[inline]
 #[allow(dead_code)]
-fn smelt_field_fingerprint_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
+fn smelt_field_marker_print_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
 
 #[inline]
 const fn smelt_field_fingerprint_of(len: usize, first: u8, last: u8) -> u32 { ((len as u32) << 16) | ((first as u32) << 8) | last as u32 }
@@ -308,8 +309,8 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     #[inline]
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
+        if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
         let fingerprint = key.smelt_key_fingerprint();
-        if self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 && key.smelt_is_internal_key() { return None; }
         if let Some(index) = self.index.as_ref() {
             let start = *index.get(&key.smelt_key_hash())?;
             let entry = &self.entries[start];
@@ -345,7 +346,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ entry shifts later positions and forces a rebuild.
     fn insert(&mut self, key: K, value: V) -> Option<V> {
         if let Some(position) = self.position(&key) { return Some(::std::mem::replace(&mut self.entries[position].value, value)); }
-        if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_key_fingerprint()); }
+        if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
         let position = smelt_js_key_order_position(&self.entries, &key);
         if position == self.entries.len() {
             let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };

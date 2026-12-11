@@ -136,12 +136,12 @@ mod record_family {
     fn internal_key_lookups_follow_the_internal_count() {
         let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
         store.insert(JsString::from("visible"), 1.0);
-        assert!(!store.contains_key(&*JsString::from("__smelt_map")), "no internal key stored");
+        assert!(!store.contains_key(JsString::from("__smelt_map").units()), "no internal key stored");
         store.insert(JsString::from("__smeltUser"), 2.0);
-        assert_eq!(store.get(&*JsString::from("__smeltUser")), Some(&2.0), "a key in the namespace is found once stored");
-        assert_eq!(store.get(&*JsString::from("visible")), Some(&1.0));
-        assert_eq!(store.remove(&*JsString::from("__smeltUser")), Some(2.0));
-        assert!(!store.contains_key(&*JsString::from("__smeltUser")), "removed again");
+        assert_eq!(store.get(JsString::from("__smeltUser").units()), Some(&2.0), "a key in the namespace is found once stored");
+        assert_eq!(store.get(JsString::from("visible").units()), Some(&1.0));
+        assert_eq!(store.remove(JsString::from("__smeltUser").units()), Some(2.0));
+        assert!(!store.contains_key(JsString::from("__smeltUser").units()), "removed again");
     }
 
     /// An object holding a marker answers marker reads spelled as runtime
@@ -177,14 +177,18 @@ mod record_family {
             for (value, marker) in (0u8..).zip(stored) { store.insert(JsString::from(*marker), f64::from(value)); }
             for (value, marker) in (0u8..).zip(&markers) {
                 let expected = (usize::from(value) < count).then_some(f64::from(value));
-                assert_eq!(store.get(&*JsString::from(*marker)).copied(), expected, "{marker} with the first {count} markers stored");
+                assert_eq!(store.get(JsString::from(*marker).units()).copied(), expected, "{marker} with the first {count} markers stored");
             }
-            store.remove(&*JsString::from(stored[0]));
-            assert!(!store.contains_key(&*JsString::from(stored[0])), "{} removed", stored[0]);
-            for marker in &stored[1..] { assert!(store.contains_key(&*JsString::from(*marker)), "{marker} survives a removal"); }
+            store.remove(JsString::from(stored[0]).units());
+            assert!(!store.contains_key(JsString::from(stored[0]).units()), "{} removed", stored[0]);
+            for marker in &stored[1..] { assert!(store.contains_key(JsString::from(*marker).units()), "{marker} survives a removal"); }
         }
-        let units = |text: &str| smelt_field_fingerprint_units(JsString::from(text).units());
-        assert_ne!(units("__smelt_map"), units("__smelt_set"), "same-length markers fingerprint apart");
+        // The mask keys on the marker print, not the entry fingerprint: since
+        // #650 a code-unit key's entry fingerprint is its byte view's, which
+        // ends in the zero high byte of an ASCII last unit.
+        let print = |text: &str| JsString::from(text).smelt_marker_print();
+        assert_ne!(print("__smelt_map"), print("__smelt_set"), "same-length markers print apart");
+        assert_eq!(print("__smelt_map"), "__smelt_map".smelt_marker_print(), "a JsString and a &str marker print alike");
     }
 
     /// A record conversion's member read answers what the erased property
