@@ -106,3 +106,18 @@ for (let step = 1; step <= 3; step++) {
   rolling = [...rolling, step];
 }
 console.log(history.map((entry) => entry.join("")).join("|"), rolling.join(""));
+
+// A function value called with a spread of a list read for the last time:
+// the argument vector is built from both operands, which stay intact.
+type Branch =
+  | ((value: unknown, ...extra: unknown[]) => number)
+  | { run: (value: unknown, ...extra: unknown[]) => number };
+function invoke(branch: Branch, value: unknown, ...extra: unknown[]): number {
+  return typeof branch === "function" ? branch(value, ...extra) : branch.run(value, ...extra);
+}
+const extraValues: unknown[] = [2, "x"];
+console.log(
+  invoke((first, ...rest) => rest.length + (first === 1 ? 10 : 0), 1, ...extraValues),
+  invoke({ run: (first, ...rest) => rest.length }, 4, 5, 6),
+  extraValues.length,
+);

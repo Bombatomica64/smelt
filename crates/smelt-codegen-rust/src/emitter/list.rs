@@ -551,6 +551,9 @@ impl FunctionEmitter<'_> {
         left: &Operand,
         right: &Operand,
     ) -> Result<Option<RustExpr>, EmitError> {
+        if self.list_concat_is_rendered_twice(left, right) {
+            return Ok(None);
+        }
         let owned_left = self.owned_last_list_handle(left)?;
         let owned_right = self.owned_last_list_handle(right)?;
         let text = match (owned_left, owned_right) {
@@ -713,6 +716,43 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether the concatenation `left ++ right` is rendered a second time,
+    /// inline, as the argument vector of a spread call of its result
+    /// ([`Self::inline_list_concat_operand_expr`]). Its operands are then read
+    /// twice in the Rust text, so neither may be moved out by the first.
+    fn list_concat_is_rendered_twice(&self, left: &Operand, right: &Operand) -> bool {
+        let statements = || self.function.blocks.iter().flat_map(|block| &block.statements);
+        statements().any(|statement| {
+            let Statement::Assign { dest, value: Rvalue::ListConcat { left: l, right: r } } =
+                statement
+            else {
+                return false;
+            };
+            l == left
+                && r == right
+                && statements().any(|other| {
+                    matches!(
+                        other,
+                        Statement::Assign {
+                            value: Rvalue::ClosureCallSpread {
+                                args: Operand::Copy(Place::Local(args))
+                                    | Operand::Move(Place::Local(args)),
+                                ..
+                            },
+                            ..
+                        } | Statement::AssignPlace {
+                            value: Rvalue::ClosureCallSpread {
+                                args: Operand::Copy(Place::Local(args))
+                                    | Operand::Move(Place::Local(args)),
+                                ..
+                            },
+                            ..
+                        } if args == dest
+                    )
+                })
+        })
     }
 
     /// Inline a local list-concat temporary when it is consumed as a spread
