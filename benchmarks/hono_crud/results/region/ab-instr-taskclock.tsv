@@ -1,0 +1,80 @@
+1	base	list	452734	119.9
+1	base	get	118457	89.5
+1	base	badid	98870	72.8
+1	base	nope	97098	66.5
+1	base	update	266547	165.7
+1	base	delete	110677	99.2
+1	base	create	250490	242.3
+1	base	rss	20984	{"error":"route not found"}
+1	region	list	442708	118.3
+1	region	get	117840	92.6
+1	region	badid	98654	53.3
+1	region	nope	96266	75.9
+1	region	update	264703	135.1
+1	region	delete	110884	88.8
+1	region	create	249145	224.7
+1	region	rss	71116	region allocs=0 frees=0 chunks carved=0 recycled=0 in-place-grows=0 large-fallback=0 chunks-in-use=18446744073709550434 (18014398509406336 KiB) 
+2	base	list	452756	147.4
+2	base	get	118479	112.8
+2	base	badid	98844	82.0
+2	base	nope	97132	76.5
+2	base	update	266524	163.3
+2	base	delete	110699	102.8
+2	base	create	250412	339.6
+2	base	rss	21320	{"error":"route not found"}
+2	region	list	442763	163.9
+2	region	get	117808	115.7
+2	region	badid	98651	81.5
+2	region	nope	96257	86.8
+2	region	update	264559	194.9
+2	region	delete	110920	127.3
+2	region	create	249020	261.1
+2	region	rss	72400	region allocs=0 frees=0 chunks carved=0 recycled=0 in-place-grows=0 large-fallback=0 chunks-in-use=18446744073709550434 (18014398509406336 KiB) 
+3	base	list	452777	156.7
+3	base	get	118525	130.7
+3	base	badid	98899	97.8
+3	base	nope	96883	101.6
+3	base	update	266371	232.1
+3	base	delete	110808	140.4
+3	base	create	250335	275.9
+3	base	rss	19940	{"error":"route not found"}
+3	region	list	442744	154.8
+3	region	get	117914	125.5
+3	region	badid	98697	84.7
+3	region	nope	96194	94.5
+3	region	update	264498	188.8
+3	region	delete	110945	131.0
+3	region	create	249037	266.4
+3	region	rss	72284	region allocs=0 frees=0 chunks carved=0 recycled=0 in-place-grows=0 large-fallback=0 chunks-in-use=18446744073709550434 (18014398509406336 KiB) 
+4	base	list	452796	162.6
+4	base	get	118489	122.7
+4	base	badid	98884	95.1
+4	base	nope	96633	151.3
+4	base	update	266378	235.1
+4	base	delete	110909	154.0
+4	base	create	250296	313.3
+4	base	rss	21924	{"error":"route not found"}
+4	region	list	442892	172.7
+4	region	get	117948	135.7
+4	region	badid	98836	106.8
+4	region	nope	96006	118.3
+4	region	update	264455	217.1
+4	region	delete	111005	128.6
+4	region	create	248906	412.2
+4	region	rss	72316	region allocs=0 frees=0 chunks carved=0 recycled=0 in-place-grows=0 large-fallback=0 chunks-in-use=18446744073709550434 (18014398509406336 KiB) 
+5	base	list	453158	275.4
+5	base	get	118658	164.9
+5	base	badid	99305	165.2
+5	base	nope	96967	98.8
+5	base	update	266243	310.4
+5	base	delete	110747	145.1
+5	base	create	250155	425.3
+5	base	rss	19720	{"error":"route not found"}
+5	region	list	443038	227.8
+5	region	get	117962	137.9
+5	region	badid	99124	154.3
+5	region	nope	96026	153.7
+5	region	update	264462	228.7
+5	region	delete	110980	128.5
+5	region	create	249032	357.7
+5	region	rss	67108	region allocs=0 frees=0 chunks carved=0 recycled=0 in-place-grows=0 large-fallback=0 chunks-in-use=18446744073709550434 (18014398509406336 KiB) 

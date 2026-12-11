@@ -131,7 +131,9 @@ The rows of §5 are ordinary JavaScript: trees with parent links, objects that p
 that reach their owner. A hand-written Rust port would restructure them (an arena with indices, `Weak` parents
 chosen by a human who knows the access pattern); a transpiler cannot know the access pattern. The options were
 P1 (synchronous cycle collection), P2 (request-scoped arenas: servers only, unsound for anything a request
-stores globally) and P3 (document and warn). P1 was chosen and is in force.
+stores globally) and P3 (document and warn). P1 was chosen and is in force. P2 was measured on the hono_crud server in
+`region-allocation.md`: an allocator-level request region is sound but saves ≤ 2.2 % of instructions at
+3.4× peak RSS.
 
 ### The algorithm
 
