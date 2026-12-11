@@ -531,10 +531,10 @@ export function collect(value: number, key: string): Array<[number, string]> {
     assert_eq!(
         rust_items(&source, &["fn collect"]),
         r"fn collect(value: f64, key: JsString) -> SmeltList<(f64, JsString)> {
-let mut result: SmeltList<(f64, JsString)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(f64, JsString)> = vec![]; smelt_list_items }));
+let mut result: Vec<(f64, JsString)> = Vec::new();
 let _smelt_tmp_4: (f64, JsString) = (value, key);
-let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; result.borrow_mut().push(smelt_push_item); result.len() as f64 };
-return result;
+let _smelt_tmp_5: f64 = { let smelt_push_item = _smelt_tmp_4; result.push(smelt_push_item); result.len() as f64 };
+return SmeltList::from(result);
 }"
     );
 }
@@ -1012,7 +1012,7 @@ let _smelt_tmp_3: f64 = _smelt_tmp_2 + closure_arg_0;
 _smelt_tmp_3
 }
 });
-let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+let _smelt_tmp_4: Vec<f64> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
 let mut acc = acc.clone();
 move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
 let _smelt_tmp_2: f64 = acc.len() as f64;

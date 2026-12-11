@@ -1756,13 +1756,13 @@ let mut _smelt_tmp_5: usize;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: SmeltRecord<JsString, f64>;
 let mut sum: f64 = 0.0;
-let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().entries.clone().keys().collect::<Vec<_>>());
+let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into(self.0.borrow().entries.clone().keys().collect::<Vec<_>>());
 let mut _smelt_tmp_4: usize = 0;
 loop {
 _smelt_tmp_5 = _smelt_tmp_3.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
-key = _smelt_tmp_3.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
 _smelt_tmp_7 = self.0.borrow().entries.clone();
 sum = sum + _smelt_tmp_7.get(&key.clone()).unwrap_or(0.0);
 _smelt_tmp_4 = _smelt_tmp_4 + 1;

@@ -264,11 +264,29 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// The value assigned to a local held in a plain `Vec<T>`
-    /// (`emitter::vec_list_locals`): a list literal is built as a `Vec`, a
-    /// move from another such local passes the `Vec` itself, and any other
-    /// fresh list takes the elements of the list the operation builds.
-    pub(super) fn vec_list_assignment_expr(
+    /// The value an assignment of `value` to `dest` renders: the ordinary
+    /// rendering at the destination type, unless `dest` is held in a plain
+    /// `Vec<T>` (`emitter::vec_list_locals`). Every path that writes a whole
+    /// local goes through here, so a `Vec` local never receives a
+    /// `SmeltList` value.
+    pub(super) fn local_value_expr(
+        &self,
+        dest: LocalId,
+        value: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.local_is_vec_list(dest) {
+            self.vec_list_assignment_expr(value, dest_ty)
+        } else {
+            self.rvalue_expr_for_dest(value, dest_ty)
+        }
+    }
+
+    /// The value assigned to a list local held in a plain `Vec<T>`: a list
+    /// literal is built as a `Vec`, a move from another such local passes the
+    /// `Vec` itself, and any other fresh list takes the elements of the list
+    /// the operation builds.
+    fn vec_list_assignment_expr(
         &self,
         value: &Rvalue,
         list_ty: TypeId,

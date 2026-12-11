@@ -3459,7 +3459,10 @@ fn list_vec_lowering() -> TestResult {
     let program = generated_program(name)?;
     for (function, owned) in [
         ("partition_even", "let mut yes: Vec<f64> = Vec::new();"),
-        ("partition_even", "(SmeltList::from(yes), SmeltList::from(no))"),
+        (
+            "partition_even",
+            "(SmeltList::from(yes), SmeltList::from(no))",
+        ),
         ("chunk_by", "let mut out: Vec<SmeltList<f64>> = Vec::new();"),
         ("chunk_by", "let mut cur: Vec<f64> = Vec::new();"),
         ("chunk_by", "SmeltList::from(cur)"),

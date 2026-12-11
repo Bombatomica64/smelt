@@ -1272,8 +1272,8 @@ impl SmeltResponse {
 // @smelt:prelude-end — generated program below
 fn main() {
     let _smelt_tmp_7: SmeltRecord<JsString, JsString>;
-    let _smelt_tmp_1: Vec<JsString> = vec![JsString::from("x-token"), JsString::from("from-headers")];
-    let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![SmeltList::from(_smelt_tmp_1)]; smelt_list_items }));
+    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-token"), JsString::from("from-headers")]; smelt_list_items }));
+    let _smelt_tmp_2: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone()]; smelt_list_items }));
     let preset: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_2.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_4: SmeltResponse = make(Some(preset), None::<SmeltRecord<JsString, JsString>>);
     let _smelt_tmp_5: JsString = show(_smelt_tmp_4);

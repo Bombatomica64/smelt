@@ -49,6 +49,11 @@
 //!   returns a fresh list: rendered as for a shared list, then
 //!   `Into::<Vec<_>>::into`, which takes the elements of the one handle.
 //!
+//! A local is only worth a `Vec` when the frame works on it in place (one of
+//! the native reads below) or moves it into another accepted local. One that
+//! is only built and handed off would be built shared, unwrapped and wrapped
+//! again, so it keeps `SmeltList<T>`.
+//!
 //! Reads:
 //! * the receiver of `push` and of a length read (`Vec` has both), and the
 //!   base of an element write `xs[i] = v` (grown with `resize`, written
@@ -95,8 +100,15 @@ pub(super) fn vec_list_locals(
             .iter()
             .copied()
             .filter(|local| {
+                let reads = read_tally(function, *local);
+                // A local read only by hand-offs gains nothing from a `Vec`:
+                // its value would be built as a shared list, unwrapped, and
+                // wrapped again where it leaves.
+                let worth_a_vec =
+                    reads.native > 0 || moves_into_candidate(function, *local, &candidates);
                 !every_definition_is_supported(function, *local, &candidates)
-                    || !every_read_is_supported(function, *local)
+                    || !reads.is_spelled_as_vec()
+                    || !worth_a_vec
             })
             .collect();
         if rejected.is_empty() {
@@ -227,44 +239,103 @@ fn is_supported_definition(
     }
 }
 
-/// Whether every read of `local` sits in a position the emitter spells
-/// against a `Vec`.
+/// The reads of one local, sorted by how the emitter spells them.
+#[derive(Debug, Clone, Copy, Default)]
+struct ReadTally {
+    /// Every read of the local.
+    total: usize,
+    /// Reads a `Vec` answers in place: an element read or write, a `push`, a
+    /// length read.
+    native: usize,
+    /// Moves that hand the buffer out.
+    hand_offs: usize,
+}
+
+impl ReadTally {
+    /// Whether every read sits in a position the emitter spells against a
+    /// `Vec`.
+    const fn is_spelled_as_vec(self) -> bool {
+        self.total == self.native.saturating_add(self.hand_offs)
+    }
+
+    /// Adds another tally of the same local.
+    const fn add(self, other: Self) -> Self {
+        Self {
+            total: self.total.saturating_add(other.total),
+            native: self.native.saturating_add(other.native),
+            hand_offs: self.hand_offs.saturating_add(other.hand_offs),
+        }
+    }
+}
+
+/// The reads of `local`, sorted by how the emitter spells them.
 ///
-/// Counts total reads and supported reads through the same walk, so an
+/// Counts every read and the supported ones through the same walk, so an
 /// rvalue or terminator shape this module has not considered can only lower
 /// the supported tally, never pass unnoticed.
-fn every_read_is_supported(function: &MirFunction, local: LocalId) -> bool {
-    let mut total = 0usize;
-    let mut supported = 0usize;
+fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
+    let mut tally = ReadTally::default();
+    let count_operand = |counts: &mut ReadTally, operand: &Operand| {
+        counts.total = counts
+            .total
+            .saturating_add(usize::from(operand.reads_local(local)));
+        counts.native = counts
+            .native
+            .saturating_add(usize::from(is_element_read(operand, local)));
+    };
     for block in &function.blocks {
         for statement in &block.statements {
             statement.reads(|read| match read {
-                Read::Base(base) => total = total.saturating_add(usize::from(base == local)),
-                Read::Operand(operand) => {
-                    total = total.saturating_add(usize::from(operand.reads_local(local)));
-                    supported =
-                        supported.saturating_add(usize::from(is_element_read(operand, local)));
+                Read::Base(base) => {
+                    tally.total = tally.total.saturating_add(usize::from(base == local));
                 }
+                Read::Operand(operand) => count_operand(&mut tally, operand),
             });
-            supported = supported.saturating_add(supported_statement_reads(statement, local));
+            tally = tally.add(supported_statement_reads(statement, local));
         }
         if let Some(terminator) = &block.terminator {
-            terminator.reads(|operand| {
-                total = total.saturating_add(usize::from(operand.reads_local(local)));
-                supported = supported.saturating_add(usize::from(is_element_read(operand, local)));
-            });
+            terminator.reads(|operand| count_operand(&mut tally, operand));
             if let Terminator::Return(operand) = terminator {
-                supported = supported.saturating_add(usize::from(is_hand_off(operand, local)));
+                tally.hand_offs = tally
+                    .hand_offs
+                    .saturating_add(usize::from(is_hand_off(operand, local)));
             }
         }
     }
-    total == supported
+    tally
 }
 
-/// How many operands of `statement` read the whole of `local` in a supported
-/// position: a `push` or length receiver, or a hand-off. Element reads are
-/// counted by the caller, wherever they sit.
-fn supported_statement_reads(statement: &Statement, local: LocalId) -> usize {
+/// Whether `local` is moved whole into another candidate (lowering's chain
+/// of temporaries): the `Vec` then travels on, so the move is worth keeping
+/// even when `local` itself is never read in place.
+fn moves_into_candidate(
+    function: &MirFunction,
+    local: LocalId,
+    candidates: &HashSet<LocalId>,
+) -> bool {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(
+                statement,
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::Use(Operand::Move(Place::Local(source))),
+                } | Statement::AssignPlace {
+                    place: Place::Local(dest),
+                    value: Rvalue::Use(Operand::Move(Place::Local(source))),
+                } if *source == local && *dest != local && candidates.contains(dest)
+            )
+        })
+}
+
+/// The operands of `statement` that read the whole of `local` in a supported
+/// position: a `push` or length receiver or an element write's base
+/// (native), or a hand-off. Element reads are counted by the caller,
+/// wherever they sit; `total` is left to the caller too.
+fn supported_statement_reads(statement: &Statement, local: LocalId) -> ReadTally {
     let value = match statement {
         Statement::Assign { value, .. }
         | Statement::AssignPlace {
@@ -277,14 +348,17 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> usize {
             place: Place::Index { base, index, .. },
             value,
         } => {
-            return usize::from(*base == local && !index.reads_local(local))
-                .saturating_add(value_hand_offs(value, local));
+            return ReadTally {
+                total: 0,
+                native: usize::from(*base == local && !index.reads_local(local)),
+                hand_offs: value_hand_offs(value, local),
+            };
         }
         // A field write through the list, a write into a global and a fused
         // dict update are not spelled against a `Vec`.
         Statement::AssignPlace { .. }
         | Statement::DictEntryUpdate { .. }
-        | Statement::StorageLive(_) => return 0,
+        | Statement::StorageLive(_) => return ReadTally::default(),
     };
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -314,7 +388,11 @@ fn supported_statement_reads(statement: &Statement, local: LocalId) -> usize {
         .into_iter()
         .filter(|operand| is_hand_off(operand, local))
         .count();
-    receiver_reads.saturating_add(hand_offs)
+    ReadTally {
+        total: 0,
+        native: receiver_reads,
+        hand_offs,
+    }
 }
 
 /// How many operands of a value stored into another list's element move

@@ -60,9 +60,15 @@ struct ClassCounts {
 impl ClassCounts {
     /// Total list-typed locals counted.
     fn total(self) -> usize {
-        [self.escaping, self.aliased, self.local_immutable, self.local_mutated, self.handed_off]
-            .into_iter()
-            .fold(0, usize::saturating_add)
+        [
+            self.escaping,
+            self.aliased,
+            self.local_immutable,
+            self.local_mutated,
+            self.handed_off,
+        ]
+        .into_iter()
+        .fold(0, usize::saturating_add)
     }
 
     /// Confined lists — the population a tiered representation could take.
@@ -123,7 +129,10 @@ impl LoweredCounts {
     /// Count the facts of `bodies` whose local the backend lowers (`lowered`).
     fn of(
         bodies: &[BodyListEscape],
-        lowered: &std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>,
+        lowered: &std::collections::HashMap<
+            smelt_mir::FuncId,
+            std::collections::HashSet<smelt_mir::LocalId>,
+        >,
     ) -> Self {
         let mut counts = Self::default();
         for body in bodies {
@@ -133,9 +142,15 @@ impl LoweredCounts {
             let Some(locals) = lowered.get(&id) else {
                 continue;
             };
-            let lowered_facts = body.locals.iter().filter(|fact| locals.contains(&fact.local));
+            let lowered_facts = body
+                .locals
+                .iter()
+                .filter(|fact| locals.contains(&fact.local));
             let count = lowered_facts.clone().count();
-            let buffers = lowered_facts.map(|fact| fact.group.0).collect::<BTreeSet<_>>().len();
+            let buffers = lowered_facts
+                .map(|fact| fact.group.0)
+                .collect::<BTreeSet<_>>()
+                .len();
             counts.locals = counts.locals.saturating_add(count);
             counts.buffers = counts.buffers.saturating_add(buffers);
             if !body.is_test {

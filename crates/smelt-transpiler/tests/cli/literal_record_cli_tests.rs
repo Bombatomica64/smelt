@@ -356,7 +356,8 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
             typed: &[
                 ("flags", "Flags"),
                 ("stored", "Flags"),
-                ("all", "SmeltList<Flags>"),
+                // A frame-owned list: a plain `Vec` (`emitter::vec_list_locals`).
+                ("all", "Vec<Flags>"),
                 ("made", "Flags"),
                 ("r", "Flags"),
                 ("again", "Flags"),

@@ -5684,6 +5684,6 @@ pub(crate) fn power(base: ::num_bigint::BigInt, exponent: ::num_bigint::BigInt) 
 }
 
 pub(crate) fn both<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(first: T, second: T) -> SmeltList<T> {
-    let _smelt_tmp_2: Vec<T> = vec![first.clone(), second.clone()];
-    return SmeltList::from(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![first.clone(), second.clone()]; smelt_list_items }));
+    return _smelt_tmp_2;
 }

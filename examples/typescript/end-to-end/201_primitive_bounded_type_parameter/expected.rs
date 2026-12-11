@@ -5384,8 +5384,8 @@ fn main() {
     let _smelt_tmp_15: JsString = pick(JsString::from("a"), JsString::from("b"), false);
     let _smelt_tmp_16: JsString = describe(_smelt_tmp_15);
     let _ = { println!("{}", _smelt_tmp_16); };
-    let _smelt_tmp_18: Vec<JsString> = Into::<Vec<_>>::into(wrap(mode.clone()));
-    modes = Into::<SmeltList<_>>::into(SmeltList::from(_smelt_tmp_18));
+    let _smelt_tmp_18: SmeltList<JsString> = wrap(mode.clone());
+    modes = Into::<SmeltList<_>>::into(_smelt_tmp_18);
     _smelt_tmp_19 = __smelt_fn_typed_13_0();
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = describe(closure_arg_0);
@@ -5471,8 +5471,8 @@ pub(crate) fn pick(first: JsString, second: JsString, use_first: bool) -> JsStri
 }
 
 pub(crate) fn wrap(text: JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_1: Vec<JsString> = vec![text.clone(), text.clone()];
-    return SmeltList::from(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![text.clone(), text.clone()]; smelt_list_items }));
+    return _smelt_tmp_1;
 }
 
 pub(crate) fn tagged(tag: JsString) -> SmeltRecord55750ecd7df14898 {
@@ -5573,7 +5573,7 @@ pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     _smelt_tmp_4
     }
 });
-    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let tag = tag.clone();
     move |closure_arg_0: &T, closure_arg_1: i64, _arg0: &SmeltList<T>| {
     let _smelt_tmp_3: JsString = JsString::new() + &tag;
@@ -5581,5 +5581,5 @@ pub(crate) fn tag_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     _smelt_tmp_4
     }
 }); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    return SmeltList::from(_smelt_tmp_3);
+    return _smelt_tmp_3;
 }

@@ -4689,8 +4689,8 @@ thread_local! {
     static SMELT_GLOBAL_LOG_0: ::std::cell::RefCell<SmeltList<JsString>> = ::std::cell::RefCell::new(smelt_global_init__log__0());
 }
 fn smelt_global_init__log__0() -> SmeltList<JsString> {
-    let _smelt_tmp_0: Vec<JsString> = Vec::new();
-    return SmeltList::from(_smelt_tmp_0);
+    let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    return _smelt_tmp_0;
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

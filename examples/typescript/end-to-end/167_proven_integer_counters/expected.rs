@@ -824,9 +824,9 @@ fn main() {
     let _smelt_tmp_18: SmeltList<f64>;
     let _smelt_tmp_20: SmeltList<f64>;
     let _smelt_tmp_22: SmeltList<f64>;
-    let _smelt_tmp_28: Vec<f64>;
-    let _smelt_tmp_29: Vec<f64>;
-    let _smelt_tmp_30: Vec<f64>;
+    let _smelt_tmp_28: SmeltList<f64>;
+    let _smelt_tmp_29: SmeltList<f64>;
+    let _smelt_tmp_30: SmeltList<f64>;
     let _smelt_tmp_31: SmeltList<SmeltList<f64>>;
     let _smelt_tmp_33: SmeltList<SmeltList<f64>>;
     let _smelt_tmp_39: SmeltList<f64>;
@@ -877,10 +877,10 @@ fn main() {
     let _smelt_tmp_25: JsString = chars(JsString::from("hello"));
     let _smelt_tmp_26: JsString = chars(JsString::new());
     let _ = { println!("{} {}", _smelt_tmp_25, _smelt_tmp_26); };
-    _smelt_tmp_28 = vec![1.0, 2.0];
-    _smelt_tmp_29 = vec![3.0];
-    _smelt_tmp_30 = Vec::new();
-    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![SmeltList::from(_smelt_tmp_28), SmeltList::from(_smelt_tmp_29), SmeltList::from(_smelt_tmp_30)]; smelt_list_items }));
+    _smelt_tmp_28 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+    _smelt_tmp_29 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
+    _smelt_tmp_30 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_28.clone(), _smelt_tmp_29.clone(), _smelt_tmp_30.clone()]; smelt_list_items }));
     let _smelt_tmp_32: f64 = grid(_smelt_tmp_31);
     _smelt_tmp_33 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![]; smelt_list_items }));
     let _smelt_tmp_34: f64 = grid(_smelt_tmp_33);

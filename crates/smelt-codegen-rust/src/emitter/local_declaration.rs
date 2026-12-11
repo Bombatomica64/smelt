@@ -46,7 +46,10 @@ impl FunctionEmitter<'_> {
         if self.local_is_vec_list(local)
             && let Some(&Type::List(item_ty)) = self.mir.types.get(ty)
         {
-            return Ok(RustType::raw(format!("Vec<{}>", self.rendered_type(item_ty)?)));
+            return Ok(RustType::raw(format!(
+                "Vec<{}>",
+                self.rendered_type(item_ty)?
+            )));
         }
         self.rendered_type(ty)
     }

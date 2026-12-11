@@ -330,7 +330,7 @@ let user: SmeltRecord<JsString, JsString>;
 let _smelt_tmp_3: SmeltList<f64>;
 let _smelt_tmp_4: bool;
 let _smelt_tmp_5: bool;
-let _smelt_tmp_6: SmeltList<f64>;
+let _smelt_tmp_6: Vec<f64>;
 let _smelt_tmp_7: i64;
 let _smelt_tmp_8: bool;
 let _smelt_tmp_9: SmeltList<JsString>;
@@ -357,7 +357,7 @@ _smelt_tmp_5 = !(_smelt_tmp_4);
 if _smelt_tmp_5 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).toContain(2) (<memory>:6:3)"))).into());
 }
-_smelt_tmp_6 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+_smelt_tmp_6 = vec![1.0, 2.0, 3.0];
 _smelt_tmp_7 = _smelt_tmp_6.len() as i64;
 _smelt_tmp_8 = (_smelt_tmp_7 as f64) != 3.0;
 if _smelt_tmp_8 {
@@ -654,7 +654,7 @@ export function rows(): number {
     assert_eq!(
         rust_items(&source, &["fn rows"]),
         r"fn rows() -> f64 {
-let row: SmeltList<Option<f64>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<f64>> = vec![Some(1.0), Some(2.0), None::<f64>]; smelt_list_items }));
+let row: Vec<Option<f64>> = vec![Some(1.0), Some(2.0), None::<f64>];
 let _smelt_tmp_2: f64 = row.len() as f64;
 return _smelt_tmp_2;
 }"

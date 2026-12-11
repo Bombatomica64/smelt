@@ -294,7 +294,9 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
             ("kept", "Option<f64>"),
             ("skipped", "Option<f64>"),
             ("last", "f64"),
-            ("values", "SmeltList<f64>"),
+            // Read only in this frame, the list is a plain `Vec`
+            // (`emitter::vec_list_locals`); its element type is what is pinned.
+            ("values", "Vec<f64>"),
             ("from_y", "f64"),
             ("by_key", "f64"),
             ("after_spread", "Point"),
@@ -337,7 +339,8 @@ fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
             ("of_point", "f64"),
             ("age", "f64"),
             ("name", "JsString"),
-            ("all", "SmeltList<f64>"),
+            // A frame-owned list: a plain `Vec` (`emitter::vec_list_locals`).
+            ("all", "Vec<f64>"),
         ],
     )?;
     ensure(

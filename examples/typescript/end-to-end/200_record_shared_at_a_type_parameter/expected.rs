@@ -5670,8 +5670,8 @@ pub(crate) fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown 
 }
 
 pub(crate) fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> SmeltList<T> {
-    let _smelt_tmp_1: Vec<T> = vec![value.clone(), value.clone()];
-    return SmeltList::from(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone(), value.clone()]; smelt_list_items }));
+    return _smelt_tmp_1;
 }
 
 pub(crate) fn first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(values: SmeltList<T>) -> T {
@@ -5695,8 +5695,8 @@ pub(crate) fn main__3() -> () {
     let _ = { println!("{}", _smelt_tmp_5); };
     same.0.borrow_mut().x = 30.0;
     let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
-    let _smelt_tmp_8: Vec<Point> = Into::<Vec<_>>::into(pair(point.clone()));
-    both = Into::<SmeltList<_>>::into(SmeltList::from(_smelt_tmp_8));
+    let _smelt_tmp_8: SmeltList<Point> = pair(point.clone());
+    both = Into::<SmeltList<_>>::into(_smelt_tmp_8);
     _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_9.0.borrow_mut().label = JsString::from("first");
     { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = _smelt_tmp_9; let smelt_assign_len = both.len(); if smelt_assign_index < smelt_assign_len { both.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { both.borrow_mut().resize(smelt_assign_index, Default::default()); } both.borrow_mut().push(smelt_assign_value); } }

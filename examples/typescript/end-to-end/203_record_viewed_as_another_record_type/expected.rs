@@ -6383,8 +6383,8 @@ fn smelt_global_init__kept_spot__7() -> Spot {
 }
 
 fn smelt_global_init__roster__8() -> SmeltList<Named> {
-    let _smelt_tmp_0: Vec<Named> = Vec::new();
-    return SmeltList::from(_smelt_tmp_0);
+    let _smelt_tmp_0: SmeltList<Named> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Named> = vec![]; smelt_list_items }));
+    return _smelt_tmp_0;
 }
 
 fn main() {

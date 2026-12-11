@@ -5183,7 +5183,7 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     let _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: Option<SmeltList<JsString>>;
     let _smelt_tmp_8: bool;
-    let mut _smelt_tmp_9: Vec<JsString>;
+    let mut _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_12: bool;
     let mut _smelt_tmp_13: JsString;
     let _smelt_tmp_14: SmeltList<JsString>;
@@ -5195,11 +5195,11 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     } else {
     _smelt_tmp_8 = prev == "/";
     if _smelt_tmp_8 {
-    _smelt_tmp_9 = vec![JsString::new(), JsString::new(), JsString::from("label")];
+    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("label")]; smelt_list_items }));
     } else {
-    _smelt_tmp_9 = vec![JsString::new(), JsString::new(), JsString::from("prefixed")];
+    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("prefixed")]; smelt_list_items }));
     }
-    _smelt_tmp_7 = Some(SmeltList::from(_smelt_tmp_9));
+    _smelt_tmp_7 = Some(_smelt_tmp_9);
     }
     pattern = _smelt_tmp_7;
     } else {

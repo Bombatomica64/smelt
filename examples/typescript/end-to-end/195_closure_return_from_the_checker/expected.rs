@@ -5286,8 +5286,8 @@ smelt_local.block_on(&smelt_runtime, async move {
 use super::*;
 
 pub(crate) fn map_all<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> R + ?Sized>(items: SmeltList<T>, fn_: &F0) -> SmeltList<R> {
-    let _smelt_tmp_2: Vec<R> = Into::<Vec<_>>::into({ let smelt_callback = fn_; items.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
-    return SmeltList::from(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<R> = Into::<SmeltList<_>>::into({ let smelt_callback = fn_; items.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
+    return _smelt_tmp_2;
 }
 
 pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {

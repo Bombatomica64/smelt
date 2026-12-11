@@ -169,7 +169,10 @@ pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
 /// Propagates an [`EmitError`] from settling `mir` for emission.
 pub fn vec_list_locals(
     mir: &Mir,
-) -> Result<std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>, EmitError> {
+) -> Result<
+    std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>,
+    EmitError,
+> {
     let settled_mir = settled(mir)?;
     Ok(emitter::vec_list_locals_by_function(&settled_mir))
 }
