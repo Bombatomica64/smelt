@@ -5636,7 +5636,7 @@ fn main() {
     _smelt_tmp_32 = _smelt_tmp_30 < _smelt_tmp_31;
     if !(_smelt_tmp_32) { break; }
     __for_each_entry = _smelt_tmp_29.borrow().get(_smelt_tmp_30).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion7::M0(JsString::new())));
-    value = __for_each_entry.clone().1.clone();
+    value = __for_each_entry.1.clone();
     key = __for_each_entry.0.clone();
     _smelt_tmp_35 = JsString::new() + &key;
     _smelt_tmp_36 = _smelt_tmp_35 + &JsString::from("=");
@@ -5675,7 +5675,7 @@ fn main() {
     _smelt_tmp_59 = _smelt_tmp_57 < _smelt_tmp_58;
     if !(_smelt_tmp_59) { break; }
     __for_each_entry_1 = _smelt_tmp_56.borrow().get(_smelt_tmp_57).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion7::M0(JsString::new())));
-    value_2 = __for_each_entry_1.clone().1.clone();
+    value_2 = __for_each_entry_1.1.clone();
     key_1 = __for_each_entry_1.0.clone();
     parent = form.clone();
     _smelt_tmp_62 = form.clone().has(&key_1);
@@ -5696,7 +5696,7 @@ fn main() {
     _smelt_tmp_70 = _smelt_tmp_68 < _smelt_tmp_69;
     if !(_smelt_tmp_70) { break; }
     __for_each_entry_2 = _smelt_tmp_67.get(_smelt_tmp_68).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
-    value_3 = __for_each_entry_2.clone().1.clone();
+    value_3 = __for_each_entry_2.1.clone();
     key_2 = __for_each_entry_2.0.clone();
     _smelt_tmp_73 = JsString::new() + &key_2;
     _smelt_tmp_74 = _smelt_tmp_73 + &JsString::from(":");
@@ -5715,7 +5715,7 @@ fn main() {
     _smelt_tmp_82 = _smelt_tmp_80 < _smelt_tmp_81;
     if !(_smelt_tmp_82) { break; }
     __for_each_entry_3 = _smelt_tmp_79.get(_smelt_tmp_80).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
-    value_4 = __for_each_entry_3.clone().1.clone();
+    value_4 = __for_each_entry_3.1.clone();
     key_3 = __for_each_entry_3.0.clone();
     parent_1 = map.clone();
     map_size = map.len() as f64;
