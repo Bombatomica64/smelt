@@ -7,8 +7,6 @@ use smelt_hir::FileId;
 use super::ThisChannelPlan;
 use crate::{Mir, lower_hir, opt};
 
-type TestResult = Result<(), String>;
-
 fn mir_of(source: &str) -> Result<Mir, String> {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
@@ -42,81 +40,73 @@ const READER: &str =
     "function whoAmI(this: any): string { return this === undefined ? 'u' : 'r'; }\n";
 
 #[test]
-fn a_leaf_needs_no_discard() -> TestResult {
+fn a_leaf_needs_no_discard() {
     let source =
         format!("{READER}export function double(x: number): number {{ return x * 2 + 1; }}\n");
-    assert!(!needs_reset(&source, "double")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "double"), Ok(false));
 }
 
 #[test]
-fn a_plain_call_of_a_reader_keeps_the_discard() -> TestResult {
+fn a_plain_call_of_a_reader_keeps_the_discard() {
     let source = format!("{READER}export function relay(): string {{ return whoAmI(); }}\n");
-    assert!(needs_reset(&source, "relay")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "relay"), Ok(true));
 }
 
 #[test]
-fn a_call_of_a_frame_that_discards_for_itself_needs_none() -> TestResult {
+fn a_call_of_a_frame_that_discards_for_itself_needs_none() {
     let source = format!(
         "{READER}function relay(): string {{ return whoAmI(); }}\n\
          export function viaRelay(): string {{ return relay() + relay(); }}\n"
     );
-    assert!(!needs_reset(&source, "via_relay")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "via_relay"), Ok(false));
 }
 
 #[test]
-fn a_called_function_value_keeps_the_discard() -> TestResult {
+fn a_called_function_value_keeps_the_discard() {
     let source = format!(
         "{READER}export function viaCallback(run: () => string): string {{ return run(); }}\n"
     );
-    assert!(needs_reset(&source, "via_callback")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "via_callback"), Ok(true));
 }
 
 #[test]
-fn a_function_value_handed_to_an_operation_keeps_the_discard() -> TestResult {
+fn a_function_value_handed_to_an_operation_keeps_the_discard() {
     let source = format!(
         "{READER}export function viaMap(items: number[], run: (x: number) => string): string[] {{ return items.map(run); }}\n"
     );
-    assert!(needs_reset(&source, "via_map")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "via_map"), Ok(true));
 }
 
 #[test]
-fn an_operation_over_records_discards_only_when_a_record_may_hold_a_function() -> TestResult {
+fn an_operation_over_records_discards_only_when_a_record_may_hold_a_function() {
     let holding = format!(
         "{READER}interface Box {{ value: number; show: () => string }}\n\
          export function find(boxes: Box[], box: Box): number {{ return boxes.indexOf(box); }}\n"
     );
-    assert!(needs_reset(&holding, "find")?);
+    assert_eq!(needs_reset(&holding, "find"), Ok(true));
     let plain = format!(
         "{READER}interface Box {{ value: number; label: string }}\n\
          export function find(boxes: Box[], box: Box): number {{ return boxes.indexOf(box); }}\n"
     );
-    assert!(!needs_reset(&plain, "find")?);
-    Ok(())
+    assert_eq!(needs_reset(&plain, "find"), Ok(false));
 }
 
 #[test]
-fn a_callable_type_parameter_keeps_the_discard_and_an_unbounded_one_does_not() -> TestResult {
+fn a_callable_type_parameter_keeps_the_discard_and_an_unbounded_one_does_not() {
     let callable = format!(
         "{READER}export function first<F extends () => string>(items: F[]): number {{ return items.indexOf(items[0]); }}\n"
     );
-    assert!(needs_reset(&callable, "first")?);
+    assert_eq!(needs_reset(&callable, "first"), Ok(true));
     let unbounded = format!(
         "{READER}export function firstIndex<T>(items: T[], item: T): number {{ return items.indexOf(item); }}\n"
     );
-    assert!(!needs_reset(&unbounded, "first_index")?);
-    Ok(())
+    assert_eq!(needs_reset(&unbounded, "first_index"), Ok(false));
 }
 
 #[test]
-fn an_erased_operand_keeps_the_discard() -> TestResult {
+fn an_erased_operand_keeps_the_discard() {
     let source = format!(
         "{READER}export function text(value: any): string {{ return String(value) + '!'; }}\n"
     );
-    assert!(needs_reset(&source, "text")?);
-    Ok(())
+    assert_eq!(needs_reset(&source, "text"), Ok(true));
 }
