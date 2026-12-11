@@ -166,6 +166,14 @@ pub fn run_case(name: &str) -> Option<Measurement> {
             let get = |item: &Rec, _i: f64| item.value;
             measure(|| entry_sum_by::<Rec, _>(data.clone(), &get), |out: &f64| hash_number(0, *out))
         }
+        "count_by_typed" => {
+            // `count_by` at `T = Rec`, keyed by the `group` field: same records and
+            // key as `count_by`, so the checksum equals its. Prices the element
+            // read and the keyed-record update without erasure.
+            let data: SmeltList<Rec> = SmeltList::from(records(N, 8).iter().map(Rec::from_unknown_record).collect::<Vec<_>>());
+            let key = |item: &Rec, _i: f64, _all: &SmeltList<Rec>| item.group.clone();
+            measure(|| entry_count_by(data.clone(), &key), |out| hash_record(0, out, |h, v| hash_number(h, *v)))
+        }
         "partition" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
             let pred = |item: &SmeltUnknown, _i: f64, _all: &SmeltList<SmeltUnknown>| {
@@ -295,7 +303,7 @@ pub const CASES: &[&str] = &[
     "chunk", "unique", "unique_typed", "flatten", "zip",
     "partition_typed", "chunk_typed",
     "difference", "intersection",
-    "group_by", "count_by", "unique_by", "sum_by", "sum_by_typed", "partition", "sort_by",
+    "group_by", "count_by", "count_by_typed", "unique_by", "sum_by", "sum_by_typed", "partition", "sort_by",
     "deep_equal", "clone_deep",
     "camel_case", "kebab_case",
 ];
