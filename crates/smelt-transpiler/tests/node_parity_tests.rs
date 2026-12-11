@@ -4021,6 +4021,11 @@ fn receiver_channel_elision() -> TestResult {
         ensure(
             !generated_fn_body(&program, &format!("{plain}("))?.contains("smelt_reset_this();"),
             format!("`{plain}` reaches no reader and needs no prologue"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A local bound to a list element (`const item = items[i]`) prints what Node
 /// prints whether or not the list is written while the local lives: the
 /// local keeps naming the element it read.
