@@ -959,7 +959,10 @@ impl FunctionEmitter<'_> {
             (text, owned)
         } else {
             let place_text = self.place_expr(place)?;
-            (place_text.delimited().to_owned(), place_text.cloned_value().into_string())
+            (
+                place_text.delimited().to_owned(),
+                place_text.cloned_value().into_string(),
+            )
         };
         // The adapter's declarations spell the TARGET's parameter types, which
         // at a static call site belong to the callee. When this site pinned the
@@ -1038,9 +1041,7 @@ impl FunctionEmitter<'_> {
         let (call_text, callback_prelude) = if source_is_erased && !source_is_borrowed {
             (
                 RustExpr::chain(format!("_smelt_adapted_callback.call({forwarded})")),
-                Some(format!(
-                    "let _smelt_adapted_callback = {function_owned};"
-                )),
+                Some(format!("let _smelt_adapted_callback = {function_owned};")),
             )
         } else if source_is_borrowed {
             (
@@ -1055,9 +1056,7 @@ impl FunctionEmitter<'_> {
             // rewrite (below) also only `.clone()`s it, so no `mut` is required.
             (
                 RustExpr::atom(format!("(_smelt_adapted_callback)({forwarded})")),
-                Some(format!(
-                    "let _smelt_adapted_callback = {function_owned};"
-                )),
+                Some(format!("let _smelt_adapted_callback = {function_owned};")),
             )
         };
         let uses_adapted_callback = callback_prelude.is_some();

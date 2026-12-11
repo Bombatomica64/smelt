@@ -304,7 +304,8 @@ impl FunctionEmitter<'_> {
                 // and `res.setHeader(..)` composes like the other members.
                 RustExpr::atom(format!(
                     "{{ {receiver}.set_header(&{name}, &{value}); {receiver_owned} }}",
-                    receiver_owned = receiver.cloned_value().tight(), receiver = receiver.tight(),
+                    receiver_owned = receiver.cloned_value().tight(),
+                    receiver = receiver.tight(),
                     name = name.tight(),
                     value = value.tight()
                 ))

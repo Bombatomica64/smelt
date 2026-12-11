@@ -463,7 +463,8 @@ impl FunctionEmitter<'_> {
         let value_text = self.value_at_type(value, *value_ty)?;
         Ok(RustExpr::atom(format!(
             "{{ {dict_text}.insert({key_text}, {value_text}); {dict_text_owned} }}",
-            dict_text_owned = dict_text.cloned_value().tight(), dict_text = dict_text.tight(),
+            dict_text_owned = dict_text.cloned_value().tight(),
+            dict_text = dict_text.tight(),
             key_text = key_text.delimited(),
             value_text = value_text.delimited()
         )))
@@ -932,7 +933,10 @@ impl FunctionEmitter<'_> {
         let target_place = target.local();
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
-            let final_value = format!("{target_text}", target_text = target_text.cloned_value().tight());
+            let final_value = format!(
+                "{target_text}",
+                target_text = target_text.cloned_value().tight()
+            );
             (target_text.into_string(), Vec::new(), final_value)
         } else {
             let target_text = self.operand_expr(target)?;
@@ -1095,7 +1099,10 @@ impl FunctionEmitter<'_> {
         // keeps its previous byte-identical emission.
         let source_ty = self.operand_ty(source)?;
         let scrutinee_text = if matches!(self.mir.types.get(source_ty), Some(Type::Unknown)) {
-            format!("{source_text}", source_text = source_text.cloned_value().tight())
+            format!(
+                "{source_text}",
+                source_text = source_text.cloned_value().tight()
+            )
         } else {
             self.carrier_format(
                 self.carrier()?,

@@ -655,7 +655,10 @@ impl FunctionEmitter<'_> {
                 ),
             )
         } else {
-            format!("{value_text}", value_text = value_text.cloned_value().tight())
+            format!(
+                "{value_text}",
+                value_text = value_text.cloned_value().tight()
+            )
         };
         let marker_list = markers
             .iter()
