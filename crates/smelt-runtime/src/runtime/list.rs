@@ -96,6 +96,12 @@ impl<T: Clone> SmeltList<T> {
     //~ buffer is unobservable. With any other holder they are copied, exactly as
     //~ `to_vec` would.
     fn into_owned_vec(mut self) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => ::std::mem::take(cell.get_mut()), None => self.to_vec() } }
+    //~ `into_owned_vec` with room for `additional` more elements (`[...a, ...b]`
+    //~ appends `b`), so neither the reused nor the copied buffer regrows.
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); values } None => { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values } } }
+    //~ `into_owned_vec` of the `count` elements from `start` (`a.slice(i, j)`):
+    //~ the reused buffer keeps just that range, and a shared one copies just it.
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); ::std::mem::take(values) } None => { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().iter().skip(start).take(count).cloned().collect() } } }
     //~ Snapshot the elements without consuming the handle.
     fn to_vec(&self) -> Vec<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
@@ -206,6 +212,29 @@ mod list_tests {
             "a buffer another handle holds is copied, and the alias keeps its elements"
         );
         assert_ne!(copied.as_ptr(), alias.borrow().as_ptr());
+
+        let mut spare = Vec::with_capacity(16);
+        spare.extend([1, 2, 3, 4]);
+        let sole = SmeltList::new(spare);
+        let buffer = sole.borrow().as_ptr();
+        let reserved = sole.into_owned_vec_reserving(8);
+        assert_eq!((reserved.as_ptr(), reserved.len()), (buffer, 4));
+        assert!(reserved.capacity() >= 12, "room for the appended elements");
+        let source = SmeltList::new(vec![1, 2]);
+        let alias = source.clone();
+        let mut copied = source.into_owned_vec_reserving(1);
+        copied.push(3);
+        assert_eq!(alias.to_vec(), vec![1, 2], "a shared buffer is copied");
+
+        let sole = SmeltList::new(vec![1, 2, 3, 4, 5]);
+        let buffer = sole.borrow().as_ptr();
+        let range = sole.into_owned_range(1, 3);
+        assert_eq!((range.as_ptr(), range.clone()), (buffer, vec![2, 3, 4]));
+        assert_eq!(SmeltList::new(vec![1, 2]).into_owned_range(5, 2), Vec::<i32>::new());
+        let source = SmeltList::new(vec![1, 2, 3]);
+        let alias = source.clone();
+        assert_eq!(source.into_owned_range(1, 9), vec![2, 3]);
+        assert_eq!(alias.to_vec(), vec![1, 2, 3], "a shared buffer is copied");
     }
 
     /// `with_storage` re-wraps an existing buffer, keeping the alias.

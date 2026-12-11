@@ -521,13 +521,16 @@ impl FunctionEmitter<'_> {
         if let Some(concat) = self.list_concat_reusing_expr(left, right)? {
             return Ok(concat);
         }
+        // Both sides are only read (`.borrow().iter()`), so neither handle is
+        // cloned: a cloned `Rc` would be released again at the end of the
+        // statement, having bought nothing.
         Ok({
-            let receiver = list_read_expr(&self.operand_expr(left)?);
+            let receiver = list_read_expr(&self.operand_borrow_expr(left)?);
             RustExpr::atom_on(
                 &receiver,
                 format!(
                     "{receiver}.iter().cloned().chain({}.iter().cloned()).collect::<Vec<_>>()",
-                    list_read_expr(&self.operand_expr(right)?).tight(),
+                    list_read_expr(&self.operand_borrow_expr(right)?).tight(),
                     receiver = receiver.tight()
                 ),
             )
@@ -552,23 +555,22 @@ impl FunctionEmitter<'_> {
         let owned_right = self.owned_last_list_handle(right)?;
         let text = match (owned_left, owned_right) {
             (None, None) => return Ok(None),
-            (Some(owned_left), owned_right) => {
-                let rest = match owned_right {
-                    Some(owned_right) => format!("{}.into_owned_vec()", owned_right.tight()),
-                    None => format!(
-                        "{}.iter().cloned()",
-                        list_read_expr(&self.operand_expr(right)?).tight()
-                    ),
-                };
-                format!(
-                    "{{ let mut smelt_concat = {}.into_owned_vec(); smelt_concat.extend({rest}); smelt_concat }}",
-                    owned_left.tight()
-                )
-            }
+            (Some(owned_left), Some(owned_right)) => format!(
+                "{{ let smelt_rest = {}.into_owned_vec(); let mut smelt_concat = {}.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat }}",
+                owned_right.tight(),
+                owned_left.tight()
+            ),
+            (Some(owned_left), None) => format!(
+                "{{ let mut smelt_concat = {}.into_owned_vec_reserving({right}.len()); smelt_concat.extend({right_read}.iter().cloned()); smelt_concat }}",
+                owned_left.tight(),
+                right = self.operand_borrow_expr(right)?.tight(),
+                right_read = list_read_expr(&self.operand_borrow_expr(right)?).tight()
+            ),
             (None, Some(owned_right)) => format!(
-                "{{ let mut smelt_concat = {}.iter().cloned().collect::<Vec<_>>(); smelt_concat.extend({}.into_owned_vec()); smelt_concat }}",
-                list_read_expr(&self.operand_expr(left)?).tight(),
-                owned_right.tight()
+                "{{ let smelt_rest = {}.into_owned_vec(); let mut smelt_concat = Vec::with_capacity({left}.len().saturating_add(smelt_rest.len())); smelt_concat.extend({left_read}.iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat }}",
+                owned_right.tight(),
+                left = self.operand_borrow_expr(left)?.tight(),
+                left_read = list_read_expr(&self.operand_borrow_expr(left)?).tight()
             ),
         };
         Ok(Some(RustExpr::atom(text)))
@@ -789,7 +791,7 @@ impl FunctionEmitter<'_> {
             // holds it (`into_owned_vec`), instead of cloning the range out.
             if let Some(owned) = self.owned_last_list_handle(list)? {
                 return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_slice_skip = {start_text}; let smelt_slice_take = {len_expr}; let mut smelt_sliced = {owned}.into_owned_vec(); smelt_sliced.truncate(smelt_slice_skip.saturating_add(smelt_slice_take)); smelt_sliced.drain(..smelt_slice_skip.min(smelt_sliced.len())); smelt_sliced }}",
+                    "{{ let smelt_slice_skip = {start_text}; let smelt_slice_take = {len_expr}; {owned}.into_owned_range(smelt_slice_skip, smelt_slice_take) }}",
                     start_text = start_text.delimited(),
                     len_expr = len_expr.delimited(),
                     owned = owned.tight()
