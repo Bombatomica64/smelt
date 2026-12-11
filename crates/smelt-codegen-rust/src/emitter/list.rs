@@ -518,6 +518,9 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(*right_item)
             )));
         }
+        if let Some(concat) = self.list_concat_reusing_expr(left, right)? {
+            return Ok(concat);
+        }
         Ok({
             let receiver = list_read_expr(&self.operand_expr(left)?);
             RustExpr::atom_on(
@@ -529,6 +532,46 @@ impl FunctionEmitter<'_> {
                 ),
             )
         })
+    }
+
+    /// `[...left, ...right]` of one element type where either side is read for
+    /// the last time: that side's elements move into the result
+    /// (`SmeltList::into_owned_vec`, which moves them only when no other handle
+    /// holds the buffer and copies otherwise), and a last-read left side lends
+    /// the result its buffer. `None` when neither side is a last read.
+    ///
+    /// Requirement: the result holds left's elements then right's, as the
+    /// chained copy does, and neither operand changes: an operand another
+    /// handle still reads is copied, one no handle reads is gone.
+    fn list_concat_reusing_expr(
+        &self,
+        left: &Operand,
+        right: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let owned_left = self.owned_last_list_handle(left)?;
+        let owned_right = self.owned_last_list_handle(right)?;
+        let text = match (owned_left, owned_right) {
+            (None, None) => return Ok(None),
+            (Some(owned_left), owned_right) => {
+                let rest = match owned_right {
+                    Some(owned_right) => format!("{}.into_owned_vec()", owned_right.tight()),
+                    None => format!(
+                        "{}.iter().cloned()",
+                        list_read_expr(&self.operand_expr(right)?).tight()
+                    ),
+                };
+                format!(
+                    "{{ let mut smelt_concat = {}.into_owned_vec(); smelt_concat.extend({rest}); smelt_concat }}",
+                    owned_left.tight()
+                )
+            }
+            (None, Some(owned_right)) => format!(
+                "{{ let mut smelt_concat = {}.iter().cloned().collect::<Vec<_>>(); smelt_concat.extend({}.into_owned_vec()); smelt_concat }}",
+                list_read_expr(&self.operand_expr(left)?).tight(),
+                owned_right.tight()
+            ),
+        };
+        Ok(Some(RustExpr::atom(text)))
     }
 
     /// Find the narrowest already-interned `List<E>` whose element type `E`
@@ -741,6 +784,17 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&sliced, list_ty, dest_ty, &self.render_scope());
         };
         if source_item_ty == dest_item_ty {
+            // The source's last read: the bounds are read off it first, then
+            // the slice keeps that range of its buffer when no other handle
+            // holds it (`into_owned_vec`), instead of cloning the range out.
+            if let Some(owned) = self.owned_last_list_handle(list)? {
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_slice_skip = {start_text}; let smelt_slice_take = {len_expr}; let mut smelt_sliced = {owned}.into_owned_vec(); smelt_sliced.truncate(smelt_slice_skip.saturating_add(smelt_slice_take)); smelt_sliced.drain(..smelt_slice_skip.min(smelt_sliced.len())); smelt_sliced }}",
+                    start_text = start_text.delimited(),
+                    len_expr = len_expr.delimited(),
+                    owned = owned.tight()
+                )));
+            }
             return Ok(RustExpr::atom_on(
                 &list_read,
                 format!(
@@ -1079,6 +1133,14 @@ impl FunctionEmitter<'_> {
         }
         // A JS array copy produces a NEW reference, so mint a fresh id rather
         // than sharing the source list's identity (`SmeltList::clone` shares it).
+        // At the source's last use the new array takes over its elements when
+        // no other handle holds them (`into_owned_vec`).
+        if let Some(owned) = self.owned_last_list_handle(list)? {
+            return Ok(RustExpr::atom(format!(
+                "SmeltList::from({}.into_owned_vec())",
+                owned.tight()
+            )));
+        }
         Ok(self.operand_expr(list)?.postfix(".fresh_copy()"))
     }
 
@@ -1102,12 +1164,19 @@ impl FunctionEmitter<'_> {
         // The emitted body appends its own `.clone()` to the backing `Vec`: cloning
         // the `SmeltList` handle would share the array, and `with` leaves its input
         // alone.
-        let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
+        // At the receiver's last read its buffer is reused when no other
+        // handle holds it (`into_owned_vec`).
+        let items_text = match self.owned_last_list_handle(list)? {
+            Some(owned) => format!("{}.into_owned_vec()", owned.tight()),
+            None => format!(
+                "{}.clone()",
+                list_read_expr(&self.operand_borrow_expr(list)?).tight()
+            ),
+        };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
         let value_text = self.operand_expr(value)?;
         Ok(RustExpr::atom(format!(
-            "{{ let mut smelt_with_items = {list_text}.clone(); let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
-            list_text = list_text.tight(),
+            "{{ let mut smelt_with_items = {items_text}; let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
             value_text = value_text.delimited()
         )))
     }
