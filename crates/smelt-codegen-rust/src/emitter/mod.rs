@@ -337,6 +337,9 @@ pub(crate) struct EmitContext {
     erased_arguments: crate::generic_lifting::ErasedArgumentMemo,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
+    /// Which frames must discard the `this` channel's receiver at entry
+    /// (`this_frame`).
+    this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
     startup: Vec<crate::startup::StartupBody>,
     /// Whether the render under trial touched the erased carrier; see
@@ -691,6 +694,7 @@ impl EmitContext {
             program_reads_this: demand.has(Need::ThisRead),
             needs_bigint: demand.has(Need::BigInt),
             demand,
+            this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             carrier_touched: std::cell::Cell::new(false),
             carrier_first_touch: std::cell::Cell::new(None),
             demotion_requested: std::cell::Cell::new(false),

@@ -1,0 +1,9 @@
+member call host
+relay as a method undefined
+no-discard frame over a discarding callee undefined/undefined
+callback reader undefined
+array callback reader undefined,undefined
+generic callable reader undefined
+leaf method 42
+leaf arrow 1,2
+plain call after a leaf 8:undefined:reader
