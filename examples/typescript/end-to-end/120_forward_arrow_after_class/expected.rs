@@ -4944,7 +4944,7 @@ pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box
     let mut headers: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_4: bool;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_8: SmeltList<JsString>;
+    let _smelt_tmp_8: Vec<JsString>;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = req.all();
     headers = _smelt_tmp_3;
@@ -4954,7 +4954,7 @@ pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box
     let _smelt_tmp_5: Option<JsString> = req.header(JsString::from("accept"));
     _smelt_tmp_6 = _smelt_tmp_5.unwrap_or(JsString::from("none"));
     let _ = { println!("{}", _smelt_tmp_6); };
-    _smelt_tmp_8 = Into::<SmeltList<_>>::into(headers.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&headers, smelt_key)).collect::<Vec<_>>());
+    _smelt_tmp_8 = Into::<Vec<_>>::into(headers.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&headers, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_9 = _smelt_tmp_8.len() as f64;
     return Ok(_smelt_tmp_9);
 }

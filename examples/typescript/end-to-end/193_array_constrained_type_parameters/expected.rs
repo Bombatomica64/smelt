@@ -4736,7 +4736,7 @@ impl Default for SmeltUnion10 {
 fn main() {
     let numbers: SmeltList<f64>;
     let words: SmeltList<JsString>;
-    let explicit: SmeltList<f64>;
+    let explicit: Vec<f64>;
     let tagged: SmeltUnion10;
     let first: Option<JsString>;
     let _smelt_tmp_8: JsString;
@@ -4789,10 +4789,10 @@ fn main() {
     let _smelt_tmp_1: bool = closure_arg_0 > 3.0;
     _smelt_tmp_1
     });
-    let _smelt_tmp_20: SmeltList<f64> = drop_while(_smelt_tmp_18, &mut { let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) });
-    explicit = Into::<SmeltList<_>>::into(_smelt_tmp_20);
+    let _smelt_tmp_20: Vec<f64> = Into::<Vec<_>>::into(drop_while(_smelt_tmp_18, &mut { let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: &f64, smelt_arg1: f64, smelt_arg2: &SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0.clone()) }));
+    explicit = _smelt_tmp_20;
     _smelt_tmp_21 = explicit.len() as f64;
-    _smelt_tmp_22 = explicit.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
+    _smelt_tmp_22 = explicit.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 2.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_21), smelt_console_number(_smelt_tmp_22)); };
     tagged = SmeltUnion10::M0(JsString::from("label"));
     _smelt_tmp_24 = tagged.clone().into_smelt_unknown().js_strict_eq(&SmeltUnknown::String("label".into()));
@@ -4829,13 +4829,13 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
     let mut _smelt_tmp_12: bool;
     let mut _smelt_tmp_13: SmeltList<T>;
     let mut _smelt_tmp_14: SmeltList<T>;
-    let _smelt_tmp_5: SmeltList<(i64, T)> = Into::<SmeltList<_>>::into(data.borrow().iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>());
+    let _smelt_tmp_5: Vec<(i64, T)> = Into::<Vec<_>>::into(data.borrow().iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>());
     let mut _smelt_tmp_6: usize = 0;
     loop {
     _smelt_tmp_7 = _smelt_tmp_5.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    __smelt_for_item = _smelt_tmp_5.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| (0, Default::default()));
+    __smelt_for_item = _smelt_tmp_5.get(_smelt_tmp_6).cloned().unwrap_or_else(|| (0, Default::default()));
     index = __smelt_for_item.clone().0.clone();
     item = __smelt_for_item.1.clone();
     _smelt_tmp_11 = predicate(&item, index as f64, &data);

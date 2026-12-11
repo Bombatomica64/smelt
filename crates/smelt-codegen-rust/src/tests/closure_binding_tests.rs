@@ -43,7 +43,9 @@ export function collect(): number {
         .unwrap_or_else(|| panic!("the push is emitted: {body}"));
     assert!(declaration < push, "declared before the push: {body}");
     assert!(
-        body.contains("SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>"),
+        // The list never leaves the frame, so it is a plain `Vec`
+        // (`emitter::vec_list_locals`); its element type is what is pinned.
+        body.contains("let mut handlers: Vec<::std::rc::Rc<dyn Fn(f64) -> f64>>"),
         "the list keeps its concrete callable type: {body}"
     );
     assert!(!body.contains("SmeltUnknown"), "nothing erases: {body}");

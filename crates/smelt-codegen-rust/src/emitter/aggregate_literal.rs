@@ -227,13 +227,7 @@ impl FunctionEmitter<'_> {
             return Ok(erased);
         }
         if let Some(&Type::List(item_ty)) = self.mir.types.get(dest_ty) {
-            let items_text = RustExpr::from(
-                items
-                    .iter()
-                    .map(|item| self.value_at_type(&self.list_literal_operand(item), item_ty))
-                    .collect::<Result<Vec<_>, _>>()?
-                    .join(", "),
-            );
+            let items_text = self.list_literal_items_expr(items, item_ty)?;
             // Annotate the backing Vec with the element type so heterogeneous
             // closures coerce to the shared `Rc<dyn Fn>` element.
             let elem_text = self.rendered_type(item_ty)?;
@@ -249,6 +243,86 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", "),
         );
+        Ok(RustExpr::atom(format!(
+            "vec![{items_text}]",
+            items_text = items_text.delimited()
+        )))
+    }
+
+    /// The comma-separated elements of a list literal, each at `item_ty`.
+    fn list_literal_items_expr(
+        &self,
+        items: &[Operand],
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::from(
+            items
+                .iter()
+                .map(|item| self.value_at_type(&self.list_literal_operand(item), item_ty))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", "),
+        ))
+    }
+
+    /// The value an assignment of `value` to `dest` renders: the ordinary
+    /// rendering at the destination type, unless `dest` is held in a plain
+    /// `Vec<T>` (`emitter::vec_list_locals`). Every path that writes a whole
+    /// local goes through here, so a `Vec` local never receives a
+    /// `SmeltList` value.
+    pub(super) fn local_value_expr(
+        &self,
+        dest: LocalId,
+        value: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.local_is_vec_list(dest) {
+            self.vec_list_assignment_expr(value, dest_ty)
+        } else {
+            self.rvalue_expr_for_dest(value, dest_ty)
+        }
+    }
+
+    /// The value assigned to a list local held in a plain `Vec<T>`: a list
+    /// literal is built as a `Vec`, a move from another such local passes the
+    /// `Vec` itself, and any other fresh list takes the elements of the list
+    /// the operation builds.
+    fn vec_list_assignment_expr(
+        &self,
+        value: &Rvalue,
+        list_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if let Rvalue::List(items) = value {
+            return self.vec_list_literal_expr(items, list_ty);
+        }
+        if let Rvalue::Use(Operand::Move(Place::Local(source))) = value
+            && self.local_is_vec_list(*source)
+        {
+            return Ok(RustExpr::path(self.local_name(*source)?.into_owned()));
+        }
+        if smelt_mir::rvalue_mints_fresh_list(value) {
+            return self.fresh_vec_list_expr(value, list_ty);
+        }
+        Err(EmitError::new(
+            "internal: a Vec list local is assigned a value vec_list_locals does not admit",
+        ))
+    }
+
+    /// A list literal assigned to a local held in a plain `Vec<T>`
+    /// (`emitter::vec_list_locals`): `Vec::new()`, or `vec![..]` with each
+    /// element at the list's element type. The local's declaration spells
+    /// `Vec<T>`, which is what heterogeneous closures coerce to.
+    pub(super) fn vec_list_literal_expr(
+        &self,
+        items: &[Operand],
+        list_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::List(item_ty)) = self.mir.types.get(list_ty) else {
+            return Err(EmitError::new("a Vec list local must have a list type"));
+        };
+        if items.is_empty() {
+            return Ok(RustExpr::chain("Vec::new()"));
+        }
+        let items_text = self.list_literal_items_expr(items, item_ty)?;
         Ok(RustExpr::atom(format!(
             "vec![{items_text}]",
             items_text = items_text.delimited()
@@ -592,8 +666,14 @@ impl FunctionEmitter<'_> {
     /// as `Move` when the temporary is otherwise dead, but generated Rust can
     /// still need the same closure parameter later in the literal expression, so
     /// list emission treats local moves as cloneable copies.
+    ///
+    /// A list held in a plain `Vec<T>` (`emitter::vec_list_locals`) keeps its
+    /// move: that move is the hand-off that builds the shared array, and a
+    /// copy of a `Vec` would be a second, unrelated buffer.
     fn list_literal_operand(&self, operand: &Operand) -> Operand {
-        if let Operand::Move(place @ Place::Local(_)) = operand {
+        if let Operand::Move(place @ Place::Local(local)) = operand
+            && !self.local_is_vec_list(*local)
+        {
             Operand::Copy(place.clone())
         } else {
             operand.clone()

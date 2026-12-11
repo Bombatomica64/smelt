@@ -146,10 +146,10 @@ impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Se
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let mut xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
-    { let smelt_assign_index = { let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = 5.0; let smelt_assign_len = xs.len(); if smelt_assign_index < smelt_assign_len { xs.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { xs.borrow_mut().resize(smelt_assign_index, smelt_number_hole()); } xs.borrow_mut().push(smelt_assign_value); } }
-    let _smelt_tmp_2: f64 = xs.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + xs.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
-    let _smelt_tmp_3: f64 = _smelt_tmp_2 + xs.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
+    let mut xs: Vec<f64> = vec![1.0, 2.0, 3.0];
+    { let smelt_assign_index = { let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = 5.0; let smelt_assign_len = xs.len(); if smelt_assign_index < smelt_assign_len { xs[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { xs.resize(smelt_assign_index, smelt_number_hole()); } xs.push(smelt_assign_value); } }
+    let _smelt_tmp_2: f64 = xs.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + xs.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
+    let _smelt_tmp_3: f64 = _smelt_tmp_2 + xs.get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
     return;
 }

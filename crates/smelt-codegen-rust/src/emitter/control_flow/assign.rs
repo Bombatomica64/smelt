@@ -38,9 +38,13 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
-        let (rendered, value_mut_borrows) = self
-            .binding_uses
-            .mut_borrows_while(|| self.rvalue_expr_for_dest(value, dest_ty));
+        let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
+            if let Place::Local(local) = place {
+                self.local_value_expr(*local, value, dest_ty)
+            } else {
+                self.rvalue_expr_for_dest(value, dest_ty)
+            }
+        });
         let rendered_value = rendered?;
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)
@@ -49,7 +53,12 @@ impl FunctionEmitter<'_> {
         {
             let decl = self.local_decl(*local)?;
             let name = self.local_name(*local)?;
-            let mutability = if self.mutable_locals.contains(local) {
+            // A `Vec` list is written in place by its own receivers
+            // (`emitter::vec_list_locals`), which a shared list never needed
+            // `mut` for.
+            let mutability = if self.mutable_locals.contains(local)
+                || (self.local_is_vec_list(*local) && self.local_binding_needs_mut(*local))
+            {
                 "mut "
             } else {
                 ""
@@ -62,7 +71,7 @@ impl FunctionEmitter<'_> {
             } else {
                 out.push_str(&format!(
                     "    let {mutability}{name}: {} = {rendered_value};\n",
-                    self.rendered_type(decl.ty)?,
+                    self.local_declaration_type(*local, decl.ty)?,
                     rendered_value = rendered_value.delimited()
                 ));
             }
@@ -456,7 +465,9 @@ impl FunctionEmitter<'_> {
                 // A program that links typed lists to `unknown[]` views
                 // (`crate::list_links`) stores through `set_index`, which
                 // keeps a linked view in step by the one element written.
-                if self.context.demand().has(Need::ListLinks) {
+                // A plain `Vec` list (`emitter::vec_list_locals`) is linked to
+                // no view, and is written in place below.
+                if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
                     out.push_str(&format!(
                         "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),

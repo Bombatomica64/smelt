@@ -186,14 +186,14 @@ export function itemCount(items: number[]): number {
         [rust_fn(&source, "size2"), rust_fn(&source, "item_count")].join("\n\n"),
         r#"fn size2(obj: SmeltRecord<JsString, f64>) -> f64 {
 let _smelt_tmp_2: f64;
-let _smelt_tmp_3: SmeltList<JsString>;
+let _smelt_tmp_3: Vec<JsString>;
 let _smelt_tmp_4: f64;
 let _smelt_tmp_1: bool = !(true);
 if _smelt_tmp_1 {
 _smelt_tmp_2 = -1.0;
 return _smelt_tmp_2;
 } else {
-_smelt_tmp_3 = Into::<SmeltList<_>>::into(obj.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj, smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_3 = Into::<Vec<_>>::into(obj.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj, smelt_key)).collect::<Vec<_>>());
 _smelt_tmp_4 = _smelt_tmp_3.len() as f64;
 return _smelt_tmp_4;
 }
@@ -234,12 +234,15 @@ console.log(uniq([null, undefined, null]).length)
 ",
     );
     assert!(source.contains("impl SmeltFromUnknown for ()"), "{source}");
+    // The result is read only by `.length` in its own frame, so it is held
+    // in a plain `Vec` (`emitter::vec_list_locals`) taken from `uniq`'s list.
     assert!(
-        source.contains(": SmeltList<Option<()>> = uniq("),
+        source.contains(": Vec<Option<()>> = Into::<Vec<_>>::into(uniq("),
         "{source}"
     );
     assert!(
-        !source.contains("SmeltList<SmeltUnknown> = uniq("),
+        !source.contains("SmeltList<SmeltUnknown> = uniq(")
+            && !source.contains("Vec<SmeltUnknown> = Into::<Vec<_>>::into(uniq("),
         "{source}"
     );
 }

@@ -5295,13 +5295,13 @@ pub(crate) fn longest(record: SmeltRecord<JsString, JsString>) -> f64 {
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: f64;
     let mut best: f64 = 0.0;
-    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_for_in_record_keys(&record.clone()));
+    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into(smelt_for_in_record_keys(&record.clone()));
     let mut _smelt_tmp_4: usize = 0;
     loop {
     _smelt_tmp_5 = _smelt_tmp_3.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    key = _smelt_tmp_3.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_7 = record.get(&key.clone()).unwrap_or(JsString::new()).len() as f64;
     best = smelt_math_max(best, _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;

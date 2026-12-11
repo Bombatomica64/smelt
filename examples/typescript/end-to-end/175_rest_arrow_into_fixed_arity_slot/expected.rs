@@ -4896,10 +4896,10 @@ impl Default for SmeltUnion2 {
 fn main() {
     let ctx: Ctx;
     let respond: Respond;
-    let one: SmeltList<JsString>;
-    let two: SmeltList<JsString>;
-    let __smelt_spread: SmeltList<JsString>;
-    let __smelt_spread_1: SmeltList<JsString>;
+    let one: Vec<JsString>;
+    let two: Vec<JsString>;
+    let __smelt_spread: Vec<JsString>;
+    let __smelt_spread_1: Vec<JsString>;
     let _smelt_tmp_7: ::std::rc::Rc<dyn Fn(JsString, SmeltUnion2) -> JsString>;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(JsString, SmeltUnion2) -> JsString>;
@@ -4912,12 +4912,12 @@ fn main() {
     _smelt_tmp_9 = respond.__smelt_call.clone();
     _smelt_tmp_10 = (_smelt_tmp_9)(JsString::from("b"), SmeltUnion2::M0(JsString::from("gone")));
     let _ = { println!("{} {}", _smelt_tmp_8, _smelt_tmp_10); };
-    one = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
-    two = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("d"), JsString::from("e")]; smelt_list_items }));
-    __smelt_spread = Into::<SmeltList<_>>::into(one);
-    __smelt_spread_1 = Into::<SmeltList<_>>::into(two);
-    let _smelt_tmp_14: JsString = ctx.direct(__smelt_spread.borrow().get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), __smelt_spread.borrow().get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
-    let _smelt_tmp_15: JsString = ctx.direct(__smelt_spread_1.borrow().get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), __smelt_spread_1.borrow().get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
+    one = vec![JsString::from("c")];
+    two = vec![JsString::from("d"), JsString::from("e")];
+    __smelt_spread = one;
+    __smelt_spread_1 = two;
+    let _smelt_tmp_14: JsString = ctx.direct(__smelt_spread.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), __smelt_spread.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
+    let _smelt_tmp_15: JsString = ctx.direct(__smelt_spread_1.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), __smelt_spread_1.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
     let _ = { println!("{} {}", _smelt_tmp_14, _smelt_tmp_15); };
     return;
 }

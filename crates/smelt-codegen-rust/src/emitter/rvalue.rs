@@ -35,6 +35,22 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// A fresh list (`smelt_mir::rvalue_mints_fresh_list`) bound to a local
+    /// held in a plain `Vec<T>` (`emitter::vec_list_locals`): the elements of
+    /// what the operation builds. Most list operations build a bare `Vec`, for
+    /// which the conversion is the identity; the rest hand back a `SmeltList`
+    /// nothing else holds, whose buffer is unwrapped. This is the `Vec`
+    /// counterpart of the `Into::<SmeltList<_>>` choke point above.
+    pub(super) fn fresh_vec_list_expr(
+        &self,
+        value: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(self
+            .rvalue_expr_for_dest_inner(value, dest_ty)?
+            .into_vec_elements())
+    }
+
     /// A plain read of `operand` at the destination.
     ///
     /// An optional value read at the ERASED carrier keeps its absence:

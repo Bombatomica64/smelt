@@ -1170,7 +1170,7 @@ fn main() {
     let _smelt_tmp_113: JsString;
     let _smelt_tmp_116: Option<f64>;
     let _smelt_tmp_117: bool;
-    let _smelt_tmp_118: SmeltList<JsString>;
+    let _smelt_tmp_118: Vec<JsString>;
     let _smelt_tmp_119: f64;
     let _smelt_tmp_120: JsString;
     let _smelt_tmp_121: JsString;
@@ -1326,7 +1326,7 @@ fn main() {
     __smelt_logical_value_24 = 9.0;
     conjunction.insert(JsString::from("a"), __smelt_logical_value_24);
     }
-    _smelt_tmp_118 = Into::<SmeltList<_>>::into(conjunction.keys().collect::<Vec<_>>());
+    _smelt_tmp_118 = Into::<Vec<_>>::into(conjunction.keys().collect::<Vec<_>>());
     _smelt_tmp_119 = _smelt_tmp_118.len() as f64;
     _smelt_tmp_120 = JsString::from(smelt_number_to_string(_smelt_tmp_119));
     _smelt_tmp_121 = JsString::from("and absent: ") + &_smelt_tmp_120;

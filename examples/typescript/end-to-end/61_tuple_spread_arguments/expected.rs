@@ -802,7 +802,7 @@ fn main() {
     let mut sink: Sink;
     let mut __smelt_spread_3: (JsString, JsString, f64);
     let mut __smelt_spread_4: (JsString, JsString, f64);
-    let mut one_route: SmeltList<(JsString, JsString, f64)>;
+    let mut one_route: Vec<(JsString, JsString, f64)>;
     let mut __smelt_spread_5: (JsString, JsString, f64);
     let mut _smelt_tmp_15: usize;
     let mut _smelt_tmp_16: bool;
@@ -813,13 +813,13 @@ fn main() {
     let mut _smelt_tmp_35: (JsString, JsString, f64);
     let _smelt_tmp_12: (JsString, JsString, f64) = (JsString::from("GET"), JsString::from("/a"), 1.0);
     let _smelt_tmp_13: (JsString, JsString, f64) = (JsString::from("POST"), JsString::from("/b"), 2.0);
-    let routes: SmeltList<(JsString, JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12.clone(), _smelt_tmp_13.clone()]; smelt_list_items }));
+    let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12.clone(), _smelt_tmp_13.clone()];
     let mut i: usize = 0;
     loop {
     _smelt_tmp_15 = routes.len();
     _smelt_tmp_16 = i < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    __smelt_spread = routes.borrow().get(i).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread = routes.get(i).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), __smelt_spread.1.clone(), __smelt_spread.2);
     let _ = { println!("{}", _smelt_tmp_17); };
     i = i + 1;
@@ -835,12 +835,12 @@ fn main() {
     _smelt_tmp_4
     });
     via_closure = _smelt_tmp_23.clone();
-    __smelt_spread_2 = routes.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_2 = routes.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
     let _ = { println!("{}", _smelt_tmp_24); };
     let _smelt_tmp_26: Sink = Sink::new();
     sink = _smelt_tmp_26;
-    __smelt_spread_3 = routes.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_3 = routes.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0.clone(), __smelt_spread_3.1.clone(), __smelt_spread_3.2);
     let _ = { println!("{}", _smelt_tmp_27); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
@@ -851,8 +851,8 @@ fn main() {
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
     let _ = { println!("{}", _smelt_tmp_33); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
-    one_route = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_35.clone()]; smelt_list_items }));
-    __smelt_spread_5 = one_route.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    one_route = vec![_smelt_tmp_35.clone()];
+    __smelt_spread_5 = one_route.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
     let _ = { println!("{}", _smelt_tmp_37); };
     return;

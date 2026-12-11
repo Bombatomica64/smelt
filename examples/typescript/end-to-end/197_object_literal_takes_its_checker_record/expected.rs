@@ -6613,14 +6613,14 @@ pub(crate) fn describe_items() -> JsString {
     let _smelt_tmp_3: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 1.0, enabled: false })));
     let _smelt_tmp_4: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 2.0, enabled: true })));
     let _smelt_tmp_5: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 3.0, enabled: false })));
-    let items: SmeltList<SmeltRecord355fff2c5e8888da> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltRecord355fff2c5e8888da> = vec![_smelt_tmp_3.clone(), _smelt_tmp_4.clone(), _smelt_tmp_5.clone()]; smelt_list_items }));
+    let items: Vec<SmeltRecord355fff2c5e8888da> = vec![_smelt_tmp_3.clone(), _smelt_tmp_4.clone(), _smelt_tmp_5.clone()];
     let mut total: f64 = 0.0;
     let mut _smelt_tmp_7: usize = 0;
     loop {
     _smelt_tmp_8 = items.len();
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
-    item = items.borrow().get(_smelt_tmp_7).cloned().unwrap_or_else(|| Default::default());
+    item = items.get(_smelt_tmp_7).cloned().unwrap_or_else(|| Default::default());
     if item.0.borrow().enabled.clone() {
     _smelt_tmp_10 = true;
     } else {
@@ -6637,7 +6637,7 @@ pub(crate) fn describe_items() -> JsString {
     }
     _smelt_tmp_14 = JsString::new() + &JsString::from(smelt_number_to_string(total));
     _smelt_tmp_15 = _smelt_tmp_14 + &JsString::from(":");
-    _smelt_tmp_16 = items.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_16 = items.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.borrow().id.clone()));
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(":");
     _smelt_tmp_19 = items.len() as f64;

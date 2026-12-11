@@ -5776,8 +5776,8 @@ let smelt_runtime = tokio::runtime::Builder::new_current_thread().enable_all().b
 let smelt_local = tokio::task::LocalSet::new();
 smelt_local.block_on(&smelt_runtime, async move {
     let rec: SmeltRecord<JsString, JsString>;
-    let pairs: SmeltList<(JsString, SmeltRecord<JsString, JsString>)>;
-    let xs: SmeltList<JsString>;
+    let pairs: Vec<(JsString, SmeltRecord<JsString, JsString>)>;
+    let xs: Vec<JsString>;
     let mut entries: SmeltList<SmeltUnion7>;
     let digest_bytes: SmeltTypedArray;
     let mut queue: SmeltList<SmeltList<JsString>>;
@@ -5829,15 +5829,15 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("id")]; smelt_list_items }));
     let _smelt_tmp_17: SmeltRecord<JsString, JsString> = make_record(_smelt_tmp_16);
     _smelt_tmp_18 = (JsString::from("y"), _smelt_tmp_17);
-    pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, SmeltRecord<JsString, JsString>)> = vec![_smelt_tmp_15.clone(), _smelt_tmp_18.clone()]; smelt_list_items }));
-    _smelt_tmp_20 = pairs.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    pairs = vec![_smelt_tmp_15.clone(), _smelt_tmp_18.clone()];
+    _smelt_tmp_20 = pairs.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
     _smelt_tmp_21 = (_smelt_tmp_20.get(&JsString::from("id"))).is_none();
-    _smelt_tmp_22 = pairs.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_22 = pairs.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
     _smelt_tmp_23 = (_smelt_tmp_22.get(&JsString::from("id"))).is_none();
     let _ = { println!("{} {}", _smelt_tmp_21, _smelt_tmp_23); };
-    xs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("q")]; smelt_list_items }));
-    _smelt_tmp_26 = (xs.borrow().get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
-    _smelt_tmp_27 = (xs.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
+    xs = vec![JsString::from("q")];
+    _smelt_tmp_26 = (xs.get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
+    _smelt_tmp_27 = (xs.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
     let _ = { println!("{} {}", _smelt_tmp_26, _smelt_tmp_27); };
     _smelt_tmp_29 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new()]; smelt_list_items }));
     let _smelt_tmp_30: bool = starts_with_slash(_smelt_tmp_29);

@@ -219,7 +219,9 @@ fn a_widened_handle_is_the_same_object() -> TestResult {
 fn generic_code_and_erasure_see_the_same_object() -> TestResult {
     let all = agrees_with_node(GENERIC_CODE_TS, GENERIC_CODE_OUTPUT, "widened generic code")?;
     ensure(
-        all.contains("SmeltList<Box_<SmeltUnknown>>"),
+        // A frame-owned array is a plain `Vec` (`emitter::vec_list_locals`);
+        // its element type is what is pinned.
+        all.contains("Vec<Box_<SmeltUnknown>>"),
         "the array keeps its `Box<unknown>` element type",
     )?;
     ensure(
@@ -391,7 +393,9 @@ fn a_by_reference_slot_through_a_widened_handle_reaches_the_override() -> TestRe
         "the view adapts the by-reference `set` slot",
     )?;
     ensure(
-        all.contains("SmeltList<Step<SmeltUnknown>>"),
+        // A frame-owned array is a plain `Vec` (`emitter::vec_list_locals`);
+        // its element type is what is pinned.
+        all.contains("Vec<Step<SmeltUnknown>>"),
         "the array keeps its `Step<any>` element type",
     )
 }

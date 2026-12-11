@@ -24,7 +24,9 @@ export function views(): number {
     );
     let body = emitted_function_body(&source, "fn views");
     assert!(
-        body.contains("SmeltList<SmeltHostConstructor>"),
+        // Read only by `.length` in its own frame, the list is a plain `Vec`
+        // (`emitter::vec_list_locals`); the element type is what is pinned.
+        body.contains("let ctors: Vec<SmeltHostConstructor>"),
         "a list of host constructors is a concrete list:\n{body}"
     );
     assert!(

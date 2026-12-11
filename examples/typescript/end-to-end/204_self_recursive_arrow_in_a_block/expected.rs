@@ -5200,7 +5200,7 @@ pub(crate) fn countdowns() -> Result<SmeltList<f64>, Box<dyn std::error::Error>>
     let mut _smelt_tmp_6: ::std::rc::Rc<dyn Fn(f64) -> Result<f64, Box<dyn std::error::Error>>>;
     let mut _smelt_tmp_7: f64;
     let mut _smelt_tmp_8: f64;
-    let mut out: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    let mut out: Vec<f64> = Vec::new();
     let mut i: f64 = 0.0;
     loop {
     _smelt_tmp_5 = i < 3.0;
@@ -5226,11 +5226,11 @@ pub(crate) fn countdowns() -> Result<SmeltList<f64>, Box<dyn std::error::Error>>
 });
     { let smelt_next_value = _smelt_tmp_6.clone(); (*smelt_capture_down.borrow_mut()).bind(smelt_next_value); }
     _smelt_tmp_7 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_down.borrow()).bound())); (smelt_callable)(4.0) }?;
-    _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; out.push(smelt_push_item); out.len() as f64 };
     i = i_1;
     i = i + 1.0;
     }
-    return Ok(out);
+    return Ok(SmeltList::from(out));
 }
 
 pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
@@ -5239,7 +5239,7 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: ::std::rc::Rc<dyn Fn(f64) -> Result<f64, Box<dyn std::error::Error>>>;
     let mut _smelt_tmp_7: f64;
-    let mut fns: SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::std::rc::Rc<dyn Fn(f64) -> f64>> = vec![]; smelt_list_items }));
+    let mut fns: Vec<::std::rc::Rc<dyn Fn(f64) -> f64>> = Vec::new();
     let mut i: f64 = 1.0;
     loop {
     _smelt_tmp_5 = i <= 2.0;
@@ -5266,11 +5266,11 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     }
 })) };
     { let smelt_next_value = _smelt_tmp_6.clone(); (*smelt_capture_sum.borrow_mut()).bind(smelt_next_value); }
-    _smelt_tmp_7 = { let smelt_push_item = { let smelt_identity_source = (*(*smelt_capture_sum.borrow()).bound()).clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = (*(*smelt_capture_sum.borrow()).bound()).clone(); move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; fns.borrow_mut().push(smelt_push_item); fns.len() as f64 };
+    _smelt_tmp_7 = { let smelt_push_item = { let smelt_identity_source = (*(*smelt_capture_sum.borrow()).bound()).clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = (*(*smelt_capture_sum.borrow()).bound()).clone(); move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; fns.push(smelt_push_item); fns.len() as f64 };
     i = i_1;
     i = i + 1.0;
     }
-    return fns;
+    return SmeltList::from(fns);
 }
 
 pub(crate) fn in_block(flag: bool) -> Result<f64, Box<dyn std::error::Error>> {

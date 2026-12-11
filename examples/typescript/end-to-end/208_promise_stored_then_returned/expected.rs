@@ -5124,7 +5124,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_12: f64;
     let _smelt_tmp_14: bool;
     let _smelt_tmp_15: SmeltRecord<JsString, SmeltFuture<JsString>>;
-    let _smelt_tmp_16: SmeltList<JsString>;
+    let _smelt_tmp_16: Vec<JsString>;
     let _smelt_tmp_17: f64;
     let _smelt_tmp_3 = remember(JsString::from("a"));
     let first: SmeltFuture<JsString> = _smelt_tmp_3;
@@ -5142,7 +5142,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_13 = memo.get(JsString::from("abc"));
     _smelt_tmp_14 = _smelt_tmp_13 == one;
     _smelt_tmp_15 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_16 = Into::<SmeltList<_>>::into(_smelt_tmp_15.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_15, smelt_key)).collect::<Vec<_>>());
+    _smelt_tmp_16 = Into::<Vec<_>>::into(_smelt_tmp_15.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_15, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_12), _smelt_tmp_14, smelt_console_number(_smelt_tmp_17)); };
     return Ok(());

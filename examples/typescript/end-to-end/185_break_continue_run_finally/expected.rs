@@ -4753,13 +4753,13 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_16: f64;
     let mut _smelt_tmp_17: SmeltList<JsString>;
     let mut _smelt_tmp_18: f64;
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+    let _smelt_tmp_1: Vec<f64> = vec![1.0, 2.0, 3.0];
     let mut _smelt_tmp_2: usize = 0;
     loop {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.borrow().get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_6 = false;
     _smelt_tmp_7 = x == 2.0;
@@ -4865,13 +4865,13 @@ pub(crate) fn nested_try() -> () {
     let mut _smelt_tmp_21: f64;
     let mut _smelt_tmp_28: SmeltList<JsString>;
     let mut _smelt_tmp_29: f64;
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+    let _smelt_tmp_1: Vec<f64> = vec![1.0, 2.0];
     let mut _smelt_tmp_2: usize = 0;
     loop {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.borrow().get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_6 = false;
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
@@ -4981,13 +4981,13 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_16: f64;
     let mut _smelt_tmp_17: SmeltList<JsString>;
     let mut _smelt_tmp_18: f64;
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+    let _smelt_tmp_1: Vec<f64> = vec![1.0, 2.0];
     let mut _smelt_tmp_2: usize = 0;
     loop {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.borrow().get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_6 = false;
     _smelt_tmp_7 = x == 1.0;

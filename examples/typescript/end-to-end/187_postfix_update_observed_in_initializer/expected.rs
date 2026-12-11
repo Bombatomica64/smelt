@@ -291,13 +291,13 @@ pub(crate) fn callee_reads_captured_variable(n: f64) -> f64 {
 }
 
 pub(crate) fn indexed_read(n: f64) -> f64 {
-    let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0, 40.0]; smelt_list_items }));
+    let values: Vec<f64> = vec![10.0, 20.0, 30.0, 40.0];
     let mut i: f64 = n;
     let __smelt_update_tmp: f64 = i;
     let _smelt_tmp_7: f64 = i;
     i = _smelt_tmp_7 + 1.0;
     let _smelt_tmp_9: f64 = i;
-    let v: f64 = values.borrow().get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + values.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
+    let v: f64 = values.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + values.get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole());
     let _smelt_tmp_11: f64 = v * 100.0;
     let _smelt_tmp_13: f64 = _smelt_tmp_11 + i;
     return _smelt_tmp_13;
@@ -308,9 +308,9 @@ pub(crate) fn later_element_read(n: f64) -> f64 {
     let __smelt_update_tmp: f64 = i;
     let _smelt_tmp_5: f64 = i;
     i = _smelt_tmp_5 + 1.0;
-    let pair: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![__smelt_update_tmp, i]; smelt_list_items }));
-    let _smelt_tmp_9: f64 = pair.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 100.0;
-    let _smelt_tmp_10: f64 = pair.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
+    let pair: Vec<f64> = vec![__smelt_update_tmp, i];
+    let _smelt_tmp_9: f64 = pair.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 100.0;
+    let _smelt_tmp_10: f64 = pair.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
     let _smelt_tmp_11: f64 = _smelt_tmp_9 + _smelt_tmp_10;
     let _smelt_tmp_13: f64 = _smelt_tmp_11 + i;
     return _smelt_tmp_13;

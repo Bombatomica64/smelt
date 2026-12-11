@@ -3427,6 +3427,76 @@ fn move_on_last_use() -> TestResult {
     verify_node_parity("move_on_last_use")
 }
 
+/// The body of the generated function `name` in `program`.
+fn generated_fn<'program>(program: &'program str, name: &str) -> TestResult<&'program str> {
+    program
+        .split(&format!("fn {name}("))
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or_else(|| format!("no `{name}` in the generated program").into())
+}
+
+/// A list the function's own frame owns is a plain `Vec<T>`, built into the
+/// shared array only where a move hands it out; every list another name, a
+/// closure, a container, a callee or a kept handle can observe stays a
+/// `SmeltList<T>`. Behaviour matches Node on each of those observers: a second
+/// live name, a capturing closure, `===` identity, a store before a push, a
+/// mutating callee, a callee that keeps the list it returns, a fresh call
+/// result, a slice, a returned list the caller grows, a hand-off on one path
+/// only, rows handed off into index slots, and a write past the end.
+///
+/// Types, on the same source: the owned accumulators are declared `Vec<f64>` /
+/// `Vec<SmeltList<f64>>` and handed off as `SmeltList::from(..)`; the observed
+/// lists keep `SmeltList<f64>`.
+///
+/// Planted defects (recorded in the commit): treating a copied operand as a
+/// hand-off, and a summary answering "returns a fresh list" for a callee that
+/// keeps its result, each make this test fail on Node parity.
+#[test]
+fn list_vec_lowering() -> TestResult {
+    let name = "list_vec_lowering";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for (function, owned) in [
+        ("partition_even", "let mut yes: Vec<f64> = Vec::new();"),
+        (
+            "partition_even",
+            "(SmeltList::from(yes), SmeltList::from(no))",
+        ),
+        ("chunk_by", "let mut out: Vec<SmeltList<f64>> = Vec::new();"),
+        ("chunk_by", "let mut cur: Vec<f64> = Vec::new();"),
+        ("chunk_by", "SmeltList::from(cur)"),
+        ("sum_squares", "let mut sq: Vec<f64> = Vec::new();"),
+        ("make_fresh", "return SmeltList::from(xs);"),
+        ("use_fresh", "let mut f: Vec<f64>;"),
+        ("sliced", "let mut head: Vec<f64> ="),
+        ("maybe_early", "let mut a: Vec<f64> = vec![1.0];"),
+        ("rows_by_index", "out: Vec<SmeltList<f64>>"),
+        ("grown_by_write", "let mut g: Vec<f64> = Vec::new();"),
+    ] {
+        ensure(
+            generated_fn(&program, function)?.contains(owned),
+            format!("`{function}` does not contain `{owned}`"),
+        )?;
+    }
+    for (function, binding) in [
+        ("two_names", "a"),
+        ("captured", "a"),
+        ("identity", "a"),
+        ("stored_then_mutated", "a"),
+        ("lent_to_mutator", "a"),
+        ("make_tracked", "xs"),
+        ("use_tracked", "t"),
+    ] {
+        let body = generated_fn(&program, function)?;
+        ensure(
+            body.contains("SmeltList<f64>") && !body.contains(&format!("{binding}: Vec<f64>")),
+            format!("`{function}` should keep `{binding}` a `SmeltList<f64>`"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Reads every generated Rust source of a built fixture as one string.
 fn generated_program(name: &str) -> TestResult<String> {
     let (_, project) = build_fixture(name, &[])?;

@@ -511,6 +511,13 @@ fn lowers_bare_array_call_like_new_array() {
     // requirement: the same elements and length without the throwaway
     // holes). Shapes that can observe a hole keep it: see the
     // `list_ascending_fill` node parity fixture.
+    //
+    // Expectation changed again with the Vec lowering of frame-owned lists:
+    // `result` is filled in place and only leaves at `return`, so it is a
+    // plain `Vec<f64>` pushed directly and wrapped once on the way out (old
+    // requirement: a `SmeltList` pushed through `borrow_mut`; new
+    // requirement: the same elements, one owner, no shared buffer until the
+    // list escapes). See the `list_vec_lowering` node parity fixture.
     let source = source_for(
         r"
 export function build(total: number): number[] {
@@ -528,15 +535,15 @@ export function build(total: number): number[] {
         r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
-let mut result: SmeltList<f64> = Into::<SmeltList<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
+let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
 let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;
 if !(_smelt_tmp_4) { break; }
-_smelt_tmp_6 = { let smelt_push_item = i; result.borrow_mut().push(smelt_push_item); () };
+_smelt_tmp_6 = { let smelt_push_item = i; result.push(smelt_push_item); () };
 i = i + 1.0;
 }
-return result;
+return SmeltList::from(result);
 }"
     );
 }

@@ -5114,7 +5114,7 @@ fn main() {
     let mut _smelt_tmp_30: f64;
     let mut _smelt_tmp_31: JsString;
     let mut _smelt_tmp_33: JsString;
-    let mut _smelt_tmp_36: SmeltList<JsString>;
+    let mut _smelt_tmp_36: Vec<JsString>;
     let mut _smelt_tmp_38: SmeltRecord<JsString, f64>;
     let mut _smelt_tmp_39: JsString;
     let _smelt_tmp_3: f64 = -0.0;
@@ -5156,8 +5156,8 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_33); };
     keyed = SmeltRecord::from([]);
     keyed.insert(JsString::from(smelt_number_to_string(1000000000000000000000.0)), 1.0);
-    _smelt_tmp_36 = Into::<SmeltList<_>>::into(keyed.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&keyed, smelt_key)).collect::<Vec<_>>());
-    let _ = { println!("{}", _smelt_tmp_36.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new())); };
+    _smelt_tmp_36 = Into::<Vec<_>>::into(keyed.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&keyed, smelt_key)).collect::<Vec<_>>());
+    let _ = { println!("{}", _smelt_tmp_36.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new())); };
     _smelt_tmp_38 = SmeltRecord::from([(JsString::from("big"), 1000000000000000000000.0), (JsString::from("small"), 0.0000001)]);
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&_smelt_tmp_38.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_39); };

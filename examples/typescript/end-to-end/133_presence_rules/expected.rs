@@ -5718,18 +5718,18 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_15: JsString;
     let mut _smelt_tmp_16: JsString;
     let mut _smelt_tmp_18: f64;
-    let parts: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
-    let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let mut out: Vec<JsString> = Vec::new();
     let mut i: f64 = 0.0;
     let mut _smelt_tmp_9: usize = 0;
     loop {
     _smelt_tmp_10 = parts.len();
     _smelt_tmp_11 = _smelt_tmp_9 < _smelt_tmp_10;
     if !(_smelt_tmp_11) { break; }
-    p = parts.borrow().get(_smelt_tmp_9).cloned().unwrap_or_else(|| JsString::new());
+    p = parts.get(_smelt_tmp_9).cloned().unwrap_or_else(|| JsString::new());
     __smelt_update_tmp = i + 1.0;
     i = __smelt_update_tmp;
-    next = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
+    next = parts.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
     _smelt_tmp_14 = next.is_none();
     if _smelt_tmp_14 {
     _smelt_tmp_16 = JsString::new() + &p;
@@ -5737,11 +5737,11 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     } else {
     _smelt_tmp_15 = p;
     }
-    _smelt_tmp_18 = { let smelt_push_item = _smelt_tmp_15; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_18 = { let smelt_push_item = _smelt_tmp_15; out.push(smelt_push_item); out.len() as f64 };
     _smelt_tmp_9 = _smelt_tmp_9 + 1;
     continue;
     }
-    return out;
+    return SmeltList::from(out);
 }
 
 pub(crate) fn pick(node_params: SmeltRecord<JsString, JsString>, params: Option<SmeltRecord<JsString, JsString>>, key: JsString) -> JsString {
@@ -5773,13 +5773,13 @@ pub(crate) fn buckets() -> JsString {
     let _smelt_tmp_8: (f64, JsString) = (1.0, JsString::from("a"));
     let _smelt_tmp_9: (f64, JsString) = (1.0, JsString::from("b"));
     let _smelt_tmp_10: (f64, JsString) = (0.0, JsString::from("c"));
-    let _smelt_tmp_11: SmeltList<(f64, JsString)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(f64, JsString)> = vec![_smelt_tmp_8.clone(), _smelt_tmp_9.clone(), _smelt_tmp_10.clone()]; smelt_list_items }));
+    let _smelt_tmp_11: Vec<(f64, JsString)> = vec![_smelt_tmp_8.clone(), _smelt_tmp_9.clone(), _smelt_tmp_10.clone()];
     let mut _smelt_tmp_12: usize = 0;
     loop {
     _smelt_tmp_13 = _smelt_tmp_11.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
-    __smelt_for_item = _smelt_tmp_11.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| (0.0, JsString::new()));
+    __smelt_for_item = _smelt_tmp_11.get(_smelt_tmp_12).cloned().unwrap_or_else(|| (0.0, JsString::new()));
     count = __smelt_for_item.clone().0.clone();
     item = __smelt_for_item.1.clone();
     __smelt_logical_4 = Into::<SmeltList<_>>::into(SmeltList::new(Vec::<JsString>::new()));

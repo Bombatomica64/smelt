@@ -5955,7 +5955,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let mut value_2: SmeltUnion12;
     let _smelt_tmp_24: SmeltList<SmeltUnion12>;
     let _smelt_tmp_25: SmeltList<SmeltUnion12>;
-    let _smelt_tmp_26: SmeltList<SmeltUnion12>;
+    let _smelt_tmp_26: Vec<SmeltUnion12>;
     let _smelt_tmp_27: f64;
     let _smelt_tmp_29: bool;
     let _smelt_tmp_30: bool;
@@ -6038,7 +6038,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { println!("{}", match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value.clone().into_smelt_unknown()), None => "null".to_owned() }); };
     _smelt_tmp_24 = Into::<SmeltList<_>>::into(SmeltList::new(form.clone().get_all(&JsString::from("a")).into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_25 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion12> = vec![]; smelt_list_items }));
-    _smelt_tmp_26 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_25.into_owned_vec(); let mut smelt_concat = _smelt_tmp_24.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
+    _smelt_tmp_26 = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_25.into_owned_vec(); let mut smelt_concat = _smelt_tmp_24.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_27 = _smelt_tmp_26.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_27)); };
     _smelt_tmp_29 = form.clone().has(&JsString::from("b"));

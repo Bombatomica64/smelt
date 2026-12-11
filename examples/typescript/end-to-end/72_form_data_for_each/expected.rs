@@ -5542,7 +5542,7 @@ fn main() {
     let mut _smelt_tmp_58: usize;
     let mut _smelt_tmp_59: bool;
     let mut _smelt_tmp_62: bool;
-    let mut _smelt_tmp_67: SmeltList<(JsString, f64)>;
+    let mut _smelt_tmp_67: Vec<(JsString, f64)>;
     let mut _smelt_tmp_68: usize;
     let mut _smelt_tmp_69: usize;
     let mut _smelt_tmp_70: bool;
@@ -5551,7 +5551,7 @@ fn main() {
     let mut _smelt_tmp_75: JsString;
     let mut _smelt_tmp_76: f64;
     let mut _smelt_tmp_77: JsString;
-    let mut _smelt_tmp_79: SmeltList<(JsString, f64)>;
+    let mut _smelt_tmp_79: Vec<(JsString, f64)>;
     let mut _smelt_tmp_80: usize;
     let mut _smelt_tmp_81: usize;
     let mut _smelt_tmp_82: bool;
@@ -5620,13 +5620,13 @@ fn main() {
     let _ = { println!("{}", smelt_console_number(present)); };
     map = SmeltJsMap::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0)]);
     pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_67 = Into::<SmeltList<_>>::into(map.clone().iter().filter(|(smelt_key, _)| !smelt_key.starts_with("__smelt_symbol") && !smelt_key.starts_with("__smelt_proto:") && !smelt_key.starts_with("__smelt_method:") && smelt_key != "__smelt_class").collect::<Vec<_>>());
+    _smelt_tmp_67 = Into::<Vec<_>>::into(map.clone().iter().filter(|(smelt_key, _)| !smelt_key.starts_with("__smelt_symbol") && !smelt_key.starts_with("__smelt_proto:") && !smelt_key.starts_with("__smelt_method:") && smelt_key != "__smelt_class").collect::<Vec<_>>());
     _smelt_tmp_68 = 0;
     loop {
     _smelt_tmp_69 = _smelt_tmp_67.len();
     _smelt_tmp_70 = _smelt_tmp_68 < _smelt_tmp_69;
     if !(_smelt_tmp_70) { break; }
-    __for_each_entry_2 = _smelt_tmp_67.borrow().get(_smelt_tmp_68).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
+    __for_each_entry_2 = _smelt_tmp_67.get(_smelt_tmp_68).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
     value_3 = __for_each_entry_2.clone().1.clone();
     key_2 = __for_each_entry_2.0.clone();
     _smelt_tmp_73 = JsString::new() + &key_2;
@@ -5639,13 +5639,13 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_77); };
     map_size = 0.0;
     __for_each_source_1 = map.clone();
-    _smelt_tmp_79 = Into::<SmeltList<_>>::into(map.clone().iter().filter(|(smelt_key, _)| !smelt_key.starts_with("__smelt_symbol") && !smelt_key.starts_with("__smelt_proto:") && !smelt_key.starts_with("__smelt_method:") && smelt_key != "__smelt_class").collect::<Vec<_>>());
+    _smelt_tmp_79 = Into::<Vec<_>>::into(map.clone().iter().filter(|(smelt_key, _)| !smelt_key.starts_with("__smelt_symbol") && !smelt_key.starts_with("__smelt_proto:") && !smelt_key.starts_with("__smelt_method:") && smelt_key != "__smelt_class").collect::<Vec<_>>());
     _smelt_tmp_80 = 0;
     loop {
     _smelt_tmp_81 = _smelt_tmp_79.len();
     _smelt_tmp_82 = _smelt_tmp_80 < _smelt_tmp_81;
     if !(_smelt_tmp_82) { break; }
-    __for_each_entry_3 = _smelt_tmp_79.borrow().get(_smelt_tmp_80).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
+    __for_each_entry_3 = _smelt_tmp_79.get(_smelt_tmp_80).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
     value_4 = __for_each_entry_3.clone().1.clone();
     key_3 = __for_each_entry_3.0.clone();
     parent_1 = map.clone();

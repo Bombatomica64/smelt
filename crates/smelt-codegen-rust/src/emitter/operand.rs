@@ -97,6 +97,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(text);
         }
+        // A frame-owned list held in a plain `Vec<T>` leaves the frame here:
+        // a move is its last use (`vec_list_locals`), so the shared array the
+        // destination expects is built from the elements, and nothing in this
+        // frame names the buffer again.
+        if let Operand::Move(Place::Local(local)) = operand
+            && self.local_is_vec_list(*local)
+        {
+            return Ok(self.local_expr(*local)?.vec_into_smelt_list());
+        }
         match operand {
             Operand::Copy(place) => {
                 if matches!(

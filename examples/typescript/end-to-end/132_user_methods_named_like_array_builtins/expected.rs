@@ -902,7 +902,7 @@ fn main() {
     let _smelt_tmp_9: f64 = b.reduce_right(&*_smelt_tmp_8, 5.0);
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_9)); };
     let _smelt_tmp_11: JsString = b.map(JsString::from("m"));
-    let _smelt_tmp_12: SmeltList<f64> = b.filter(1.0);
+    let _smelt_tmp_12: Vec<f64> = Into::<Vec<_>>::into(b.filter(1.0));
     _smelt_tmp_13 = _smelt_tmp_12.len() as f64;
     let _smelt_tmp_14: JsString = b.find(JsString::from("get"));
     let _smelt_tmp_15: JsString = b.some(true);

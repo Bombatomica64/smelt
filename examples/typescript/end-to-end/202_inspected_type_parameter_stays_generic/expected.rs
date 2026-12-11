@@ -4875,7 +4875,7 @@ fn main() {
     let _smelt_tmp_53: f64 = count_strings(_smelt_tmp_52);
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_53)); };
     _smelt_tmp_55 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
-    let _smelt_tmp_56: SmeltList<f64> = keep_defined(_smelt_tmp_55);
+    let _smelt_tmp_56: Vec<f64> = Into::<Vec<_>>::into(keep_defined(_smelt_tmp_55));
     _smelt_tmp_57 = _smelt_tmp_56.len() as f64;
     _smelt_tmp_58 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
     let _smelt_tmp_59: JsString = tally(_smelt_tmp_58);
@@ -4963,7 +4963,7 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: f64;
-    let mut out: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
+    let mut out: Vec<T> = Vec::new();
     let mut _smelt_tmp_4: usize = 0;
     loop {
     _smelt_tmp_5 = items.len();
@@ -4972,13 +4972,13 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     item = items.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| smelt_missing());
     _smelt_tmp_7 = match ((item.clone()).into_smelt_unknown()) { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => !::num_traits::Zero::is_zero(&value), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     if _smelt_tmp_7 {
-    _smelt_tmp_8 = { let smelt_push_item = item; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_8 = { let smelt_push_item = item; out.push(smelt_push_item); out.len() as f64 };
     } else {
     }
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     continue;
     }
-    return out;
+    return SmeltList::from(out);
 }
 
 pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> f64 {

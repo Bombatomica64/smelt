@@ -4681,7 +4681,7 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 // @smelt:prelude-end — generated program below
 fn main() {
     let merge_path: ::std::rc::Rc<dyn Fn(Option<JsString>, Option<JsString>) -> JsString>;
-    let words: SmeltList<Option<JsString>>;
+    let words: Vec<Option<JsString>>;
     let mut w: Option<JsString>;
     let _smelt_tmp_8: ::std::rc::Rc<dyn Fn(Option<JsString>, Option<JsString>) -> JsString>;
     let _smelt_tmp_9: JsString;
@@ -4792,13 +4792,13 @@ fn main() {
     _smelt_tmp_10 = (merge_path)(Some(JsString::from("/")), Some(JsString::from("book")));
     _smelt_tmp_11 = (merge_path)(Some(JsString::from("/")), Some(JsString::from("/book")));
     let _ = { println!("{} {} {}", _smelt_tmp_9, _smelt_tmp_10, _smelt_tmp_11); };
-    words = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(JsString::from("/xy")), None::<JsString>]; smelt_list_items }));
+    words = vec![Some(JsString::from("/xy")), None::<JsString>];
     _smelt_tmp_14 = 0;
     loop {
     _smelt_tmp_15 = words.len();
     _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    w = words.borrow().get(_smelt_tmp_14).cloned().unwrap_or_else(|| None::<JsString>);
+    w = words.get(_smelt_tmp_14).cloned().unwrap_or_else(|| None::<JsString>);
     _smelt_tmp_17 = w.is_none();
     _smelt_tmp_18 = !(_smelt_tmp_17);
     if _smelt_tmp_18 {

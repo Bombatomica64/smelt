@@ -96,8 +96,8 @@ impl FunctionEmitter<'_> {
             {
                 let local = self.local_decl(*then_dest)?;
                 let name = self.local_name(*then_dest)?;
-                let then_text = self.rvalue_expr_for_dest(then_value, local.ty)?;
-                let else_text = self.rvalue_expr_for_dest(else_value, local.ty)?;
+                let then_text = self.local_value_expr(*then_dest, then_value, local.ty)?;
+                let else_text = self.local_value_expr(*then_dest, else_value, local.ty)?;
                 // Later writes (a reassignment, an in-place mutation) need the
                 // folded binding mutable; the two arms are its initialization.
                 let mutability = if self.local_written_beyond(*then_dest, 2) {
@@ -107,7 +107,7 @@ impl FunctionEmitter<'_> {
                 };
                 out.push_str(&format!(
                     "    let {mutability}{name}: {} = if {} {{ {then_text} }} else {{ {else_text} }};\n",
-                    self.rendered_type(local.ty)?,
+                    self.local_declaration_type(*then_dest, local.ty)?,
                     self.truthy_operand_expr(cond)?.delimited(),
                     then_text = then_text.delimited(),
                     else_text = else_text.delimited()
@@ -125,10 +125,10 @@ impl FunctionEmitter<'_> {
             {
                 let local = self.local_decl(then_dest)?;
                 let name = self.local_name(then_dest)?;
-                let default_text = self.default_value(local.ty)?;
+                let default_text = self.local_default_value(then_dest, local.ty)?;
                 out.push_str(&format!(
                     "    let mut {name}: {} = {default_text};\n",
-                    self.rendered_type(local.ty)?,
+                    self.local_declaration_type(then_dest, local.ty)?,
                     default_text = default_text.delimited()
                 ));
                 self.mark_local_declared(then_dest);
@@ -140,7 +140,7 @@ impl FunctionEmitter<'_> {
                 for statement in then_prefix {
                     self.emit_statement(statement, out)?;
                 }
-                let then_text = self.rvalue_expr_for_dest(then_value, local.ty)?;
+                let then_text = self.local_value_expr(then_dest, then_value, local.ty)?;
                 out.push_str(&format!(
                     "    {name} = {then_text};\n",
                     then_text = then_text.delimited()
@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
                 for statement in else_prefix {
                     self.emit_statement(statement, out)?;
                 }
-                let else_text = self.rvalue_expr_for_dest(else_value, local.ty)?;
+                let else_text = self.local_value_expr(then_dest, else_value, local.ty)?;
                 out.push_str(&format!(
                     "    {name} = {else_text};\n",
                     else_text = else_text.delimited()

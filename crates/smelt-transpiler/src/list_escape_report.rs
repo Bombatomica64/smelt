@@ -53,12 +53,22 @@ struct ClassCounts {
     local_immutable: usize,
     /// Confined, single-named, written through in place.
     local_mutated: usize,
+    /// Single-named and frame-owned until a move of that name hands it out.
+    handed_off: usize,
 }
 
 impl ClassCounts {
     /// Total list-typed locals counted.
-    const fn total(self) -> usize {
-        self.escaping + self.aliased + self.local_immutable + self.local_mutated
+    fn total(self) -> usize {
+        [
+            self.escaping,
+            self.aliased,
+            self.local_immutable,
+            self.local_mutated,
+            self.handed_off,
+        ]
+        .into_iter()
+        .fold(0, usize::saturating_add)
     }
 
     /// Confined lists — the population a tiered representation could take.
@@ -68,12 +78,14 @@ impl ClassCounts {
 
     /// Add one classified local.
     const fn add(&mut self, class: ListLocalClass) {
-        match class {
-            ListLocalClass::Escaping => self.escaping += 1,
-            ListLocalClass::Aliased => self.aliased += 1,
-            ListLocalClass::LocalImmutable => self.local_immutable += 1,
-            ListLocalClass::LocalMutated => self.local_mutated += 1,
-        }
+        let slot = match class {
+            ListLocalClass::Escaping => &mut self.escaping,
+            ListLocalClass::Aliased => &mut self.aliased,
+            ListLocalClass::LocalImmutable => &mut self.local_immutable,
+            ListLocalClass::LocalMutated => &mut self.local_mutated,
+            ListLocalClass::HandedOff => &mut self.handed_off,
+        };
+        *slot = slot.saturating_add(1);
     }
 }
 
@@ -90,11 +102,64 @@ pub(crate) fn list_escape_report(
         .krate;
     let mir = lowering::lower_to_optimized_mir(&krate)?;
     let bodies = smelt_mir::analyze_list_escapes(&mir);
+    let lowered = LoweredCounts::of(&bodies, &smelt_codegen_rust::vec_list_locals(&mir)?);
 
     Ok(match options.format {
-        ReportFormat::Markdown => render_markdown(config.project_name(), &bodies, options),
-        ReportFormat::Json => render_json(config.project_name(), &bodies)?,
+        ReportFormat::Markdown => {
+            render_markdown(config.project_name(), &bodies, &lowered, options)
+        }
+        ReportFormat::Json => render_json(config.project_name(), &bodies, &lowered)?,
     })
+}
+
+/// How many list locals, and buffers, the Rust backend emits as `Vec<T>`.
+#[derive(Debug, Default, Clone, Copy)]
+struct LoweredCounts {
+    /// Locals, every body.
+    locals: usize,
+    /// Buffer groups, every body.
+    buffers: usize,
+    /// Locals outside `#[test]` bodies.
+    non_test_locals: usize,
+    /// Buffer groups outside `#[test]` bodies.
+    non_test_buffers: usize,
+}
+
+impl LoweredCounts {
+    /// Count the facts of `bodies` whose local the backend lowers (`lowered`).
+    fn of(
+        bodies: &[BodyListEscape],
+        lowered: &std::collections::HashMap<
+            smelt_mir::FuncId,
+            std::collections::HashSet<smelt_mir::LocalId>,
+        >,
+    ) -> Self {
+        let mut counts = Self::default();
+        for body in bodies {
+            let BodyKey::Function(id) = body.key else {
+                continue;
+            };
+            let Some(locals) = lowered.get(&id) else {
+                continue;
+            };
+            let lowered_facts = body
+                .locals
+                .iter()
+                .filter(|fact| locals.contains(&fact.local));
+            let count = lowered_facts.clone().count();
+            let buffers = lowered_facts
+                .map(|fact| fact.group.0)
+                .collect::<BTreeSet<_>>()
+                .len();
+            counts.locals = counts.locals.saturating_add(count);
+            counts.buffers = counts.buffers.saturating_add(buffers);
+            if !body.is_test {
+                counts.non_test_locals = counts.non_test_locals.saturating_add(count);
+                counts.non_test_buffers = counts.non_test_buffers.saturating_add(buffers);
+            }
+        }
+        counts
+    }
 }
 
 /// Sum the class counts of every body matching `keep`.
@@ -137,6 +202,7 @@ fn tally_buffers(bodies: &[BodyListEscape], keep: impl Fn(&BodyListEscape) -> bo
 fn render_markdown(
     project: &str,
     bodies: &[BodyListEscape],
+    lowered: &LoweredCounts,
     options: &ListEscapeReportOptions<'_>,
 ) -> String {
     let mut out = String::new();
@@ -192,6 +258,10 @@ fn render_markdown(
                 closures.local_immutable,
             ),
         ),
+        (
+            "handed-off",
+            (all.handed_off, functions.handed_off, closures.handed_off),
+        ),
     ] {
         push_fmt(
             &mut out,
@@ -218,6 +288,16 @@ fn render_markdown(
             "Confined (`local-*`, the tierable population): **{}** of {} list locals.\n\n",
             count_share(all.confined(), all.total()),
             all.total()
+        ),
+    );
+
+    push_fmt(
+        &mut out,
+        format_args!(
+            "Lowered to a plain `Vec<T>` by the Rust backend (frame-owned, and every \
+            definition and read spelled against a `Vec`): **{}** list locals in {} buffers \
+            ({} locals in {} buffers outside tests).\n\n",
+            lowered.locals, lowered.buffers, lowered.non_test_locals, lowered.non_test_buffers
         ),
     );
 
@@ -250,6 +330,7 @@ fn render_markdown(
             buffers.local_immutable,
             product_buffers.local_immutable,
         ),
+        ("handed-off", buffers.handed_off, product_buffers.handed_off),
     ] {
         push_fmt(
             &mut out,
@@ -287,6 +368,7 @@ fn render_markdown(
             product.local_immutable,
             tests.local_immutable,
         ),
+        ("handed-off", product.handed_off, tests.handed_off),
     ] {
         push_fmt(
             &mut out,
@@ -332,7 +414,14 @@ fn render_reasons_and_top_bodies(
     );
     let mut reasons: BTreeMap<&'static str, (bool, usize)> = BTreeMap::new();
     for body in bodies {
-        for reason in body.locals.iter().filter_map(|fact| fact.reason) {
+        // A handed-off list carries the reason it is handed off for; only the
+        // escaping ones are counted here.
+        for reason in body
+            .locals
+            .iter()
+            .filter(|fact| fact.class == ListLocalClass::Escaping)
+            .filter_map(|fact| fact.reason)
+        {
             let entry = reasons
                 .entry(reason.label())
                 .or_insert((reason.is_genuine(), 0));
@@ -448,6 +537,7 @@ fn render_reasons_and_top_bodies(
 fn render_json(
     project: &str,
     bodies: &[BodyListEscape],
+    lowered: &LoweredCounts,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let all = tally(bodies, |_| true);
     let buffers = tally_buffers(bodies, |_| true);
@@ -483,6 +573,7 @@ fn render_json(
             "aliased": all.aliased,
             "local_mutated": all.local_mutated,
             "local_immutable": all.local_immutable,
+            "handed_off": all.handed_off,
             "total": all.total(),
         },
         "buffer_totals": {
@@ -490,7 +581,14 @@ fn render_json(
             "aliased": buffers.aliased,
             "local_mutated": buffers.local_mutated,
             "local_immutable": buffers.local_immutable,
+            "handed_off": buffers.handed_off,
             "total": buffers.total(),
+        },
+        "lowered_to_vec": {
+            "locals": lowered.locals,
+            "buffers": lowered.buffers,
+            "non_test_locals": lowered.non_test_locals,
+            "non_test_buffers": lowered.non_test_buffers,
         },
         "bodies": body_entries,
     });
