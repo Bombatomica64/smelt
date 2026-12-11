@@ -2378,7 +2378,7 @@ impl SmeltArrayIdentity {
     fn owned(id: usize) -> Self { debug_assert!(id & Self::DETACHED == 0, "object id overflowed into the detached flag"); Self(id) }
     fn detached(id: usize) -> Self { Self(Self::owned(id).0 | Self::DETACHED) }
     const fn id(self) -> usize { self.0 & !Self::DETACHED }
-    fn is_detached(self) -> bool { self.0 & Self::DETACHED != 0 }
+    const fn is_detached(self) -> bool { self.0 & Self::DETACHED != 0 }
 }
 
 pub struct SmeltArray {

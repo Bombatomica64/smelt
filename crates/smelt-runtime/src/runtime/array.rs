@@ -199,7 +199,7 @@ impl SmeltArrayIdentity {
     //~ The object id: what `===` and the named-property table key on.
     const fn id(self) -> usize { self.0 & !Self::DETACHED }
     //~ Whether the buffer is a COPY of another representation of the id.
-    fn is_detached(self) -> bool { self.0 & Self::DETACHED != 0 }
+    const fn is_detached(self) -> bool { self.0 & Self::DETACHED != 0 }
 }
 
 pub struct SmeltArray {
