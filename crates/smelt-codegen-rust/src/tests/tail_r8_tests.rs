@@ -146,9 +146,10 @@ function flatten(xs: unknown[]): unknown[] {
 
 #[test]
 fn flat_helper_depth_is_not_rewritten_as_an_outer_capture() {
-    // Capture rewriting runs after rvalue rendering. The helper's recursion
-    // counter must therefore use a collision-resistant internal name rather
-    // than the source capture name `depth`.
+    // Capture rewriting runs after rvalue rendering. The walk's recursion
+    // counter lives in the runtime (`smelt_flat_erased`), outside any rewritten
+    // body, and the call site hands it a collision-resistant internal name
+    // rather than the source capture name `depth`.
     let source = source_for(
         r"
 function makeFlattener(depth: number): (value: unknown[]) => unknown[] {
@@ -158,8 +159,12 @@ function makeFlattener(depth: number): (value: unknown[]) => unknown[] {
     );
 
     assert!(
-        source.contains("smelt_remaining_depth: i64"),
-        "expected an internal flat recursion counter, got:\n{source}"
+        source.contains("let smelt_flat_depth = ((depth) as f64).max(0.0).floor() as i64; smelt_flat_erased(&closure_arg_0.clone().borrow(), smelt_flat_depth)"),
+        "expected the call to read the capture once into the internal flat depth, got:\n{source}"
+    );
+    assert!(
+        source.contains("items.with_elements(|items| append(items, depth - 1, out))"),
+        "the runtime walk's own recursion counter was rewritten, got:\n{source}"
     );
     assert!(
         !source.contains("if (*smelt_capture_depth.borrow"),

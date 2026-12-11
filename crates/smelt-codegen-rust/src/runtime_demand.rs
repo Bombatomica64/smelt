@@ -314,6 +314,8 @@ declare_needs! {
     /// A list mutated through an assertion of an erased array, committed back
     /// in place (`smelt_erased_list_write_back`).
     ErasedListWriteBack,
+    /// `flat` over erased values (`smelt_flat_erased`).
+    ErasedFlat,
     /// A record field stored as an accessor.
     Accessors,
     /// An optional record field stored with its key presence
@@ -1319,6 +1321,17 @@ impl RuntimeDemand {
             if reflects || reads_prototype {
                 self.add(Need::ClassPrototypeMethods);
             }
+        }
+        // `flat` walks erased values with `smelt_flat_erased` wherever the
+        // nested shape is only known at run time (an erased receiver, a list
+        // of `unknown`, a union with array arms). A statically shaped flat
+        // never calls it; demanding it there only emits an unused function.
+        if let Statement::Assign {
+            value: Rvalue::ListFlat { .. },
+            ..
+        } = statement
+        {
+            self.add(Need::ErasedFlat);
         }
         // A Python sort with a key, or over items Python orders only
         // partially (floats), runs `CPython`'s own algorithm (`py_sort.rs`).

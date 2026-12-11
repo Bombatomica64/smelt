@@ -231,7 +231,11 @@ pub struct SmeltPromise {
     //~ erasure: a JavaScript rejection reason is any value at all, so it has
     //~ no static type to preserve here (`Promise.reject({ status: 400 })` must
     //~ keep `status`).
-    future: SmeltFuture<SmeltUnknown>,
+    //~ Behind one `Rc` so the erased carrier stays small: a promise travels
+    //~ through `SmeltUnknown` by handle, and the future's five fields would
+    //~ otherwise set the size of every erased value (`SmeltUnknown` is as
+    //~ large as its largest variant).
+    future: ::std::rc::Rc<SmeltFuture<SmeltUnknown>>,
 }
 
 // @smelt:item-end
@@ -240,7 +244,7 @@ pub struct SmeltPromise {
 // @smelt:if unknown
 impl SmeltPromise {
     //~ An erased promise over `future`, with a fresh identity.
-    fn of(future: SmeltFuture<SmeltUnknown>) -> Self { Self { id: smelt_next_object_id(), future } }
+    fn of(future: SmeltFuture<SmeltUnknown>) -> Self { Self { id: smelt_next_object_id(), future: ::std::rc::Rc::new(future) } }
     //~ An already-fulfilled erased promise value.
     fn resolved(value: SmeltUnknown) -> Self { Self::of(SmeltFuture::resolved(value)) }
 // @smelt:end

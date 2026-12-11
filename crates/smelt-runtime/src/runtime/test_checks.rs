@@ -66,7 +66,7 @@ fn smelt_test_strict_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
     match (left, right) {
         (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) => left == right,
         (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => left.id == right.id,
-        (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id == right.id,
+        (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id() == right.id(),
         (SmeltUnknown::Function(left), SmeltUnknown::Function(right)) => ::std::rc::Rc::ptr_eq(left, right),
         _ => left == right,
     }

@@ -130,6 +130,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltArrayProps"),
     Entry::Item("smelt_alias_erased_generic_list"),
     Entry::Item("smelt_erased_list_write_back"),
+    Entry::Item("smelt_flat_erased"),
     Entry::Item("smelt_optional_unknown_or_undefined"),
     Entry::Item("smelt_nullish_unknown_or_undefined"),
     Entry::Item("impl_From_SmeltList_T_for_Vec_T"),

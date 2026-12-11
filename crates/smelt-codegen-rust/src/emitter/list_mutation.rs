@@ -290,7 +290,7 @@ impl FunctionEmitter<'_> {
     /// plus a shared `Rc<RefCell<Vec<SmeltUnknown>>>`. When the list's elements
     /// already render as `SmeltUnknown`, extracting the field into the typed
     /// local was a re-wrap of the SAME array (`erased_to_list_expr`'s array arm
-    /// calls `SmeltList::with_storage(values.id, values.storage())`), so the
+    /// calls `SmeltList::with_storage(values.id(), values.storage())`), so the
     /// push has ALREADY landed in the buffer the object's field points at. The
     /// value written back must therefore be another handle on that one array —
     /// `From<SmeltList<SmeltUnknown>> for SmeltArray`, an `Rc` refcount bump

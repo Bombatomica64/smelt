@@ -417,6 +417,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "optional_unknown_read" => Need::OptionalUnknownRead,
         "null_codec" => Need::NullCodec,
         "erased_list_write_back" => Need::ErasedListWriteBack,
+        "erased_flat" => Need::ErasedFlat,
         "accessors" => Need::Accessors,
         "presence" => Need::Presence,
         "json_extras" => Need::JsonExtras,

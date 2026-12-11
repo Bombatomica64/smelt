@@ -3235,7 +3235,7 @@ fn overload_bodies() -> TestResult {
 /// carrier. The comparison is a `match` over both operands' arms
 /// (`crate::loose_equality` in `smelt-codegen-rust`), not `smelt_js_loose_eq`
 /// over two `SmeltUnknown`s, and the flat walks the union's arms
-/// (`typed_nested_flat_expr`), not `smelt_flat_values` over `Vec<SmeltUnknown>`.
+/// (`typed_nested_flat_expr`), not `smelt_flat_erased` over erased values.
 #[test]
 fn typed_loose_equality_and_flat() -> TestResult {
     let name = "typed_loose_equality_and_flat";
@@ -3267,7 +3267,7 @@ fn typed_loose_equality_and_flat() -> TestResult {
         )
         .collect::<Vec<_>>()
         .join("\n");
-    for erased in ["smelt_js_loose_eq(&", "fn smelt_flat_values("] {
+    for erased in ["smelt_js_loose_eq(&", "smelt_flat_erased("] {
         ensure(
             !program.contains(erased),
             format!("a typed operand reached the erased `{erased}`"),
@@ -3276,6 +3276,52 @@ fn typed_loose_equality_and_flat() -> TestResult {
     ensure(
         program.contains("match (&smelt_loose_left, &smelt_loose_right)"),
         "the loose comparison is not matched arm by arm",
+    )?;
+    Ok(())
+}
+
+/// `flat` over erased arrays (`unknown[]`, `any`) behaves as in Node for
+/// every depth (0, 1, 2, `Infinity`, negative, fractional), keeps a nested
+/// array it does not descend into as the same array (a later write to it
+/// shows through the result), reads a typed list inside an erased array as
+/// it is now, and answers a new array the source's later writes do not reach.
+///
+/// The program takes the runtime's erased walk (`smelt_flat_erased`, over
+/// borrowed buffers), so this checks that walk, not a typed lowering of the
+/// same calls.
+#[test]
+fn erased_flat_walk() -> TestResult {
+    let name = "erased_flat_walk";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    // The program text only: the prelude above the end marker defines the walk.
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(
+            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+                Some((_, program)) => program.to_owned(),
+                None => text,
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("\n");
+    ensure(
+        program.matches("smelt_flat_erased(").count() >= 6,
+        "the erased flat calls did not take the runtime's erased walk",
     )?;
     Ok(())
 }
