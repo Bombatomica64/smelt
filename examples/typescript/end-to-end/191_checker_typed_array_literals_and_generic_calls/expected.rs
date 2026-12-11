@@ -5370,8 +5370,8 @@ impl Default for SmeltUnion40 {
     }
 }
 fn main() {
-    let numbers: SmeltList<SmeltList<f64>>;
-    let words: SmeltList<SmeltList<JsString>>;
+    let numbers: Vec<SmeltList<f64>>;
+    let words: Vec<SmeltList<JsString>>;
     let label: JsString;
     let count: f64;
     let mixed: SmeltList<SmeltUnion4>;
@@ -5404,20 +5404,20 @@ fn main() {
     let _smelt_tmp_47: JsString;
     let _smelt_tmp_48: SmeltList<SmeltUnion11>;
     let _smelt_tmp_49: JsString;
-    let _smelt_tmp_50: SmeltList<SmeltUnion40>;
+    let _smelt_tmp_50: Vec<SmeltUnion40>;
     let _smelt_tmp_51: f64;
     let _smelt_tmp_7: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
-    let _smelt_tmp_8: SmeltList<SmeltList<f64>> = chunk(_smelt_tmp_7, 2.0);
-    numbers = Into::<SmeltList<_>>::into(_smelt_tmp_8);
+    let _smelt_tmp_8: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_7, 2.0));
+    numbers = _smelt_tmp_8;
     _smelt_tmp_9 = numbers.len() as f64;
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.borrow().get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into(numbers.get({ let smelt_normalized = 2_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
     _smelt_tmp_11 = _smelt_tmp_10.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) + 1.0;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_14: SmeltList<SmeltList<JsString>> = chunk(_smelt_tmp_13, 2.0);
-    words = Into::<SmeltList<_>>::into(_smelt_tmp_14);
-    _smelt_tmp_15 = JsString::join(words.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
-    _smelt_tmp_16 = JsString::join(words.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
+    let _smelt_tmp_14: Vec<SmeltList<JsString>> = Into::<Vec<_>>::into(chunk(_smelt_tmp_13, 2.0));
+    words = _smelt_tmp_14;
+    _smelt_tmp_15 = JsString::join(words.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
+    _smelt_tmp_16 = JsString::join(words.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())).borrow().iter(), &JsString::from("+"));
     let _ = { println!("{} {}", _smelt_tmp_15, _smelt_tmp_16); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
     let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);
@@ -5488,7 +5488,7 @@ fn main() {
     _smelt_tmp_47 = JsString::from(smelt_json_stringify(&SmeltList::clone(&_smelt_tmp_46).into_live_smelt_unknown()).expect("JSON serialization failed"));
     _smelt_tmp_48 = Into::<SmeltList<_>>::into({ let smelt_flat_depth = ((2.0) as f64).max(0.0).floor() as i64; let mut smelt_flat_out: Vec<SmeltUnion11> = Vec::new(); for smelt_flat_0 in nested.clone().borrow().iter() { let smelt_flat_0 = smelt_flat_0.clone(); match smelt_flat_0.clone() { SmeltUnion15::M0(smelt_flat_1) => { smelt_flat_out.push(SmeltUnion11::M0(smelt_flat_1.clone())); } SmeltUnion15::M1(smelt_flat_2) => { for smelt_flat_3 in smelt_flat_2.borrow().iter() { let smelt_flat_3 = smelt_flat_3.clone(); match smelt_flat_3.clone() { SmeltUnion13::M0(smelt_flat_4) => { smelt_flat_out.push(SmeltUnion11::M0(smelt_flat_4.clone())); } SmeltUnion13::M1(smelt_flat_5) => { for smelt_flat_6 in smelt_flat_5.borrow().iter() { let smelt_flat_6 = smelt_flat_6.clone(); smelt_flat_out.push(smelt_flat_6.clone()); } } } } } } } smelt_flat_out });
     _smelt_tmp_49 = JsString::from(smelt_json_stringify(&SmeltList::clone(&_smelt_tmp_48).into_live_smelt_unknown()).expect("JSON serialization failed"));
-    _smelt_tmp_50 = Into::<SmeltList<_>>::into({ let smelt_flat_depth = ((f64::INFINITY) as f64).max(0.0).floor() as i64; let mut smelt_flat_out: Vec<SmeltUnion40> = Vec::new(); for smelt_flat_0 in nested.borrow().iter() { let smelt_flat_0 = smelt_flat_0.clone(); match smelt_flat_0.clone() { SmeltUnion15::M0(smelt_flat_1) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_1.clone())); } SmeltUnion15::M1(smelt_flat_2) => { for smelt_flat_3 in smelt_flat_2.borrow().iter() { let smelt_flat_3 = smelt_flat_3.clone(); match smelt_flat_3.clone() { SmeltUnion13::M0(smelt_flat_4) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_4.clone())); } SmeltUnion13::M1(smelt_flat_5) => { for smelt_flat_6 in smelt_flat_5.borrow().iter() { let smelt_flat_6 = smelt_flat_6.clone(); match smelt_flat_6.clone() { SmeltUnion11::M0(smelt_flat_7) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_7.clone())); } SmeltUnion11::M1(smelt_flat_8) => { for smelt_flat_9 in smelt_flat_8.borrow().iter() { let smelt_flat_9 = smelt_flat_9.clone(); smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_9.clone())); } } } } } } } } } } smelt_flat_out });
+    _smelt_tmp_50 = Into::<Vec<_>>::into({ let smelt_flat_depth = ((f64::INFINITY) as f64).max(0.0).floor() as i64; let mut smelt_flat_out: Vec<SmeltUnion40> = Vec::new(); for smelt_flat_0 in nested.borrow().iter() { let smelt_flat_0 = smelt_flat_0.clone(); match smelt_flat_0.clone() { SmeltUnion15::M0(smelt_flat_1) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_1.clone())); } SmeltUnion15::M1(smelt_flat_2) => { for smelt_flat_3 in smelt_flat_2.borrow().iter() { let smelt_flat_3 = smelt_flat_3.clone(); match smelt_flat_3.clone() { SmeltUnion13::M0(smelt_flat_4) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_4.clone())); } SmeltUnion13::M1(smelt_flat_5) => { for smelt_flat_6 in smelt_flat_5.borrow().iter() { let smelt_flat_6 = smelt_flat_6.clone(); match smelt_flat_6.clone() { SmeltUnion11::M0(smelt_flat_7) => { smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_7.clone())); } SmeltUnion11::M1(smelt_flat_8) => { for smelt_flat_9 in smelt_flat_8.borrow().iter() { let smelt_flat_9 = smelt_flat_9.clone(); smelt_flat_out.push(SmeltUnion40::M0(smelt_flat_9.clone())); } } } } } } } } } } smelt_flat_out });
     _smelt_tmp_51 = _smelt_tmp_50.len() as f64;
     let _ = { println!("{} {} {}", _smelt_tmp_47, _smelt_tmp_49, smelt_console_number(_smelt_tmp_51)); };
     return;
@@ -5507,7 +5507,7 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     let mut _smelt_tmp_7: f64;
     let mut _smelt_tmp_8: SmeltList<T>;
     let mut _smelt_tmp_9: f64;
-    let mut out: SmeltList<SmeltList<T>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<T>> = vec![]; smelt_list_items }));
+    let mut out: Vec<SmeltList<T>> = Vec::new();
     let mut i: f64 = 0.0;
     loop {
     _smelt_tmp_5 = arr.len() as f64;
@@ -5515,10 +5515,10 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     if !(_smelt_tmp_6) { break; }
     _smelt_tmp_7 = i + size;
     _smelt_tmp_8 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = arr.len() as i64; let smelt_index = i as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = { let smelt_len = arr.len() as i64; let smelt_index = _smelt_tmp_7 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = arr.len() as i64; let smelt_index = i as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); arr.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
-    _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.push(smelt_push_item); out.len() as f64 };
     i = i + size;
     }
-    return out;
+    return SmeltList::from(out);
 }
 
 pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: (A, B)) -> (B, A) {
@@ -5534,7 +5534,7 @@ pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: f64;
-    let mut kept: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
+    let mut kept: Vec<T> = Vec::new();
     let mut _smelt_tmp_5: usize = 0;
     loop {
     _smelt_tmp_6 = items.len();
@@ -5543,11 +5543,11 @@ pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
     item = items.borrow().get(_smelt_tmp_5).cloned().unwrap_or_else(|| smelt_missing());
     _smelt_tmp_8 = pred(&item);
     if _smelt_tmp_8 {
-    _smelt_tmp_9 = { let smelt_push_item = item; kept.borrow_mut().push(smelt_push_item); kept.len() as f64 };
+    _smelt_tmp_9 = { let smelt_push_item = item; kept.push(smelt_push_item); kept.len() as f64 };
     } else {
     }
     _smelt_tmp_5 = _smelt_tmp_5 + 1;
     continue;
     }
-    return kept;
+    return SmeltList::from(kept);
 }

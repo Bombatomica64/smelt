@@ -5506,7 +5506,7 @@ impl TrieNode {
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_10: bool;
-    let mut _smelt_tmp_11: SmeltList<JsString>;
+    let mut _smelt_tmp_11: Vec<JsString>;
     let mut _smelt_tmp_12: usize;
     let mut _smelt_tmp_13: usize;
     let mut _smelt_tmp_14: bool;
@@ -5529,13 +5529,13 @@ impl TrieNode {
     next = node.0.borrow().children.clone().get(&token.clone());
     _smelt_tmp_10 = !(next.clone().is_some());
     if _smelt_tmp_10 {
-    _smelt_tmp_11 = Into::<SmeltList<_>>::into(smelt_for_in_record_keys(&node.0.borrow().children.clone()));
+    _smelt_tmp_11 = Into::<Vec<_>>::into(smelt_for_in_record_keys(&node.0.borrow().children.clone()));
     _smelt_tmp_12 = 0;
     loop {
     _smelt_tmp_13 = _smelt_tmp_11.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
-    key = _smelt_tmp_11.borrow().get(_smelt_tmp_12).cloned().unwrap_or_else(|| JsString::new());
+    key = _smelt_tmp_11.get(_smelt_tmp_12).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_15 = key.clone();
     _smelt_tmp_16 = JsString::from(":");
     _smelt_tmp_17 = key.starts_with(&_smelt_tmp_16);
@@ -5667,7 +5667,7 @@ impl Router {
     let mut _smelt_tmp_9: SmeltRecord<JsString, SmeltRecord<JsString, SmeltList<JsString>>>;
     let _smelt_tmp_10: SmeltRecord<JsString, SmeltList<JsString>>;
     let _smelt_tmp_11: SmeltRecord<JsString, SmeltRecord<JsString, SmeltList<JsString>>>;
-    let _smelt_tmp_12: SmeltList<JsString>;
+    let _smelt_tmp_12: Vec<JsString>;
     let mut _smelt_tmp_13: usize;
     let mut _smelt_tmp_14: usize;
     let mut _smelt_tmp_15: bool;
@@ -5705,13 +5705,13 @@ impl Router {
     _smelt_tmp_9.insert(method.clone(), _smelt_tmp_10);
     self.0.borrow_mut().routes = _smelt_tmp_9;
     _smelt_tmp_11 = self.0.borrow().routes.clone();
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into(smelt_for_in_record_keys(&_smelt_tmp_11.get(&JsString::from("ALL").clone()).unwrap_or(SmeltRecord::new())));
+    _smelt_tmp_12 = Into::<Vec<_>>::into(smelt_for_in_record_keys(&_smelt_tmp_11.get(&JsString::from("ALL").clone()).unwrap_or(SmeltRecord::new())));
     _smelt_tmp_13 = 0;
     loop {
     _smelt_tmp_14 = _smelt_tmp_12.len();
     _smelt_tmp_15 = _smelt_tmp_13 < _smelt_tmp_14;
     if !(_smelt_tmp_15) { break; }
-    p = _smelt_tmp_12.borrow().get(_smelt_tmp_13).cloned().unwrap_or_else(|| JsString::new());
+    p = _smelt_tmp_12.get(_smelt_tmp_13).cloned().unwrap_or_else(|| JsString::new());
     _smelt_tmp_16 = self.0.borrow().routes.clone();
     _smelt_tmp_17 = _smelt_tmp_16.get(&method.clone()).unwrap_or(SmeltRecord::new());
     _smelt_tmp_18 = self.0.borrow().routes.clone();

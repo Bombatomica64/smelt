@@ -808,11 +808,11 @@ fn main() {
     });
     let scaled = _smelt_tmp_3.clone();
     let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
-    let _smelt_tmp_5: SmeltList<SmeltList<f64>> = cluster(_smelt_tmp_4, None::<f64>);
+    let _smelt_tmp_5: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(cluster(_smelt_tmp_4, None::<f64>));
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
-    let _smelt_tmp_9: SmeltList<SmeltList<f64>> = cluster(_smelt_tmp_8, Some(5.0));
+    let _smelt_tmp_9: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(cluster(_smelt_tmp_8, Some(5.0)));
     _smelt_tmp_10 = _smelt_tmp_9.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_10)); };
     _smelt_tmp_12 = (greet)(JsString::from("ada"), None);
@@ -844,7 +844,7 @@ pub(crate) fn cluster(list: SmeltList<f64>, size: Option<f64>) -> SmeltList<Smel
     let _smelt_tmp_7: f64 = list.len() as f64;
     let _smelt_tmp_8: f64 = _smelt_tmp_7 / size_1;
     let count: f64 = _smelt_tmp_8.ceil();
-    let mut out: SmeltList<SmeltList<f64>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![]; smelt_list_items }));
+    let mut out: Vec<SmeltList<f64>> = Vec::new();
     let mut i: f64 = 0.0;
     loop {
     _smelt_tmp_11 = i < count;
@@ -853,8 +853,8 @@ pub(crate) fn cluster(list: SmeltList<f64>, size: Option<f64>) -> SmeltList<Smel
     _smelt_tmp_13 = i * size_1;
     _smelt_tmp_14 = _smelt_tmp_13 + size_1;
     _smelt_tmp_15 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = list.len() as i64; let smelt_index = _smelt_tmp_12 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = { let smelt_len = list.len() as i64; let smelt_index = _smelt_tmp_14 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = list.len() as i64; let smelt_index = _smelt_tmp_12 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); list.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
-    _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; out.borrow_mut().push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_16 = { let smelt_push_item = _smelt_tmp_15; out.push(smelt_push_item); out.len() as f64 };
     i = i + 1.0;
     }
-    return out;
+    return SmeltList::from(out);
 }

@@ -4765,7 +4765,7 @@ pub(crate) fn pick(path: JsString) -> JsString {
 }
 
 pub(crate) fn describe(text: JsString) -> () {
-    let rest: SmeltList<Option<JsString>>;
+    let rest: Vec<Option<JsString>>;
     let mut group: Option<JsString>;
     let mut first: Option<JsString>;
     let mut second: Option<JsString>;
@@ -4791,7 +4791,7 @@ pub(crate) fn describe(text: JsString) -> () {
     let mut _smelt_tmp_35: SmeltMatch;
     let mut _smelt_tmp_36: SmeltList<Option<JsString>>;
     let mut _smelt_tmp_37: SmeltList<Option<JsString>>;
-    let mut _smelt_tmp_38: SmeltList<Option<JsString>>;
+    let mut _smelt_tmp_38: Vec<Option<JsString>>;
     let mut _smelt_tmp_39: f64;
     let mut _smelt_tmp_40: SmeltMatch;
     let mut _smelt_tmp_41: SmeltMatch;
@@ -4805,7 +4805,7 @@ pub(crate) fn describe(text: JsString) -> () {
     }
     _smelt_tmp_10 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_11 = Into::<SmeltList<_>>::into((_smelt_tmp_10).to_array_view());
-    rest = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = _smelt_tmp_11.len().saturating_sub({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); _smelt_tmp_11.into_owned_range(smelt_slice_skip, smelt_slice_take) });
+    rest = Into::<Vec<_>>::into({ let smelt_slice_skip = { let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = _smelt_tmp_11.len().saturating_sub({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); _smelt_tmp_11.into_owned_range(smelt_slice_skip, smelt_slice_take) });
     _smelt_tmp_13 = rest.len() as f64;
     _smelt_tmp_14 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_15 = Into::<SmeltList<_>>::into((_smelt_tmp_14).to_array_view());
@@ -4846,7 +4846,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_35 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_36 = Into::<SmeltList<_>>::into((_smelt_tmp_35).to_array_view());
     _smelt_tmp_37 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items }));
-    _smelt_tmp_38 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_37.into_owned_vec(); let mut smelt_concat = _smelt_tmp_36.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
+    _smelt_tmp_38 = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_37.into_owned_vec(); let mut smelt_concat = _smelt_tmp_36.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_39 = _smelt_tmp_38.len() as f64;
     _smelt_tmp_40 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_41 = m.expect("optional value was absent after narrowing");
