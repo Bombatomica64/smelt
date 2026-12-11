@@ -928,6 +928,14 @@ fn smelt_next_object_id() -> usize {
     SMELT_NEXT_OBJECT_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id })
 }
 
+/// One element of a list read in place: a `&T` view that keeps the list
+/// borrowed while it lives, or the missing value of an out-of-range read.
+#[allow(dead_code)]
+pub enum SmeltElementRef<'a, T> {
+    Slot(::std::cell::Ref<'a, T>),
+    Missing(T),
+}
+impl<T> ::std::ops::Deref for SmeltElementRef<'_, T> { type Target = T; #[inline] fn deref(&self) -> &T { match self { Self::Slot(value) => value, Self::Missing(value) => value } } }
 /// A JavaScript array: a reference identity plus a shared backing buffer.
 pub struct SmeltList<T> {
     id: usize,
@@ -944,6 +952,7 @@ impl<T> SmeltList<T> {
     fn id(&self) -> usize { self.id }
     fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { self.values.borrow() }
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { self.values.borrow_mut() }
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     fn len(&self) -> usize { self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.values.borrow().is_empty() }
     fn replace_all(&self, values: Vec<T>) { *self.values.borrow_mut() = values; }
@@ -5390,7 +5399,7 @@ pub(crate) fn join(head: JsString, rest: SmeltList<JsString>) -> JsString {
     _smelt_tmp_8 = JsString::new() + &head;
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from("/");
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(rest.borrow().iter().skip({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take(rest.len().saturating_sub({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
-    let _smelt_tmp_11: JsString = join(rest.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), _smelt_tmp_10);
+    let _smelt_tmp_11: JsString = join(({ let smelt_element = rest.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()); smelt_element }), _smelt_tmp_10);
     _smelt_tmp_7 = _smelt_tmp_9 + &_smelt_tmp_11;
     } else {
     _smelt_tmp_7 = head;
