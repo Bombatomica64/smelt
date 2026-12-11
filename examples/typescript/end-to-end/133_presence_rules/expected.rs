@@ -934,7 +934,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
+    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -5788,7 +5788,7 @@ pub(crate) fn buckets() -> JsString {
     _smelt_tmp_19 = !(_smelt_tmp_18);
     if _smelt_tmp_19 {
     __smelt_logical_value_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = count; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = Into::<SmeltList<_>>::into(__smelt_logical_value_5.clone()); if smelt_assign_index >= queue.len() { queue.borrow_mut().resize(smelt_assign_index.saturating_add(1), SmeltList::new(Vec::<JsString>::new())); } queue.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = count; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = Into::<SmeltList<_>>::into(__smelt_logical_value_5.clone()); let smelt_assign_len = queue.len(); if smelt_assign_index < smelt_assign_len { queue.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { queue.borrow_mut().resize(smelt_assign_index, SmeltList::new(Vec::<JsString>::new())); } queue.borrow_mut().push(smelt_assign_value); } }
     __smelt_logical_4 = Into::<SmeltList<_>>::into(__smelt_logical_value_5);
     } else {
     __smelt_logical_4 = Into::<SmeltList<_>>::into(queue.borrow().get({ let smelt_normalized = { let smelt_key: f64 = count; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltList::new(Vec::<JsString>::new())));

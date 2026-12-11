@@ -934,7 +934,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
+    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -5699,7 +5699,7 @@ pub(crate) fn main__3() -> () {
     both = Into::<SmeltList<_>>::into(_smelt_tmp_8);
     _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_9.0.borrow_mut().label = JsString::from("first");
-    { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = _smelt_tmp_9; if smelt_assign_index >= both.len() { both.borrow_mut().resize(smelt_assign_index.saturating_add(1), Default::default()); } both.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+    { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = _smelt_tmp_9; let smelt_assign_len = both.len(); if smelt_assign_index < smelt_assign_len { both.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { both.borrow_mut().resize(smelt_assign_index, Default::default()); } both.borrow_mut().push(smelt_assign_value); } }
     _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize);
     let _ = { println!("{} {} {}", _smelt_tmp_10.0.borrow().label.clone(), point.0.borrow().label.clone(), _smelt_tmp_11); };
