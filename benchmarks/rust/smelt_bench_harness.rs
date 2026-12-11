@@ -104,8 +104,12 @@ pub fn hash_number(h: u32, v: f64) -> u32 {
 }
 
 /// Folds a string one UTF-16 code unit at a time, matching JS `charCodeAt`, then folds its length.
-pub fn hash_string(h: u32, s: &JsStr) -> u32 {
-    let units = s.units();
+///
+/// It takes any JavaScript text (`&JsString`, a `JsStr` view): the cases hold
+/// owned strings, the erased folds borrow them.
+pub fn hash_string(h: u32, s: impl SmeltJsText) -> u32 {
+    let view = s.as_js_str();
+    let units = view.units();
     let mut acc = h;
     for &unit in units {
         acc = mix(acc, u32::from(unit));
