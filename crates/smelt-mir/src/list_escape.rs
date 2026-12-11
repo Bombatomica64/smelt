@@ -117,11 +117,10 @@
 
 mod summary;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Type, TypeId};
 
-pub(crate) use self::summary::overridable_methods;
 use self::summary::{ArgumentEffect, CallSummaries, ParamEffect, SummaryFacts};
 use crate::{
     Callee, ClosureId, FuncId, GlobalProjection, LocalId, LocalKind, Mir, MirClosure, MirFunction,
@@ -1608,6 +1607,13 @@ pub fn rvalue_runs_source_code(value: &Rvalue) -> bool {
             | Rvalue::GeneratorYield { .. }
     ) || rvalue_states_side_effect(value)
         || !rvalue_called_operands(value).is_empty()
+}
+
+/// Indices of the functions a call may reach through an override, so their
+/// static summaries do not describe the code that runs (see the summary
+/// module).
+pub(crate) fn overridable_methods(mir: &Mir) -> HashSet<usize> {
+    summary::overridable_methods(mir)
 }
 
 #[cfg(test)]
