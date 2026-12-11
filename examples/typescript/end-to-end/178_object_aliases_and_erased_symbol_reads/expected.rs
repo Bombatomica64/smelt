@@ -5064,7 +5064,7 @@ pub(crate) fn first(tagged: Tagged<JsString, f64>) -> JsString {
 }
 
 pub(crate) fn paths(req: Request) -> JsString {
-    let _smelt_tmp_1: SmeltList<(JsString, JsString)> = Into::<SmeltList<_>>::into(req.__smelt_get___smelt_symbol_unique__at_663().clone().0.clone());
+    let _smelt_tmp_1: SmeltList<(JsString, JsString)> = Into::<SmeltList<_>>::into(req.__smelt_get___smelt_symbol_unique__at_663().0.clone());
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: (JsString, JsString), _arg0: i64, _arg1: &SmeltList<(JsString, JsString)>| {
     let path: JsString = closure_arg_0.1.clone();
     path

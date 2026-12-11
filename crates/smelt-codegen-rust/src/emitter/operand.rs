@@ -138,7 +138,8 @@ impl FunctionEmitter<'_> {
                 // gives, for the same reason (the cell keeps owning the value).
                 // A `Copy` scalar is excluded exactly as it is there.
                 // A possibly-unbound binding reads as `(*binding.bound())`, a
-                // place behind a reference, which no move can take either.
+                // place behind a reference, which no move can take either; so
+                // does an element view binding, `(*item)` (`element_ref`).
                 // A binding that is itself a borrow (`&self`, a `name: &T`
                 // closure parameter, a `&mut` collection parameter, a weak
                 // emitter capture) cannot be moved out of either, so its move
@@ -160,9 +161,10 @@ impl FunctionEmitter<'_> {
 
     /// Whether a move out of `place` has to copy the value, because its Rust
     /// binding only reaches it through a reference (a shared capture cell, a
-    /// possibly-unbound binding, a borrowed parameter).
+    /// possibly-unbound binding, a borrowed parameter, an element view).
     fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(self.place_reads_through_shared_capture(place)
+            || self.place_reads_element_view(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }

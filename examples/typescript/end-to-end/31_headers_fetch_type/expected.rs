@@ -1262,7 +1262,7 @@ fn main() {
     _smelt_tmp_41 = _smelt_tmp_39 < _smelt_tmp_40;
     if !(_smelt_tmp_41) { break; }
     __smelt_for_item = _smelt_tmp_38.borrow().get(_smelt_tmp_39).cloned().unwrap_or_else(|| (JsString::new(), JsString::new()));
-    name = __smelt_for_item.clone().0.clone();
+    name = __smelt_for_item.0.clone();
     value = __smelt_for_item.1.clone();
     let _ = { println!("{} {}", name, value); };
     _smelt_tmp_39 = _smelt_tmp_39 + 1;

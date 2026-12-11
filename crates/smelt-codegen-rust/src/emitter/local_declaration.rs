@@ -51,6 +51,9 @@ impl FunctionEmitter<'_> {
                 self.rendered_type(item_ty)?
             )));
         }
+        if let Some(view) = self.element_view_type(local, ty)? {
+            return Ok(view);
+        }
         self.rendered_type(ty)
     }
 

@@ -6126,7 +6126,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_41 = _smelt_tmp_39 < _smelt_tmp_40;
     if !(_smelt_tmp_41) { break; }
     __smelt_for_item = _smelt_tmp_38.borrow().get(_smelt_tmp_39).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion12::M0(JsString::new())));
-    name = __smelt_for_item.clone().0.clone();
+    name = __smelt_for_item.0.clone();
     value = __smelt_for_item.1.clone();
     let _ = { println!("{} {}", name, value.into_smelt_unknown()); };
     _smelt_tmp_39 = _smelt_tmp_39 + 1;
@@ -6187,7 +6187,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_88 = _smelt_tmp_86 < _smelt_tmp_87;
     if !(_smelt_tmp_88) { break; }
     __smelt_for_item_1 = _smelt_tmp_85.borrow().get(_smelt_tmp_86).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion12::M0(JsString::new())));
-    name_1 = __smelt_for_item_1.clone().0.clone();
+    name_1 = __smelt_for_item_1.0.clone();
     value_1 = __smelt_for_item_1.1.clone();
     let _ = { println!("{} {}", name_1, value_1.into_smelt_unknown()); };
     _smelt_tmp_86 = _smelt_tmp_86 + 1;
@@ -6213,7 +6213,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_108 = _smelt_tmp_106 < _smelt_tmp_107;
     if !(_smelt_tmp_108) { break; }
     __smelt_for_item_2 = _smelt_tmp_105.borrow().get(_smelt_tmp_106).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion12::M0(JsString::new())));
-    name_2 = __smelt_for_item_2.clone().0.clone();
+    name_2 = __smelt_for_item_2.0.clone();
     value_2 = __smelt_for_item_2.1.clone();
     _smelt_tmp_111 = matches!(value_2, SmeltUnion12::M0(_));
     if _smelt_tmp_111 {

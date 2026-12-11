@@ -5500,7 +5500,7 @@ fn main() {
     let _ = { println!("{} {}", _smelt_tmp_15, _smelt_tmp_16); };
     _smelt_tmp_18 = (7.0, JsString::from("seven"));
     let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);
-    label = _smelt_tmp_19.clone().0.clone();
+    label = _smelt_tmp_19.0.clone();
     count = _smelt_tmp_19.1.clone();
     _smelt_tmp_22 = label.to_upper_case();
     _smelt_tmp_23 = count + 1.0;
@@ -5601,7 +5601,7 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 }
 
 pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: (A, B)) -> (B, A) {
-    let _smelt_tmp_1: B = pair.clone().1.clone();
+    let _smelt_tmp_1: B = pair.1.clone();
     let _smelt_tmp_2: A = pair.0.clone();
     let _smelt_tmp_3: (B, A) = (_smelt_tmp_1, _smelt_tmp_2);
     return _smelt_tmp_3;

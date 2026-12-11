@@ -851,7 +851,7 @@ fn main() {
     _smelt_tmp_17 = (show_optional)(None);
     let _ = { println!("{}", _smelt_tmp_17); };
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<Opts>| {
-    let mut item: Opts;
+    let mut item: SmeltElementRef<'_, Opts>;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: f64;
@@ -861,8 +861,8 @@ fn main() {
     _smelt_tmp_4 = closure_arg_0.len();
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if _smelt_tmp_5 {
-    item = closure_arg_0.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| Default::default());
-    _smelt_tmp_6 = item.status.clone().unwrap_or(0.0);
+    item = closure_arg_0.element_ref(_smelt_tmp_3, || Default::default());
+    _smelt_tmp_6 = ((*item).status).clone().unwrap_or(0.0);
     sum = sum + _smelt_tmp_6;
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     } else {

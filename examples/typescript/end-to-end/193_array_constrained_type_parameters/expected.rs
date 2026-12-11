@@ -4905,7 +4905,7 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
     __smelt_for_item = _smelt_tmp_5.get(_smelt_tmp_6).cloned().unwrap_or_else(|| (0, Default::default()));
-    index = __smelt_for_item.clone().0.clone();
+    index = __smelt_for_item.0.clone();
     item = __smelt_for_item.1.clone();
     _smelt_tmp_11 = predicate(&item, index as f64, &data);
     _smelt_tmp_12 = !(_smelt_tmp_11);

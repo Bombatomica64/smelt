@@ -6461,8 +6461,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_18 = order.totals.clone();
     _smelt_tmp_19 = _smelt_tmp_17.get(&JsString::from("net").clone()).unwrap_or(0.0) + _smelt_tmp_18.get(&JsString::from("tax").clone()).unwrap_or(0.0);
     let _ = { println!("{} {}", _smelt_tmp_16, smelt_console_number(_smelt_tmp_19)); };
-    _smelt_tmp_21 = order.range.clone().1.clone();
-    _smelt_tmp_22 = order.range.clone().0.clone();
+    _smelt_tmp_21 = order.range.1.clone();
+    _smelt_tmp_22 = order.range.0.clone();
     _smelt_tmp_23 = _smelt_tmp_21 - _smelt_tmp_22;
     let _smelt_tmp_24: f64 = count_nodes(order.tree.clone());
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_24)); };
@@ -6475,7 +6475,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_30)); };
     let _smelt_tmp_32: (JsString, bool) = smelt_json_decode_7(&JsString::from("[\"left\",true]"))?;
     pair = _smelt_tmp_32;
-    _smelt_tmp_33 = pair.clone().0.clone();
+    _smelt_tmp_33 = pair.0.clone();
     _smelt_tmp_34 = pair.1.clone();
     let _ = { println!("{} {}", _smelt_tmp_33, _smelt_tmp_34); };
     let _smelt_tmp_36: SmeltList<f64> = smelt_json_decode_9(&JsString::from("[3,1,2]"))?;
