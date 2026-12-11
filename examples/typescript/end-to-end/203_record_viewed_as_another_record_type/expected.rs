@@ -929,6 +929,9 @@ impl<T> SmeltList<T> {
 impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_owned_vec(mut self) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => ::std::mem::take(cell.get_mut()), None => self.to_vec() } }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); values } None => { let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values } } }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); ::std::mem::take(values) } None => { self.values.borrow().iter().skip(start).take(count).cloned().collect() } } }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
@@ -6437,7 +6440,7 @@ pub(crate) fn tag(mut target: Marker, extra: JsString) -> Marker {
     (*target.0.tags_mut()) = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: JsString = extra + &JsString::from("!");
     let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_4.clone()]; smelt_list_items }));
-    let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into((*target.0.tags()).clone().borrow().iter().cloned().chain(_smelt_tmp_5.borrow().iter().cloned()).collect::<Vec<_>>());
+    let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_5.into_owned_vec(); let mut smelt_concat = Vec::with_capacity((*target.0.tags()).clone().len().saturating_add(smelt_rest.len())); smelt_concat.extend((*target.0.tags()).clone().borrow().iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat });
     (*target.0.tags_mut()) = Into::<SmeltList<_>>::into(_smelt_tmp_6);
     let _smelt_tmp_7: f64 = (*target.0.x()).clone() * 2.0;
     (*target.0.x_mut()) = _smelt_tmp_7;

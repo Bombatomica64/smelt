@@ -929,6 +929,9 @@ impl<T> SmeltList<T> {
 impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_owned_vec(mut self) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => ::std::mem::take(cell.get_mut()), None => self.to_vec() } }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); values } None => { let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values } } }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); ::std::mem::take(values) } None => { self.values.borrow().iter().skip(start).take(count).cloned().collect() } } }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
@@ -5714,7 +5717,7 @@ impl Router {
     _smelt_tmp_18 = self.0.borrow().routes.clone();
     _smelt_tmp_19 = _smelt_tmp_18.get(&JsString::from("ALL").clone()).unwrap_or(SmeltRecord::new());
     _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_21 = Into::<SmeltList<_>>::into(_smelt_tmp_19.get(&p.clone()).unwrap_or(SmeltList::new(Vec::<JsString>::new())).borrow().iter().cloned().chain(_smelt_tmp_20.borrow().iter().cloned()).collect::<Vec<_>>());
+    _smelt_tmp_21 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_20.into_owned_vec(); let mut smelt_concat = Vec::with_capacity(_smelt_tmp_19.get(&p.clone()).unwrap_or(SmeltList::new(Vec::<JsString>::new())).len().saturating_add(smelt_rest.len())); smelt_concat.extend(_smelt_tmp_19.get(&p.clone()).unwrap_or(SmeltList::new(Vec::<JsString>::new())).borrow().iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_17.insert(p.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_21));
     _smelt_tmp_16.insert(method.clone(), _smelt_tmp_17);
     self.0.borrow_mut().routes = _smelt_tmp_16;

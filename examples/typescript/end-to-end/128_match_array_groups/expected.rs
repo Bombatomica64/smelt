@@ -929,6 +929,9 @@ impl<T> SmeltList<T> {
 impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
+    fn into_owned_vec(mut self) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => ::std::mem::take(cell.get_mut()), None => self.to_vec() } }
+    fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); values } None => { let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values } } }
+    fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { match ::std::rc::Rc::get_mut(&mut self.values) { Some(cell) => { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); ::std::mem::take(values) } None => { self.values.borrow().iter().skip(start).take(count).cloned().collect() } } }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: T) { let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; }
@@ -4802,7 +4805,7 @@ pub(crate) fn describe(text: JsString) -> () {
     }
     _smelt_tmp_10 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_11 = Into::<SmeltList<_>>::into((_smelt_tmp_10).to_array_view());
-    rest = Into::<SmeltList<_>>::into(_smelt_tmp_11.borrow().iter().skip({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take(_smelt_tmp_11.len().saturating_sub({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
+    rest = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = _smelt_tmp_11.len().saturating_sub({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); _smelt_tmp_11.into_owned_range(smelt_slice_skip, smelt_slice_take) });
     _smelt_tmp_13 = rest.len() as f64;
     _smelt_tmp_14 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_15 = Into::<SmeltList<_>>::into((_smelt_tmp_14).to_array_view());
@@ -4843,7 +4846,7 @@ pub(crate) fn describe(text: JsString) -> () {
     _smelt_tmp_35 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_36 = Into::<SmeltList<_>>::into((_smelt_tmp_35).to_array_view());
     _smelt_tmp_37 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items }));
-    _smelt_tmp_38 = Into::<SmeltList<_>>::into(_smelt_tmp_36.borrow().iter().cloned().chain(_smelt_tmp_37.borrow().iter().cloned()).collect::<Vec<_>>());
+    _smelt_tmp_38 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_37.into_owned_vec(); let mut smelt_concat = _smelt_tmp_36.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_39 = _smelt_tmp_38.len() as f64;
     _smelt_tmp_40 = m.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_41 = m.expect("optional value was absent after narrowing");
@@ -4922,7 +4925,7 @@ pub(crate) fn first_two(text: JsString, pattern: SmeltRegExp) -> JsString {
     let _smelt_tmp_4: Option<SmeltList<Option<JsString>>> = _smelt_tmp_3.map(|smelt_value| (smelt_value).to_array_view());
     let _smelt_tmp_5: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items }));
     let groups: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(_smelt_tmp_4.unwrap_or(_smelt_tmp_5));
-    let _smelt_tmp_7: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(groups.borrow().iter().skip({ let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }).take({ let smelt_len = groups.len() as i64; let smelt_index = 2.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } })).cloned().collect::<Vec<_>>());
+    let _smelt_tmp_7: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into({ let smelt_slice_skip = { let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = { let smelt_len = groups.len() as i64; let smelt_index = 2.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = groups.len() as i64; let smelt_index = 0.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); groups.into_owned_range(smelt_slice_skip, smelt_slice_take) });
     let _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: i64, _arg1: &SmeltList<Option<JsString>>| {
     let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("-"));
     _smelt_tmp_1
