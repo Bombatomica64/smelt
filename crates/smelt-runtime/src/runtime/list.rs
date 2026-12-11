@@ -106,8 +106,9 @@ impl<T: Clone> SmeltList<T> {
     fn to_vec(&self) -> Vec<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
     fn get_index(&self, index: usize) -> Option<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
-    //~ Set the element at a numeric index, extending with `fill` holes to match JS `arr[i] = v`.
-    fn set_index(&self, index: usize, value: T, fill: T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), fill); } values[index] = value; /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
+    //~ the end, or extend with holes built by `fill`, which runs only in that case.
+    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if list_links
     //~ Append one element (JS `arr.push(v)`), keeping a linked `unknown[]`
     //~ view in step by that one element (`smelt_list_sync`).
@@ -318,10 +319,32 @@ mod list_tests {
     #[test]
     fn set_index_extends_with_holes() {
         let list = SmeltList::new(vec![1]);
-        list.set_index(3, 9, 0);
+        list.set_index(3, 9, || 0);
         assert_eq!(list.to_vec(), vec![1, 0, 0, 9], "the gap is filled");
         assert_eq!(list.get_index(3), Some(9), "and the element landed");
         assert_eq!(list.get_index(9), None, "out of range reads as missing");
+    }
+
+    /// `set_index` builds a hole only when the store leaves a gap: an
+    /// overwrite and an append at the end never call `fill`.
+    #[test]
+    fn set_index_builds_the_fill_only_for_a_gap() {
+        let calls = ::std::cell::Cell::new(0_u32);
+        let fill = || {
+            calls.set(calls.get() + 1);
+            0
+        };
+        let list = SmeltList::new(vec![1, 2]);
+        list.set_index(0, 7, fill);
+        assert_eq!((list.to_vec(), calls.get()), (vec![7, 2], 0), "overwrite");
+        list.set_index(2, 8, fill);
+        assert_eq!((list.to_vec(), calls.get()), (vec![7, 2, 8], 0), "append");
+        list.set_index(5, 9, fill);
+        assert_eq!(
+            (list.to_vec(), calls.get()),
+            (vec![7, 2, 8, 0, 0, 9], 1),
+            "a gap of two holes builds the fill once"
+        );
     }
 
     /// `Default` and `FromIterator` both build identity-bearing lists.

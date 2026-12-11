@@ -110,8 +110,12 @@ export function chunkNumbers(data: number[], size: number): number[][] {
 ",
     );
 
-    // The slice still lowers to the same borrow-based iterator pipeline...
-    assert!(source.contains("data.borrow().iter().skip("));
+    // The slice still reads the receiver through a borrow (a range copy since
+    // the slice became `[start..start + len].to_vec()`; it was an
+    // `.iter().skip(..).take(..)` pipeline over the same borrow before)...
+    assert!(source.contains(
+        "data.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec()"
+    ));
     assert!(source.contains("let smelt_len = data.len() as i64"));
     // ...and takes no copy of the receiver to get there.
     assert!(

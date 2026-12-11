@@ -503,6 +503,14 @@ fn lowers_bare_array_call_like_new_array() {
     // grows the `number[]` with holes (`smelt_number_hole()`), which read as
     // `undefined` as in JavaScript; it grew with `0.0` before, a value no
     // JavaScript program wrote.
+    //
+    // Expectation changed with `ListAscendingFill`: this loop writes every
+    // slot in order before any read, so the holes are never observed and the
+    // allocation is now an empty list with the capacity reserved, filled by
+    // `push` (old requirement: `n` holes, then an index store per slot; new
+    // requirement: the same elements and length without the throwaway
+    // holes). Shapes that can observe a hole keep it: see the
+    // `list_ascending_fill` node parity fixture.
     let source = source_for(
         r"
 export function build(total: number): number[] {
@@ -519,12 +527,13 @@ export function build(total: number): number[] {
         rust_fn(&source, "build"),
         r#"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
-let mut result: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (total as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| smelt_number_hole()).collect::<Vec<_>>() });
+let mut _smelt_tmp_6: ();
+let mut result: SmeltList<f64> = Into::<SmeltList<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
 let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;
 if !(_smelt_tmp_4) { break; }
-{ let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = i; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = i; if smelt_assign_index >= result.len() { result.borrow_mut().resize(smelt_assign_index.saturating_add(1), smelt_number_hole()); } result.borrow_mut()[smelt_assign_index] = smelt_assign_value; }
+_smelt_tmp_6 = { let smelt_push_item = i; result.borrow_mut().push(smelt_push_item); () };
 i = i + 1.0;
 }
 return result;

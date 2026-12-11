@@ -709,6 +709,9 @@ impl FunctionEmitter<'_> {
                 self.list_callback_expr(*op, list, callback, dest_ty)
             }
             Rvalue::ListFromLength { length } => self.list_from_length_expr(length, dest_ty),
+            Rvalue::ListWithCapacity { capacity } => {
+                self.list_with_capacity_expr(capacity, dest_ty)
+            }
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }

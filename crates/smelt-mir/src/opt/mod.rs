@@ -17,6 +17,7 @@ mod integer_range;
 mod local_use;
 pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
+mod list_ascending_fill;
 mod list_copy_elision;
 mod move_on_last_use;
 mod rest_call_fusion;
@@ -32,6 +33,7 @@ pub use index_bounds::{
 };
 pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
+pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use move_on_last_use::MoveOnLastUse;
 pub use rest_call_fusion::RestCallFusion;
@@ -128,6 +130,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
         Box::<LetTempElision>::default(),
         Box::<TempCopyForwarding>::default(),
         Box::<ListCopyElision>::default(),
+        Box::<ListAscendingFill>::default(),
         Box::<RestCallFusion>::default(),
         Box::<DictEntryInPlaceMutation>::default(),
         Box::<DictEntryUpdate>::default(),
