@@ -72,6 +72,8 @@ impl<'mir> FunctionEmitter<'mir> {
             deferred_capture_cells: RefCell::new(HashSet::new()),
             receiver_snapshot_slots: std::cell::OnceCell::new(),
             static_typeof_str_locals: HashSet::new(),
+            list_body: (function.id != FuncId::SYNTHETIC)
+                .then_some(smelt_mir::BodyKey::Function(function.id)),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),
             closure_loops: RefCell::new(Vec::new()),

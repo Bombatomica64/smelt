@@ -279,6 +279,7 @@ mod deref_template_tests;
 mod discriminated_union_tests;
 mod drifted_helper_tests;
 mod edition_tests;
+mod element_ref_tests;
 mod emit_array_methods_tests;
 mod emit_async_tests;
 mod emit_callback_options_tests;
