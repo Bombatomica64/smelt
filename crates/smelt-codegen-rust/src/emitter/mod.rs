@@ -2134,6 +2134,10 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// `None` for synthetic emitters, whose element reads keep the copying
     /// form.
     list_body: Option<smelt_mir::BodyKey>,
+    /// The element locals of this body bound as views of their list's slot
+    /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
+    /// its list; computed on first use (see `element_ref`).
+    element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
     /// Compiler temporaries folded into the `throw` expression that consumes
     /// them, so neither their declaration nor their assignment is emitted.
     folded_throw_payloads: HashSet<LocalId>,

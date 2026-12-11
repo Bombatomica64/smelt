@@ -79,6 +79,7 @@ impl<'mir> FunctionEmitter<'mir> {
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
+            element_views: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),
             closure_loops: RefCell::new(Vec::new()),
@@ -292,6 +293,14 @@ impl<'mir> FunctionEmitter<'mir> {
     pub(super) fn local_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, false);
+        }
+        // An element view binding reads as the slot it views
+        // (`emitter::element_ref`).
+        if self.is_element_view(local) {
+            return Ok(RustExpr::atom(format!(
+                "(*{})",
+                self.local_expr(local)?.tight()
+            )));
         }
         match self.local_shared_cell(local)? {
             Some(cell) => Ok(cell.read_expr()),

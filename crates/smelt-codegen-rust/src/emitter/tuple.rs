@@ -152,8 +152,10 @@ impl FunctionEmitter<'_> {
                 "tuple index destination must match the tuple field type",
             ));
         }
+        // The component is copied out of the tuple in place: the tuple is
+        // only borrowed (`operand_borrow_expr`), never copied whole first.
         Ok(self
-            .operand_expr(tuple)?
+            .operand_borrow_expr(tuple)?
             .postfix(format!(".{index}"))
             .cloned_value())
     }

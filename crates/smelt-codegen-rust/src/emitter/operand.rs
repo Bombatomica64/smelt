@@ -160,9 +160,10 @@ impl FunctionEmitter<'_> {
 
     /// Whether a move out of `place` has to copy the value, because its Rust
     /// binding only reaches it through a reference (a shared capture cell, a
-    /// possibly-unbound binding, a borrowed parameter).
+    /// possibly-unbound binding, a borrowed parameter, an element view).
     fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(self.place_reads_through_shared_capture(place)
+            || self.place_reads_element_view(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }

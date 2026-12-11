@@ -674,4 +674,84 @@ fn render_element_borrows(out: &mut String, mir: &smelt_mir::Mir) {
         }
         push_fmt(out, format_args!("\n"));
     }
+    render_element_locals(out, mir, &facts);
+}
+
+/// The section on named locals bound to an element read (`const item =
+/// xs[i]`): how many only look at the value while nothing may write the list
+/// (a view of the slot, no copy), and why the others keep their copy (see
+/// `smelt_mir::list_borrow::ElementLocalVerdict`).
+fn render_element_locals(
+    out: &mut String,
+    mir: &smelt_mir::Mir,
+    facts: &smelt_mir::list_borrow::ListBorrowFacts,
+) {
+    use smelt_mir::list_borrow::ElementLocalVerdict;
+    // A record, class or type-parameter element: the copy a view replaces
+    // may allocate. Scalars, strings and other handles copy for free.
+    fn may_allocate(mir: &smelt_mir::Mir, ty: smelt_hir::TypeId) -> bool {
+        match mir.types.get(ty) {
+            Some(smelt_hir::Type::TypeParam { .. } | smelt_hir::Type::Class { .. }) => true,
+            Some(smelt_hir::Type::Tuple(items) | smelt_hir::Type::Union(items)) => {
+                items.iter().any(|item| may_allocate(mir, *item))
+            }
+            Some(smelt_hir::Type::Optional(inner, _)) => may_allocate(mir, *inner),
+            _ => false,
+        }
+    }
+    let allocating = |local: &smelt_mir::list_borrow::ElementLocal| {
+        let decls = match local.body {
+            BodyKey::Function(func) => usize::try_from(func.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))
+                .map(|function| &function.locals),
+            BodyKey::Closure(id) => usize::try_from(id.0)
+                .ok()
+                .and_then(|index| mir.closures.get(index))
+                .map(|closure| &closure.locals),
+        };
+        decls
+            .and_then(|decls| decls.get(usize::try_from(local.local.0).ok()?))
+            .is_some_and(|decl| may_allocate(mir, decl.ty))
+    };
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for local in facts.element_locals() {
+        let label = match local.verdict {
+            ElementLocalVerdict::View => "view".to_owned(),
+            ElementLocalVerdict::Released(hazard) => format!("released: {}", hazard.label()),
+            ElementLocalVerdict::Owned(owned) => format!("owned: {}", owned.label()),
+        };
+        let entry = counts.entry(label).or_default();
+        entry.0 = entry.0.saturating_add(1);
+        if allocating(local) {
+            entry.1 = entry.1.saturating_add(1);
+        }
+    }
+    let total: usize = counts.values().map(|(locals, _)| *locals).sum();
+    push_fmt(out, format_args!("## Element locals\n\n"));
+    push_fmt(
+        out,
+        format_args!(
+            "Every local bound to a list element read (`const item = xs[i]`), by whether \
+            every use only looks at the value and nothing may write the list while the \
+            local lives (`view`: codegen may bind a view of the slot instead of a copy), \
+            why a view could not live that long (`released`), or which use needs an \
+            owned value (`owned`). Only a record, class or type-parameter element \
+            costs an allocation to copy; codegen keeps the copy of any other.\n\n"
+        ),
+    );
+    push_fmt(
+        out,
+        format_args!("| verdict | locals | record, class or type-parameter elements |\n|---|---:|---:|\n"),
+    );
+    for (label, (locals, allocating)) in &counts {
+        push_fmt(
+            out,
+            format_args!(
+                "| {label} | {} | {allocating} |\n",
+                count_share(*locals, total)
+            ),
+        );
+    }
+    push_fmt(out, format_args!("| **total** | {total} | |\n\n"));
 }

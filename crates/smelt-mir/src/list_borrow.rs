@@ -83,6 +83,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+mod element_local;
+
+pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
+
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::list_escape::{
@@ -181,6 +185,10 @@ pub struct ListBorrowFacts {
     release: ReleaseTable,
     /// Every element read in a statement that runs source code.
     sites: Vec<ElementSite>,
+    /// Every local bound to an element read, with its verdict.
+    element_locals: Vec<ElementLocal>,
+    /// Per body, the element locals that may be views, with their list.
+    views: HashMap<BodyKey, HashMap<LocalId, LocalId>>,
 }
 
 impl ListBorrowFacts {
@@ -213,6 +221,20 @@ impl ListBorrowFacts {
     #[must_use]
     pub fn sites(&self) -> &[ElementSite] {
         &self.sites
+    }
+
+    /// Every local bound to a list element read (`const item = xs[i]`), with
+    /// its verdict, in body order.
+    #[must_use]
+    pub fn element_locals(&self) -> &[ElementLocal] {
+        &self.element_locals
+    }
+
+    /// The list whose element `local` of `body` is bound to, when the local
+    /// may be a view of the slot ([`ElementLocalVerdict::View`]).
+    #[must_use]
+    pub fn element_view(&self, body: BodyKey, local: LocalId) -> Option<LocalId> {
+        self.views.get(&body)?.get(&local).copied()
     }
 }
 
@@ -864,11 +886,37 @@ impl<'mir> Analysis<'mir> {
                 }
             });
         }
+        let (mut element_locals, pending_locals) = self.element_locals();
         let solved = self.solve_requirements(
             pending
                 .iter()
-                .flat_map(|site| site.requirements.iter().copied()),
+                .flat_map(|site| site.requirements.iter().copied())
+                .chain(
+                    pending_locals
+                        .iter()
+                        .flat_map(|local| local.requirements.iter().copied()),
+                ),
         );
+        for element_local::PendingLocal {
+            position,
+            requirements,
+        } in pending_locals
+        {
+            let failure = requirements.iter().find_map(|requirement| match solved.get(requirement) {
+                Some(Ok(_)) => None,
+                Some(Err(route)) => Some(*route),
+                None => Some(HazardRoute::Dynamic),
+            });
+            if let (Some(route), Some(local)) = (failure, element_locals.get_mut(position)) {
+                local.verdict = ElementLocalVerdict::Released(RangeHazard::Write(route));
+            }
+        }
+        let mut views: HashMap<BodyKey, HashMap<LocalId, LocalId>> = HashMap::new();
+        for local in &element_locals {
+            if local.verdict == ElementLocalVerdict::View {
+                views.entry(local.body).or_default().insert(local.local, local.list);
+            }
+        }
         for PendingSite {
             position,
             requirements,
@@ -900,7 +948,12 @@ impl<'mir> Analysis<'mir> {
                 },
             };
         }
-        ListBorrowFacts { release, sites }
+        ListBorrowFacts {
+            release,
+            sites,
+            element_locals,
+            views,
+        }
     }
 
     /// Whether `effect`, stated for `body`, may write `target`: the route of a

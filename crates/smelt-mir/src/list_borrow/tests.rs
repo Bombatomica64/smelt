@@ -7,7 +7,10 @@
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
-use super::{ElementBorrow, HazardRoute, ListBorrowFacts, SiteVerdict};
+use super::{
+    ElementBorrow, ElementLocalVerdict, HazardRoute, ListBorrowFacts, OwnedUse, RangeHazard,
+    SiteVerdict,
+};
 use crate::{BodyKey, LocalId, LocalKind, Mir, lower_hir, opt};
 
 /// Lower TypeScript source to optimized MIR.
@@ -229,5 +232,139 @@ fn a_statement_writing_the_list_it_reads_releases_the_borrow() {
             .is_ok_and(|(borrow, verdicts)| *borrow == ElementBorrow::Release
                 && verdicts.contains(&SiteVerdict::Hazard(HazardRoute::StatementWrite))),
         "{outcome:?}"
+    );
+}
+
+/// The verdict on the element local `local` of `function`: a binding
+/// `local = list[..]` the analysis found. An absent function or local, or a
+/// local the analysis did not take for an element local, is an error.
+fn element_local_of(
+    source: &str,
+    function: &str,
+    local: &str,
+) -> Result<ElementLocalVerdict, String> {
+    let mir = mir_of(source)?;
+    let facts = ListBorrowFacts::compute(&mir);
+    let func = mir
+        .functions
+        .iter()
+        .find(|func| mir.symbols.get(func.name) == Some(function))
+        .ok_or_else(|| format!("no function `{function}`"))?;
+    let position = func
+        .locals
+        .iter()
+        .position(|decl| {
+            matches!(decl.kind, LocalKind::UserBinding(symbol) if mir.symbols.get(symbol) == Some(local))
+        })
+        .ok_or_else(|| format!("no local `{local}` in `{function}`"))?;
+    let id = LocalId(u32::try_from(position).map_err(|error| error.to_string())?);
+    let body = BodyKey::Function(func.id);
+    let found = facts
+        .element_locals()
+        .iter()
+        .find(|candidate| candidate.body == body && candidate.local == id)
+        .ok_or_else(|| format!("`{local}` in `{function}` is not an element local"))?;
+    let view = facts.element_view(body, id) == Some(found.list);
+    if view != (found.verdict == ElementLocalVerdict::View) {
+        return Err(format!(
+            "`element_view` disagrees with the verdict {:?}",
+            found.verdict
+        ));
+    }
+    Ok(found.verdict)
+}
+
+/// es-toolkit's `countBy`: the element is only handed to a callback.
+const COUNT_BY: &str = "function countBy<T>(arr: T[], mapper: (item: T, index: number) => string): number {\n\
+     \x20 let n = 0;\n\
+     \x20 for (let i = 0; i < arr.length; i++) {\n\
+     \x20   const item = arr[i];\n\
+     \x20   const key = mapper(item, i);\n\
+     \x20   n += key.length;\n\
+     \x20 }\n\
+     \x20 return n;\n\
+     }\n";
+
+#[test]
+fn an_element_local_only_handed_to_a_pure_callback_is_a_view() {
+    let source = format!(
+        "{COUNT_BY}export function run(xs: {{ name: string }}[]): number {{\n\
+         \x20 return countBy(xs, (x) => x.name);\n\
+         }}\n"
+    );
+    assert_eq!(
+        element_local_of(&source, "count_by", "item"),
+        Ok(ElementLocalVerdict::View)
+    );
+}
+
+#[test]
+fn an_element_local_across_a_callback_pushing_to_an_alias_is_released() {
+    let source = format!(
+        "{COUNT_BY}export function run(xs: {{ name: string }}[]): number {{\n\
+         \x20 return countBy(xs, (x) => {{ xs.push(x); return x.name; }});\n\
+         }}\n"
+    );
+    assert_eq!(
+        element_local_of(&source, "count_by", "item"),
+        Ok(ElementLocalVerdict::Released(RangeHazard::Write(
+            HazardRoute::CapturedAlias
+        )))
+    );
+}
+
+/// A write outside the reading statement still ends the view: the local
+/// lives across it.
+#[test]
+fn an_element_local_across_a_write_to_its_list_is_released() {
+    let source = "export function rotate(items: { name: string }[]): string {\n\
+         \x20 let out = \"\";\n\
+         \x20 for (let i = 0; i < items.length; i++) {\n\
+         \x20   const item = items[i];\n\
+         \x20   items[i] = { name: \"x\" };\n\
+         \x20   out += item.name;\n\
+         \x20 }\n\
+         \x20 return out;\n\
+         }\n";
+    let verdict = element_local_of(source, "rotate", "item");
+    assert!(
+        matches!(
+            verdict,
+            Ok(ElementLocalVerdict::Released(RangeHazard::Write(_)))
+        ),
+        "{verdict:?}"
+    );
+}
+
+#[test]
+fn an_element_local_pushed_elsewhere_needs_its_copy() {
+    let source = "export function keep(items: { v: number }[]): { v: number }[] {\n\
+         \x20 const kept: { v: number }[] = [];\n\
+         \x20 for (let i = 0; i < items.length; i++) {\n\
+         \x20   const item = items[i];\n\
+         \x20   if (item.v > 0) kept.push(item);\n\
+         \x20 }\n\
+         \x20 return kept;\n\
+         }\n";
+    assert_eq!(
+        element_local_of(source, "keep", "item"),
+        Ok(ElementLocalVerdict::Owned(OwnedUse::Stored))
+    );
+}
+
+/// The components of a tuple element are read in place.
+#[test]
+fn a_tuple_element_read_by_component_is_a_view() {
+    let source = "export function total(entries: [string, { v: number }][]): number {\n\
+         \x20 let sum = 0;\n\
+         \x20 for (let i = 0; i < entries.length; i++) {\n\
+         \x20   const entry = entries[i];\n\
+         \x20   sum += entry[1].v + entry[0].length;\n\
+         \x20 }\n\
+         \x20 return sum;\n\
+         }\n";
+    assert_eq!(
+        element_local_of(source, "total", "entry"),
+        Ok(ElementLocalVerdict::View)
     );
 }

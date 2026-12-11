@@ -4021,6 +4021,35 @@ fn receiver_channel_elision() -> TestResult {
         ensure(
             !generated_fn_body(&program, &format!("{plain}("))?.contains("smelt_reset_this();"),
             format!("`{plain}` reaches no reader and needs no prologue"),
+/// A local bound to a list element (`const item = items[i]`) prints what Node
+/// prints whether or not the list is written while the local lives: the
+/// local keeps naming the element it read.
+///
+/// Types and forms: a local every use of which only looks at the value, over
+/// a list nothing writes while it lives, is a `SmeltElementRef<'_, T>` view of
+/// the slot (`countBy`, `weightedTotal`: no element copy); a local whose list a
+/// callback pushes to (`labelAll`) or whose own slot is overwritten
+/// (`rotateNames`) while it lives, or that is kept (`keepPositive`), keeps its
+/// copy.
+#[test]
+fn list_element_local_view() -> TestResult {
+    let name = "list_element_local_view";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for viewed in ["count_by", "weighted_total"] {
+        let body = generated_fn_body(&program, viewed)?;
+        ensure(
+            body.contains("SmeltElementRef<'_,")
+                && body.contains(".element_ref(")
+                && !body.contains(".cloned()"),
+            format!("`{viewed}` copies its element local instead of viewing it:\n{body}"),
+        )?;
+    }
+    for copied in ["label_all", "rotate_names", "keep_positive"] {
+        let body = generated_fn_body(&program, copied)?;
+        ensure(
+            !body.contains("SmeltElementRef"),
+            format!("`{copied}` views an element its list may lose meanwhile:\n{body}"),
         )?;
     }
     Ok(())

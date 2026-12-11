@@ -1609,6 +1609,42 @@ pub fn rvalue_runs_source_code(value: &Rvalue) -> bool {
         || !rvalue_called_operands(value).is_empty()
 }
 
+/// What an rvalue does with a whole value it reads as an operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ValueUse {
+    /// Inspected (an operator operand, a non-mutating receiver): no handle
+    /// on the value survives the operation.
+    Looked,
+    /// Handed to a call the operation makes.
+    Called,
+    /// Written in place (a mutating receiver).
+    Mutated,
+    /// The result is the value itself (a plain copy, a `??` arm).
+    Copied,
+    /// Kept somewhere that outlives the operation, for this reason.
+    Kept(EscapeReason),
+}
+
+/// How `value` uses each operand it reads, from the same role table as the
+/// escape analysis. An operand the table gives no role is absent: callers
+/// treat it as unmodelled.
+pub(crate) fn rvalue_value_uses(value: &Rvalue) -> Vec<(&Operand, ValueUse)> {
+    operand_roles(value)
+        .into_iter()
+        .map(|(operand, role)| {
+            let used = match role {
+                OperandRole::Read | OperandRole::Receiver { mutating: false } => ValueUse::Looked,
+                OperandRole::Receiver { mutating: true }
+                | OperandRole::ResultAlias { mutating: true } => ValueUse::Mutated,
+                OperandRole::ResultAlias { mutating: false } => ValueUse::Copied,
+                OperandRole::Escapes(EscapeReason::CallArgument) => ValueUse::Called,
+                OperandRole::Escapes(reason) => ValueUse::Kept(reason),
+            };
+            (operand, used)
+        })
+        .collect()
+}
+
 /// Indices of the functions a call may reach through an override, so their
 /// static summaries do not describe the code that runs (see the summary
 /// module).
