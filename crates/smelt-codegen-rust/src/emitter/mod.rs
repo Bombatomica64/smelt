@@ -222,6 +222,7 @@ mod type_facts;
 mod typed_array;
 pub(crate) use type_facts::{dict_key_uses_smelt_record, dict_renders_as_index_map};
 mod typeof_str_locals;
+mod vec_list_locals;
 mod types;
 pub(crate) mod union;
 /// Property writes through an erased view of a reference-class instance.
@@ -383,6 +384,10 @@ pub(crate) struct EmitContext {
     /// Which call arguments each callee only reads, computed on first use by
     /// the generic-lifting trial ([`EmitContext::read_only_arguments`]).
     read_only_arguments: ::std::cell::OnceCell<smelt_mir::ReadOnlyArguments>,
+    /// Per function, the list locals `smelt_mir::list_escape` proves the frame
+    /// owns (local, or handed off by a move), computed once per crate; the
+    /// candidates of [`vec_list_locals`].
+    frame_owned_lists: ::std::cell::OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
@@ -653,6 +658,7 @@ impl EmitContext {
             generic_functions: RefCell::new(HashSet::new()),
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
+            frame_owned_lists: ::std::cell::OnceCell::new(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
@@ -1202,6 +1208,38 @@ impl EmitContext {
     pub(crate) fn read_only_arguments(&self, mir: &Mir) -> &smelt_mir::ReadOnlyArguments {
         self.read_only_arguments
             .get_or_init(|| smelt_mir::ReadOnlyArguments::compute(mir))
+    }
+
+    /// The list locals of function `id` that its own frame owns: classified
+    /// `LocalImmutable`, `LocalMutated` or `HandedOff` by
+    /// [`smelt_mir::analyze_list_escapes`], which runs once per crate.
+    pub(crate) fn frame_owned_lists(&self, mir: &Mir, id: FuncId) -> Option<&HashSet<LocalId>> {
+        self.frame_owned_lists
+            .get_or_init(|| {
+                smelt_mir::analyze_list_escapes(mir)
+                    .into_iter()
+                    .filter_map(|body| {
+                        let smelt_mir::BodyKey::Function(function) = body.key else {
+                            return None;
+                        };
+                        let owned = body
+                            .locals
+                            .iter()
+                            .filter(|fact| {
+                                matches!(
+                                    fact.class,
+                                    smelt_mir::ListLocalClass::LocalImmutable
+                                        | smelt_mir::ListLocalClass::LocalMutated
+                                        | smelt_mir::ListLocalClass::HandedOff
+                                )
+                            })
+                            .map(|fact| fact.local)
+                            .collect::<HashSet<_>>();
+                        (!owned.is_empty()).then_some((function, owned))
+                    })
+                    .collect()
+            })
+            .get(&id)
     }
 
     /// Return whether the free function with `id` emits real Rust generics.
@@ -2078,6 +2116,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// never needs an owned copy. See [`typeof_str_locals`] for exactly which
     /// locals qualify and why the analysis is a whitelist.
     static_typeof_str_locals: HashSet<LocalId>,
+    /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
+    /// see [`vec_list_locals`].
+    vec_list_locals: HashSet<LocalId>,
     /// Compiler temporaries folded into the `throw` expression that consumes
     /// them, so neither their declaration nor their assignment is emitted.
     folded_throw_payloads: HashSet<LocalId>,
@@ -2152,7 +2193,13 @@ pub(crate) struct FunctionEmitter<'mir> {
 /// as `arr.get({ .. arr.len() .. })` takes two simultaneous borrows of one cell,
 /// and two shared borrows are allowed where a second mutable one panics with
 /// "already borrowed".
+///
+/// A frame-owned list held in a plain `Vec<T>` ([`vec_list_locals`]) is
+/// already that `Vec`, and is read in place.
 pub(super) fn list_read_expr(list_text: &RustExpr) -> RustExpr {
+    if list_text.is_plain_vec() {
+        return list_text.clone();
+    }
     list_text.postfix(".borrow()")
 }
 
@@ -2166,7 +2213,13 @@ pub(super) fn list_read_expr(list_text: &RustExpr) -> RustExpr {
 ///
 /// Never combine this with [`list_read_expr`] on the same list inside one
 /// expression: the two guards would coexist and panic "already borrowed".
+///
+/// A frame-owned list held in a plain `Vec<T>` ([`vec_list_locals`]) is
+/// written in place; its binding is `mut`.
 pub(super) fn list_write_expr(list_text: &RustExpr) -> RustExpr {
+    if list_text.is_plain_vec() {
+        return list_text.clone();
+    }
     list_text.postfix(".borrow_mut()")
 }
 

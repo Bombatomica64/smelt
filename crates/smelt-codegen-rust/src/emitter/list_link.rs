@@ -27,7 +27,9 @@ impl FunctionEmitter<'_> {
         list_mut: &RustExpr,
         item: &RustExpr,
     ) -> String {
-        if self.context.demand().has(Need::ListLinks) {
+        // A plain `Vec` list is never linked to an erased view: it is not
+        // shared with anything (`vec_list_locals`).
+        if self.context.demand().has(Need::ListLinks) && !list.is_plain_vec() {
             format!(
                 "let smelt_push_item = {item}; {list}.push_item(smelt_push_item);",
                 item = item.delimited(),

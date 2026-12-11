@@ -4,7 +4,7 @@
 use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
-use crate::emitter::typeof_str_locals;
+use crate::emitter::{typeof_str_locals, vec_list_locals};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use std::borrow::Cow;
@@ -41,6 +41,10 @@ impl<'mir> FunctionEmitter<'mir> {
             declared_locals: RefCell::new(declared_locals),
             predeclared_locals,
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
+            vec_list_locals: context
+                .frame_owned_lists(mir, function.id)
+                .map(|owned| vec_list_locals::vec_list_locals(mir, function, owned))
+                .unwrap_or_default(),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
         })
@@ -72,6 +76,7 @@ impl<'mir> FunctionEmitter<'mir> {
             deferred_capture_cells: RefCell::new(HashSet::new()),
             receiver_snapshot_slots: std::cell::OnceCell::new(),
             static_typeof_str_locals: HashSet::new(),
+            vec_list_locals: HashSet::new(),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),
             closure_loops: RefCell::new(Vec::new()),
@@ -445,6 +450,8 @@ impl<'mir> FunctionEmitter<'mir> {
         let expr = binding.expr();
         Ok(if self.binds_borrowed_callback(local)? {
             expr.borrowed_callback()
+        } else if self.local_is_vec_list(local) {
+            expr.plain_vec()
         } else {
             expr
         })

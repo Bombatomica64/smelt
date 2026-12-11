@@ -457,6 +457,9 @@ impl FunctionEmitter<'_> {
                     } if self.local_is_static_typeof_str(*dest) => {
                         self.typeof_str_expr(typeof_operand)?.into_string()
                     }
+                    _ if self.local_is_vec_list(*dest) => {
+                        self.vec_list_assignment_expr(value, local.ty)?.into_string()
+                    }
                     // The absent side of an absence test of a lifted type
                     // parameter value: never read, and no `T` can hold it
                     // (`emitter::generic_scrutinee`).

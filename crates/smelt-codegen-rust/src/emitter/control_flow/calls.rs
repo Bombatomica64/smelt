@@ -51,7 +51,12 @@ impl FunctionEmitter<'_> {
             self.mark_local_declared(dest);
             return Ok(());
         }
-        let call_text = self.call_expr_for_dest(callee, args, local.ty)?;
+        let mut call_text = self.call_expr_for_dest(callee, args, local.ty)?;
+        // A fresh list the frame keeps in a plain `Vec<T>` takes the
+        // returned list's elements (`emitter::vec_list_locals`).
+        if self.local_is_vec_list(dest) {
+            call_text = call_text.into_vec_elements();
+        }
         let mutability = if self.local_binding_needs_mut(dest) {
             "mut "
         } else {
@@ -68,7 +73,7 @@ impl FunctionEmitter<'_> {
         } else {
             out.push_str(&format!(
                 "    let {mutability}{name}: {} = {call_text};\n",
-                self.call_dest_type(callee, local.ty)?,
+                self.call_dest_type(callee, dest, local.ty)?,
                 call_text = call_text.delimited()
             ));
         }
@@ -83,11 +88,16 @@ impl FunctionEmitter<'_> {
     /// whose constructor issued the `super(..)`, and inside an initializer copy
     /// re-emitted further down the chain (`Point3`'s constructor inside `impl
     /// Point4`) that class is NOT the impl's type.
-    fn call_dest_type(&self, callee: &Callee, ty: TypeId) -> Result<RustType, EmitError> {
+    fn call_dest_type(
+        &self,
+        callee: &Callee,
+        dest: LocalId,
+        ty: TypeId,
+    ) -> Result<RustType, EmitError> {
         if matches!(callee, Callee::BaseInit(_)) {
             return Ok(RustType::raw("Self"));
         }
-        self.rendered_type(ty)
+        self.local_declaration_type(dest, ty)
     }
 
     /// Emits the binding part of a non-throwing `await` without following it.
@@ -253,7 +263,7 @@ impl FunctionEmitter<'_> {
             ) {
                 None
             } else {
-                Some(self.call_dest_type(callee, local.ty)?)
+                Some(self.call_dest_type(callee, dest, local.ty)?)
             };
             if hoist_dest {
                 out.push_str(&self.throwing_dest_predeclaration(dest, dest_type_text.as_deref())?);
@@ -393,7 +403,7 @@ impl FunctionEmitter<'_> {
         ) {
             None
         } else {
-            Some(self.call_dest_type(callee, local.ty)?)
+            Some(self.call_dest_type(callee, dest, local.ty)?)
         };
         if hoist_dest {
             out.push_str(&self.throwing_dest_predeclaration(dest, dest_type_text.as_deref())?);

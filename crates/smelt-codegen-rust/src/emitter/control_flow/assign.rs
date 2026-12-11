@@ -38,9 +38,12 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
-        let (rendered, value_mut_borrows) = self
-            .binding_uses
-            .mut_borrows_while(|| self.rvalue_expr_for_dest(value, dest_ty));
+        let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| match place {
+            Place::Local(local) if self.local_is_vec_list(*local) => {
+                self.vec_list_assignment_expr(value, dest_ty)
+            }
+            _ => self.rvalue_expr_for_dest(value, dest_ty),
+        });
         let rendered_value = rendered?;
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)
@@ -49,7 +52,12 @@ impl FunctionEmitter<'_> {
         {
             let decl = self.local_decl(*local)?;
             let name = self.local_name(*local)?;
-            let mutability = if self.mutable_locals.contains(local) {
+            // A `Vec` list is written in place by its own receivers
+            // (`emitter::vec_list_locals`), which a shared list never needed
+            // `mut` for.
+            let mutability = if self.mutable_locals.contains(local)
+                || (self.local_is_vec_list(*local) && self.local_binding_needs_mut(*local))
+            {
                 "mut "
             } else {
                 ""
@@ -62,7 +70,7 @@ impl FunctionEmitter<'_> {
             } else {
                 out.push_str(&format!(
                     "    let {mutability}{name}: {} = {rendered_value};\n",
-                    self.rendered_type(decl.ty)?,
+                    self.local_declaration_type(*local, decl.ty)?,
                     rendered_value = rendered_value.delimited()
                 ));
             }

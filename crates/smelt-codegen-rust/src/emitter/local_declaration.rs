@@ -23,6 +23,12 @@ impl FunctionEmitter<'_> {
         self.static_typeof_str_locals.contains(&local)
     }
 
+    /// Whether a list local is emitted as a plain `Vec<T>`; see
+    /// [`vec_list_locals`].
+    pub(super) fn local_is_vec_list(&self, local: LocalId) -> bool {
+        self.vec_list_locals.contains(&local)
+    }
+
     /// The Rust type a local's declaration spells.
     ///
     /// The same text as [`Self::rendered_type`] for the local's MIR
@@ -36,6 +42,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustType, EmitError> {
         if self.local_is_static_typeof_str(local) {
             return Ok(RustType::raw("&'static str"));
+        }
+        if self.local_is_vec_list(local)
+            && let Some(&Type::List(item_ty)) = self.mir.types.get(ty)
+        {
+            return Ok(RustType::raw(format!("Vec<{}>", self.rendered_type(item_ty)?)));
         }
         self.rendered_type(ty)
     }
@@ -52,6 +63,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if self.local_is_static_typeof_str(local) {
             return Ok(RustExpr::chain("\"\""));
+        }
+        if self.local_is_vec_list(local) {
+            return Ok(RustExpr::chain("Vec::new()"));
         }
         self.default_value(ty)
     }

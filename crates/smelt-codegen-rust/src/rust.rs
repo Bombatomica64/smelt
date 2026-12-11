@@ -99,6 +99,9 @@ enum ExprFact {
     /// A binding that holds a borrowed callback (`&dyn Fn(..)` or `&F`), see
     /// [`RustExpr::borrowed_callback`].
     BorrowedCallback,
+    /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
+    /// [`RustExpr::plain_vec`].
+    PlainVec,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -321,6 +324,36 @@ impl RustExpr {
         self.fact == ExprFact::BorrowedCallback
     }
 
+    /// This binding, recorded as holding a list in a plain `Vec<T>` rather
+    /// than a shared `SmeltList<T>`: a list receiver reads and writes it in
+    /// place instead of through the shared cell's `borrow()`/`borrow_mut()`.
+    /// Like every fact, a postfix builds a new expression without it.
+    #[must_use]
+    pub fn plain_vec(mut self) -> Self {
+        self.fact = ExprFact::PlainVec;
+        self
+    }
+
+    /// The shared `SmeltList<T>` built from this plain `Vec<T>` list binding,
+    /// which it consumes.
+    #[must_use]
+    pub fn vec_into_smelt_list(&self) -> Self {
+        Self::atom(format!("SmeltList::from({})", self.text))
+    }
+
+    /// The elements of this freshly built list (a `Vec<T>` or a uniquely held
+    /// `SmeltList<T>`) as a plain `Vec<T>`.
+    #[must_use]
+    pub fn into_vec_elements(&self) -> Self {
+        Self::atom(format!("Into::<Vec<_>>::into({})", self.text))
+    }
+
+    /// Whether this expression is a binding holding a plain `Vec<T>` list.
+    #[must_use]
+    pub fn is_plain_vec(&self) -> bool {
+        self.fact == ExprFact::PlainVec
+    }
+
     /// This default value, recorded as resolving through `Default`.
     #[must_use]
     pub fn delegating_default(mut self) -> Self {
@@ -371,7 +404,8 @@ impl RustExpr {
             | ExprFact::Receiver
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
-            | ExprFact::BorrowedCallback => None,
+            | ExprFact::BorrowedCallback
+            | ExprFact::PlainVec => None,
         }
     }
 
