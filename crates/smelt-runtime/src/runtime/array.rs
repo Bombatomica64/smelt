@@ -158,7 +158,7 @@ fn smelt_array_named_property(id: usize, key: &str) -> Option<SmeltUnknown> { SM
 //~
 //~ `derived` marks a property the erasure of a typed value rewrites every
 //~ time it erases (a match's `index`): such an entry is never pinned.
-fn smelt_array_store_named_property(array: &SmeltArray, key: String, property: SmeltUnknown, derived: bool) { SMELT_ARRAY_PROPS.with(|props| { if props.borrow().wants_sweep(array.id) { smelt_sweep_array_props(props); } let mut props = props.borrow_mut(); let entry = props.slot(array.id); entry.own(&array.values); if array.detached && !derived { entry.pinned = true; } match entry.props.iter_mut().find(|(name, _)| *name == key) { Some(slot) => slot.1 = property, None => entry.props.push((key, property)) } }); }
+fn smelt_array_store_named_property(array: &SmeltArray, key: String, property: SmeltUnknown, derived: bool) { SMELT_ARRAY_PROPS.with(|props| { if props.borrow().wants_sweep(array.id()) { smelt_sweep_array_props(props); } let mut props = props.borrow_mut(); let entry = props.slot(array.id()); entry.own(&array.values); if array.identity.is_detached() && !derived { entry.pinned = true; } match entry.props.iter_mut().find(|(name, _)| *name == key) { Some(slot) => slot.1 = property, None => entry.props.push((key, property)) } }); }
 
 /// Write several named properties of `array` at once: one table lookup for all of them.
 //~
@@ -166,7 +166,7 @@ fn smelt_array_store_named_property(array: &SmeltArray, key: String, property: S
 //~ regex match's erasure did three times per match (`index`, `input`,
 //~ `groups`), each with its own sweep check, slot lookup and owner check.
 #[allow(dead_code)]
-fn smelt_array_store_named_properties<const N: usize>(array: &SmeltArray, properties: [(&'static str, SmeltUnknown); N], derived: bool) { SMELT_ARRAY_PROPS.with(|props| { if props.borrow().wants_sweep(array.id) { smelt_sweep_array_props(props); } let mut props = props.borrow_mut(); let entry = props.slot(array.id); entry.own(&array.values); if array.detached && !derived { entry.pinned = true; } for (key, property) in properties { match entry.props.iter_mut().find(|(name, _)| name == key) { Some(slot) => slot.1 = property, None => entry.props.push((key.to_owned(), property)) } } }); }
+fn smelt_array_store_named_properties<const N: usize>(array: &SmeltArray, properties: [(&'static str, SmeltUnknown); N], derived: bool) { SMELT_ARRAY_PROPS.with(|props| { if props.borrow().wants_sweep(array.id()) { smelt_sweep_array_props(props); } let mut props = props.borrow_mut(); let entry = props.slot(array.id()); entry.own(&array.values); if array.identity.is_detached() && !derived { entry.pinned = true; } for (key, property) in properties { match entry.props.iter_mut().find(|(name, _)| name == key) { Some(slot) => slot.1 = property, None => entry.props.push((key.to_owned(), property)) } } }); }
 
 /// Make a typed copy's buffer an owner of `id`'s named properties, if it has any.
 //~
@@ -181,11 +181,30 @@ fn smelt_array_named_keys(id: usize) -> Vec<String> { SMELT_ARRAY_PROPS.with(|pr
 /// The named properties of the array with this identity, in insertion order.
 fn smelt_array_named_entries(id: usize) -> Vec<(String, SmeltUnknown)> { SMELT_ARRAY_PROPS.with(|props| props.borrow().entries.get(&id).map(|entry| entry.props.clone()).unwrap_or_default()) }
 
+//~ An erased array's identity and whether its buffer is a detached copy,
+//~ packed into one word: the copy flag is the top bit, which no object id
+//~ reaches (ids count up from one per allocation). `SmeltArray` rides inside
+//~ every `SmeltUnknown`, whose size is its largest variant's, so a separate
+//~ `bool` here (padded to a word) made every erased value 8 bytes larger,
+//~ and every move, clone and `Vec<SmeltUnknown>` slot paid for it. The flag
+//~ is read only when a named property is written (`smelt_array_store_named_property`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SmeltArrayIdentity(usize);
+impl SmeltArrayIdentity {
+    const DETACHED: usize = 1 << (usize::BITS - 1);
+    //~ The identity of an array that owns its buffer.
+    fn owned(id: usize) -> Self { debug_assert!(id & Self::DETACHED == 0, "object id overflowed into the detached flag"); Self(id) }
+    //~ The identity of a buffer COPIED from another representation of `id` (`with_id`).
+    fn detached(id: usize) -> Self { Self(Self::owned(id).0 | Self::DETACHED) }
+    //~ The object id: what `===` and the named-property table key on.
+    const fn id(self) -> usize { self.0 & !Self::DETACHED }
+    //~ Whether the buffer is a COPY of another representation of the id.
+    const fn is_detached(self) -> bool { self.0 & Self::DETACHED != 0 }
+}
+
 pub struct SmeltArray {
-    id: usize,
+    identity: SmeltArrayIdentity,
     values: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>,
-    //~ Whether the buffer is a COPY of another representation of `id` (`with_id`).
-    detached: bool,
     //~ The typed list this array is a live view of (`SmeltList::into_live_smelt_unknown`):
     //~ while the shared cell holds it, every element access goes to it and
     //~ `values` is unused. Every handle on the view shares the cell, so a view
@@ -197,15 +216,17 @@ pub struct SmeltArray {
 
 //~ Hand-written `Debug` rather than a derive, so the shared cell does not
 //~ show up as `RefCell { value: [..] }` in formatted output.
-impl ::std::fmt::Debug for SmeltArray { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltArray").field("id", &self.id).field("values", &self.clone().into_vec()).finish() } }
-impl Clone for SmeltArray { fn clone(&self) -> Self { Self { id: self.id, values: self.values.clone(), detached: self.detached, /*@if live_arrays*/live: self.live.clone(), /*@end*/} } }
+impl ::std::fmt::Debug for SmeltArray { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltArray").field("id", &self.id()).field("values", &self.clone().into_vec()).finish() } }
+impl Clone for SmeltArray { fn clone(&self) -> Self { Self { identity: self.identity, values: self.values.clone(), /*@if live_arrays*/live: self.live.clone(), /*@end*/} } }
 impl SmeltArray {
     //~ Create an identity-bearing erased JavaScript array.
-    fn new(values: Vec<SmeltUnknown>) -> Self { Self { id: smelt_next_object_id(), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), detached: false, /*@if live_arrays*/live: None, /*@end*/} }
+    fn new(values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::owned(smelt_next_object_id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None, /*@end*/} }
+    //~ The object id (`===` on arrays compares it).
+    const fn id(&self) -> usize { self.identity.id() }
     //~ Reuse a caller-supplied identity so repeated erasures of one source list compare `===` equal.
-    fn with_id(id: usize, values: Vec<SmeltUnknown>) -> Self { Self { id, values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), detached: true, /*@if live_arrays*/live: None, /*@end*/} }
+    fn with_id(id: usize, values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::detached(id), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None, /*@end*/} }
     //~ Reuse an existing shared buffer, so a re-wrap keeps aliasing the same array.
-    fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>) -> Self { Self { id, values, detached: false, /*@if live_arrays*/live: None, /*@end*/} }
+    fn with_storage(id: usize, values: ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>) -> Self { Self { identity: SmeltArrayIdentity::owned(id), values, /*@if live_arrays*/live: None, /*@end*/} }
     //~ The twin of `SmeltList::storage()`. An erased array re-wrapped as a
     //~ typed `SmeltList<SmeltUnknown>` must keep aliasing the SAME buffer, or
     //~ the round-trip produces a stale snapshot wearing the live array's id
@@ -215,6 +236,13 @@ impl SmeltArray {
     //~ Another handle on this array's shared buffer.
     //~ A live view has no erased buffer to share: it answers a detached snapshot.
     fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view() { return ::std::rc::Rc::new(::std::cell::RefCell::new(live.elements())); } /*@end*/::std::rc::Rc::clone(&self.values) }
+    //~ Lend the elements to `f` in place, without copying the buffer: what a
+    //~ read-only walk takes (`flat` clones each leaf straight into its result
+    //~ instead of copying every nested buffer first). A live view lends a
+    //~ snapshot of its typed list, as `into_vec` answers one. `f` must not
+    //~ write this array: the buffer stays borrowed while it runs.
+    #[allow(dead_code)]
+    fn with_elements<R>(&self, f: impl FnOnce(&[SmeltUnknown]) -> R) -> R { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view() { return f(&live.elements()); } /*@end*/f(&self.values.borrow()) }
     //~ Snapshot the elements. This COPIES: mutating the result does not write back.
     fn into_vec(self) -> Vec<SmeltUnknown> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view() { return live.elements(); } /*@end*/self.values.borrow().clone() }
     //~ Element count.
@@ -244,13 +272,13 @@ impl SmeltArray {
     //~ are thin wrappers over the identity-keyed registry, so a typed
     //~ `SmeltList` handle reaches the same table through the same `id`.
     //~ Read a NON-INDEX named property (JS `arr.x`), or `None` when absent.
-    fn named_property(&self, key: &str) -> Option<SmeltUnknown> { smelt_array_named_property(self.id, key) }
+    fn named_property(&self, key: &str) -> Option<SmeltUnknown> { smelt_array_named_property(self.id(), key) }
     //~ Write a NON-INDEX named property (JS `arr.x = v`), allocating the side table on first use.
     //~ `length` is not a named property: writing it truncates or grows the
     //~ array itself (a valid array length, as JavaScript requires).
     fn set_named_property(&self, key: String, value: SmeltUnknown) { if key == "length" { if let SmeltUnknown::Number(len) = value && len >= 0.0 && len.fract() == 0.0 && len <= f64::from(u32::MAX) { self.set_len(smelt_erased_relative_position(Some(&value), usize::MAX, 0)); } return; } smelt_array_store_named_property(self, key, value, false); }
     //~ The named property keys, in insertion order (empty in the common case).
-    fn named_keys(&self) -> Vec<String> { smelt_array_named_keys(self.id) }
+    fn named_keys(&self) -> Vec<String> { smelt_array_named_keys(self.id()) }
     //~ Own enumerable keys: the element indices, then the named properties, exactly the order `Object.keys` reports.
     fn own_keys(&self) -> Vec<String> { let mut keys = (0..self.len()).map(|index| index.to_string()).collect::<Vec<_>>(); keys.extend(self.named_keys()); keys }
     //~ The typed list this array is a live view of, when it is a `SmeltList<T>`:
@@ -259,7 +287,7 @@ impl SmeltArray {
     #[allow(dead_code)]
     fn live_list<T: 'static>(&self) -> Option<SmeltList<T>> { /*@if live_arrays*/if let Some(list) = self.live_typed::<T>() { return Some(list); } /*@end*/None }
     //~ Own enumerable entries, paired with the keys `own_keys` reports.
-    fn own_entries(&self) -> Vec<(String, SmeltUnknown)> { let mut entries = self.iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect::<Vec<_>>(); entries.extend(smelt_array_named_entries(self.id)); entries }
+    fn own_entries(&self) -> Vec<(String, SmeltUnknown)> { let mut entries = self.iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect::<Vec<_>>(); entries.extend(smelt_array_named_entries(self.id())); entries }
 }
 impl From<Vec<SmeltUnknown>> for SmeltArray { fn from(values: Vec<SmeltUnknown>) -> Self { Self::new(values) } }
 impl ::std::iter::FromIterator<SmeltUnknown> for SmeltArray { fn from_iter<T: IntoIterator<Item = SmeltUnknown>>(iter: T) -> Self { Self::new(iter.into_iter().collect()) } }
@@ -333,6 +361,27 @@ fn smelt_erased_list_write_back(receiver: &SmeltUnknown, list: SmeltUnknown) {
     {
         target.replace_all(source.into_vec());
     }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_flat_erased when erased_flat & unknown
+/// `Array.prototype.flat` over erased values (JavaScript's `FlattenIntoArray`):
+/// every value of `values`, each nested array descended into while `depth`
+/// remains, in order.
+//~
+//~ One runtime function rather than a block-local walk at every call site.
+//~ It reads each nested array's buffer in place (`SmeltArray::with_elements`)
+//~ and clones each leaf straight into the result, so a value is written once
+//~ and no vector is built per nested array; a first pass counts the result so
+//~ its one vector never regrows (the pass stops one level early, where a
+//~ length is all it needs). A nested array the depth does not reach stays the
+//~ same array, as in JavaScript: cloning an erased array clones its handle.
+fn smelt_flat_erased(values: &[SmeltUnknown], depth: i64) -> Vec<SmeltUnknown> {
+    fn count(values: &[SmeltUnknown], depth: i64) -> usize { values.iter().map(|value| match value { SmeltUnknown::Array(items) if depth > 1 => items.with_elements(|items| count(items, depth - 1)), SmeltUnknown::Array(items) if depth > 0 => items.len(), _ => 1 }).sum() }
+    fn append(values: &[SmeltUnknown], depth: i64, out: &mut Vec<SmeltUnknown>) { for value in values { match value { SmeltUnknown::Array(items) if depth > 0 => items.with_elements(|items| append(items, depth - 1, out)), value => out.push(value.clone()) } } }
+    let mut out = Vec::with_capacity(count(values, depth));
+    append(values, depth, &mut out);
+    out
 }
 // @smelt:item-end
 

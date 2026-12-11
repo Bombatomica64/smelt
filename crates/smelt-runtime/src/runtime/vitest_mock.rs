@@ -236,7 +236,7 @@ fn smelt_vitest_loose_equals(left: &SmeltUnknown, right: &SmeltUnknown, seen: &m
 //~ stays index-only: library equality (`isEqual`) compares arrays by index.
 /// Whether two arrays' named properties are equal under Vitest's `toEqual`.
 fn smelt_vitest_loose_named_equals(left: &SmeltArray, right: &SmeltArray, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
-    let defined = |array: &SmeltArray| smelt_array_named_entries(array.id).into_iter().filter(|(_, value)| !matches!(value, SmeltUnknown::Undefined)).collect::<Vec<_>>();
+    let defined = |array: &SmeltArray| smelt_array_named_entries(array.id()).into_iter().filter(|(_, value)| !matches!(value, SmeltUnknown::Undefined)).collect::<Vec<_>>();
     let (left_entries, right_entries) = (defined(left), defined(right));
     left_entries.len() == right_entries.len() && left_entries.iter().all(|(key, value)| right_entries.iter().find(|(other_key, _)| other_key == key).is_some_and(|(_, other)| smelt_vitest_loose_equals(value, other, seen)))
 }

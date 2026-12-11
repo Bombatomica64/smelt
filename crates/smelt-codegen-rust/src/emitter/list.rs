@@ -4,17 +4,6 @@ use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
-/// The block-local recursive flattener both erased `flat` renderings emit.
-///
-/// Appends to `smelt_out` every value, descending into nested
-/// `SmeltUnknown::Array` values while depth remains, so one pre-sized vector
-/// takes the whole result (JavaScript's `FlattenIntoArray`).
-const SMELT_FLAT_VALUES_FN: &str = "fn smelt_flat_values(values: Vec<SmeltUnknown>, smelt_remaining_depth: i64, smelt_out: &mut Vec<SmeltUnknown>) { for value in values { match value { SmeltUnknown::Array(items) if smelt_remaining_depth > 0 => smelt_flat_values(items.into_vec(), smelt_remaining_depth - 1, smelt_out), value => smelt_out.push(value) } } }";
-
-/// Flatten `smelt_flat_input` to `smelt_flat_depth` with
-/// [`SMELT_FLAT_VALUES_FN`]: a block evaluating to the flattened vector.
-const SMELT_FLAT_CALL: &str = "{ let mut smelt_flat_out = Vec::with_capacity(smelt_flat_input.len()); smelt_flat_values(smelt_flat_input, smelt_flat_depth, &mut smelt_flat_out); smelt_flat_out }";
-
 impl FunctionEmitter<'_> {
     /// Drains a statically typed synchronous generator into a fresh `SmeltList`.
     ///
@@ -1271,7 +1260,7 @@ impl FunctionEmitter<'_> {
             // E0507.
             let list_text = self.operand_borrow_expr(list)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ {SMELT_FLAT_VALUES_FN} let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; let smelt_flat_input = match &({list_text}) {{ SmeltUnknown::Array(smelt_values) => smelt_values.clone().into_vec(), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().map(SmeltUnknown::String).collect::<Vec<_>>(), _ => Vec::new() }}; {SMELT_FLAT_CALL} }}", depth_text = depth_text.delimited(), list_text = list_text.delimited()
+                "{{ let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; match &({list_text}) {{ SmeltUnknown::Array(smelt_values) => smelt_values.with_elements(|smelt_values| smelt_flat_erased(smelt_values, smelt_flat_depth)), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().map(SmeltUnknown::String).collect::<Vec<_>>(), _ => Vec::new() }} }}", depth_text = depth_text.delimited(), list_text = list_text.delimited()
             ))));
         }
         let Some(Type::List(nested_ty)) = self.mir.types.get(list_ty) else {
@@ -1282,7 +1271,7 @@ impl FunctionEmitter<'_> {
         {
             let depth_text = self.flat_depth_expr(depth)?;
             return Ok(RustExpr::atom(format!(
-                "{{ {SMELT_FLAT_VALUES_FN} let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; let smelt_flat_input = {}.clone().into_vec(); {SMELT_FLAT_CALL} }}",
+                "{{ let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; smelt_flat_erased(&{}.borrow(), smelt_flat_depth) }}",
                 self.operand_expr(list)?.tight(),
                 depth_text = depth_text.delimited()
             )));
@@ -1379,7 +1368,7 @@ impl FunctionEmitter<'_> {
     /// The frontend typed the result element as TypeScript's `FlatArray` of
     /// the union (`lowering::union_flat`), so the arms nest to a depth only the
     /// runtime values decide. The flattening itself is the one an erased list
-    /// takes (`smelt_flat_values`, JavaScript's `FlattenIntoArray`): each
+    /// takes (`smelt_flat_erased`, JavaScript's `FlattenIntoArray`): each
     /// element is erased to its tagged value at the input boundary and each
     /// flattened value is checked back into the typed result element at the
     /// output boundary, so the value stays typed on both sides.
@@ -1404,7 +1393,7 @@ impl FunctionEmitter<'_> {
         )?;
         let depth_text = self.flat_depth_expr(depth)?;
         Ok(RustExpr::atom(format!(
-            "{{ {SMELT_FLAT_VALUES_FN} let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; let smelt_flat_input = {list_text}.iter().map(|smelt_item| {erased_item}).collect::<Vec<_>>(); {SMELT_FLAT_CALL}.into_iter().map(|smelt_value| {typed_value}).collect::<Vec<_>>() }}",
+            "{{ let smelt_flat_depth = (({depth_text}) as f64).max(0.0).floor() as i64; let smelt_flat_input = {list_text}.iter().map(|smelt_item| {erased_item}).collect::<Vec<_>>(); smelt_flat_erased(&smelt_flat_input, smelt_flat_depth).into_iter().map(|smelt_value| {typed_value}).collect::<Vec<_>>() }}",
             list_text = list_read_expr(&self.operand_expr(list)?).tight(),
             depth_text = depth_text.delimited(),
             erased_item = erased_item.delimited(),

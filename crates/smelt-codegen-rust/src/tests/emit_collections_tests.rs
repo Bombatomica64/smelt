@@ -500,7 +500,7 @@ function wrap<T>(
     assert!(
         source.contains("__smelt_spread.borrow().get(")
             && source.contains(
-                "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id,"
+                "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(),"
             ),
         "fixed callback spread calls should read the first fixed parameter from the rest vector: {source}"
     );

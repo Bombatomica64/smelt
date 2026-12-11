@@ -1627,7 +1627,7 @@ mod live_view_family {
         let Some(SmeltUnknown::Array(before)) = erased.get("tags") else { panic!("tags is an array") };
         // Another erased array of the same list (its identity, its own
         // storage), changed and written back.
-        let written = SmeltArray::with_id(before.id, vec![text("u")]);
+        let written = SmeltArray::with_id(before.id(), vec![text("u")]);
         erased.insert("tags", SmeltUnknown::Array(written.clone()));
         assert_eq!(record.0.borrow().tags.as_ref().map(SmeltList::len), Some(1));
         let Some(SmeltUnknown::Array(after)) = erased.get("tags") else { panic!("tags is an array") };
@@ -2270,4 +2270,32 @@ mod test_runner_family {
         assert!(!parse(&["--ignored"]).selects(&name));
         assert!(parse(&["--nocapture", "-q", "a_test"]).selects(&name));
     }
+}
+
+/// The erased carrier is moved, cloned and stored element by element in
+/// every `Vec<SmeltUnknown>` (an erased array's buffer, a flattened list), so
+/// its size is a per-element cost of every erased operation. A handle-sized
+/// payload keeps it at four words, the size a hand-written dynamic value
+/// (`serde_json::Value`) has: a variant that grows past three words of
+/// payload, or a padded flag next to a handle, grows every erased value.
+#[test]
+fn erased_carrier_stays_four_words() {
+    let word = ::std::mem::size_of::<usize>();
+    assert_eq!(::std::mem::size_of::<SmeltArray>(), 3 * word, "SmeltArray: id + buffer + live-view cell");
+    assert_eq!(::std::mem::size_of::<SmeltPromise>(), 2 * word, "SmeltPromise: id + shared future");
+    assert_eq!(::std::mem::size_of::<SmeltUnknown>(), 4 * word, "SmeltUnknown grew past four words");
+}
+
+/// The packed array identity keeps the id and the copy flag apart: a
+/// detached copy compares and keys by the same id as the array it copies.
+#[test]
+fn array_identity_packs_the_copy_flag_beside_the_id() {
+    let owned = SmeltArray::new(vec![SmeltUnknown::Number(1.0)]);
+    let copy = SmeltArray::with_id(owned.id(), vec![SmeltUnknown::Number(1.0)]);
+    assert_eq!(copy.id(), owned.id());
+    assert!(copy.identity.is_detached());
+    assert!(!owned.identity.is_detached());
+    let rewrapped = SmeltArray::with_storage(copy.id(), copy.storage());
+    assert_eq!(rewrapped.id(), owned.id());
+    assert!(!rewrapped.identity.is_detached());
 }

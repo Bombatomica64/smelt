@@ -84,7 +84,7 @@ fn smelt_integrity_guard(id: Option<usize>, change: u8, key: &str) -> Result<(),
 /// an array's `id`; a primitive has none.
 #[allow(dead_code)]
 const fn smelt_unknown_integrity_id(value: &SmeltUnknown) -> Option<usize> {
-    match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id), _ => None }
+    match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None }
 }
 
 /// Whether an erased value has an own property, for the integrity tests.
