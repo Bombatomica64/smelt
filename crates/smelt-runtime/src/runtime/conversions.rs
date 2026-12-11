@@ -3,6 +3,18 @@
 // @smelt:item IntoSmeltUnknown when unknown
 pub trait IntoSmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown;
+    //~ SameValueZero between two values of this type: the equality a `Set`
+    //~ tests membership with. The default compares the erasures, ALWAYS
+    //~ correct; a type that can compare itself in place overrides it, so a
+    //~ member test neither clones nor erases either side.
+    fn smelt_same_member(&self, other: &Self) -> bool where Self: Clone + Sized {
+        self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown())
+    }
+    //~ The `Set` hash-index key of this value: `smelt_js_member_hash_key` of
+    //~ its erasure, overridden on the same terms as `smelt_same_member`.
+    fn smelt_member_hash_key(&self) -> Option<u64> where Self: Clone + Sized {
+        smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
+    }
 // @smelt:if json_typed
     //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
     //~ contributes as the property `key`), appended to `out`: `Ok(false)`, with
@@ -33,6 +45,8 @@ impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+    fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
+    fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
 // @smelt:if json_typed
     fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         smelt_json_write_erased(key, self.clone(), out)
@@ -59,6 +73,12 @@ impl IntoSmeltUnknown for f64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
+    //~ A hole is `undefined`, equal only to another hole; any other number
+    //~ compares as SameValueZero (`NaN` equals `NaN`, `+0` equals `-0`).
+    fn smelt_same_member(&self, other: &Self) -> bool {
+        match (smelt_is_number_hole(*self), smelt_is_number_hole(*other)) { (false, false) => self.same_js_key(other), (left, right) => left == right }
+    }
+    fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(&self.into_smelt_unknown()) }
 // @smelt:if json_typed
     //~ A hole is the `undefined` it erases to: no JSON text.
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {

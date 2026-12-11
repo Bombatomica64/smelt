@@ -355,3 +355,34 @@ test('calling an absent method throws TypeError naming the callee', () => {
 ";
     run_fixture(source, "smelt_erased_missing_method_type_error");
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn an_erased_function_seen_through_a_typed_signature_erases_back_to_itself() {
+    // A typed view of an erased function is a type assertion: erasing the
+    // view again is the function itself, so it is `===` to the original and
+    // a call through it returns exactly what the function returns -- the
+    // key the typed return type does not declare included -- rather than
+    // the result recovered to the typed shape and erased again. The typed
+    // call still answers the declared shape.
+    let source = r"
+import { test, expect } from 'vitest';
+
+interface Out { value: number }
+type Step = (item: number) => Out;
+
+function view(fn: unknown): Step { return fn as Step; }
+function erase(step: Step): unknown { return step; }
+
+test('the round trip is the same function', () => {
+  const original: unknown = (item: number) => ({ value: item * 2, extra: 'kept' });
+  const step = view(original);
+  expect(step(4).value).toBe(8);
+  const again = erase(step);
+  expect(again === original).toBe(true);
+  const raw = (again as (item: number) => unknown)(5);
+  expect(raw).toEqual({ value: 10, extra: 'kept' });
+});
+";
+    run_fixture(source, "smelt_erased_function_typed_round_trip");
+}

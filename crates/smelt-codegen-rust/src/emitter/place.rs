@@ -1528,7 +1528,13 @@ impl FunctionEmitter<'_> {
             // A concrete-union receiver stores a tagged enum; project it
             // back to `SmeltUnknown` before the erased-object field match.
             let scrutinee = self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?;
-            return self.erased_field_read_expr(&scrutinee, field_name);
+            if let Some(read) = self.erased_member_field_read_expr(&scrutinee, field_name)? {
+                return Ok(read);
+            }
+            if let Some(read) = self.concrete_union_plain_field_read_expr(base, field)? {
+                return Ok(read);
+            }
+            return Ok(Self::erased_own_field_read_expr(&scrutinee, field_name));
         }
         self.optional_or_host_field_place_expr(base, field, base_ty)
     }
@@ -1549,6 +1555,22 @@ impl FunctionEmitter<'_> {
         scrutinee: &RustExpr,
         field_name: &str,
     ) -> Result<RustExpr, EmitError> {
+        Ok(
+            match self.erased_member_field_read_expr(scrutinee, field_name)? {
+                Some(read) => read,
+                None => Self::erased_own_field_read_expr(scrutinee, field_name),
+            },
+        )
+    }
+
+    /// The erased reads of [`Self::erased_field_read_expr`] that a value's
+    /// own entries do not answer (`length`, the abort methods, `call` and
+    /// `apply`, `valueOf`); `None` for an own-property read.
+    fn erased_member_field_read_expr(
+        &self,
+        scrutinee: &RustExpr,
+        field_name: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let field_rule = smelt_stdlib::typescript_field_rule(field_name);
         if field_rule == Some(smelt_stdlib::FieldRule::TsLength) {
             // A callable's `.length` is its declared arity, which the
@@ -1557,13 +1579,13 @@ impl FunctionEmitter<'_> {
             // arm an erased callable answered `null`, and es-toolkit
             // `rest(func)` — whose default split point is
             // `func.length - 1` — reshaped every call wrongly.
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "match {scrutinee} {{ SmeltUnknown::String(smelt_value) => SmeltUnknown::Number({string_len} as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number({function_length}(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"length\") {{ SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key(\"{SMELT_CALL}\") => SmeltUnknown::Number({function_length}(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }}, _ => SmeltUnknown::Null }}",
                 function_length =
                     smelt_stdlib::runtime_symbols::function_length::READ,
                 string_len = self.string_len_text("smelt_value"),
                 scrutinee = scrutinee.delimited(),
-            ))));
+            )))));
         }
         // `AbortController`/`AbortSignal` methods are surfaced as
         // runtime-helper-bound closures that mutate the shared abort
@@ -1579,10 +1601,10 @@ impl FunctionEmitter<'_> {
                 | "dispatchEvent"
                 | "throwIfAborted"
         ) {
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(&smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(&smelt_map, {field_name:?})), _ => SmeltUnknown::Undefined }}",
                 scrutinee = scrutinee.delimited()
-            ))));
+            )))));
         }
         // `Function.prototype.apply`/`call` must resolve when the
         // erased receiver is a `SmeltUnknown::Function` (not just an
@@ -1593,10 +1615,10 @@ impl FunctionEmitter<'_> {
         // this-dropping/argument-spreading semantics and falls back to
         // the ordinary field read for object receivers.
         if matches!(field_name, "apply" | "call") {
-            return Ok(RustExpr::chain(format!(
+            return Ok(Some(RustExpr::chain(format!(
                 "smelt_function_method({scrutinee}, {field_name:?})",
                 scrutinee = scrutinee.delimited()
-            )));
+            ))));
         }
         // `Object.prototype.valueOf` exists on EVERY value, so it can
         // never resolve through the own-field read: a boxed primitive
@@ -1605,21 +1627,27 @@ impl FunctionEmitter<'_> {
         // The runtime helper unwraps the wrapper and prefers a
         // user-defined own `valueOf` when the receiver has one.
         if field_name == "valueOf" {
-            return Ok(RustExpr::chain(format!(
+            return Ok(Some(RustExpr::chain(format!(
                 "smelt_value_of_method({scrutinee})",
                 scrutinee = scrutinee.delimited()
-            )));
+            ))));
         }
+        Ok(None)
+    }
+
+    /// An erased read of `field_name` answered by the value's own (or array,
+    /// or prototype) property.
+    fn erased_own_field_read_expr(scrutinee: &RustExpr, field_name: &str) -> RustExpr {
         // Every receiver shape through one prelude helper: an object
         // record, an erased ARRAY (whose `length`, indices and named
         // side-table properties are all readable), and the
         // `Object.prototype` sentinel. Inlining an object-only `match`
         // here answered `undefined` for `arr.x` and for
         // `Object.prototype.toString`.
-        Ok(RustExpr::chain(format!(
+        RustExpr::chain(format!(
             "smelt_get_unknown_field(&{scrutinee}, {field_name:?})",
             scrutinee = scrutinee.tight()
-        )))
+        ))
     }
 
     /// A field read through an optional receiver or a host class.

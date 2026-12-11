@@ -797,11 +797,17 @@ fn smelt_field_hash_units(units: &[u16]) -> u64 {
 
 /// A cheap same-length tie-break for a property key: length, first byte, last byte.
 #[inline]
-fn smelt_field_fingerprint(bytes: &[u8]) -> u32 {
-    let first = bytes.first().copied().unwrap_or(0) as u32;
-    let last = bytes.last().copied().unwrap_or(0) as u32;
-    ((bytes.len() as u32) << 16) | (first << 8) | last
-}
+fn smelt_field_fingerprint(bytes: &[u8]) -> u32 { smelt_field_fingerprint_of(bytes.len(), bytes.first().copied().unwrap_or(0), bytes.last().copied().unwrap_or(0)) }
+
+#[inline]
+#[allow(dead_code)]
+fn smelt_field_marker_print_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
+
+#[inline]
+const fn smelt_field_fingerprint_of(len: usize, first: u8, last: u8) -> u32 { ((len as u32) << 16) | ((first as u32) << 8) | last as u32 }
+
+#[inline]
+const fn smelt_fingerprint_bit(fingerprint: u32) -> u64 { 1u64 << (fingerprint.wrapping_mul(0x9E37_79B9) >> 26) }
 
 /// [`smelt_field_fingerprint`] of UTF-16 code units' little-endian bytes: the
 /// first byte is the low half of the first unit, the last byte the high half
@@ -831,21 +837,25 @@ pub struct SmeltFieldStore<K, V> {
     entries: Vec<SmeltFieldEntry<K, V>>,
     index: Option<SmeltFieldMap<u64, usize>>,
     internal: u32,
+    internal_prints: u64,
     origin: Option<Box<dyn ::std::any::Any>>,
 }
 
 impl<K, V> SmeltFieldStore<K, V> {
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, origin: None } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0, origin: None } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     #[inline]
     fn entries(&self) -> &[SmeltFieldEntry<K, V>] { &self.entries }
     #[inline]
     fn has_internal_keys(&self) -> bool { self.internal != 0 }
+    #[inline]
+    #[allow(dead_code)]
+    const fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, origin: None } }
+    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0, origin: None } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
@@ -857,6 +867,8 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     }
     #[inline]
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
+        if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
+        if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
         let fingerprint = key.smelt_key_fingerprint();
         if let Some(index) = self.index.as_ref() {
             let start = *index.get(&key.smelt_key_hash())?;
@@ -880,14 +892,14 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         let position = self.position(key)?;
         let entry = self.entries.remove(position);
-        if entry.key.smelt_is_internal_key() { self.internal -= 1; }
+        if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
         let value = entry.value;
         self.reindex();
         Some(value)
     }
     fn insert(&mut self, key: K, value: V) -> Option<V> {
         if let Some(position) = self.position(&key) { return Some(::std::mem::replace(&mut self.entries[position].value, value)); }
-        if key.smelt_is_internal_key() { self.internal += 1; }
+        if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
         let position = smelt_js_key_order_position(&self.entries, &key);
         if position == self.entries.len() {
             let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
@@ -977,13 +989,14 @@ pub trait SmeltPropertyKey {
     fn smelt_array_index(&self) -> Option<u32>;
     fn smelt_key_hash(&self) -> u64;
     fn smelt_key_fingerprint(&self) -> u32;
+    fn smelt_marker_print(&self) -> u32 { self.smelt_key_fingerprint() }
     fn smelt_is_internal_key(&self) -> bool;
 }
 
 impl SmeltPropertyKey for str { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
 impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
-impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") } }
-impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() } }
+impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") }  #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } }
+impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() }  #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } }
 
 /// Return the position a newly inserted key takes in a JavaScript own-key order.
 fn smelt_js_key_order_position<K: SmeltPropertyKey, V>(entries: &[SmeltFieldEntry<K, V>], key: &K) -> usize {
@@ -1056,6 +1069,7 @@ impl<V> SmeltRecord<JsString, V> {
 }
 pub trait SmeltObjectKey {
     fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
+    fn smelt_marker_text(&self) -> Option<&str> { None }
 }
 
 impl SmeltObjectKey for str {
@@ -1067,11 +1081,13 @@ impl SmeltObjectKey for str {
         }
         read(JsString::from(self).as_js_str())
     }
+    #[inline]
+    fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
 
 // @smelt:prelude-end — generated program below
 

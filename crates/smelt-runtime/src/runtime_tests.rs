@@ -129,6 +129,87 @@ mod array_family {
 mod record_family {
     use super::*;
 
+    /// A store answers a `__smelt` key from its internal-key count: absent
+    /// while it holds none, found once inserted (a user key spelled in that
+    /// namespace included), absent again after its removal.
+    #[test]
+    fn internal_key_lookups_follow_the_internal_count() {
+        let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
+        store.insert(JsString::from("visible"), 1.0);
+        assert!(!store.contains_key(JsString::from("__smelt_map").units()), "no internal key stored");
+        store.insert(JsString::from("__smeltUser"), 2.0);
+        assert_eq!(store.get(JsString::from("__smeltUser").units()), Some(&2.0), "a key in the namespace is found once stored");
+        assert_eq!(store.get(JsString::from("visible").units()), Some(&1.0));
+        assert_eq!(store.remove(JsString::from("__smeltUser").units()), Some(2.0));
+        assert!(!store.contains_key(JsString::from("__smeltUser").units()), "removed again");
+    }
+
+    /// An object holding a marker answers marker reads spelled as runtime
+    /// text from its fingerprint mask: the held marker is found, an absent
+    /// one of the same length is not, a removed one is gone, and ordinary
+    /// keys read as before.
+    #[test]
+    fn object_marker_reads_follow_the_held_markers() {
+        let object = SmeltObject::new(vec![("__smelt_call", SmeltUnknown::Number(1.0)), ("index", SmeltUnknown::Number(2.0))]);
+        assert!(object.contains_key("__smelt_call"), "the held marker is found");
+        assert_eq!(object.get("__smelt_call"), Some(SmeltUnknown::Number(1.0)));
+        assert!(!object.contains_key("__smelt_cell"), "a same-length marker is absent");
+        assert_eq!(object.get("__smelt_map"), None);
+        assert_eq!(object.get("index"), Some(SmeltUnknown::Number(2.0)), "an ordinary key reads as before");
+        object.insert("__smelt_map".to_owned(), SmeltUnknown::Bool(true));
+        assert_eq!(object.get("__smelt_map"), Some(SmeltUnknown::Bool(true)), "an inserted marker is found");
+        object.remove("__smelt_call");
+        assert!(!object.contains_key("__smelt_call"), "a removed marker is gone");
+        assert!(object.contains_key("__smelt_map"), "the other marker stays");
+    }
+
+    /// With internal keys stored, every one of them is still found, a marker
+    /// of another fingerprint is absent, and a removal keeps the others found
+    /// (its stale mask bit may cost a scan, never a wrong answer). The
+    /// markers are the real ones the erased read probes, of one length and
+    /// one first character, so only the last unit tells many of them apart.
+    #[test]
+    fn internal_keys_are_found_through_the_fingerprint_mask() {
+        let markers = ["__smelt_map", "__smelt_set", "__smelt_call", "__smelt_class", "__smelt_error", "__smelt_buffer", "__smelt_method:get", "__smelt_proto:get", "__smelt_weakmap", "__smelt_global_object"];
+        for (count, stored) in (1..=markers.len()).map(|count| (count, &markers[..count])) {
+            let mut store: SmeltFieldStore<JsString, f64> = SmeltFieldStore::default();
+            store.insert(JsString::from("index"), 0.0);
+            for (value, marker) in (0u8..).zip(stored) { store.insert(JsString::from(*marker), f64::from(value)); }
+            for (value, marker) in (0u8..).zip(&markers) {
+                let expected = (usize::from(value) < count).then_some(f64::from(value));
+                assert_eq!(store.get(JsString::from(*marker).units()).copied(), expected, "{marker} with the first {count} markers stored");
+            }
+            store.remove(JsString::from(stored[0]).units());
+            assert!(!store.contains_key(JsString::from(stored[0]).units()), "{} removed", stored[0]);
+            for marker in &stored[1..] { assert!(store.contains_key(JsString::from(*marker).units()), "{marker} survives a removal"); }
+        }
+        // The mask keys on the marker print, not the entry fingerprint: since
+        // #650 a code-unit key's entry fingerprint is its byte view's, which
+        // ends in the zero high byte of an ASCII last unit.
+        let print = |text: &str| JsString::from(text).smelt_marker_print();
+        assert_ne!(print("__smelt_map"), print("__smelt_set"), "same-length markers print apart");
+        assert_eq!(print("__smelt_map"), "__smelt_map".smelt_marker_print(), "a JsString and a &str marker print alike");
+    }
+
+    /// A record conversion's member read answers what the erased property
+    /// read does, on a marker-free object (whose absent keys take the
+    /// shortcut) and on a marker-bearing one (which still takes the full read).
+    #[test]
+    fn erased_member_reads_agree_with_the_erased_property_read() {
+        let plain = object(&[("a", SmeltUnknown::Number(1.0))]);
+        let map = object(&[("__smelt_map", SmeltUnknown::Array(SmeltList::new(Vec::new()).into())), ("a", SmeltUnknown::Number(1.0))]);
+        let shape = |value: &Option<SmeltUnknown>| match value { None => "absent".to_owned(), Some(SmeltUnknown::Number(number)) => format!("number {number}"), Some(SmeltUnknown::Function(_)) => "function".to_owned(), Some(SmeltUnknown::Object(_)) => "object".to_owned(), Some(_) => "other".to_owned() };
+        for (name, target) in [("plain", &plain), ("map", &map)] {
+            for key in ["a", "missing", "toString", "hasOwnProperty", "constructor", "size"] {
+                let erased = match smelt_get_unknown_field(&SmeltUnknown::Object(target.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) };
+                assert_eq!(shape(&smelt_erased_member(target, key)), shape(&erased), "{name}.{key}");
+            }
+        }
+        assert_eq!(shape(&smelt_erased_member(&plain, "toString")), "function", "an absent key finds the Object.prototype member");
+        assert_eq!(shape(&smelt_erased_member(&plain, "missing")), "absent");
+        assert_eq!(shape(&smelt_erased_member(&map, "size")), "number 0", "a marker-bearing object keeps its modelled members");
+    }
+
     /// JS objects are references: a clone of a record is the same object.
     #[test]
     fn a_cloned_record_shares_its_fields() {
@@ -218,6 +299,26 @@ mod map_and_set_family {
         assert_eq!(set.len(), 2, "a repeat is not a new member");
         let members: Vec<String> = set.iter().map(|member| member.to_string()).collect();
         assert_eq!(members, ["b", "a"], "members stay in insertion order");
+    }
+
+    /// A number compares itself in place as a `Set` member, and agrees with
+    /// the erased comparison on every pair: `NaN` is one member, `+0` and `-0`
+    /// are one member, a hole is `undefined`, distinct from every number.
+    #[test]
+    fn number_members_compare_in_place_as_their_erasures_do() {
+        let samples = [1.0, 2.0, 0.0, -0.0, f64::NAN, -f64::NAN, f64::INFINITY, smelt_number_hole()];
+        for left in samples {
+            assert_eq!(left.smelt_member_hash_key(), smelt_js_member_hash_key(&left.into_smelt_unknown()), "{left:?} hashes as its erasure");
+            for right in samples {
+                let erased = left.into_smelt_unknown().same_js_key(&right.into_smelt_unknown());
+                assert_eq!(left.smelt_same_member(&right), erased, "{left:?} vs {right:?} compares as the erasures do");
+            }
+        }
+        let mut set: SmeltJsSet<f64> = SmeltJsSet::new();
+        for member in [f64::NAN, 0.0, smelt_number_hole(), -0.0, f64::NAN, smelt_number_hole(), 1.0] {
+            set.insert(member);
+        }
+        assert_eq!(set.len(), 4, "NaN, zero, the hole and one");
     }
 
     /// A `SmeltJsSet` is shared by its handles and copied only by

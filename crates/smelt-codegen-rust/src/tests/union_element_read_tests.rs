@@ -58,3 +58,73 @@ fn tuple_element_missing_from_an_arm_reads_optional() {
     );
     assert!(!body.contains("if true"), "the stash test folded: {body}");
 }
+
+/// A lazy-pipeline result: three interface arms whose `next` has a different
+/// type on each (absent-or-`undefined`, a list, an erased value).
+const LAZY_RESULT: &str = r"
+interface Skip { done: boolean; hasNext: false; hasMany?: false; next?: undefined }
+interface Many { done: boolean; hasNext: true; hasMany: true; next: readonly unknown[] }
+interface Next { done: boolean; hasNext: true; hasMany?: false; next: unknown }
+type LazyResult = Skip | Many | Next;
+export function step(item: unknown, keep: boolean): LazyResult {
+  if (!keep) { return { done: false, hasNext: false }; }
+  if (Array.isArray(item)) { return { done: false, hasNext: true, hasMany: true, next: item }; }
+  return { done: true, hasNext: true, next: item };
+}
+export function advance(item: unknown, keep: boolean): unknown {
+  const result = step(item, keep);
+  return result.next;
+}
+";
+
+#[test]
+fn a_field_of_differing_arm_types_is_read_from_each_arm() {
+    let source = source_for(LAZY_RESULT);
+    let body = emitted_function_body(&source, "fn advance(");
+    // No one Rust type spans `undefined | unknown[] | unknown`, so the read is
+    // erased; each arm erases its own `next` entry rather than the whole
+    // record being erased to look one key up.
+    assert_eq!(
+        body.matches("smelt_plain_object_field(").count(),
+        3,
+        "each arm should answer its own `next` entry: {body}"
+    );
+    assert!(
+        !body.contains("smelt_get_unknown_field("),
+        "the read erased the whole union: {body}"
+    );
+}
+
+/// The same read on a union with a type parameter: one arm holds the
+/// caller's `T`, the other a list.
+const GENERIC_OUTCOME: &str = r"
+interface Hit<T> { matched: true; value: T }
+interface Miss { matched: false; value: string[] }
+type Outcome<T> = Hit<T> | Miss;
+function outcome<T>(input: T, hit: boolean): Outcome<T> {
+  return hit ? { matched: true, value: input } : { matched: false, value: ['none'] };
+}
+export function valueOf<T>(input: T, hit: boolean): unknown {
+  const result = outcome(input, hit);
+  return result.value;
+}
+";
+
+#[test]
+fn a_generic_unions_arm_field_read_names_no_arm_constructor() {
+    let source = source_for(GENERIC_OUTCOME);
+    let body = emitted_function_body(&source, "fn value_of");
+    assert_eq!(
+        body.matches("smelt_plain_object_field(").count(),
+        2,
+        "each arm should answer its own `value` entry: {body}"
+    );
+    // The accessor receiver is the union value erased. Rebuilding it from the
+    // arm (`SmeltUnionN::M0(arm)`) leaves the union's type parameter to
+    // inference, which a closure returning `SmeltUnknown` cannot pin
+    // (E0282 in the ts-pattern build).
+    assert!(
+        !body.contains("(smelt_union_arm.clone()).into_smelt_unknown()"),
+        "the receiver rebuilt the arm: {body}"
+    );
+}

@@ -261,3 +261,78 @@ test('an instanceof guard selects the union arm that is that class', async () =>
 ";
     run_fixture(source, "smelt_union_instanceof_arm_tags");
 }
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_field_of_differing_arm_types_reads_each_arms_own_entry() {
+    // `result.next` on a union of interface records whose `next` has a
+    // different type per arm is an erased read, answered from the matched
+    // arm's own entry without erasing the whole record. The values are the
+    // assertion: an absent optional `next` reads `undefined`, an explicit
+    // `undefined` too, a list arm hands back its very list, and an erased arm
+    // its value.
+    let source = r"
+import { test, expect } from 'vitest';
+
+interface Skip { done: boolean; hasNext: false; hasMany?: false; next?: undefined }
+interface Many { done: boolean; hasNext: true; hasMany: true; next: readonly unknown[] }
+interface Next { done: boolean; hasNext: true; hasMany?: false; next: unknown }
+type LazyResult = Skip | Many | Next;
+
+function step(item: unknown, mode: number): LazyResult {
+  if (mode === 0) { return { done: false, hasNext: false }; }
+  if (mode === 1) { return { done: false, hasNext: false, next: undefined }; }
+  if (Array.isArray(item)) { return { done: false, hasNext: true, hasMany: true, next: item }; }
+  return { done: true, hasNext: true, next: item };
+}
+
+function advance(item: unknown, mode: number): unknown {
+  const result = step(item, mode);
+  return result.next;
+}
+
+test('each arm answers its own next', () => {
+  expect(advance(1, 0)).toBeUndefined();
+  expect(advance(1, 1)).toBeUndefined();
+  const items = [1, 'two'];
+  const many = advance(items, 2);
+  expect(many).toBe(items);
+  expect(many).toEqual([1, 'two']);
+  expect(advance({ x: 3 }, 2)).toEqual({ x: 3 });
+  expect(advance('text', 2)).toBe('text');
+  expect(advance(null, 2)).toBeNull();
+});
+";
+    run_fixture(source, "smelt_union_differing_field_read");
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn a_generic_unions_differing_field_reads_each_arms_own_entry() {
+    // The per-arm read above on a union with a type parameter: the generated
+    // crate must compile (an arm rebuilt as the accessor receiver left the
+    // parameter uninferable) and each arm answer its own `value`.
+    let source = r"
+import { test, expect } from 'vitest';
+
+interface Hit<T> { matched: true; value: T }
+interface Miss { matched: false; value: string[] }
+type Outcome<T> = Hit<T> | Miss;
+
+function outcome<T>(input: T, hit: boolean): Outcome<T> {
+  return hit ? { matched: true, value: input } : { matched: false, value: ['none'] };
+}
+
+function valueOf<T>(input: T, hit: boolean): unknown {
+  const result = outcome(input, hit);
+  return result.value;
+}
+
+test('each generic arm answers its own value', () => {
+  expect(valueOf(7, true)).toBe(7);
+  expect(valueOf('seven', true)).toBe('seven');
+  expect(valueOf(7, false)).toEqual(['none']);
+});
+";
+    run_fixture(source, "smelt_generic_union_differing_field_read");
+}

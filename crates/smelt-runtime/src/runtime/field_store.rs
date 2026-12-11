@@ -160,11 +160,26 @@ fn smelt_field_hash_units(units: &[u16]) -> u64 {
 //~ report a present key absent. Unequal keys may collide; a fingerprint hit
 //~ is always confirmed with full key equality.
 #[inline]
-fn smelt_field_fingerprint(bytes: &[u8]) -> u32 {
-    let first = bytes.first().copied().unwrap_or(0) as u32;
-    let last = bytes.last().copied().unwrap_or(0) as u32;
-    ((bytes.len() as u32) << 16) | (first << 8) | last
-}
+fn smelt_field_fingerprint(bytes: &[u8]) -> u32 { smelt_field_fingerprint_of(bytes.len(), bytes.first().copied().unwrap_or(0), bytes.last().copied().unwrap_or(0)) }
+
+//~ The marker print of a key of code units (a JavaScript string): its unit
+//~ count and the low bytes of its first and last unit, which is an ASCII
+//~ text's `smelt_field_fingerprint` of its bytes. The entry fingerprint of a
+//~ code-unit key is its byte view's, which ends in the HIGH byte of the last
+//~ unit, zero for every ASCII key, and would leave same-length markers starting
+//~ alike (every `__smelt` marker) sharing one bit of `internal_prints`.
+#[inline]
+#[allow(dead_code)]
+fn smelt_field_marker_print_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
+
+#[inline]
+const fn smelt_field_fingerprint_of(len: usize, first: u8, last: u8) -> u32 { ((len as u32) << 16) | ((first as u32) << 8) | last as u32 }
+
+//~ The bit of a 64-bit mask a key's fingerprint owns (`internal_prints`):
+//~ the top six bits of a multiplicative hash, so keys differing in length or
+//~ in their last character spread over the mask.
+#[inline]
+const fn smelt_fingerprint_bit(fingerprint: u32) -> u64 { 1u64 << (fingerprint.wrapping_mul(0x9E37_79B9) >> 26) }
 
 // @smelt:if js_string
 /// [`smelt_field_fingerprint`] of UTF-16 code units' little-endian bytes: the
@@ -212,6 +227,11 @@ pub struct SmeltFieldStore<K, V> {
     index: Option<SmeltFieldMap<u64, usize>>,
     //~ How many keys live in the runtime's internal `__smelt` namespace.
     internal: u32,
+    //~ One bit per internal key's fingerprint (`smelt_fingerprint_bit`): a
+    //~ marker whose bit is clear is absent without a scan. Insertion sets
+    //~ bits; a removal leaves them (a stale bit costs only that scan), and
+    //~ the mask clears with the last internal key.
+    internal_prints: u64,
 // @smelt:if reference_origins
     //~ The live typed value this store is an erased view of, if any (see `smelt_with_origin`).
     origin: Option<Box<dyn ::std::any::Any>>,
@@ -233,7 +253,7 @@ impl<K, V> SmeltFieldStore<K, V> {
     fn smelt_liveness(&mut self) -> ::std::rc::Weak<()> { ::std::rc::Rc::downgrade(self.liveness.get_or_insert_with(|| ::std::rc::Rc::new(()))) }
 // @smelt:end
     //~ Build an empty store sized for `capacity` entries.
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     //~ Borrow the key/value pairs in JavaScript own-key order.
@@ -247,10 +267,15 @@ impl<K, V> SmeltFieldStore<K, V> {
     //~ answers all of them without scanning its entries once per marker.
     #[inline]
     fn has_internal_keys(&self) -> bool { self.internal != 0 }
+    //~ Whether no internal key of this store has `fingerprint`'s mask bit,
+    //~ so no key in the `__smelt` namespace with that fingerprint is held.
+    #[inline]
+    #[allow(dead_code)]
+    const fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
@@ -277,8 +302,14 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ position directly; a hash collision between two DISTINCT keys is
     //~ vanishingly unlikely but not impossible, so a failed key confirmation
     //~ falls back to the scan rather than reporting the key absent.
+    //~ A key in the runtime's `__smelt` namespace is absent from a store
+    //~ whose `internal_prints` lacks its fingerprint's bit (kept by every
+    //~ insert and removal), without a scan: the erased property read probes a
+    //~ dozen markers per miss, of objects that mostly hold one or two.
     #[inline]
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
+        if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
+        if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
         let fingerprint = key.smelt_key_fingerprint();
         if let Some(index) = self.index.as_ref() {
             let start = *index.get(&key.smelt_key_hash())?;
@@ -303,7 +334,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         let position = self.position(key)?;
         let entry = self.entries.remove(position);
-        if entry.key.smelt_is_internal_key() { self.internal -= 1; }
+        if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
         let value = entry.value;
         self.reindex();
         Some(value)
@@ -315,7 +346,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ entry shifts later positions and forces a rebuild.
     fn insert(&mut self, key: K, value: V) -> Option<V> {
         if let Some(position) = self.position(&key) { return Some(::std::mem::replace(&mut self.entries[position].value, value)); }
-        if key.smelt_is_internal_key() { self.internal += 1; }
+        if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
         let position = smelt_js_key_order_position(&self.entries, &key);
         if position == self.entries.len() {
             let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
@@ -554,6 +585,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
         let mut cached = ::std::mem::take(&mut self.entries).into_iter().map(Some).collect::<Vec<_>>();
         self.index = None;
         self.internal = 0;
+        self.internal_prints = 0;
         for (key, value) in fresh {
             let kept = cached.iter_mut().find(|slot| slot.as_ref().is_some_and(|entry| entry.key == key)).and_then(Option::take);
             let value = match kept { Some(entry) if same(&entry.value, &value) => entry.value, _ => value };

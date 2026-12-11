@@ -199,10 +199,10 @@ impl<T> SmeltJsSet<T> {
 }
 
 impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
-    //~ SameValueZero equality via each element's erased runtime value.
-    fn same_member(left: &T, right: &T) -> bool { left.clone().into_smelt_unknown().same_js_key(&right.clone().into_smelt_unknown()) }
+    //~ SameValueZero equality (`IntoSmeltUnknown::smelt_same_member`).
+    fn same_member(left: &T, right: &T) -> bool { left.smelt_same_member(right) }
     //~ The hash-index key of `value`, or `None` when it has no hashable identity.
-    fn member_key(value: &T) -> Option<u64> { smelt_js_member_hash_key(&value.clone().into_smelt_unknown()) }
+    fn member_key(value: &T) -> Option<u64> { value.smelt_member_hash_key() }
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }

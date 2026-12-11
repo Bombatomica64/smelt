@@ -57,6 +57,9 @@ impl<V> SmeltRecord<JsString, V> {
 pub trait SmeltObjectKey {
     //~ Calls `read` with the key as a JavaScript string.
     fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
+    //~ The key as ASCII text in the runtime's `__smelt` namespace (a marker
+    //~ the runtime spells itself), else `None`.
+    fn smelt_marker_text(&self) -> Option<&str> { None }
 }
 
 impl SmeltObjectKey for str {
@@ -68,11 +71,13 @@ impl SmeltObjectKey for str {
         }
         read(JsString::from(self).as_js_str())
     }
+    #[inline]
+    fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
 // @smelt:item-end
 
 // @smelt:item impl_SmeltObject when unknown
@@ -107,17 +112,29 @@ impl SmeltObject {
 // @smelt:end
     fn from_unknown_record(record: SmeltRecord<JsString, SmeltUnknown>) -> Self { Self { id: record.id, store: record.store } }
     fn len(&self) -> usize { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
+    //~ Whether `key` is a runtime marker this object certainly lacks, told
+    //~ from its store's internal-key fingerprints (`internal_prints`) before
+    //~ the key is encoded: the erased property read probes a dozen markers
+    //~ per read of an object holding any. An ASCII text's fingerprint is its
+    //~ code units' (same length, same first and last byte). A live view is
+    //~ left to its record, which may own a key in the namespace.
     #[inline]
-    fn contains_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool { key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
+    fn smelt_lacks_marker(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool {
+        let Some(text) = key.smelt_marker_text() else { return false };
+        /*@if live_views*/if self.store.is_live() { return false; }/*@end*/
+        self.store.borrow().lacks_internal_fingerprint(smelt_field_fingerprint(text.as_bytes()))
+    }
+    #[inline]
+    fn contains_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool { if self.smelt_lacks_marker(key) { return false; } key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
     #[inline]
     //~ An erased view of a concrete `Date` (`IntoSmeltUnknown for SmeltDate`
     //~ keeps the date as the store's origin) IS that date: its time value is
     //~ the date's current one, which a write through the concrete handle may
     //~ have changed since the view was made.
 // @smelt:if date
-    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key.units()) { return found; } /*@end*/if key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key.units()).cloned() }) }
+    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if key.smelt_marker_text() != Some("__smelt_date") && self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key.units()) { return found; } /*@end*/if key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key.units()).cloned() }) }
 // @smelt:else
-//=     fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
+//=     fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
 // @smelt:end
     //~ [`Self::get`] spelled like a record's text-keyed read.
     #[allow(dead_code)]
