@@ -55,6 +55,8 @@ pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Which frames must clear the `this` receiver channel at entry.
+pub mod this_channel;
 /// The IR's own read/define traversal.
 mod traversal;
 /// MIR operational type normalization.

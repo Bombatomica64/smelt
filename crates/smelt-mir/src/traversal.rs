@@ -281,6 +281,64 @@ macro_rules! define_rvalue_mutated_receiver {
 
 smelt_hir::for_each_op!(define_rvalue_mutated_receiver);
 
+/// Generates [`Rvalue::runs_source_code`] from the op table's `side_effect`
+/// facts.
+macro_rules! define_rvalue_runs_source_code {
+    ($(
+        $(#[$meta:meta])*
+        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $($fact:ident $fact_value:tt)*
+        => $display:tt;
+    )*) => {
+        impl Rvalue {
+            /// Whether evaluating this rvalue itself runs source code it is not
+            /// handed as a function-typed operand: a constructor, a method
+            /// dispatched by the receiver's runtime shape, an awaited or resumed
+            /// computation. A function value among the operands (an array
+            /// callback) is the caller's to check, from the operand's type.
+            #[must_use]
+            #[expect(
+                unused_variables,
+                reason = "each arm binds every field; a fact reads the ones it needs"
+            )]
+            pub const fn runs_source_code(&self) -> bool {
+                match self {
+                    $(
+                        Self::$name $({ $($field,)* })? => {
+                            smelt_hir::op_side_effect!($($fact $fact_value)*)
+                        }
+                    )*
+                    // A method or field dispatched through a union arm or a
+                    // type parameter's bound, an imported class's constructor,
+                    // an await and a generator suspension all run code the MIR
+                    // does not name. Listed, not `_`, so a new variant must
+                    // state its effect here.
+                    Self::UnionMethod { .. }
+                    | Self::BoundMethod { .. }
+                    | Self::BoundField { .. }
+                    | Self::ExternalClassInstance { .. }
+                    | Self::Await(..)
+                    | Self::GeneratorYield { .. } => true,
+                    Self::Use(..)
+                    | Self::DictEntryPush { .. }
+                    | Self::List(..)
+                    | Self::Set(..)
+                    | Self::Dict(..)
+                    | Self::Tuple(..)
+                    | Self::Binary { .. }
+                    | Self::Unary { .. }
+                    | Self::Struct { .. }
+                    | Self::Closure { .. }
+                    | Self::GlobalGet { .. }
+                    | Self::GlobalSet { .. } => false,
+                }
+            }
+        }
+    };
+}
+
+smelt_hir::for_each_op!(define_rvalue_runs_source_code);
+
 /// Expands to the one operand walk over a [`Terminator`], shared by
 /// [`Terminator::reads`] and [`Terminator::reads_mut`].
 macro_rules! walk_terminator_operands {

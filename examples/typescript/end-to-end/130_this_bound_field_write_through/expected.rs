@@ -5044,7 +5044,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 impl Tally {
     fn new(label: JsString) -> Self {
-    smelt_reset_this();
     let mut this: Self = Tally(::std::rc::Rc::new(::std::cell::RefCell::new(TallyInner { label: JsString::new(), builds: 0.0, describe: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
     this.0.borrow_mut().builds = 0.0;
     let _smelt_tmp_2 = __smelt_fn_typed_0_0();
@@ -5098,7 +5097,7 @@ pub(crate) fn describe(prefix: JsString) -> JsString {
     let label: JsString = match smelt_get_unknown_field(&_smelt_tmp_6.clone(), "label").clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     let _smelt_tmp_8 = ::std::rc::Rc::new({
     let label = label.clone();
-    move |closure_arg_0: JsString| { smelt_reset_this();
+    move |closure_arg_0: JsString| {
     let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from(" ");
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &label;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" (cached)");

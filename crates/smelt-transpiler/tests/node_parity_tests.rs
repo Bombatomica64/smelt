@@ -3982,3 +3982,46 @@ fn list_element_callback_mutation() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A frame discards the receiver its call was given only when a call it makes
+/// without supplying one may reach a reader of `this`
+/// (`smelt_mir::this_channel`): a plain call of a function that reads `this`,
+/// a function value it calls or hands to an array operation, a generic
+/// callable. A frame whose calls all reach frames that discard for themselves
+/// (`viaRelay`), and a leaf, start with no prologue, and every reader still
+/// sees `undefined` from a plain call.
+#[test]
+fn receiver_channel_elision() -> TestResult {
+    let name = "receiver_channel_elision";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    let mut program = String::new();
+    for entry in fs::read_dir(project.path().join("dist/src"))? {
+        program.push_str(&fs::read_to_string(entry?.path())?);
+    }
+    for discarding in ["relay", "via_callback", "via_map", "via_generic"] {
+        ensure(
+            generated_fn_body(&program, &format!("{discarding}("))?.contains("smelt_reset_this();"),
+            format!("`{discarding}` may reach a reader and must discard the receiver"),
+        )?;
+    }
+    for plain in ["via_relay", "double"] {
+        ensure(
+            !generated_fn_body(&program, &format!("{plain}("))?.contains("smelt_reset_this();"),
+            format!("`{plain}` reaches no reader and needs no prologue"),
+        )?;
+    }
+    Ok(())
+}
