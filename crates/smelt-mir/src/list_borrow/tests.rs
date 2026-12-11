@@ -214,3 +214,18 @@ fn a_callee_writing_the_list_in_the_reading_statement_releases_the_borrow() {
         "{outcome:?}"
     );
 }
+
+#[test]
+fn a_statement_writing_the_list_it_reads_releases_the_borrow() {
+    let source = "export function shiftLeft(xs: string[]): void {\n\
+         \x20 for (let i = 1; i < xs.length; i++) {\n\
+         \x20   xs[i - 1] = xs[i];\n\
+         \x20 }\n\
+         }\n";
+    let outcome = borrow_of(source, "shift_left", "xs");
+    assert!(
+        outcome.as_ref().is_ok_and(|(borrow, verdicts)| *borrow == ElementBorrow::Release
+            && verdicts.contains(&SiteVerdict::Hazard(HazardRoute::StatementWrite))),
+        "{outcome:?}"
+    );
+}

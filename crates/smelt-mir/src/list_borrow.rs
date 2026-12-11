@@ -115,6 +115,9 @@ pub enum HazardRoute {
     /// A closure that runs writes a list it captured, which may be the list
     /// being read (a caller's alias of it).
     CapturedAlias,
+    /// The statement itself writes a list that may be the one read
+    /// (`arr[j] = arr[i]`, `xs.push(ys[i])` where `xs` may be `ys`).
+    StatementWrite,
     /// Code that runs writes a list reached through a container, a global or
     /// a call result, which may be any list.
     SharedState,
@@ -130,6 +133,7 @@ impl HazardRoute {
         match self {
             Self::ArgumentMutated => "argument-mutated",
             Self::CapturedAlias => "captured-alias",
+            Self::StatementWrite => "statement-write",
             Self::SharedState => "shared-state",
             Self::Dynamic => "dynamic",
         }
@@ -827,9 +831,17 @@ impl<'mir> Analysis<'mir> {
                                 }
                             })
                             .map_err(|route| {
-                                if route == HazardRoute::CapturedAlias
-                                    && self.passes_alias(body, statement, terminator, list)
+                                if route != HazardRoute::CapturedAlias {
+                                    route
+                                } else if Self::interpret(
+                                    body,
+                                    &self.statement_writes(frame, statement),
+                                    LocalTarget::Local(list),
+                                )
+                                .is_err()
                                 {
+                                    HazardRoute::StatementWrite
+                                } else if self.passes_alias(body, statement, terminator, list) {
                                     HazardRoute::ArgumentMutated
                                 } else {
                                     route
@@ -1068,6 +1080,27 @@ impl<'mir> Analysis<'mir> {
                 | Terminator::Throw(_) => {}
             }
         }
+        effect
+    }
+
+    /// The lists `statement` writes itself, not through code it runs: an
+    /// element or projection store and an in-place list operation. Names a
+    /// hazard's route only.
+    fn statement_writes(&self, frame: Frame<'_, '_>, statement: Option<&Statement>) -> Effect {
+        let mut effect = Effect::default();
+        if let Some(Statement::AssignPlace { place, value }) = statement {
+            self.place_write(frame, place, &mut effect);
+            for operand in rvalue_mutated_list_operands(value) {
+                Self::mutate(frame, operand, &mut effect);
+            }
+        } else if let Some(Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. }) =
+            statement
+        {
+            for operand in rvalue_mutated_list_operands(value) {
+                Self::mutate(frame, operand, &mut effect);
+            }
+        }
+        effect.top.clear();
         effect
     }
 

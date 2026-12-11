@@ -594,6 +594,7 @@ impl FunctionEmitter<'_> {
             // inherited copy's substitution, a base initializer's receiver, a
             // generic trial) carry into its body: see `child_for_closure`.
             let mut emitter = self.child_for_closure(&function, &closure.captures)?;
+            emitter.list_body = Some(smelt_mir::BodyKey::Closure(id));
             for (index, param) in closure.params.iter().enumerate() {
                 emitter
                     .bindings

@@ -87,10 +87,19 @@ impl<'mir> FunctionEmitter<'mir> {
                 index,
                 negative,
                 bounds,
-            } => match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
-                Some(read) => Ok(read),
-                None => self.index_place_expr(*base, index, *negative),
-            },
+            } => {
+                let read = match self.proven_in_bounds_read_expr(*base, index, *bounds)? {
+                    Some(read) => read,
+                    None => self.index_place_expr(*base, index, *negative)?,
+                };
+                // Code in this statement may write the list: the copy ends
+                // its borrow before that code runs (`element_ref`).
+                if self.element_read_releases(*base)? {
+                    Ok(Self::released_element_read(&read))
+                } else {
+                    Ok(read)
+                }
+            }
         }
     }
 

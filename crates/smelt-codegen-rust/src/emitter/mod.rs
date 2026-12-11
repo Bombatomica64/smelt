@@ -119,6 +119,7 @@ mod class_keyed_write;
 mod closure_call;
 mod closures;
 mod coercion;
+mod element_ref;
 mod proto_argument;
 mod record_spread;
 mod render_state;
@@ -389,6 +390,9 @@ pub(crate) struct EmitContext {
     /// owns (local, or handed off by a move), computed once per crate; the
     /// candidates of [`vec_list_locals`].
     frame_owned_lists: ::std::cell::OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
+    /// Which list element reads may hold their list's borrow, computed on the
+    /// first element read ([`EmitContext::list_borrow_facts`]).
+    list_borrow_facts: ::std::cell::OnceCell<smelt_mir::list_borrow::ListBorrowFacts>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
@@ -660,6 +664,7 @@ impl EmitContext {
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
             frame_owned_lists: ::std::cell::OnceCell::new(),
+            list_borrow_facts: ::std::cell::OnceCell::new(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
@@ -1234,6 +1239,13 @@ impl EmitContext {
                     .collect()
             })
             .get(&id)
+    }
+
+    /// Which list element reads may hold their list's borrow across their
+    /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
+    pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
+        self.list_borrow_facts
+            .get_or_init(|| smelt_mir::list_borrow::ListBorrowFacts::compute(mir))
     }
 
     /// Return whether the free function with `id` emits real Rust generics.
@@ -2113,6 +2125,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
     /// see [`vec_list_locals`].
     vec_list_locals: HashSet<LocalId>,
+    /// The MIR body this emitter renders, as [`smelt_mir::list_borrow`] keys
+    /// it: the function, or the closure an inline closure emitter renders.
+    /// `None` for synthetic emitters, whose element reads keep the copying
+    /// form.
+    list_body: Option<smelt_mir::BodyKey>,
     /// Compiler temporaries folded into the `throw` expression that consumes
     /// them, so neither their declaration nor their assignment is emitted.
     folded_throw_payloads: HashSet<LocalId>,
