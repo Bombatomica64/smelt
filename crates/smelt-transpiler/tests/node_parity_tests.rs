@@ -3751,6 +3751,8 @@ fn module_const_slots() -> TestResult {
 #[test]
 fn typed_list_identity() -> TestResult {
     verify_node_parity("typed_list_identity")
+}
+
 /// A new array built from an array read for the last time (`[...a, x]`,
 /// `a.concat(b)`, `a.slice(i)`, `a.with(i, v)`) matches Node whether the
 /// source is still reachable through another name (a binding, an object
