@@ -425,7 +425,7 @@ fn static_callees(blocks: &[BasicBlock]) -> Vec<usize> {
 /// the summary of the statically named body would not describe the code that
 /// runs. Rather than model overriding, every method of every class that either
 /// has a base or is used as a base is excluded from summary-based refinement.
-fn overridable_methods(mir: &Mir) -> HashSet<usize> {
+pub(super) fn overridable_methods(mir: &Mir) -> HashSet<usize> {
     let bases: HashSet<_> = mir
         .classes
         .iter()

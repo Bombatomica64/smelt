@@ -28,7 +28,12 @@
 // [`SmeltList::borrow_mut`], and the emitter renders a list receiver as
 // `list.borrow()` / `list.borrow_mut()`. Guards live to the end of the enclosing
 // statement, which is safe because emitted code is three-address: see the
-// invariant documented on `FunctionEmitter::local_value`. A read receiver
+// invariant documented on `FunctionEmitter::local_value`. An element whose
+// value is only looked at (`f(xs[i])`, `xs[i] === y`) is read in place through
+// `element_ref`, under the same statement-long borrow the copying read takes;
+// where code that may write the list runs in that statement, the emitter reads
+// a copy in a block instead, so the borrow ends before the code runs (see
+// `smelt_mir::list_borrow`). A read receiver
 // must never be rendered with `borrow_mut`, because an index expression such as
 // `arr.get({ .. arr.len() .. })` takes two simultaneous borrows of one cell —
 // two shared borrows are fine, a second mutable one panics "already borrowed".
@@ -49,6 +54,14 @@
 // moved here yet.
 
 // @smelt:item SmeltList when smelt_list
+/// One element of a list read in place: a `&T` view that keeps the list
+/// borrowed while it lives, or the missing value of an out-of-range read.
+#[allow(dead_code)]
+pub enum SmeltElementRef<'a, T> {
+    Slot(::std::cell::Ref<'a, T>),
+    Missing(T),
+}
+impl<T> ::std::ops::Deref for SmeltElementRef<'_, T> { type Target = T; #[inline] fn deref(&self) -> &T { match self { Self::Slot(value) => value, Self::Missing(value) => value } } }
 /// A JavaScript array: a reference identity plus a shared backing buffer.
 pub struct SmeltList<T> {
     id: usize,
@@ -74,6 +87,10 @@ impl<T> SmeltList<T> {
     //~ Borrow the backing storage for writing, through the shared cell — so this
     //~ takes `&self`, and every other handle on the array observes the write.
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { /*@if list_links*/smelt_list_sync(&self.values, true);/*@end*/self.values.borrow_mut() }
+    //~ The element at `index` looked at in place, or `missing()` past the end.
+    //~ The list stays borrowed while the reference lives, exactly as long as the
+    //~ copying read `borrow().get(index).cloned()` keeps it borrowed.
+    fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     //~ Element count, taking its own short-lived borrow.
     fn len(&self) -> usize { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
     //~ Whether the array holds no elements.
@@ -238,6 +255,31 @@ mod list_tests {
         let alias = source.clone();
         assert_eq!(source.into_owned_range(1, 9), vec![2, 3]);
         assert_eq!(alias.to_vec(), vec![1, 2, 3], "a shared buffer is copied");
+    }
+
+    /// `element_ref` answers the element in place, or the caller's missing
+    /// value past the end, as the copying read `get(i).cloned().unwrap_or_else`
+    /// does.
+    #[test]
+    fn element_ref_reads_the_slot_or_the_missing_value() {
+        let list = SmeltList::new(vec![String::from("a"), String::from("b")]);
+        assert_eq!(*list.element_ref(1, String::new), "b");
+        assert_eq!(*list.element_ref(2, || String::from("missing")), "missing");
+    }
+
+    /// The view keeps the list borrowed exactly while it lives: a write is
+    /// refused during it and lands once it is dropped. The emitter therefore
+    /// never renders it in a statement that runs code which may write the list.
+    #[test]
+    fn element_ref_borrows_the_list_while_it_lives() {
+        let list = SmeltList::new(vec![1.0_f64]);
+        let alias = list.clone();
+        let element = list.element_ref(0, || f64::NAN);
+        assert!(alias.values.try_borrow_mut().is_err(), "the view holds the borrow");
+        assert_eq!(*element, 1.0);
+        drop(element);
+        alias.borrow_mut().push(2.0);
+        assert_eq!(list.to_vec(), [1.0, 2.0], "the write lands once the view is gone");
     }
 
     /// `with_storage` re-wraps an existing buffer, keeping the alias.

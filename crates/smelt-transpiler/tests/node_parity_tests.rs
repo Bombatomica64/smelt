@@ -3942,3 +3942,43 @@ fn list_ascending_fill() -> TestResult {
     }
     Ok(())
 }
+
+/// The body of the generated function `name`, up to its closing brace.
+fn generated_fn_body<'a>(program: &'a str, name: &str) -> Result<&'a str, String> {
+    program
+        .split(&format!("fn {name}"))
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or_else(|| format!("no `{name}` in the generated program"))
+}
+
+/// A list element handed by reference to a callback that writes the list it
+/// is reading (push, overwrite, pop through the array it is handed, a push
+/// through a caller's captured alias) prints what Node prints: the callback
+/// sees the element JavaScript read, and the loop sees every write. On main
+/// this panicked "already borrowed": the read held the list's `RefCell` borrow
+/// across the callback.
+///
+/// Types and forms: a loop some caller hands a writing callback copies its
+/// element in a block that ends the borrow first (`let smelt_element`); a loop
+/// every caller hands a non-writing callback looks at the element in place
+/// (`element_ref`), the `&T` its generic callback takes, with no copy.
+#[test]
+fn list_element_callback_mutation() -> TestResult {
+    let name = "list_element_callback_mutation";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for released in ["sum_by", "count_where", "sum_through_alias"] {
+        let body = generated_fn_body(&program, released)?;
+        ensure(
+            body.contains("let smelt_element") && !body.contains(".element_ref("),
+            format!("`{released}` holds the list's borrow across its callback:\n{body}"),
+        )?;
+    }
+    let pure = generated_fn_body(&program, "sum_pure")?;
+    ensure(
+        pure.contains(".element_ref(") && !pure.contains(".cloned()"),
+        format!("`sum_pure` copies its element instead of borrowing it:\n{pure}"),
+    )?;
+    Ok(())
+}

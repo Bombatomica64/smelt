@@ -156,6 +156,16 @@ pub fn run_case(name: &str) -> Option<Measurement> {
                 |out: &f64| hash_number(0, *out),
             )
         }
+        "sum_by_typed" => {
+            // The same generated `sum_by` at `T = Rec`, a plain struct: the type a
+            // hand port gives the `{id, group, value, flag}` records. Same records,
+            // same seed, same callback, so the checksum equals `sum_by`'s. A
+            // struct element is where a per-element copy costs an allocation (the
+            // `group` String), which is what this row prices.
+            let data: SmeltList<Rec> = SmeltList::from(records(N, 8).iter().map(Rec::from_unknown_record).collect::<Vec<_>>());
+            let get = |item: &Rec, _i: f64| item.value;
+            measure(|| entry_sum_by::<Rec, _>(data.clone(), &get), |out: &f64| hash_number(0, *out))
+        }
         "partition" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
             let pred = |item: &SmeltUnknown, _i: f64, _all: &SmeltList<SmeltUnknown>| {
@@ -285,7 +295,44 @@ pub const CASES: &[&str] = &[
     "chunk", "unique", "unique_typed", "flatten", "zip",
     "partition_typed", "chunk_typed",
     "difference", "intersection",
-    "group_by", "count_by", "unique_by", "sum_by", "partition", "sort_by",
+    "group_by", "count_by", "unique_by", "sum_by", "sum_by_typed", "partition", "sort_by",
     "deep_equal", "clone_deep",
     "camel_case", "kebab_case",
 ];
+
+/// The benchmark record as a hand port types it: a struct, not an erased object.
+#[derive(Clone, Default)]
+pub struct Rec {
+    pub id: f64,
+    pub group: String,
+    pub value: f64,
+    pub flag: bool,
+}
+
+impl Rec {
+    /// The struct twin of one `records()` object.
+    fn from_unknown_record(record: &SmeltUnknown) -> Self {
+        let number = |key| match field(record, key) { SmeltUnknown::Number(n) => n, _ => 0.0 };
+        Rec {
+            id: number("id"),
+            group: match field(record, "group") { SmeltUnknown::String(s) => s.to_string(), _ => String::new() },
+            value: number("value"),
+            flag: matches!(field(record, "flag"), SmeltUnknown::Bool(true)),
+        }
+    }
+}
+
+impl IntoSmeltUnknown for Rec {
+    fn into_smelt_unknown(self) -> SmeltUnknown {
+        SmeltUnknown::Object(SmeltObject::new(vec![
+            ("id".to_owned(), SmeltUnknown::Number(self.id)),
+            ("group".to_owned(), SmeltUnknown::String(self.group.into())),
+            ("value".to_owned(), SmeltUnknown::Number(self.value)),
+            ("flag".to_owned(), SmeltUnknown::Bool(self.flag)),
+        ]))
+    }
+}
+
+impl SmeltFromUnknown for Rec {
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Rec::from_unknown_record(&value) }
+}

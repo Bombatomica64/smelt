@@ -117,7 +117,7 @@
 
 mod summary;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Type, TypeId};
 
@@ -255,7 +255,7 @@ pub struct ListLocalFact {
 }
 
 /// Which MIR body a set of facts came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BodyKey {
     /// A top-level or member function.
     Function(FuncId),
@@ -1398,6 +1398,43 @@ macro_rules! define_list_facts {
             }
         }
 
+        /// Whether the op table states that evaluating `value` runs source code
+        /// it is not handed as an operand, or stores somewhere its `mutates`
+        /// operand does not name (`side_effect(true)`). Every hand-written
+        /// variant answers `false` here; [`rvalue_runs_source_code`] adds them.
+        #[must_use]
+        #[expect(
+            unused_variables,
+            reason = "each arm binds every field; a fact reads the ones it needs"
+        )]
+        const fn rvalue_states_side_effect(value: &Rvalue) -> bool {
+            match value {
+                $(
+                    Rvalue::$name $({ $($field,)* })? => {
+                        smelt_hir::op_side_effect!($($fact $fact_value)*)
+                    }
+                )*
+                Rvalue::Use(..)
+                | Rvalue::DictEntryPush { .. }
+                | Rvalue::GeneratorYield { .. }
+                | Rvalue::List(..)
+                | Rvalue::Set(..)
+                | Rvalue::Dict(..)
+                | Rvalue::Tuple(..)
+                | Rvalue::Binary { .. }
+                | Rvalue::Unary { .. }
+                | Rvalue::UnionMethod { .. }
+                | Rvalue::BoundMethod { .. }
+                | Rvalue::BoundField { .. }
+                | Rvalue::Struct { .. }
+                | Rvalue::ExternalClassInstance { .. }
+                | Rvalue::Closure { .. }
+                | Rvalue::GlobalGet { .. }
+                | Rvalue::GlobalSet { .. }
+                | Rvalue::Await(..) => false,
+            }
+        }
+
         /// The role of each operand this rvalue reads, for operands the analysis models.
         ///
         /// Returned as `(&Operand, role)` pairs so [`BodyWalk::visit_rvalue`] can match them
@@ -1493,6 +1530,90 @@ pub fn rvalue_stored_operands(value: &Rvalue) -> Vec<&Operand> {
         .filter(|(_, role)| matches!(role, OperandRole::Escapes(EscapeReason::StoredInContainer)))
         .map(|(operand, _)| operand)
         .collect()
+}
+
+/// The list operands `value` writes in place: a mutating receiver
+/// (`xs.push(v)`, `xs.sort()`) or the source of a mutating alias.
+///
+/// Read from the same role table as the escape analysis, so a new in-place
+/// operation is classified once for every client.
+#[must_use]
+pub fn rvalue_mutated_list_operands(value: &Rvalue) -> Vec<&Operand> {
+    operand_roles(value)
+        .into_iter()
+        .filter(|(_, role)| {
+            matches!(
+                role,
+                OperandRole::Receiver { mutating: true }
+                    | OperandRole::ResultAlias { mutating: true }
+            )
+        })
+        .map(|(operand, _)| operand)
+        .collect()
+}
+
+/// The operands whose value `value` evaluates to.
+///
+/// The source of a plain copy, either arm of `??`, the receiver an in-place
+/// mutator returns (`xs.sort()`), the operand an erasing cast wraps, the
+/// function a `this` binding wraps. A handle the result holds is a handle on
+/// one of these.
+#[must_use]
+pub fn rvalue_passed_through_operands(value: &Rvalue) -> Vec<&Operand> {
+    let mut operands: Vec<&Operand> = operand_roles(value)
+        .into_iter()
+        .filter(|(_, role)| matches!(role, OperandRole::ResultAlias { .. }))
+        .map(|(operand, _)| operand)
+        .collect();
+    if let Rvalue::UnknownCast { value: inner, .. } | Rvalue::BoxPrimitive { value: inner } = value
+    {
+        operands.push(inner);
+    }
+    if let Rvalue::BindThis { callee, .. } | Rvalue::BindOwnThis { callee } = value {
+        operands.push(callee);
+    }
+    operands
+}
+
+/// The operands `value` hands to a call it makes.
+///
+/// The callee and arguments of a closure call, the callback of `map`/`sort`/`reduce`, the receiver and
+/// arguments of a method dispatched at run time (the op table's `@CALLED`
+/// fields).
+#[must_use]
+pub fn rvalue_called_operands(value: &Rvalue) -> Vec<&Operand> {
+    operand_roles(value)
+        .into_iter()
+        .filter(|(_, role)| matches!(role, OperandRole::Escapes(EscapeReason::CallArgument)))
+        .map(|(operand, _)| operand)
+        .collect()
+}
+
+/// Whether evaluating `value` may run source code.
+///
+/// It may when it calls something it is handed (`@CALLED` operands), the op table states a side effect (a
+/// constructor, an awaited operation), or it is one of the hand-written forms
+/// that dispatch, suspend or run a getter (`UnionMethod`, `BoundMethod`,
+/// `BoundField`, `ExternalClassInstance`, `Await`, `GeneratorYield`).
+#[must_use]
+pub fn rvalue_runs_source_code(value: &Rvalue) -> bool {
+    matches!(
+        value,
+        Rvalue::UnionMethod { .. }
+            | Rvalue::BoundMethod { .. }
+            | Rvalue::BoundField { .. }
+            | Rvalue::ExternalClassInstance { .. }
+            | Rvalue::Await(..)
+            | Rvalue::GeneratorYield { .. }
+    ) || rvalue_states_side_effect(value)
+        || !rvalue_called_operands(value).is_empty()
+}
+
+/// Indices of the functions a call may reach through an override, so their
+/// static summaries do not describe the code that runs (see the summary
+/// module).
+pub(crate) fn overridable_methods(mir: &Mir) -> HashSet<usize> {
+    summary::overridable_methods(mir)
 }
 
 #[cfg(test)]

@@ -362,6 +362,13 @@ impl FunctionEmitter<'_> {
         {
             return self.operand_expr(operand);
         }
+        // An element of a list nothing writes during the statement is looked
+        // at in place, not copied (`element_ref`).
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(element) = self.list_element_ref_expr(place)?
+        {
+            return Ok(element);
+        }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),

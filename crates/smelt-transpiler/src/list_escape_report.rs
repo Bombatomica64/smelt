@@ -106,7 +106,9 @@ pub(crate) fn list_escape_report(
 
     Ok(match options.format {
         ReportFormat::Markdown => {
-            render_markdown(config.project_name(), &bodies, &lowered, options)
+            let mut out = render_markdown(config.project_name(), &bodies, &lowered, options);
+            render_element_borrows(&mut out, &mir);
+            out
         }
         ReportFormat::Json => render_json(config.project_name(), &bodies, &lowered)?,
     })
@@ -593,4 +595,83 @@ fn render_json(
         "bodies": body_entries,
     });
     Ok(format!("{}\n", serde_json::to_string_pretty(&document)?))
+}
+
+/// The section on element reads in statements that run source code: how many
+/// may hold their list's borrow across that code, and why the rest release it
+/// (see `smelt_mir::list_borrow`).
+fn render_element_borrows(out: &mut String, mir: &smelt_mir::Mir) {
+    use smelt_mir::list_borrow::{ListBorrowFacts, SiteVerdict};
+    let facts = ListBorrowFacts::compute(mir);
+    let body_name = |key: BodyKey| match key {
+        BodyKey::Function(func) => usize::try_from(func.0)
+            .ok()
+            .and_then(|index| mir.functions.get(index))
+            .and_then(|function| mir.symbols.get(function.name))
+            .unwrap_or("<unknown>")
+            .to_owned(),
+        BodyKey::Closure(id) => format!("<closure #{}>", id.0),
+    };
+    let mut counts: BTreeMap<String, (usize, BTreeSet<(String, u32)>)> = BTreeMap::new();
+    let mut hazards: BTreeMap<(String, String), BTreeSet<u32>> = BTreeMap::new();
+    for site in facts.sites() {
+        let label = match &site.verdict {
+            SiteVerdict::Confined => "confined".to_owned(),
+            SiteVerdict::Resolved => "resolved".to_owned(),
+            SiteVerdict::CallerChecked { bindings: 0 } => {
+                "caller-checked (no binding site)".to_owned()
+            }
+            SiteVerdict::CallerChecked { .. } => "caller-checked".to_owned(),
+            SiteVerdict::Hazard(route) => {
+                hazards
+                    .entry((route.label().to_owned(), body_name(site.body)))
+                    .or_default()
+                    .insert(site.list.0);
+                format!("hazard: {}", route.label())
+            }
+        };
+        let entry = counts.entry(label).or_default();
+        entry.0 = entry.0.saturating_add(1);
+        entry.1.insert((format!("{:?}", site.body), site.list.0));
+    }
+    let total: usize = counts.values().map(|(sites, _)| *sites).sum();
+    push_fmt(out, format_args!("## Element reads across code\n\n"));
+    push_fmt(
+        out,
+        format_args!(
+            "Every list element read in a statement that runs source code (a call, a \
+            callback, a dispatched method, an `await`), by whether that code may write the \
+            list (`smelt_mir::list_borrow`). A `hazard` read releases the list's borrow \
+            before the code runs; every other read may hold it.\n\n"
+        ),
+    );
+    push_fmt(
+        out,
+        format_args!("| verdict | reads | (body, list) pairs |\n|---|---:|---:|\n"),
+    );
+    for (label, (sites, lists)) in &counts {
+        push_fmt(
+            out,
+            format_args!(
+                "| {label} | {} | {} |\n",
+                count_share(*sites, total),
+                lists.len()
+            ),
+        );
+    }
+    push_fmt(out, format_args!("| **total** | {total} | |\n\n"));
+    if !hazards.is_empty() {
+        push_fmt(
+            out,
+            format_args!("### Hazard reads\n\n| route | body | list locals |\n|---|---|---|\n"),
+        );
+        for ((route, body), locals) in &hazards {
+            let names: Vec<String> = locals.iter().map(|local| format!("_{local}")).collect();
+            push_fmt(
+                out,
+                format_args!("| {route} | `{body}` | {} |\n", names.join(", ")),
+            );
+        }
+        push_fmt(out, format_args!("\n"));
+    }
 }
