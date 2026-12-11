@@ -238,8 +238,8 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{receiver_text}.clone().into_smelt_unknown()",
-                        receiver_text = receiver_text.tight()
+                        "{receiver_text}.into_smelt_unknown()",
+                        receiver_text = receiver_text.cloned_value().tight()
                     ),
                 )
             } else {

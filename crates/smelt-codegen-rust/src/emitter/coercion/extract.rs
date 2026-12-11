@@ -424,8 +424,8 @@ impl FunctionEmitter<'_> {
         // same object, never an extraction from an erased value.
         if let Some(downcast) = self.polymorphic_downcast_expr(source, target)? {
             let checked = RustExpr::atom(format!(
-                "{{ let smelt_struct_value = {value_text}.clone(); match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => panic!(\"a narrowed value is not an instance of its narrowed class\") }} }}",
-                value_text = value_text.tight()
+                "{{ let smelt_struct_value = {value_text}; match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => panic!(\"a narrowed value is not an instance of its narrowed class\") }} }}",
+                value_text = value_text.cloned_value().tight()
             ));
             return self.rendered_at_type(&checked, target, dest_ty, &self.render_scope());
         }

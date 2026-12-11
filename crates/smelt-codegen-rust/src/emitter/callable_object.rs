@@ -226,9 +226,10 @@ impl FunctionEmitter<'_> {
                     base_ty,
                 )?;
                 format!(
-                    "smelt_push_this_lazy({{ let smelt_bound_receiver = {}.clone(); ::std::rc::Rc::new(move || {}) }})",
+                    "smelt_push_this_lazy({{ let smelt_bound_receiver = {}; ::std::rc::Rc::new(move || {}) }})",
                     self.operand_expr(&Operand::Copy(Place::Local(base)))?
-                        .tight(),
+                        .cloned_value()
+                        .delimited(),
                     lazy_erase.delimited()
                 )
             }
@@ -757,8 +758,8 @@ impl FunctionEmitter<'_> {
                 receiver_ty,
             )?;
             RustExpr::atom(format!(
-                "{{ let smelt_bound_receiver = {}.clone(); {} }}",
-                self.operand_expr(&receiver)?.tight(),
+                "{{ let smelt_bound_receiver = {}; {} }}",
+                self.operand_expr(&receiver)?.cloned_value().delimited(),
                 lazy.delimited()
             ))
         };

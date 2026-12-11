@@ -5502,8 +5502,8 @@ pub(crate) fn scan__module_main(url: JsString, key: Option<JsString>, multiple: 
     let _smelt_tmp_8: f64 = url.index_of(&JsString::from("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     let _smelt_tmp_9: f64 = -1.0;
     let encoded: bool = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_9; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    let _smelt_tmp_11: bool = !(multiple.clone().clone().unwrap_or(false));
-    let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.clone().clone().is_some_and(|value| !value.is_empty()) } else { false };
+    let _smelt_tmp_11: bool = !(matches!(multiple, Some(true)));
+    let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.as_ref().is_some_and(|value| !value.is_empty()) } else { false };
     let mut _smelt_tmp_14: bool = false;
     if _smelt_tmp_12 {
     _smelt_tmp_15 = key.expect("optional value was absent after narrowing");
@@ -5554,7 +5554,7 @@ pub(crate) fn scan__module_main(url: JsString, key: Option<JsString>, multiple: 
     }
     } else {
     }
-    _smelt_tmp_37 = multiple.clone().clone().unwrap_or(false);
+    _smelt_tmp_37 = matches!(multiple, Some(true));
     if _smelt_tmp_37 {
     out = out + &JsString::from("m");
     } else {

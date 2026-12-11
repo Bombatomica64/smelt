@@ -5227,7 +5227,7 @@ impl Context {
     } else {
     previous = self.0.borrow().headers.clone().get(&name);
     _smelt_tmp_8 = options.as_ref().and_then(|_smelt_value| _smelt_value.append.clone());
-    _smelt_tmp_9 = _smelt_tmp_8.clone().unwrap_or(false);
+    _smelt_tmp_9 = matches!(_smelt_tmp_8, Some(true));
     let _smelt_tmp_10: bool = if _smelt_tmp_9 { !(previous.is_none()) } else { false };
     if _smelt_tmp_10 {
     _smelt_tmp_12 = previous.expect("optional value was absent after narrowing");

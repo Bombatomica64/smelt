@@ -356,19 +356,19 @@ impl FunctionEmitter<'_> {
             };
             if let Some(downcast) = checked {
                 return Ok(Some(RustExpr::atom(format!(
-                    "{{ let smelt_struct_value = {value_text}.clone(); match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => {copied} }} }}",
-                    value_text = value_text.tight()
+                    "{{ let smelt_struct_value = {value_text}; match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => {copied} }} }}",
+                    value_text = value_text.cloned_value().tight()
                 ))));
             }
             return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_struct_value = {value_text}.clone(); {copied} }}",
-                value_text = value_text.tight()
+                "{{ let smelt_struct_value = {value_text}; {copied} }}",
+                value_text = value_text.cloned_value().tight()
             ))));
         }
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_struct_value = {value_text}.clone(); {target_name} {{ {} }} }}",
+            "{{ let smelt_struct_value = {value_text}; {target_name} {{ {} }} }}",
             field_text.join(", "),
-            value_text = value_text.tight()
+            value_text = value_text.cloned_value().tight()
         ))))
     }
 
@@ -893,15 +893,15 @@ impl FunctionEmitter<'_> {
                 rebuild
             };
             return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_record_map = {value_text}.clone(); {body} }}",
-                value_text = value_text.tight(),
+                "{{ let smelt_record_map = {value_text}; {body} }}",
+                value_text = value_text.cloned_value().tight(),
                 body = body.delimited()
             ))));
         }
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_record_map = {value_text}.clone(); {target_name} {{ {} }} }}",
+            "{{ let smelt_record_map = {value_text}; {target_name} {{ {} }} }}",
             field_text.join(", "),
-            value_text = value_text.tight()
+            value_text = value_text.cloned_value().tight()
         ))))
     }
 
@@ -1134,9 +1134,9 @@ impl FunctionEmitter<'_> {
             "::indexmap::IndexMap::from"
         };
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_struct_value = {value_text}.clone(); {constructor}([{}]) }}",
+            "{{ let smelt_struct_value = {value_text}; {constructor}([{}]) }}",
             entries.join(", "),
-            value_text = value_text.tight()
+            value_text = value_text.cloned_value().tight()
         ))))
     }
 

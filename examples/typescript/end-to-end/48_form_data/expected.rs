@@ -6178,7 +6178,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     }
     _smelt_tmp_81 = SmeltRecord::from([(JsString::from("content-type"), JsString::from("application/x-www-form-urlencoded"))]);
     urlencoded = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_81.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(&JsString::from("a=1&b=hello+world&a=2")));
-    let mut _smelt_tmp_83: SmeltFuture<SmeltFormData> = { let smelt_response = urlencoded.clone().clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_response.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) })) };
+    let mut _smelt_tmp_83: SmeltFuture<SmeltFormData> = { let smelt_response = urlencoded.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_response.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) })) };
     parsed = _smelt_tmp_83.await?;
     _smelt_tmp_85 = Into::<SmeltList<_>>::into(SmeltList::new(parsed.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) })).collect::<Vec<_>>()));
     _smelt_tmp_86 = 0;

@@ -737,26 +737,26 @@ impl FunctionEmitter<'_> {
             // Same handle-clone-into-the-block shape as `Response::text`; see
             // the comment there for why the receiver is not moved.
             smelt_hir::RequestOp::Text => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_request.take_text()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_request.take_text()?)) }})) }}", receiver = receiver.cloned_value().tight()
             )),
             // Same `text()` + fallible `JSON.parse` shape as `Response::json`.
             smelt_hir::RequestOp::Json => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_request.take_text()?; {json}(&smelt_text) }})) }}",
-                json = crate::thrown::JSON_PARSE_FN, receiver = receiver.tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_request.take_text()?; {json}(&smelt_text) }})) }}",
+                json = crate::thrown::JSON_PARSE_FN, receiver = receiver.cloned_value().tight()
             )),
             // The same single-use reader, handing its bytes plus the request's
             // OWN `Content-Type` to the parser: the encoding (and a multipart
             // boundary) is a header, not a property of the bytes.
             smelt_hir::RequestOp::FormData => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_request.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_request.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) }})) }}", receiver = receiver.cloned_value().tight()
             )),
             // The two BYTE readers; see the `Response` pair for why they are
             // two members rather than one.
             smelt_hir::RequestOp::ArrayBuffer => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_request = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::RequestOp::Bytes => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
             )),
         })
     }
@@ -1021,28 +1021,28 @@ impl FunctionEmitter<'_> {
             // the body through the future is observable on the original, which
             // is exactly what the spec says happens.
             smelt_hir::ResponseOp::Text => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_response.take_text()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_response.take_text()?)) }})) }}", receiver = receiver.cloned_value().tight()
             )),
             // `json()` is `text()` followed by the fallible `JSON.parse`
             // adapter, so malformed text rejects with the same catchable
             // `SyntaxError` a source-level `JSON.parse` throws.
             smelt_hir::ResponseOp::Json => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_response.take_text()?; {json}(&smelt_text) }})) }}",
-                json = crate::thrown::JSON_PARSE_FN, receiver = receiver.tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_response.take_text()?; {json}(&smelt_text) }})) }}",
+                json = crate::thrown::JSON_PARSE_FN, receiver = receiver.cloned_value().tight()
             )),
             // The two BYTE readers, one `take_bytes` apart: storage owns the
             // bytes, a view is an element window over them. Both consume the
             // body, like every other reader.
             smelt_hir::ResponseOp::ArrayBuffer => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_response = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::ResponseOp::Bytes => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
             )),
             // Same shape as `Request::formData`; see the comment there for why
             // the parser is handed the header rather than only the bytes.
             smelt_hir::ResponseOp::FormData => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_response.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_response.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) }})) }}", receiver = receiver.cloned_value().tight()
             )),
         })
     }

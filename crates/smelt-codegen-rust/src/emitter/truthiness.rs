@@ -10,13 +10,16 @@ impl FunctionEmitter<'_> {
         operand_expr: &RustExpr,
         inner_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // A test reads the value, never keeps it: every arm inspects the
+        // payload through `as_ref` (an owned `Option` and a borrowed one alike),
+        // so none clones what it only tests.
         match self.mir.types.get(inner_ty) {
-            Some(Type::Bool) => Ok(operand_expr.postfix(".clone().unwrap_or(false)")),
-            Some(Type::Int | Type::FixedInt(_)) => Ok(operand_expr.postfix(".clone().is_some_and(|value| value != 0)")),
+            Some(Type::Bool) => Ok(RustExpr::atom(format!("matches!({}, Some(true))", operand_expr.inspected().delimited()))),
+            Some(Type::Int | Type::FixedInt(_)) => Ok(operand_expr.inspected().postfix(".as_ref().is_some_and(|value| *value != 0)")),
             Some(Type::BigInt) => Ok(operand_expr.postfix(".as_ref().is_some_and(|value| !::num_traits::Zero::is_zero(value))")),
             Some(Type::PyInt) => Ok(operand_expr.postfix(".as_ref().is_some_and(SmeltPyInt::truthy)")),
-            Some(Type::Float) => Ok(operand_expr.postfix(".clone().is_some_and(|value| value != 0.0 && !value.is_nan())")),
-            Some(Type::String | Type::PyStr) => Ok(operand_expr.postfix(".clone().is_some_and(|value| !value.is_empty())")),
+            Some(Type::Float) => Ok(operand_expr.inspected().postfix(".as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan())")),
+            Some(Type::String | Type::PyStr) => Ok(operand_expr.inspected().postfix(".as_ref().is_some_and(|value| !value.is_empty())")),
             // Every symbol is truthy; only its absence is falsy.
             Some(Type::Symbol) => Ok(operand_expr.postfix(".is_some()")),
             // A key is truthy unless it is the empty string.
@@ -29,18 +32,18 @@ impl FunctionEmitter<'_> {
                 // genuine runtime-narrowing inspection of the tagged value, and
                 // only the resulting `bool` escapes, so no static shape is lost.
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {operand_expr}.clone().map(|smelt_value| smelt_value.into_smelt_unknown()) {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.bigint_unknown_arm("Some(SmeltUnknown::BigInt(value)) => !::num_traits::Zero::is_zero(&value),"), operand_expr = operand_expr.tight()
+                    "match {operand_expr}.map(|smelt_value| smelt_value.into_smelt_unknown()) {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.bigint_unknown_arm("Some(SmeltUnknown::BigInt(value)) => !::num_traits::Zero::is_zero(&value),"), operand_expr = operand_expr.cloned_value().tight()
                 ))))
             }
             Some(Type::Unknown | Type::IndexedAccess { .. } | Type::TypeParam { .. } | Type::Never) => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {operand_expr}.clone() {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.bigint_unknown_arm("Some(SmeltUnknown::BigInt(value)) => !::num_traits::Zero::is_zero(&value),"), operand_expr = operand_expr.tight()
+                    "match {operand_expr} {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.bigint_unknown_arm("Some(SmeltUnknown::BigInt(value)) => !::num_traits::Zero::is_zero(&value),"), operand_expr = operand_expr.cloned_value().tight()
                 ))))
             }
             Some(Type::Optional(inner, _)) => {
                 let nested = self.optional_truthy_expr(&RustExpr::path("smelt_value"), *inner)?;
                 Ok(RustExpr::atom(format!(
-                    "match {operand_expr}.clone() {{ Some(smelt_value) => {nested}, None => false }}", operand_expr = operand_expr.tight(), nested = nested.delimited()
+                    "match {operand_expr} {{ Some(smelt_value) => {nested}, None => false }}", operand_expr = operand_expr.cloned_value().tight(), nested = nested.delimited()
                 )))
             }
             Some(Type::None) => Ok(RustExpr::path("false")),

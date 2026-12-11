@@ -37,30 +37,30 @@ impl FunctionEmitter<'_> {
             let (prefix, call) =
                 self.py_sort_call("&mut smelt_sorted", key, reverse, element_ty)?;
             return Ok(RustExpr::atom(format!(
-                "{{ {prefix}let mut smelt_sorted = {list_text}.clone(); {call}; smelt_sorted }}",
-                list_text = list_text.tight()
+                "{{ {prefix}let mut smelt_sorted = {list_text}; {call}; smelt_sorted }}",
+                list_text = list_text.cloned_value().tight()
             )));
         }
         if reverse {
             let closure = self.list_sort_by_reversed(element_ty)?;
             return Ok(RustExpr::atom(format!(
-                "{{ let mut smelt_sorted = {list_text}.clone(); smelt_sorted.sort_by({closure}); smelt_sorted }}",
-                list_text = list_text.tight()
+                "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort_by({closure}); smelt_sorted }}",
+                list_text = list_text.cloned_value().tight()
             )));
         }
         match self.mir.types.get(element_ty) {
             Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
                 Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}.clone(); smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.tight()
+                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
+                    list_text = list_text.cloned_value().tight()
                 )))
             }
             // Python's tuples order lexicographically, as Rust's do: `Ord`
             // when no item is a float, `PartialOrd` otherwise.
             Some(Type::Tuple(_)) if self.tuple_is_totally_ordered(element_ty) => {
                 Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}.clone(); smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.tight()
+                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
+                    list_text = list_text.cloned_value().tight()
                 )))
             }
             _ => Err(EmitError::new(

@@ -1288,6 +1288,9 @@ return _smelt_tmp_5;
 /// the walker after a nested loop doubled the rest of the body per sequential
 /// `for...of` without it. Every path runs the same statements in the same
 /// order. Evidence: Node-parity fixture `sequential_loop_exits`.
+/// Expectation corrected: it pinned `part.clone().clone().is_some_and(..)`; a second `.clone()` of an
+/// owned temporary (and a clone taken only to test an `Option`) computes
+/// nothing, so it now pins `part.as_ref().is_some_and(..)`.
 #[test]
 fn loop_body_if_guard_condition_renders_at_bool_type() {
     // An `if`-guard nested inside a for-of loop
@@ -1324,7 +1327,7 @@ _smelt_tmp_4 = parts.len();
 _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
 if !(_smelt_tmp_5) { break; }
 part = parts.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| None::<JsString>);
-_smelt_tmp_6 = part.clone().clone().is_some_and(|value| !value.is_empty());
+_smelt_tmp_6 = part.as_ref().is_some_and(|value| !value.is_empty());
 if _smelt_tmp_6 {
 _smelt_tmp_7 = part.expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;

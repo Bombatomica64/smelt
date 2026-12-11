@@ -1668,8 +1668,8 @@ impl FunctionEmitter<'_> {
             let scrutinee = RustExpr::chain(self.carrier_format(
                 self.carrier()?,
                 format_args!(
-                    "{base_text}.clone().unwrap_or(SmeltUnknown::Undefined)",
-                    base_text = base_text.tight()
+                    "{base_text}.unwrap_or(SmeltUnknown::Undefined)",
+                    base_text = base_text.cloned_value().tight()
                 ),
             ));
             return self.erased_field_read_expr(&scrutinee, field_name);

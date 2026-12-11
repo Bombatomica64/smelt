@@ -201,8 +201,8 @@ impl FunctionEmitter<'_> {
         // prelude). The forwarded argument vector is passed straight through.
         if self.is_erased_unknown_rest_function(function) && !function.may_throw {
             let call = format!(
-                "smelt_timer_callback.call({args_source}.clone())",
-                args_source = args_source.tight()
+                "smelt_timer_callback.call({args_source})",
+                args_source = args_source.cloned_value().tight()
             );
             return Ok(RustExpr::atom(format!(
                 "{{ {prelude}let _ = {call}; Ok::<(), {ERROR_BOX}>(()) }}"
@@ -872,11 +872,11 @@ impl FunctionEmitter<'_> {
         let callback_call = self.timer_callback_call_expr(callback, extra.first())?;
         let extra_binding = self.timer_extra_args_binding(extra.first())?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_timer_callback = {callback_text}.clone(); {extra_binding}{set_timeout}(::std::rc::Rc::new(::std::cell::RefCell::new(move || {{ {callback_call} }})), {} as f64) }}",
+            "{{ let smelt_timer_callback = {callback_text}; {extra_binding}{set_timeout}(::std::rc::Rc::new(::std::cell::RefCell::new(move || {{ {callback_call} }})), {} as f64) }}",
             self.value_at_type(duration, self.type_id(Type::Float)?)?
                 .as_cast_operand(),
             set_timeout = smelt_stdlib::runtime_symbols::timers::SET_TIMEOUT,
-            callback_text = callback_text.tight(),
+            callback_text = callback_text.cloned_value().tight(),
             callback_call = callback_call.delimited(),
         )))
     }
@@ -896,11 +896,11 @@ impl FunctionEmitter<'_> {
         let callback_call = self.timer_callback_call_expr(callback, extra.first())?;
         let extra_binding = self.timer_extra_args_binding(extra.first())?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_timer_callback = {callback_text}.clone(); {extra_binding}{set_interval}(::std::rc::Rc::new(::std::cell::RefCell::new(move || {{ {callback_call} }})), {} as f64) }}",
+            "{{ let smelt_timer_callback = {callback_text}; {extra_binding}{set_interval}(::std::rc::Rc::new(::std::cell::RefCell::new(move || {{ {callback_call} }})), {} as f64) }}",
             self.value_at_type(duration, self.type_id(Type::Float)?)?
                 .as_cast_operand(),
             set_interval = smelt_stdlib::runtime_symbols::timers::SET_INTERVAL,
-            callback_text = callback_text.tight(),
+            callback_text = callback_text.cloned_value().tight(),
             callback_call = callback_call.delimited(),
         )))
     }

@@ -96,13 +96,13 @@ impl FunctionEmitter<'_> {
             // bytes are already in memory: the source awaits them, so the value
             // has to be a real future or the `await` has nothing to poll.
             smelt_hir::BlobOp::Text => Ok(RustExpr::atom(format!(
-                "{{ let smelt_blob = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_blob.to_text())) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_blob = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_blob.to_text())) }})) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::BlobOp::ArrayBuffer => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_blob = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_blob.to_bytes())) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_blob = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_blob.to_bytes())) }})) }}", receiver = receiver.cloned_value().tight()
             )))),
             smelt_hir::BlobOp::Bytes => Ok(RustExpr::atom(format!(
-                "{{ let smelt_blob = {receiver}.clone(); SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_blob.to_bytes())) }})) }}", receiver = receiver.tight()
+                "{{ let smelt_blob = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_blob.to_bytes())) }})) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::BlobOp::Slice => {
                 let float_ty = self.type_id(Type::Float)?;

@@ -453,6 +453,19 @@ impl RustExpr {
         self
     }
 
+    /// The place this expression copies, for a use that only inspects it.
+    ///
+    /// `a.clone().is_some()` and `a.is_some()` test equal values; when the
+    /// trailing `.clone()` is one [`Self::cloned_value`] added, the inspection
+    /// reads the place itself. Anything else is returned unchanged.
+    #[must_use]
+    pub fn inspected(&self) -> Self {
+        match self.clone_base {
+            Some(base) if self.precedence.is_chain() => Self::chain(self.text[..base].to_owned()),
+            _ => self.clone(),
+        }
+    }
+
     /// A shared borrow of the value this expression evaluates to.
     ///
     /// A chain keeps the plain `&value` spelling and loses a trailing `.clone()`:

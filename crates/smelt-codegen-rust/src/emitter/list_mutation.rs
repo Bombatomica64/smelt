@@ -180,7 +180,7 @@ impl FunctionEmitter<'_> {
             // Storing an already-stored handle back over itself is a pointer
             // write, so there is nothing to gain from making it conditional.
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_array = match {base_text}.clone() {{ SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"{field_name}\") {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}, _ => SmeltArray::new(Vec::new()) }}; let smelt_push_item = ({item_text}).into_smelt_unknown(); smelt_array.push(smelt_push_item); let smelt_result = {result}; let smelt_value = SmeltUnknown::Array(smelt_array); match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", base_text = base_text.tight(), item_text = item_text.delimited()
+                "{{ let smelt_array = match {base_text_owned} {{ SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"{field_name}\") {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}, _ => SmeltArray::new(Vec::new()) }}; let smelt_push_item = ({item_text}).into_smelt_unknown(); smelt_array.push(smelt_push_item); let smelt_result = {result}; let smelt_value = SmeltUnknown::Array(smelt_array); match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", base_text_owned = base_text.cloned_value().tight(), base_text = base_text.tight(), item_text = item_text.delimited()
             ))));
         }
         if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list
@@ -208,7 +208,7 @@ impl FunctionEmitter<'_> {
             let push_expr = self.push_statement(&list_text, &list_mut, &item_text);
             let smelt_value_text = self.erased_array_writeback_value(&list_text, list_ty)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ {push_expr} let smelt_result = {result}; let smelt_value = {smelt_value_text}; let mut smelt_base = {base_text}.clone(); match &mut smelt_base {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", smelt_value_text = smelt_value_text.delimited(), base_text = base_text.tight()
+                "{{ {push_expr} let smelt_result = {result}; let smelt_value = {smelt_value_text}; let mut smelt_base = {base_text}; match &mut smelt_base {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.insert(\"{field_name}\".to_owned(), smelt_value); }}, other => {{ let smelt_map = SmeltObject::new(Vec::from([(\"{field_name}\".to_owned(), smelt_value)])); *other = SmeltUnknown::Object(smelt_map); }} }} smelt_result }}", smelt_value_text = smelt_value_text.delimited(), base_text = base_text.cloned_value().tight()
             ))));
         }
         if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list
@@ -243,10 +243,10 @@ impl FunctionEmitter<'_> {
             // is a runtime property. One `let` removes the whole class.
             let push_expr = self.push_statement(&list_text, &list_mut, &item_text);
             return Ok(RustExpr::atom(format!(
-                "{{ {push_expr} let smelt_result = {result}; {base_text}.insert({key_text}, {list_text}.clone()); smelt_result }}",
+                "{{ {push_expr} let smelt_result = {result}; {base_text}.insert({key_text}, {list_text}); smelt_result }}",
                 base_text = base_text.tight(),
                 key_text = key_text.delimited(),
-                list_text = list_text.tight()
+                list_text = list_text.cloned_value().tight()
             )));
         }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
@@ -329,13 +329,13 @@ impl FunctionEmitter<'_> {
                 RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "SmeltUnknown::Array({list_text}.clone().into())",
-                        list_text = list_text.tight()
+                        "SmeltUnknown::Array({list_text}.into())",
+                        list_text = list_text.cloned_value().tight()
                     ),
                 ))
             } else {
                 RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "SmeltUnknown::Array({list_text}.clone().into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect())", list_text = list_text.tight()
+                "SmeltUnknown::Array({list_text}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect())", list_text = list_text.cloned_value().tight()
             )))
             },
         )
@@ -576,9 +576,9 @@ impl FunctionEmitter<'_> {
         let list_mut = list_write_expr(&list_text);
         if returns_list {
             Ok(RustExpr::atom(format!(
-                "{{ {list_mut}.reverse(); {list_text}.clone() }}",
+                "{{ {list_mut}.reverse(); {list_text} }}",
                 list_mut = list_mut.tight(),
-                list_text = list_text.tight()
+                list_text = list_text.cloned_value().tight()
             )))
         } else {
             Ok(RustExpr::atom(format!(

@@ -15,6 +15,9 @@
 use super::*;
 
 /// `b ?? null` is `b` at its own optional type, for data and for functions.
+/// Expectation corrected: it pinned `d.clone().clone().is_some_and(..)`; a second `.clone()` of an
+/// owned temporary (and a clone taken only to test an `Option`) computes
+/// nothing, so it now pins `d.as_ref().is_some_and(..)`.
 #[test]
 fn a_nullish_fallback_of_null_keeps_the_optional_value() {
     let source = source_for(
@@ -42,7 +45,7 @@ let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
-let _smelt_tmp_3: bool = d.clone().clone().is_some_and(|value| value != 0.0 && !value.is_nan());
+let _smelt_tmp_3: bool = d.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = d.clone().unwrap_or_else(|| 0.0);
 _smelt_tmp_5 = _smelt_tmp_4 + 1.0;

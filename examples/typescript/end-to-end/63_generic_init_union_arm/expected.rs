@@ -5379,7 +5379,7 @@ pub(crate) fn status_of(arg: SmeltUnion17) -> f64 {
     _smelt_tmp_12 = match _smelt_tmp_7 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_9 = _smelt_tmp_12.status.clone();
     }
-    _smelt_tmp_6 = _smelt_tmp_9.clone().is_some_and(|value| value != 0.0 && !value.is_nan());
+    _smelt_tmp_6 = _smelt_tmp_9.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
     } else {
     _smelt_tmp_6 = false;
     }

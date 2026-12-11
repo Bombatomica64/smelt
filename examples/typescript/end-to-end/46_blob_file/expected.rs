@@ -5497,7 +5497,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_51)); };
     _smelt_tmp_53 = JsString::from(nested.clone().blob_type());
     let _ = { println!("{}", _smelt_tmp_53); };
-    let _smelt_tmp_55: SmeltFuture<JsString> = { let smelt_blob = blob.clone().clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
+    let _smelt_tmp_55: SmeltFuture<JsString> = { let smelt_blob = blob.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_56 = _smelt_tmp_55.await?;
     let _ = { println!("{}", _smelt_tmp_56); };
     let _smelt_tmp_58: SmeltFuture<JsString> = { let smelt_blob = head.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };

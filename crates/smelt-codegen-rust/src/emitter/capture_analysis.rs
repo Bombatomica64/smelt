@@ -490,7 +490,7 @@ impl FunctionEmitter<'_> {
         let place_expr = self.place_expr(place)?;
         if matches!(self.mir.types.get(place_ty), Some(Type::List(_))) {
             return Ok(RustExpr::atom_on(&place_expr, self.carrier_format(self.carrier()?, format_args!(
-                "{place_expr}.clone().into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<SmeltList<_>>()", place_expr = place_expr.tight()
+                "{place_expr}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<SmeltList<_>>()", place_expr = place_expr.cloned_value().tight()
             ))));
         }
         Ok(place_expr.postfix(self.carrier_format(

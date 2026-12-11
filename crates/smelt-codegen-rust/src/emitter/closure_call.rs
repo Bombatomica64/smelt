@@ -120,8 +120,8 @@ impl FunctionEmitter<'_> {
                     self.mark_erased_inline_constructor(typed_operand, lazy_erase)?;
                 (
                     format!(
-                        "let smelt_bound_receiver = {}.clone();",
-                        self.operand_expr(typed_operand)?.tight()
+                        "let smelt_bound_receiver = {};",
+                        self.operand_expr(typed_operand)?.cloned_value().delimited()
                     ),
                     format!(
                         "smelt_push_this_lazy({{ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || {lazy_erase}) }})",
@@ -178,8 +178,8 @@ impl FunctionEmitter<'_> {
                 direct_call
             };
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_bound_callee = {callee}.clone();                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); smelt_bound }}",
-                callee = self.operand_expr(callee)?.tight(),
+                "{{ let smelt_bound_callee = {callee};                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); smelt_bound }}",
+                callee = self.operand_expr(callee)?.cloned_value().tight(),
                 // `impl Trait` is illegal in a `let` annotation, and the
                 // annotation is precisely what drives parameter inference
                 // here, so the boxed `dyn` spelling is required.
