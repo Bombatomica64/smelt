@@ -1,6 +1,6 @@
 class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(FuncId(1)) methods []
 class TrieNode fields [Public children: Dict<String, TrieNode>, Public terminal: Bool] constructor Some(FuncId(3)) methods [FuncId(2)]
-class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(FuncId(6)) methods [FuncId(4), FuncId(5)]
+class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(FuncId(7)) methods [FuncId(4), FuncId(6)]
 
 fn try_add (FuncId(0)) -> None
   locals
@@ -22,7 +22,7 @@ fn try_add (FuncId(0)) -> None
     goto bb1
   bb1:
     %4 = "h:" + copy %2
-    %5 = call fn5(move %0, copy %1, copy %2, move %4) -> bb4 unwind bb3
+    %5 = call fn6(move %0, copy %1, copy %2, move %4) -> bb4 unwind bb3
   bb2:
     return none
   bb3:
@@ -207,7 +207,14 @@ fn #insert_path (FuncId(4)) -> None throws
   bb11:
     throw move %13
 
-fn add (FuncId(5)) -> None throws
+fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new34("\((?!\?:)", "")
+    return move %0
+
+fn add (FuncId(6)) -> None throws
   locals
     %0 param this: Router
     %1 param method: String
@@ -258,7 +265,7 @@ fn add (FuncId(5)) -> None throws
     %7 = copy %0.field12
     %8 = call fn3() -> bb3
   bb2:
-    %23 = external_new34("\((?!\?:)", "")
+    %23 = global_get #0
     %24 = regex_search move %23, copy %2
     switch move %24 ? bb9 : bb10
   bb3:
@@ -329,7 +336,7 @@ fn add (FuncId(5)) -> None throws
     %0.field13 = move %30
     goto bb13
 
-fn new (FuncId(6)) -> Router
+fn new (FuncId(7)) -> Router
   locals
     %0 user this: Router
     %1 temp: TrieNode
@@ -350,7 +357,7 @@ fn new (FuncId(6)) -> Router
     %0.field14 = move %5
     return move %0
 
-fn main (FuncId(7)) -> None
+fn main (FuncId(8)) -> None
   locals
     %0 user path_error: Symbol
     %1 user router: Router
@@ -367,7 +374,7 @@ fn main (FuncId(7)) -> None
     %12 temp: None
   bb0:
     %0 = symbol_unique symbol("Symbol()@237")
-    %3 = call fn6() -> bb1
+    %3 = call fn7() -> bb1
   bb1:
     %1 = move %3
     %4 = call fn0(copy %1, "GET", "/posts/:id") -> bb2

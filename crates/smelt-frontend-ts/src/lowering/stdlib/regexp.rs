@@ -344,21 +344,19 @@ impl ModuleBuilder<'_> {
                 let flags = literal.regex.flags.to_string();
                 self.require_replacement_flags(&flags, literal.span)?;
                 let op = flags.contains('g').then_some(StringReplaceOp::All);
-                Ok(Some((self.regexp_literal_expression(literal, body)?, op)))
-            }
-            Expression::Identifier(identifier) => {
-                let Some((pattern, flags, _ty)) =
-                    self.consts.regexp(identifier.name.as_str()).cloned()
-                else {
-                    return Ok(None);
-                };
-                self.require_replacement_flags(&flags, identifier.span)?;
-                let op = flags.contains('g').then_some(StringReplaceOp::All);
-                let span = self.span(identifier.span.start, identifier.span.end);
                 Ok(Some((
-                    self.regexp_value_expression(pattern, flags, span, body),
+                    self.regexp_literal_match_operand(literal, body)?,
                     op,
                 )))
+            }
+            Expression::Identifier(identifier) => {
+                let Some(regexp) = self.consts.regexp(identifier.name.as_str()).cloned() else {
+                    return Ok(None);
+                };
+                self.require_replacement_flags(&regexp.flags, identifier.span)?;
+                let op = regexp.flags.contains('g').then_some(StringReplaceOp::All);
+                let span = self.span(identifier.span.start, identifier.span.end);
+                Ok(Some((self.regexp_const_read(regexp, span, body)?, op)))
             }
             _ => Ok(None),
         }
@@ -800,8 +798,9 @@ impl ModuleBuilder<'_> {
 
     /// Return the flags of a lowered regex operand when its expression fixes them.
     ///
-    /// A regex literal and a module-level regex constant both lower to
-    /// `new RegExp(pattern, "<flags>")`, a `RegExp(pattern)` construction has
+    /// A regex literal lowers to `new RegExp(pattern, "<flags>")`, read
+    /// directly or through the identity slot a module-level regex constant
+    /// shares (`identity_slot_value`), a `RegExp(pattern)` construction has
     /// no flags, and a STRING pattern (`text.match("x")`) is converted by
     /// `String.prototype.match` into a flagless `new RegExp(x)`. Any other
     /// operand (a parameter, a local, a field) carries its flags in the VALUE,
@@ -825,6 +824,12 @@ impl ModuleBuilder<'_> {
                     },
                     _ => None,
                 }
+            }
+            // A module regex constant or literal read through its identity
+            // slot: the flags of the one object the slot holds.
+            ExprKind::GlobalGet { item } => {
+                let (init_body, value) = self.identity_slot_value(*item)?;
+                self.static_regexp_flags(value, init_body)
             }
             _ if self.ctx.krate.types.get(expr.ty) == Some(&Type::String) => Some(String::new()),
             _ => None,
@@ -1033,7 +1038,7 @@ impl ModuleBuilder<'_> {
         }
         match expression {
             Expression::RegExpLiteral(literal) => {
-                Ok(Some(self.regexp_literal_expression(literal, body)?))
+                Ok(Some(self.regexp_literal_match_operand(literal, body)?))
             }
             Expression::Identifier(_)
             | Expression::StaticMemberExpression(_)

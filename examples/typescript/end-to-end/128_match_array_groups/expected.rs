@@ -4623,6 +4623,15 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 }
 
 // @smelt:prelude-end — generated program below
+
+thread_local! {
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__4());
+}
+fn smelt_global_init__regexp__4() -> SmeltRegExp {
+    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^\\/a(?:\\/b()|\\/c())$"), JsString::new());
+    return _smelt_tmp_0;
+}
+
 fn main() {
     let _smelt_tmp_12: SmeltRegExp;
     let _smelt_tmp_14: SmeltRegExp;
@@ -4670,7 +4679,7 @@ pub(crate) fn pick(path: JsString) -> JsString {
     let _smelt_tmp_17: bool;
     let mut _smelt_tmp_18: JsString;
     let _smelt_tmp_19: JsString;
-    let _smelt_tmp_3: SmeltRegExp = SmeltRegExp::new(JsString::from("^\\/a(?:\\/b()|\\/c())$"), JsString::new());
+    let _smelt_tmp_3: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     let m: Option<SmeltMatch> = _smelt_tmp_3.match_string(&path);
     let _smelt_tmp_5: bool = !(m.clone().is_some());
     if _smelt_tmp_5 {

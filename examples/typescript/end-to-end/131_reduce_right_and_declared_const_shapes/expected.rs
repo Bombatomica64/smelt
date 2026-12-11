@@ -5059,6 +5059,7 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 
 thread_local! {
     static SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0: ::std::cell::RefCell<SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)>> = ::std::cell::RefCell::new(smelt_global_init__paths__10());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__replacement__12());
 }
 fn smelt_global_init__paths__10() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
     let _smelt_tmp_0: (JsString, f64) = (JsString::from("id"), 0.0);
@@ -5070,6 +5071,11 @@ fn smelt_global_init__paths__10() -> SmeltRecord<JsString, (f64, SmeltList<(JsSt
     let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = (1.0, _smelt_tmp_5);
     let _smelt_tmp_7: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(JsString::from("/users/:id/posts/:post"), _smelt_tmp_3), (JsString::from("/tags/:tag"), _smelt_tmp_6)]);
     return _smelt_tmp_7;
+}
+
+fn smelt_global_init__replacement__12() -> SmeltList<f64> {
+    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
+    return _smelt_tmp_0;
 }
 
 fn main() {
@@ -5137,7 +5143,7 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let path_data = path_data.clone();
     move |mut closure_arg_0: SmeltRecord<JsString, f64>, closure_arg_1: (JsString, f64), closure_arg_2: i64, _arg0: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_1.0.clone();
-    let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
+    let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1.with(|smelt_value| smelt_value.borrow().clone()));
     let _smelt_tmp_7: (f64, SmeltList<(JsString, f64)>) = path_data.clone().expect("optional value was absent after narrowing");
     let _smelt_tmp_8: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_7.1.clone());
     let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), 0.0)).1.clone();

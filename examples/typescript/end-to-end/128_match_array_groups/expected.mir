@@ -21,7 +21,7 @@ fn pick (FuncId(0)) -> String
     %18 temp: String
     %19 temp: String
   bb0:
-    %3 = external_new0("^\/a(?:\/b()|\/c())$", "")
+    %3 = global_get #0
     %1 = regex_find move %3, move %0
     %5 = !copy %1
     switch move %5 ? bb1 : bb2
@@ -148,7 +148,7 @@ fn describe (FuncId(1)) -> None
     %40 = copy %1
     %41 = move %1
     %42 = move %5 == undefined
-    %43 = call @console_log(move %39, copy %40.field12, copy %41.field23, move %4, move %42) -> bb13
+    %43 = call @console_log(move %39, copy %40.field14, copy %41.field25, move %4, move %42) -> bb13
   bb9:
     %29 = "undefined"
     goto bb11
@@ -256,7 +256,14 @@ fn first_two (FuncId(3)) -> String
     %10 = string_join move %9, "|"
     return move %10
 
-fn main (FuncId(4)) -> None
+fn smelt_global_init__regexp__4 (FuncId(4)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new0("^\/a(?:\/b()|\/c())$", "")
+    return move %0
+
+fn main (FuncId(5)) -> None
   locals
     %0 user routes: RegExp
     %1 temp: RegExp

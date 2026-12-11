@@ -3,6 +3,7 @@
 
 use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
+use crate::lowering::state::const_registry::ConstRegexp;
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Item, Type};
@@ -158,8 +159,16 @@ impl ModuleBuilder<'_> {
                 self.module_globals
                     .insert(binding.name.as_str().to_owned(), ty);
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
-                    self.consts
-                        .set_regexp(binding.name.as_str().to_owned(), (pattern, flags, ty));
+                    let site = self.span(literal.span.start, literal.span.end);
+                    self.consts.set_regexp(
+                        binding.name.as_str().to_owned(),
+                        ConstRegexp {
+                            pattern,
+                            flags,
+                            ty,
+                            site,
+                        },
+                    );
                 }
             }
             if matches!(
@@ -201,7 +210,8 @@ impl ModuleBuilder<'_> {
                         });
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
-                    if let Some(collection) = self.const_collection_from_initializer(init, ty) {
+                    if let Some(mut collection) = self.const_collection_from_initializer(init, ty) {
+                        collection.site = Some(self.span(init.span().start, init.span().end));
                         self.consts
                             .set_collection(binding.name.as_str().to_owned(), collection.clone());
                         self.publish_export(
@@ -235,8 +245,9 @@ impl ModuleBuilder<'_> {
                     .insert(binding.name.as_str().to_owned(), ty);
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                     && let Some(init) = &declarator.init
-                    && let Some(collection) = self.declared_const_collection(init, ty)
+                    && let Some(mut collection) = self.declared_const_collection(init, ty)
                 {
+                    collection.site = Some(self.span(init.span().start, init.span().end));
                     self.consts
                         .set_collection(binding.name.as_str().to_owned(), collection.clone());
                     self.publish_export(

@@ -185,32 +185,38 @@ fn named_function_item<'a>(
 }
 
 /// Every expression `body` evaluates: its own, plus the initializer of each
-/// module slot it reads (`GlobalGet`), where a module object read as a value
-/// is built once (`lowering::module_init::identity_slots`).
+/// module slot it reads (`GlobalGet`), transitively, where a module object
+/// read as a value is built once (`lowering::module_init::identity_slots`).
 fn reachable_exprs<'a>(ctx: &'a HirCtx, body: &'a smelt_hir::Body) -> Vec<&'a smelt_hir::Expr> {
-    let mut exprs: Vec<&smelt_hir::Expr> = body.exprs.iter().collect();
-    for expr in &body.exprs {
-        let ExprKind::GlobalGet { item } = expr.kind else {
-            continue;
-        };
-        let Some(Item::MutableGlobal(global)) = usize::try_from(item.0)
-            .ok()
-            .and_then(|index| ctx.krate.items.get(index))
-        else {
-            continue;
-        };
-        let smelt_hir::MutableGlobalInit::Initializer(init) = global.init else {
-            continue;
-        };
-        if let Some(Item::Function(function)) = usize::try_from(init.0)
-            .ok()
-            .and_then(|index| ctx.krate.items.get(index))
-            && let Some(init_body) = function
-                .body
-                .and_then(|id| usize::try_from(id.0).ok())
-                .and_then(|index| ctx.krate.bodies.get(index))
-        {
-            exprs.extend(init_body.exprs.iter());
+    let mut exprs: Vec<&smelt_hir::Expr> = Vec::new();
+    let mut pending = vec![body];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(current) = pending.pop() {
+        for expr in &current.exprs {
+            exprs.push(expr);
+            let ExprKind::GlobalGet { item } = expr.kind else {
+                continue;
+            };
+            let Some(Item::MutableGlobal(global)) = usize::try_from(item.0)
+                .ok()
+                .and_then(|index| ctx.krate.items.get(index))
+            else {
+                continue;
+            };
+            let smelt_hir::MutableGlobalInit::Initializer(init) = global.init else {
+                continue;
+            };
+            if seen.insert(init)
+                && let Some(Item::Function(function)) = usize::try_from(init.0)
+                    .ok()
+                    .and_then(|index| ctx.krate.items.get(index))
+                && let Some(init_body) = function
+                    .body
+                    .and_then(|id| usize::try_from(id.0).ok())
+                    .and_then(|index| ctx.krate.bodies.get(index))
+            {
+                pending.push(init_body);
+            }
         }
     }
     exprs

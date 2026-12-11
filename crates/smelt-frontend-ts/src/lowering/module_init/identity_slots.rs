@@ -27,11 +27,32 @@
 //! initializer the source evaluates once, so evaluating it lazily on first read
 //! is the source's single evaluation (a correct program cannot read a `const`
 //! before its declaration ran).
+//!
+//! # Folded collections and regular expressions
+//!
+//! The same holds for a module-level array or `Set` of literals
+//! (`const SEPARATORS = new Set(["-", "_"])`) and a module-level `RegExp`
+//! literal (`const PATTERN = /\d+/g`): the source builds each ONCE. Rebuilding
+//! it at every read was wrong for identity (a `/g` pattern's `lastIndex` is
+//! state the source shares between reads) and costly in exactly the place a
+//! constant is hoisted to avoid cost: a set rebuilt per loop iteration, a
+//! pattern re-parsed per call.
+//!
+//! A regex LITERAL inside a function evaluates to a fresh object each time,
+//! so it takes a slot only where that freshness is unobservable: consumed
+//! directly by a match builtin (`/[a-z]/u.test(c)`), with neither `g` nor `y`,
+//! the two flags that give the object `lastIndex` state a match reads or
+//! writes. Nothing else can reach the object, so one per literal is the same
+//! program — what a hand-written `static RE: LazyLock<Regex>` is.
 
-use super::super::ModuleBuilder;
+use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::context::{IdentitySlotKey, MutableGlobalRef};
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Item, Stmt, Type, TypeId, Visibility};
+use crate::lowering::state::const_registry::ConstRegexp;
+use smelt_hir::{
+    Body, Expr, ExprId, ExprKind, Item, ItemId, MutableGlobalInit, Span, Stmt, Type, TypeId,
+    Visibility,
+};
 
 impl ModuleBuilder<'_> {
     /// Whether a value of `ty` has JavaScript reference identity that a
@@ -95,6 +116,147 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// A value read of the module-level collection constant `name`: its shared
+    /// slot, else the recreated literal.
+    ///
+    /// The literal remains for a collection registered without a declaring
+    /// site and, as for a const item, for one whose type holds an erased part
+    /// (see [`Self::type_holds_erasure`]).
+    pub(in crate::lowering) fn const_collection_read(
+        &mut self,
+        name: &str,
+        collection: &ConstCollection,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        match collection.site {
+            Some(site)
+                if self.has_reference_identity(collection.ty)
+                    && !self.type_holds_erasure(collection.ty, 0) =>
+            {
+                self.identity_slot_read(
+                    IdentitySlotKey::Site(site.file, site.start, site.end),
+                    name,
+                    Some(collection.ty),
+                    span,
+                    body,
+                    |this, init| Ok(this.const_collection_literal(collection, span, init)),
+                )
+            }
+            _ => Ok(self.const_collection_literal(collection, span, body)),
+        }
+    }
+
+    /// The collection constant's literal, built in `body`.
+    fn const_collection_literal(
+        &mut self,
+        collection: &ConstCollection,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let items = collection
+            .items
+            .iter()
+            .map(|item| self.const_collection_item_expression(item, span, body))
+            .collect::<Vec<_>>();
+        let kind = if collection.is_set {
+            ExprKind::SetLit(items)
+        } else {
+            ExprKind::ListLit(items)
+        };
+        body.push_expr(Expr {
+            kind,
+            ty: collection.ty,
+            span,
+        })
+    }
+
+    /// A value read of a module-level `RegExp` literal constant: the one
+    /// object its declaration builds.
+    pub(in crate::lowering) fn regexp_const_read(
+        &mut self,
+        regexp: ConstRegexp,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        let ConstRegexp {
+            pattern,
+            flags,
+            ty,
+            site,
+        } = regexp;
+        self.identity_slot_read(
+            IdentitySlotKey::Site(site.file, site.start, site.end),
+            "regexp",
+            Some(ty),
+            span,
+            body,
+            |this, init| Ok(this.regexp_value_expression(pattern, flags, span, init)),
+        )
+    }
+
+    /// A regex literal consumed directly by a match builtin: one object per
+    /// literal when it has no `lastIndex` state (no `g`, no `y`), else the
+    /// fresh object the source evaluates (see the module docs).
+    pub(in crate::lowering) fn regexp_literal_match_operand(
+        &mut self,
+        literal: &oxc::ast::ast::RegExpLiteral<'_>,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        let flags = literal.regex.flags.to_string();
+        if flags.contains('g') || flags.contains('y') {
+            return self.regexp_literal_expression(literal, body);
+        }
+        let site = self.span(literal.span.start, literal.span.end);
+        let pattern = Self::regex_literal_pattern_text_without_flags(literal);
+        let ty = self.regexp_type();
+        self.identity_slot_read(
+            IdentitySlotKey::Site(site.file, site.start, site.end),
+            "regexp",
+            Some(ty),
+            site,
+            body,
+            |this, init| Ok(this.regexp_value_expression(pattern, flags, site, init)),
+        )
+    }
+
+    /// The expression an identity slot's initializer returns, with the body
+    /// that holds it, once the initializer is installed.
+    ///
+    /// A slot is written only by its initializer, so the object every read
+    /// returns IS this expression's value: an immutable property fixed by the
+    /// expression (a regex's flags) is fixed for each read too.
+    pub(in crate::lowering) fn identity_slot_value(&self, item: ItemId) -> Option<(&Body, ExprId)> {
+        if !self
+            .ctx
+            .identity_slots
+            .values()
+            .any(|slot| slot.item == item)
+        {
+            return None;
+        }
+        let items = &self.ctx.krate.items;
+        let Item::MutableGlobal(global) = items.get(usize::try_from(item.0).ok()?)? else {
+            return None;
+        };
+        let MutableGlobalInit::Initializer(init) = global.init else {
+            return None;
+        };
+        let Item::Function(function) = items.get(usize::try_from(init.0).ok()?)? else {
+            return None;
+        };
+        let body = self
+            .ctx
+            .krate
+            .bodies
+            .get(usize::try_from(function.body?.0).ok()?)?;
+        let value = body.stmts.iter().rev().find_map(|stmt| match stmt {
+            Stmt::Return(Some(value)) => Some(*value),
+            _ => None,
+        })?;
+        Some((body, value))
+    }
+
     /// Read the object declared at `key` through its shared module slot,
     /// creating the slot (with `build` as its lazy initializer) on first use.
     ///
@@ -107,7 +269,7 @@ impl ModuleBuilder<'_> {
         key: IdentitySlotKey,
         name: &str,
         ty: Option<TypeId>,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
         build: impl FnOnce(&mut Self, &mut Body) -> Result<ExprId, SmeltError>,
     ) -> Result<ExprId, SmeltError> {
@@ -129,7 +291,7 @@ impl ModuleBuilder<'_> {
         key: IdentitySlotKey,
         name: &str,
         ty: Option<TypeId>,
-        span: smelt_hir::Span,
+        span: Span,
         build: impl FnOnce(&mut Self, &mut Body) -> Result<ExprId, SmeltError>,
     ) -> Result<MutableGlobalRef, SmeltError> {
         let mut init_body = Body::new(None, span);
@@ -142,7 +304,7 @@ impl ModuleBuilder<'_> {
                     .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
                         name: symbol,
                         ty: slot_ty,
-                        init: smelt_hir::MutableGlobalInit::Pending,
+                        init: MutableGlobalInit::Pending,
                         visibility: Visibility::Public,
                         span,
                     }));

@@ -1,4 +1,11 @@
-async fn main (FuncId(0)) -> None throws
+fn smelt_global_init__regexp__9 (FuncId(0)) -> RegExp
+  locals
+    %0 temp: RegExp
+  bb0:
+    %0 = external_new9("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "")
+    return move %0
+
+async fn main (FuncId(1)) -> None throws
   locals
     %0 user id: String
     %1 user groups: List<String>
@@ -93,7 +100,7 @@ async fn main (FuncId(0)) -> None throws
     %25 = len copy %1[4.0]
     %26 = call @console_log(move %24, move %25) -> bb9
   bb9:
-    %27 = external_new9("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "")
+    %27 = global_get #0
     %28 = regex_search move %27, move %0
     %29 = call @console_log(move %28) -> bb10
   bb10:

@@ -256,10 +256,11 @@ console.log(/\((?!\?:)/.test('(a|b)'));
     // A JavaScript pattern runs on `regress`, an ECMAScript engine, which
     // supports look-around as JavaScript does. (This used to pin `fancy-regex`,
     // the look-around-capable engine the old UTF-8 translation compiled to.)
+    // The literal has no `g`/`y`, so it is built once, in its module slot.
     let main = source.split("fn main()").nth(1).unwrap_or_default();
     assert!(
-        main.contains("SmeltRegExp::new(") && main.contains(".is_match(&"),
-        "{main}"
+        source.contains("SmeltRegExp::new(") && main.contains(".is_match(&"),
+        "{source}"
     );
     assert!(source.contains("regress::Regex::"), "{source}");
 }

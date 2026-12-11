@@ -1,5 +1,5 @@
 module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(0))
-  body BodyId(7)
+  body BodyId(8)
   items
     fn pick owner Module
     fn describe owner Module
@@ -20,7 +20,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #9: String = "/x"
     #10: fn(String) -> String = @0(pick)
     #11: String = call #10(#9)
-    #12: None = @8(console_log)
+    #12: None = @10(console_log)
     #13: None = call #12(#5, #8, #11)
     #14: String = "12-"
     #15: fn(String) -> None = @1(describe)
@@ -37,7 +37,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #26: String = "ab"
     #27: fn(String) -> String = @2(digits)
     #28: String = call #27(#26)
-    #29: None = @9(console_log)
+    #29: None = @11(console_log)
     #30: None = call #29(#25, #28)
     #31: String = "a1"
     #32: String = "([a-z])(\d)?"
@@ -57,7 +57,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #46: RegExp = new RegExp(#44, #45)
     #47: fn(String, RegExp) -> String = @3(first_two)
     #48: String = call #47(#43, #46)
-    #49: None = @10(console_log)
+    #49: None = @12(console_log)
     #50: None = call #49(#36, #42, #48)
   stmts
     s0: let %0: RegExp = #2
