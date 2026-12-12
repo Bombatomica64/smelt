@@ -115,7 +115,7 @@ coverage-crates:
 	done
 	@echo "Per-crate LCOV files written to coverage-by-crate/"
 
-# Benchmarks (benchmarks/README.md): transpile remeda + es-toolkit, run the 32 TS vs
+# Benchmarks (benchmarks/README.md): transpile remeda + es-toolkit, run the 32 Node/Bun vs
 # Rust cases `repeats` times (best of each side), and print them against the
 # committed baseline. Fails on a checksum mismatch or a missing case, never on speed.
 bench repeats="7":

@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
-"""Run every benchmark case on both sides and emit results as JSON + Markdown.
+"""Interleave Node, standalone Bun and generated Rust, one process per case.
 
-Protocol notes that matter for reading the numbers:
-
-*   One case per process, on both sides. Peak RSS is a process-lifetime high-water
-    mark, so sharing a process between cases would attribute the largest case's
-    memory to all of them. It also gives every case a cold JIT / cold allocator.
-*   Cases are interleaved TS/Rust and the whole sweep is repeated `--repeats`
-    times; the reported figure is the best (lowest ns/op) of the repeats. Machine
-    noise only ever makes a run slower, so the minimum is the least noisy estimator
-    available without a quiet dedicated box.
-*   A row is only published when the TS and Rust checksums agree. A mismatch means
-    the two sides did not compute the same thing, and a speed comparison between
-    them would be meaningless -- those rows are reported separately as errors.
+Keep the best batch median and every throughput observation for compatibility
+with historical runs. A failed or inconsistent repeat invalidates the row.
 
 Usage:
     python3 benchmarks/run.py [--repeats N] [--only LIB] [--case CASE] [--quick]
@@ -21,11 +11,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import pathlib
 import subprocess
 import sys
 import time
+
+from prepare import BUN, BUN_BIN, NODE
+from results_check import problems
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCH = ROOT / "benchmarks"
@@ -37,35 +31,37 @@ RUST_BIN = {
 }
 
 
-def run_json(cmd: list[str], env_extra: dict[str, str], cwd: pathlib.Path) -> dict | None:
+def run_json(cmd: list[str | pathlib.Path], env_extra: dict[str, str], cwd: pathlib.Path) -> dict:
     """Run one bench process and parse the single JSON object it prints."""
 
     env = dict(os.environ)
     env.update(env_extra)
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
+    except OSError as error:
+        return {"error": str(error)}
     if proc.returncode != 0:
         return {"error": (proc.stderr or proc.stdout).strip()[:400]}
     line = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
     try:
-        return json.loads(line)
+        result = json.loads(line)
+        if not isinstance(result, dict):
+            return {"error": f"expected JSON object: {line[:200]}"}
+        return result
     except json.JSONDecodeError:
         return {"error": f"unparseable output: {line[:200]}"}
 
 
 def ts_cases(lib: str) -> list[str]:
     """List the case names the TypeScript runner exposes for lib."""
-    out = subprocess.run([NODE, "run.mjs", "list", lib], capture_output=True, text=True, cwd=TS_DIR)
+    out = subprocess.run([NODE, "run.mjs", "list", lib], check=True, capture_output=True, text=True, cwd=TS_DIR)
     return out.stdout.split()
 
 
 def rust_cases(lib: str) -> list[str]:
     """List the case names the generated Rust bench binary for lib exposes."""
-    out = subprocess.run([str(RUST_BIN[lib]), "list"], capture_output=True, text=True)
+    out = subprocess.run([str(RUST_BIN[lib]), "list"], check=True, capture_output=True, text=True)
     return out.stdout.split()
-
-
-# The pinned Node that `prepare.py` installs (`tools/package.json`).
-NODE = str(BENCH / "tools/node_modules/.bin/node")
 
 
 def main() -> int:
@@ -79,52 +75,53 @@ def main() -> int:
     ap.add_argument("--out", default=str(BENCH / "results/results.json"))
     args = ap.parse_args()
 
+    if args.repeats < 1:
+        ap.error("--repeats must be positive")
     budget = {"SMELT_BENCH_WARMUP_MS": "150", "SMELT_BENCH_MEASURE_MS": "400",
               "SMELT_BENCH_MIN_SAMPLES": "5"} if args.quick else {}
 
     libs = [args.only] if args.only else list(RUST_BIN)
     results: dict = {"meta": {}, "baselines": {}, "rows": []}
 
-    # Process footprint with the library loaded but no work done. Subtracting this
-    # separates "what the runtime costs to exist" from "what the workload allocated".
-    for lib in libs:
-        results["baselines"][lib] = {
-            "ts": run_json([NODE, "run.mjs", "baseline", lib], budget, TS_DIR),
-            "rust": run_json([str(RUST_BIN[lib]), "baseline"], budget, ROOT),
-        }
-
     plan = []
     for lib in libs:
-        shared = [c for c in rust_cases(lib) if c in set(ts_cases(lib))]
-        rust_only = [c for c in rust_cases(lib) if c not in set(ts_cases(lib))]
-        for case in shared:
-            if args.case and case != args.case:
-                continue
-            plan.append((lib, case, True))
-        for case in rust_only:
-            if args.case and case != args.case:
-                continue
-            plan.append((lib, case, False))
+        js = ts_cases(lib)
+        rust = rust_cases(lib)
+        if not js or not set(js).issubset(rust):
+            raise SystemExit(f"{lib}: empty JS suite or missing Rust cases: {set(js) - set(rust)}")
+        results["baselines"][lib] = {
+            "ts": run_json([NODE, "run.mjs", "baseline", lib], budget, TS_DIR),
+            "bun": run_json([BUN_BIN / lib / js[0], "baseline"], budget, ROOT),
+            "rust": run_json([RUST_BIN[lib], "baseline"], budget, ROOT),
+        }
+        for case in rust:
+            if not args.case or case == args.case:
+                plan.append({"lib": lib, "case": case, "has_ts": case in js})
+    if not plan:
+        ap.error("no matching cases")
 
     load_before = os.getloadavg()
-    best: dict[tuple[str, str], dict] = {}
     for repeat in range(args.repeats):
-        for lib, case, has_ts in plan:
+        for row in plan:
+            lib, case = row["lib"], row["case"]
             print(f"[{repeat + 1}/{args.repeats}] {lib}/{case}", file=sys.stderr, flush=True)
-            entry = best.setdefault((lib, case), {"lib": lib, "case": case, "has_ts": has_ts})
-            if has_ts:
-                ts = run_json([NODE, "run.mjs", "run", lib, case], budget, TS_DIR)
-                keep_best(entry, "ts", ts)
-            rs = run_json([str(RUST_BIN[lib]), "run", case], budget, ROOT)
-            keep_best(entry, "rust", rs)
+            commands = []
+            if row["has_ts"]:
+                commands += [
+                    ("ts", [NODE, "run.mjs", "run", lib, case], TS_DIR),
+                    ("bun", [BUN_BIN / lib / case, "run"], ROOT),
+                ]
+            commands.append(("rust", [RUST_BIN[lib], "run", case], ROOT))
+            first = repeat % len(commands)
+            for side, cmd, cwd in commands[first:] + commands[:first]:
+                keep_best(row, side, run_json(cmd, budget, cwd))
 
-    for (lib, case), entry in best.items():
-        results["rows"].append(entry)
-
+    results["rows"] = plan
     results["meta"] = {
         "repeats": args.repeats,
         "quick": args.quick,
-        "node": subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip(),
+        "node": subprocess.check_output([NODE, "--version"], text=True).strip(),
+        "bun": subprocess.check_output([BUN, "--version"], text=True).strip(),
         "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip(),
         "commit": git_commit(),
         # Contention makes runs slower and noisier; the load says how comparable two runs are.
@@ -137,7 +134,10 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=2))
     print(f">> wrote {out}", file=sys.stderr)
-    return 0
+    failures = problems(results)
+    for problem in failures:
+        print(f"!! {problem}", file=sys.stderr)
+    return int(bool(failures))
 
 
 def git_commit() -> str:
@@ -150,16 +150,25 @@ def git_commit() -> str:
 def keep_best(entry: dict, side: str, result: dict | None) -> None:
     """Keep the fastest observation of a side across repeats.
 
-    Noise on a shared machine is one-directional -- contention can only make a run
-    slower -- so the minimum across repeats is the closest thing to an interference-free
-    measurement. Every observation's ops/s is kept alongside so the report can show
-    the spread and the reader can judge how noisy the box was.
+    Preserve historical best-of-repeat reporting. Retain all throughputs
+    and CPU costs so callers can also compute medians and inspect spread.
     """
-    if not result or "error" in (result or {}):
+    if not result or "error" in result:
         entry.setdefault(f"{side}_error", (result or {}).get("error", "no result"))
         return
-    entry.setdefault(f"{side}_observations", []).append(result["ops_per_sec"])
     prev = entry.get(side)
+    metrics = ("iterations", "samples", "ops_per_sec", "ns_per_op_median")
+    if (result.get("kind") != "result" or result.get("case") != entry["case"]
+            or not isinstance(result.get("checksum"), int)
+            or not all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0
+                       for v in map(result.get, metrics))):
+        entry.setdefault(f"{side}_error", f"invalid result: {str(result)[:200]}")
+        return
+    if prev and prev["checksum"] != result["checksum"]:
+        entry.setdefault(f"{side}_error", "checksum changed between repeats")
+        return
+    entry.setdefault(f"{side}_observations", []).append(result["ops_per_sec"])
+    entry.setdefault(f"{side}_cpu_ns_observations", []).append(result.get("cpu_ns_per_op"))
     if prev is None or result["ns_per_op_median"] < prev["ns_per_op_median"]:
         entry[side] = result
 
