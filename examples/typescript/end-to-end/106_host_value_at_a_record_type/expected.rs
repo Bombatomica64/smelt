@@ -722,9 +722,18 @@ fn smelt_next_object_id() -> usize {
     SMELT_NEXT_OBJECT_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id })
 }
 
+#[inline]
+fn smelt_short_name(bytes: &[u8]) -> u64 {
+    let mut tag = [0_u8; 8];
+    tag[..bytes.len()].copy_from_slice(bytes);
+    tag[7] = u8::try_from(bytes.len()).expect("at most seven ASCII bytes") + 1;
+    u64::from_le_bytes(tag)
+}
+
 pub trait SmeltObjectKey {
     fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
     fn smelt_marker_text(&self) -> Option<&str> { None }
+    fn smelt_short_tag(&self) -> Option<u64> { None }
 }
 
 impl SmeltObjectKey for str {
@@ -737,12 +746,16 @@ impl SmeltObjectKey for str {
         read(JsString::from(self).as_js_str())
     }
     #[inline]
+    fn smelt_short_tag(&self) -> Option<u64> {
+        (self.len() <= 7 && self.is_ascii()).then(|| smelt_short_name(self.as_bytes()))
+    }
+    #[inline]
     fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { self.as_str().smelt_short_tag() } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
 /// A WHATWG `Headers` list: ordered name/value pairs, case-insensitive
 /// names, comma-joined reads, and the `Set-Cookie` carve-out.
 #[derive(Clone)]

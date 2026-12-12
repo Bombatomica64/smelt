@@ -23,8 +23,8 @@
 // `isSet`/`isEqualWith` runtime probes recognize the value once it is
 // erased — a plain `SmeltUnknown::Array` cannot carry Set identity, which
 // is why the marker boundary exists.
-// Membership does NOT scan `entries`: every member is also recorded in a
-// hash index (`hashed`) keyed by `smelt_js_member_hash_key` — a hash of
+// Membership uses a bitmap for dense integer inputs. Otherwise it uses
+// a hash index keyed by `smelt_js_member_hash_key` — a hash of
 // the member's erased runtime value that is consistent with
 // `same_js_key`, i.e. two members that compare SameValueZero-equal always
 // land in the same bucket (see that function for the per-variant argument).
@@ -154,15 +154,86 @@ impl SmeltJsSlotIndex {
     fn slots(&self, key: Option<u64>) -> &[usize] { match key { Some(key) => self.hashed.get(&key).map_or(&[], SmeltSlotList::slots), None => self.unhashed.as_slice() } }
 }
 
-/// The members of a `SmeltJsSet` plus the hash index over them.
+//~ A bulk construction can see the entire domain. For consecutive or
+//~ duplicate-heavy integer keys a bitmap answers membership directly.
+//~ Entries still hold the original T values in first-appearance order.
+#[derive(Clone, Debug)]
+enum SmeltSetIndex {
+    General(SmeltJsSlotIndex),
+    Dense { first: i32, words: Vec<u64> },
+}
+
+/// The members of a `SmeltJsSet` plus the membership index over them.
 #[derive(Clone, Debug)]
 struct SmeltJsSetStore<T> {
     entries: Vec<T>,
-    index: SmeltJsSlotIndex,
+    index: SmeltSetIndex,
 }
 
 impl<T> SmeltJsSetStore<T> {
-    fn new() -> Self { Self { entries: Vec::new(), index: SmeltJsSlotIndex::new() } }
+    fn new() -> Self { Self { entries: Vec::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
+}
+
+impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
+    //~ Never size an allocation from the magnitude of an input number.
+    //~ The inclusive span must fit within the input length, even when the
+    //~ endpoints have opposite signs. abs_diff cannot overflow at i32::MIN.
+    fn dense(items: &[T]) -> Option<Self> {
+        let first = items.first()?.smelt_integer_key()?;
+        let (mut low, mut high) = (first, first);
+        for item in items {
+            let key = item.smelt_integer_key()?;
+            low = low.min(key);
+            high = high.max(key);
+            if low.abs_diff(high) as usize >= items.len() { return None; }
+        }
+        let mut words = vec![0_u64; low.abs_diff(high) as usize / 64 + 1];
+        let mut entries = Vec::new();
+        for item in items {
+            let offset = low.abs_diff(item.smelt_integer_key()?) as usize;
+            let word = &mut words[offset / 64];
+            let bit = 1_u64 << (offset % 64);
+            if *word & bit == 0 {
+                *word |= bit;
+                entries.push(item.clone());
+            }
+        }
+        Some(Self { entries, index: SmeltSetIndex::Dense { first: low, words } })
+    }
+
+    //~ A bitmap has no slot numbers and a later insert can be any value.
+    //~ Switch once, in the shared store, before the first mutation.
+    fn writable_index(&mut self) -> &mut SmeltJsSlotIndex {
+        if matches!(self.index, SmeltSetIndex::Dense { .. }) {
+            let mut index = SmeltJsSlotIndex::new();
+            for (slot, item) in self.entries.iter().enumerate() {
+                index.remember(slot, item.smelt_member_hash_key());
+            }
+            self.index = SmeltSetIndex::General(index);
+        }
+        let SmeltSetIndex::General(index) = &mut self.index else { unreachable!("converted above") };
+        index
+    }
+
+    fn contains(&self, value: &T, hash: impl FnOnce() -> Option<u64>) -> bool {
+        match &self.index {
+            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries[*slot].smelt_same_member(value)),
+            SmeltSetIndex::Dense { first, words } => {
+                let Some(key) = value.smelt_integer_key() else { return false };
+                if key < *first { return false; }
+                let offset = first.abs_diff(key) as usize;
+                words.get(offset / 64).is_some_and(|word| word & (1_u64 << (offset % 64)) != 0)
+            }
+        }
+    }
+
+    fn position(&self, value: &T, hash: Option<u64>) -> Option<usize> {
+        match &self.index {
+            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries[*slot].smelt_same_member(value)),
+            //~ A delete shifts every later slot anyway. Scan only on a hit.
+            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.iter().position(|item| item.smelt_same_member(value))).flatten(),
+        }
+    }
 }
 
 //~ Hand-written `Clone`: the derive would demand `T: Clone` even though
@@ -199,20 +270,38 @@ impl<T> SmeltJsSet<T> {
 }
 
 impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
-    //~ SameValueZero equality (`IntoSmeltUnknown::smelt_same_member`).
-    fn same_member(left: &T, right: &T) -> bool { left.smelt_same_member(right) }
     //~ The hash-index key of `value`, or `None` when it has no hashable identity.
     fn member_key(value: &T) -> Option<u64> { value.smelt_member_hash_key() }
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
-    //~ Slot of `value` in the members, comparing only the ones that share `key`
-    //~ — every SameValueZero-equal member is guaranteed to be one of them.
-    fn position_with_key(&self, value: &T, key: Option<u64>) -> Option<usize> { let store = self.store.borrow(); store.index.slots(key).iter().copied().find(|slot| Self::same_member(&store.entries[*slot], value)) }
-    fn position(&self, value: &T) -> Option<usize> { self.position_with_key(value, Self::member_key(value)) }
-    fn contains(&self, value: &T) -> bool { self.position(value).is_some() }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let key = Self::member_key(&value); if self.position_with_key(&value, key).is_some() { return false; } let mut store = self.store.borrow_mut(); let slot = store.entries.len(); store.entries.push(value); store.index.remember(slot, key); true }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { match self.position(value) { Some(slot) => { let mut store = self.store.borrow_mut(); store.entries.remove(slot); store.index.forget(slot); true }, None => false } }
+    //~ Borrow a list once. A sparse, mixed or non-integer list keeps
+    //~ the ordinary SameValueZero path, including function identity.
+    #[allow(dead_code)]
+    fn from_slice(items: &[T]) -> Self {
+        let Some(store) = SmeltJsSetStore::dense(items) else { return items.iter().cloned().collect() };
+        Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
+    }
+    fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
+    fn insert(&mut self, value: T) -> bool {
+        let key = Self::member_key(&value);
+        if self.store.borrow().contains(&value, || key) { return false; }
+        let mut store = self.store.borrow_mut();
+        let slot = store.entries.len();
+        store.writable_index().remember(slot, key);
+        store.entries.push(value);
+        true
+    }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
+    fn remove(&mut self, value: &T) -> bool {
+        let key = Self::member_key(value);
+        let Some(slot) = self.store.borrow().position(value, key) else { return false };
+        let mut store = self.store.borrow_mut();
+        store.writable_index().forget(slot);
+        store.entries.remove(slot);
+        true
+    }
     //~ The members, in insertion order, as an owned snapshot.
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.clone().into_iter() }
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }

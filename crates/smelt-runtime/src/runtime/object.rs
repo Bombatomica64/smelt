@@ -51,6 +51,17 @@ impl<V> SmeltRecord<JsString, V> {
 // @smelt:item-end
 
 // @smelt:item SmeltObjectKey when js_string
+//~ Seven one-byte code units and the length fit in a word. Length plus
+//~ one in the top byte separates every exact key (including empty and
+//~ NUL-padded names) from the ordinary 32-bit fingerprints.
+#[inline]
+fn smelt_short_name(bytes: &[u8]) -> u64 {
+    let mut tag = [0_u8; 8];
+    tag[..bytes.len()].copy_from_slice(bytes);
+    tag[7] = u8::try_from(bytes.len()).expect("at most seven ASCII bytes") + 1;
+    u64::from_le_bytes(tag)
+}
+
 //~ A key an erased object is read by: a JavaScript string as it is, and the
 //~ runtime's own `&str` keys (markers, spec property names) encoded on the
 //~ stack when they are short, so a marker probe allocates nothing.
@@ -60,6 +71,8 @@ pub trait SmeltObjectKey {
     //~ The key as ASCII text in the runtime's `__smelt` namespace (a marker
     //~ the runtime spells itself), else `None`.
     fn smelt_marker_text(&self) -> Option<&str> { None }
+    //~ Exact tag of a short host key, without building a UTF-16 buffer.
+    fn smelt_short_tag(&self) -> Option<u64> { None }
 }
 
 impl SmeltObjectKey for str {
@@ -72,12 +85,16 @@ impl SmeltObjectKey for str {
         read(JsString::from(self).as_js_str())
     }
     #[inline]
+    fn smelt_short_tag(&self) -> Option<u64> {
+        (self.len() <= 7 && self.is_ascii()).then(|| smelt_short_name(self.as_bytes()))
+    }
+    #[inline]
     fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { self.as_str().smelt_short_tag() } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
 // @smelt:item-end
 
 // @smelt:item impl_SmeltObject when unknown
@@ -126,15 +143,28 @@ impl SmeltObject {
     }
     #[inline]
     fn contains_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> bool { if self.smelt_lacks_marker(key) { return false; } key.with_js_key(|key| /*@if live_views*/self.store.live_has(key.units()).unwrap_or_else(|| /*@end*/self.store.borrow().contains_key(key.units())/*@if live_views*/)/*@end*/) }
+    //~ A small ordinary store can answer a short key entirely from the
+    //~ entries. Views must still ask the live record, dictionaries use the
+    //~ hash index, and the synthetic Date key is longer than seven bytes.
+    #[inline]
+    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> {
+        if /*@if live_views*/!self.store.is_live() && /*@end*/let Some(tag) = key.smelt_short_tag() {
+            let store = self.store.borrow();
+            if store.index.is_none() {
+                return store.entries.iter().find(|entry| entry.fingerprint == tag).map(|entry| entry.value.clone());
+            }
+        }
+        self.get_key(key)
+    }
     #[inline]
     //~ An erased view of a concrete `Date` (`IntoSmeltUnknown for SmeltDate`
     //~ keeps the date as the store's origin) IS that date: its time value is
     //~ the date's current one, which a write through the concrete handle may
     //~ have changed since the view was made.
 // @smelt:if date
-    fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if key.smelt_marker_text() != Some("__smelt_date") && self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key.units()) { return found; } /*@end*/if key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key.units()).cloned() }) }
+    fn get_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if key.smelt_marker_text() != Some("__smelt_date") && self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| { /*@if live_views*/if let SmeltLiveRead::Record(found) = self.store.live_get(key.units()) { return found; } /*@end*/if key == "__smelt_date" && let Some(date) = self.store.origin().as_ref().and_then(|origin| origin.downcast_ref::<SmeltDate>()) { return Some(SmeltUnknown::Number(date.get_time())); } self.store.borrow().get(key.units()).cloned() }) }
 // @smelt:else
-//=     fn get(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
+//=     fn get_key(&self, key: &(impl SmeltObjectKey + ?Sized)) -> Option<SmeltUnknown> { if self.smelt_lacks_marker(key) { return None; } key.with_js_key(|key| /*@if live_views*/self.store.live_get(key.units()).or_store(|| /*@end*/self.store.borrow().get(key.units()).cloned()/*@if live_views*/)/*@end*/) }
 // @smelt:end
     //~ [`Self::get`] spelled like a record's text-keyed read.
     #[allow(dead_code)]

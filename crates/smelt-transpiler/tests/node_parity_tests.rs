@@ -4059,3 +4059,21 @@ fn list_element_local_view() -> TestResult {
     }
     Ok(())
 }
+
+/// Set construction keeps the caller's element type and observes first
+/// occurrences, `SameValueZero`, and mutations through any handle.
+#[test]
+fn list_to_set_index() -> TestResult {
+    let name = "list_to_set_index";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let collect = generated_fn_body(&program, "collect<")?;
+    let snapshot = generated_fn_body(&program, "snapshot<")?;
+    ensure(
+        snapshot.contains("set.into_iter()")
+            && collect.contains("SmeltJsSet::from_slice(")
+            && program.contains("SmeltJsSet<f64>")
+            && collect.contains("SmeltJsSet<T>"),
+        "list-to-set construction lost the concrete or generic element type".to_owned(),
+    )
+}

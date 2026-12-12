@@ -445,7 +445,8 @@ const fromSource = new Set(source);
     );
     assert!(source.contains(".contains(&2.0)"));
     assert!(source.contains("SmeltPrimSet::new();"));
-    assert!(source.contains(".iter().cloned().collect::<SmeltJsSet<_>>()"));
+    // Give the constructor the whole slice so it can bound the key range.
+    assert!(source.contains("SmeltJsSet::from_slice(&source"), "{source}");
 }
 
 #[test]
