@@ -364,7 +364,11 @@ impl FunctionEmitter<'_> {
         let mut locals = self.predeclared_locals().into_iter().collect::<Vec<_>>();
         locals.sort_by_key(|local| local.0);
         for local in locals {
-            if params.contains(&local) || self.is_local_declared(local) {
+            if params.contains(&local)
+                || self.is_local_declared(local)
+                || self.enumeration().is_some_and(|plan| plan.replaces(local))
+                || self.discarded_map_result(local)?
+            {
                 continue;
             }
             let name = self.local_name(local)?;

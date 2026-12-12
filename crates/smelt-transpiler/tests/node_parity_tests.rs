@@ -4041,7 +4041,17 @@ fn list_element_local_view() -> TestResult {
     let name = "list_element_local_view";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    for viewed in ["count_by", "weighted_total"] {
+    for (viewed, list) in [("count_by", "arr"), ("weighted_total", "items")] {
+        let body = generated_fn_body(&program, viewed)?;
+        ensure(
+            body.contains(&format!(
+                "for (i, item) in {list}.borrow().iter().enumerate()"
+            )) && !body.contains(".cloned()")
+                && !body.contains("item.clone()"),
+            format!("canonical traversal must borrow its slots:\n{body}"),
+        )?;
+    }
+    for viewed in ["count_suffix", "weighted_suffix"] {
         let body = generated_fn_body(&program, viewed)?;
         ensure(
             body.contains("SmeltElementRef<'_,")
@@ -4053,7 +4063,7 @@ fn list_element_local_view() -> TestResult {
     for copied in ["label_all", "rotate_names", "keep_positive"] {
         let body = generated_fn_body(&program, copied)?;
         ensure(
-            !body.contains("SmeltElementRef"),
+            !body.contains("SmeltElementRef") && !body.contains(".iter().enumerate()"),
             format!("`{copied}` views an element its list may lose meanwhile:\n{body}"),
         )?;
     }
@@ -4089,6 +4099,16 @@ fn map_callback_pipeline() -> TestResult {
     let first = generated_fn_body(&program, "first_by<")?;
     let forward = generated_fn_body(&program, "by_group<")?;
     ensure(
+        first.contains("for (i, row) in rows.borrow().iter().enumerate()")
+            && first.contains("seen.into_values()")
+            && first.matches(".clone()").count() == 1
+            && first
+                .lines()
+                .any(|line| line.contains(".insert(") && line.contains(".clone()"))
+            && program.contains("&|closure_arg_0: &Row|"),
+        format!("only map insertion should own a row:\n{first}"),
+    )?;
+    ensure(
         first.contains("SmeltJsMap<K, T>")
             && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
             && forward.contains("G: SmeltJsKeyEq")
@@ -4099,5 +4119,24 @@ fn map_callback_pipeline() -> TestResult {
             && !first.contains("SmeltList<SmeltUnknown>")
             && !forward.contains("into_smelt_unknown"),
         "map callback pipeline lost its record or callback result type".to_owned(),
+    )
+}
+
+/// Snapshot the original element before a callback replaces it, and keep
+/// Map aliases alive across a last-use projection through another handle.
+#[test]
+fn map_row_ownership() -> TestResult {
+    let name = "map_row_ownership";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let remember = generated_fn_body(&program, "remember<")?;
+    let snapshot = generated_fn_body(&program, "snapshot(")?;
+    ensure(
+        remember.contains("SmeltJsMap<f64, T>")
+            && !remember.contains(".element_ref(")
+            && !remember.contains(".iter().enumerate()")
+            && snapshot.contains("SmeltJsMap<f64, Entry>")
+            && snapshot.contains("values.into_values()"),
+        "a writing callback needs an owned row and the map snapshot must stay typed".to_owned(),
     )
 }

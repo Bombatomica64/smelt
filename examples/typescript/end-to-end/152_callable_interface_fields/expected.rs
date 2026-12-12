@@ -1688,6 +1688,12 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.clone().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
+    fn into_values(self) -> Vec<V> {
+        match ::std::rc::Rc::try_unwrap(self.store) {
+            Ok(cell) => cell.into_inner().entries.into_iter().map(|(_, value)| value).collect(),
+            Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
+        }
+    }
     fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
     fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
@@ -5339,7 +5345,7 @@ impl Context {
     }
     fn set(&self, key: JsString, value: SmeltUnion3) -> () {
     let _smelt_tmp_3: JsString = match &value { SmeltUnion3::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.clone() };
-    let _smelt_tmp_4: SmeltJsMap<JsString, JsString> = { (self.0.borrow_mut().store).insert(key, _smelt_tmp_3); (self.0.borrow_mut().store).clone() };
+    (self.0.borrow_mut().store).insert(key, _smelt_tmp_3);
     return;
     }
     fn header(&self, name: JsString, value: Option<JsString>, options: Option<SetHeaderOptions>) -> () {
@@ -5352,9 +5358,7 @@ impl Context {
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_14: JsString;
     let _smelt_tmp_15: JsString;
-    let _smelt_tmp_16: SmeltJsMap<JsString, JsString>;
     let _smelt_tmp_17: JsString;
-    let _smelt_tmp_18: SmeltJsMap<JsString, JsString>;
     let _smelt_tmp_5: bool = value.is_none();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = (self.0.borrow_mut().headers).remove(&name).is_some();
@@ -5369,11 +5373,11 @@ impl Context {
     _smelt_tmp_13 = _smelt_tmp_12 + &JsString::from(", ");
     _smelt_tmp_14 = value.expect("optional value was absent after narrowing");
     _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_14;
-    _smelt_tmp_16 = { (self.0.borrow_mut().headers).insert(name, _smelt_tmp_15); (self.0.borrow_mut().headers).clone() };
+    (self.0.borrow_mut().headers).insert(name, _smelt_tmp_15);
     return;
     } else {
     _smelt_tmp_17 = value.expect("optional value was absent after narrowing");
-    _smelt_tmp_18 = { (self.0.borrow_mut().headers).insert(name, _smelt_tmp_17); (self.0.borrow_mut().headers).clone() };
+    (self.0.borrow_mut().headers).insert(name, _smelt_tmp_17);
     return;
     }
     }

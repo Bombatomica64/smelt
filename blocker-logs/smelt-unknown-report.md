@@ -173,6 +173,16 @@ The 744-file CI build includes additional callers that prevent the lift. The
 two compiler revisions produced identical CI reports (13,143 avoidable), so
 the committed CI baseline stays unchanged.
 
+## Borrowing rows and discarding unused map handles
+
+On the pinned 744-file es-toolkit corpus, the compiler at `fa13894db`
+emitted 13,143 avoidable occurrences. The borrowing pass emits 13,078.
+Discarding the result of a map update removes temporaries whose types
+previously repeated an erased argument. The typedness sidecar is unchanged.
+Both scans have 30,144 legitimate boundary and 2,660 runtime occurrences.
+The refreshed baseline includes earlier changes since the prior snapshot,
+which recorded 13,159 avoidable occurrences.
+
 ## Regression gating
 
 Without `--fail-on-regression`, `--baseline` only adds a "Change vs baseline" section and the

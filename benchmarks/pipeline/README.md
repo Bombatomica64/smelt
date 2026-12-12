@@ -5,6 +5,9 @@ functions. The inner function uses a JavaScript Map to keep the first row for
 each group. The test exercises a shorter callback, a forwarded type parameter
 with a different name, and a concrete record on both sides of the call.
 
+The [follow-up ownership experiment](BORROW.md) measures row clones and
+timing after borrowing the input and consuming last-use maps.
+
 ## Reproduce
 
 Run `python3 benchmarks/prepare.py --only es-toolkit` to install the pinned

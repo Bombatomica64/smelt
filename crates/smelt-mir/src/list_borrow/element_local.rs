@@ -17,7 +17,8 @@
 //!    writes through it needs the element's own copy: a hand port clones
 //!    there too (`truthy.push(item.clone())`), so the local keeps today's
 //!    copy. Inspecting it, reading a field of it and handing it to a call
-//!    only look at it.
+//!    only look at it. A final transfer into a dictionary can copy directly
+//!    from the view at insertion, skipping the copy on paths that skip it.
 //! 2. **May the list be written while the view lives?** The binding's guard
 //!    lives until the local is assigned again or the frame ends, so every
 //!    statement reachable from the definition before it runs again is
@@ -432,6 +433,17 @@ fn rvalue_owned_use(value: &Rvalue, local: LocalId, note: &mut impl FnMut(OwnedU
     // part of the value, as a field read does.
     if matches!(value, Rvalue::TupleIndex { .. }) {
         return;
+    }
+    // A final store can take its owned copy at the insertion site. The
+    // renderer clones a move through an element view, and the range walk
+    // still has to prove that the original slot cannot change. Keep keys,
+    // receivers and non-final stores subject to the normal ownership rules.
+    if let Rvalue::DictSet {
+        value: stored @ Operand::Move(Place::Local(_)),
+        ..
+    } = value
+    {
+        whole.retain(|operand| !std::ptr::eq(*operand, stored));
     }
     let uses = rvalue_value_uses(value);
     for operand in whole {
