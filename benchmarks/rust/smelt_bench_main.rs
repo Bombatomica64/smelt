@@ -61,7 +61,7 @@ fn main() {
     let (user, sys) = smelt_bench_harness::cpu_seconds();
     println!(
         "{{\"kind\":\"result\",\"case\":\"{}\",\"ns_per_op_median\":{},\"ns_per_op_best\":{},\
-\"ops_per_sec\":{},\"samples\":{},\"iterations\":{},\"checksum\":{},\
+\"ops_per_sec\":{},\"samples\":{},\"iterations\":{},\"cpu_ns_per_op\":{},\"checksum\":{},\
 \"peak_rss_bytes\":{},\"rss_bytes\":{},\"cpu_user_s\":{},\"cpu_sys_s\":{}}}",
         json_escape(&case),
         m.ns_per_op_median,
@@ -69,6 +69,7 @@ fn main() {
         m.ops_per_sec,
         m.samples,
         m.iterations,
+        m.cpu_ns_per_op.map_or_else(|| "null".to_owned(), |ns| ns.to_string()),
         m.checksum,
         smelt_bench_harness::peak_rss_bytes(),
         smelt_bench_harness::current_rss_bytes(),

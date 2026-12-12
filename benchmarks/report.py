@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
 """Turn `benchmarks/results/results.json` into a readable Markdown report.
 
-Reporting rules:
-
-*   A row is published only when the TypeScript and Rust checksums agree. Rows that
-    disagree are listed separately as parity failures -- if the two sides did not
-    compute the same answer, comparing their speed says nothing.
-*   Throughput is Rust relative to TypeScript. Because the ratios here span five
-    orders of magnitude, sub-parity rows are printed as "N x slower" rather than as a
-    decimal that would round to 0.00. The summary uses the geometric mean, which is
-    the correct average for ratios.
-*   Memory is reported as absolute process peak RSS on both sides, plus a
-    "retained/op" column: peak RSS above the idle baseline, divided by iterations. A
-    workload that frees what it allocates holds a flat peak however long it runs, so
-    that column is near zero; a large value means memory is retained per call, which
-    is a leak rather than a footprint.
+Publish timings only for cases whose runners agree on every checksum.
+Report Rust throughput relative to each engine, with geometric means and
+the observed range. Peak RSS includes the process's idle footprint.
 
 Usage:
     python3 benchmarks/report.py [--in results.json] [--out benchmarks/RESULTS.md]
@@ -23,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import pathlib
+import statistics
+
+from results_check import problems, row_errors
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCH = ROOT / "benchmarks"
@@ -90,11 +81,12 @@ def spread(observations: list[float] | None) -> str:
     return f"{(hi / lo - 1) * 100:.0f}%"
 
 
-def library_section(lib: str, rows: list[dict], baselines: dict) -> list[str]:
+def library_section(lib: str, rows: list[dict], baselines: dict, with_bun: bool) -> list[str]:
     """Render the Markdown section for one library from its result rows and baselines."""
     out: list[str] = [f"### {lib}", ""]
 
     base_ts = (baselines.get(lib, {}).get("ts") or {}).get("peak_rss_bytes")
+    base_bun = (baselines.get(lib, {}).get("bun") or {}).get("peak_rss_bytes")
     base_rs = (baselines.get(lib, {}).get("rust") or {}).get("peak_rss_bytes")
     out += [
         "Idle footprint — the process with the library loaded and no work done:",
@@ -102,46 +94,42 @@ def library_section(lib: str, rows: list[dict], baselines: dict) -> list[str]:
         "| Side | Peak RSS (MiB) |",
         "| --- | ---: |",
         f"| TypeScript (Node) | {mib(base_ts)} |",
+        *([f"| Bun AOT | {mib(base_bun)} |"] if with_bun else []),
         f"| Generated Rust | {mib(base_rs)} |",
         "",
     ]
 
-    paired = [r for r in rows if r.get("ts") and r.get("rust")]
-    matched = [r for r in paired if r["ts"]["checksum"] == r["rust"]["checksum"]]
-    mismatched = [r for r in paired if r["ts"]["checksum"] != r["rust"]["checksum"]]
-    rust_only = [r for r in rows if r.get("rust") and not r.get("ts")]
+    valid = [r for r in rows if not row_errors(r, with_bun)]
+    matched = [r for r in valid if r.get("ts")]
+    rust_only = [r for r in valid if not r.get("ts")]
+    engines = [("ts", "Node")]
+    if with_bun:
+        engines.append(("bun", "Bun AOT"))
 
     out += [
-        "| Case | TS ops/s | Rust ops/s | Throughput | TS peak RSS | Rust peak RSS | "
-        "Rust retained/op | TS noise | Rust noise |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Case | Engine | JS ops/s | Rust ops/s | Rust vs JS | JS peak RSS | Rust peak RSS | "
+        "Rust retained/op | JS noise | Rust noise |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in matched:
-        ts, rs = r["ts"], r["rust"]
-        ratio = rs["ops_per_sec"] / ts["ops_per_sec"]
-        out.append(
-            f"| `{r['case']}` | {human_ops(ts['ops_per_sec'])} | {human_ops(rs['ops_per_sec'])} | "
-            f"{ratio_str(ratio)} | {mib(ts['peak_rss_bytes'])} | {mib(rs['peak_rss_bytes'])} | "
-            f"{per_op_retained(r, base_rs)} | {spread(r.get('ts_observations'))} | "
-            f"{spread(r.get('rust_observations'))} |"
-        )
+        rs = r["rust"]
+        for side, label in engines:
+            js = r[side]
+            ratio = rs["ops_per_sec"] / js["ops_per_sec"]
+            out.append(
+                f"| `{r['case']}` | {label} | {human_ops(js['ops_per_sec'])} | {human_ops(rs['ops_per_sec'])} | "
+                f"{ratio_str(ratio)} | {mib(js['peak_rss_bytes'])} | {mib(rs['peak_rss_bytes'])} | "
+                f"{per_op_retained(r, base_rs)} | {spread(r.get(side + '_observations'))} | "
+                f"{spread(r.get('rust_observations'))} |"
+            )
     out.append("")
-
     if matched:
-        ratios = [r["rust"]["ops_per_sec"] / r["ts"]["ops_per_sec"] for r in matched]
-        geo = math.exp(sum(math.log(x) for x in ratios) / len(ratios))
-        faster = sum(1 for x in ratios if x > 1)
-        out += [
-            f"**Geometric mean: the generated Rust is {1 / geo:,.0f}× slower** than the "
-            f"TypeScript across these {len(ratios)} cases "
-            f"(faster in {faster}; best {ratio_str(max(ratios))}, "
-            f"worst {ratio_str(min(ratios))}).",
-            "",
-            f"Idle memory, by contrast, is {base_ts / base_rs:.0f}× smaller "
-            f"({mib(base_rs)} MiB vs {mib(base_ts)} MiB)."
-            if base_ts and base_rs else "",
-            "",
-        ]
+        for side, label in engines:
+            ratios = [r["rust"]["ops_per_sec"] / r[side]["ops_per_sec"] for r in matched]
+            geo = statistics.geometric_mean(ratios)
+            faster = sum(1 for x in ratios if x > 1)
+            out += [f"Rust vs {label} across {len(ratios)} cases averaged {ratio_str(geo)} "
+                    f"(geometric mean, {faster} wins).", ""]
 
     if rust_only:
         out += ["Rust-only variants (no TypeScript twin — see the notes):", "",
@@ -150,23 +138,6 @@ def library_section(lib: str, rows: list[dict], baselines: dict) -> list[str]:
             rs = r["rust"]
             out.append(f"| `{r['case']}` | {human_ops(rs['ops_per_sec'])} | "
                        f"{mib(rs['peak_rss_bytes'])} |")
-        out.append("")
-
-    if mismatched:
-        out += ["**Parity failures** (excluded from the table above — the two sides "
-                "did not compute the same result):", ""]
-        for r in mismatched:
-            out.append(f"- `{r['case']}`: TS checksum {r['ts']['checksum']}, "
-                       f"Rust checksum {r['rust']['checksum']}")
-        out.append("")
-
-    errors = [r for r in rows if r.get("ts_error") or r.get("rust_error")]
-    if errors:
-        out += ["**Failures**:", ""]
-        for r in errors:
-            for side in ("ts", "rust"):
-                if r.get(f"{side}_error"):
-                    out.append(f"- `{r['case']}` ({side}): {r[f'{side}_error']}")
         out.append("")
 
     return out
@@ -188,14 +159,16 @@ def main() -> int:
     lines = [
         "# TypeScript vs Smelt-generated Rust: library benchmarks",
         "",
-        "_Generated by `benchmarks/report.py` from `benchmarks/results/results.json`._",
+        "_Generated by `benchmarks/report.py`._",
         "",
         f"- Generated: {meta['generated_at']}",
         f"- Smelt commit: {meta.get('commit', 'not recorded')}",
         f"- Load average (1/5/15 min) before / after: {meta.get('loadavg_before', 'not recorded')}"
         f" / {meta.get('loadavg_after', 'not recorded')}",
         f"- Repeats: {meta['repeats']} (each figure is the fastest of the repeats)",
+        *(["- Quick run (150 ms warmup, 400 ms measurement)"] if meta.get("quick") else []),
         f"- Node: {meta['node']}",
+        *([f"- Bun AOT: {meta['bun']}"] if "bun" in meta else []),
         f"- rustc: {meta['rustc']}",
         "",
         "See `benchmarks/README.md` for the methodology and for how to reproduce this,",
@@ -203,12 +176,15 @@ def main() -> int:
         "",
     ]
     for lib in sorted(by_lib):
-        lines += library_section(lib, by_lib[lib], data.get("baselines", {}))
+        lines += library_section(lib, by_lib[lib], data.get("baselines", {}), "bun" in meta)
+    failures = problems(data)
+    if failures:
+        lines += ["## Failures", "", *(f"- {error}" for error in failures), ""]
 
     out = pathlib.Path(args.out)
     out.write_text("\n".join(lines))
     print(f">> wrote {out}")
-    return 0
+    return int(bool(failures))
 
 
 if __name__ == "__main__":

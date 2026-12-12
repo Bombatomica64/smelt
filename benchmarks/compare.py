@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Print the TS vs Rust table of a run next to the committed baseline.
+"""Compare generated Rust with Node and standalone Bun.
 
-Each paired case shows the time per op on both sides, the Rust/TS ratio now, the
-same ratio in the baseline, and how it moved. Ratios, not raw times, are compared
-across runs: the two sides of one run share the machine's load, two runs do not.
-
-Exits non-zero when the run cannot be compared honestly: a case whose TS and Rust
-checksums disagree, a checksum that differs from the baseline's (the inputs are
-fixed, so the answer must be too), or a baseline case that is missing or failed.
-Speed is never a failure: a shared machine is too noisy for a hard threshold.
+Show the change relative to Node so historical two-runner baselines still work.
+Exit nonzero on missing cases, process failures or checksum disagreements.
+Speed never fails a run.
 
 Usage:
     python3 benchmarks/compare.py [--new results/latest.json] [--base results/results.json]
@@ -19,6 +14,9 @@ import argparse
 import json
 import math
 import pathlib
+import statistics
+
+from results_check import problems, row_errors
 
 BENCH = pathlib.Path(__file__).resolve().parent
 
@@ -47,12 +45,13 @@ def change(now: float, base: float) -> str:
 
 def paired(data: dict) -> dict[tuple[str, str], dict]:
     """The rows with both sides measured, keyed by (library, case)."""
-    return {(r["lib"], r["case"]): r for r in data["rows"] if r.get("ts") and r.get("rust")}
+    return {(r["lib"], r["case"]): r for r in data["rows"]
+            if r.get("ts") and not row_errors(r, "bun" in data["meta"])}
 
 
-def ratio(row: dict) -> float:
-    """Rust throughput over TS throughput."""
-    return row["rust"]["ops_per_sec"] / row["ts"]["ops_per_sec"]
+def ratio(row: dict, side: str = "ts") -> float:
+    """Rust throughput relative to the selected JavaScript engine."""
+    return row["rust"]["ops_per_sec"] / row[side]["ops_per_sec"]
 
 
 def main() -> int:
@@ -65,53 +64,59 @@ def main() -> int:
     new = json.loads(pathlib.Path(args.new).read_text())
     base = json.loads(pathlib.Path(args.base).read_text())
     now_rows, base_rows = paired(new), paired(base)
-    problems: list[str] = []
+    errors = problems(new) + [f"baseline {error}" for error in problems(base)]
+    with_bun = "bun" in new["meta"]
+    if "bun" in base["meta"] and not with_bun:
+        errors.append("Bun is missing from this run")
+    if not now_rows:
+        errors.append("no valid paired cases")
 
     print(f"run:      {new['meta'].get('commit', '?')} {new['meta']['generated_at']} "
-          f"({new['meta']['repeats']} repeats, node {new['meta']['node']}, "
+          f"({new['meta']['repeats']} repeats, node {new['meta']['node']}, bun {new['meta'].get('bun', '—')}, "
           f"load {new['meta'].get('loadavg_before', '?')})")
     print(f"baseline: {base['meta'].get('commit', '?')} {base['meta']['generated_at']} "
           f"({base['meta']['repeats']} repeats, node {base['meta']['node']}, "
           f"load {base['meta'].get('loadavg_before', '?')})")
     print()
-    print("| Case | TS | Rust | Rust vs TS | Baseline | Change |")
-    print("|---|--:|--:|--:|--:|--:|")
+    print("| Case | Node | Bun AOT | Rust | Rust vs Bun | Rust vs Node | Previous vs Node | Change vs Node |")
+    print("|---|--:|--:|--:|--:|--:|--:|--:|")
     gains = []
     for key, row in now_rows.items():
         lib, case = key
         ts, rs = row["ts"], row["rust"]
-        if ts["checksum"] != rs["checksum"]:
-            problems.append(f"{lib}/{case}: TS checksum {ts['checksum']} != Rust {rs['checksum']}")
         then = base_rows.get(key)
-        if then is None:
-            print(f"| {lib} `{case}` | {per_op(ts['ops_per_sec'])} | {per_op(rs['ops_per_sec'])} "
-                  f"| {slower(ratio(row))} | — | new case |")
+        if then and then["rust"]["checksum"] != rs["checksum"]:
+            errors.append(f"{lib}/{case}: checksum {rs['checksum']} != baseline "
+                          f"{then['rust']['checksum']}")
             continue
-        if then["rust"]["checksum"] != rs["checksum"]:
-            problems.append(f"{lib}/{case}: checksum {rs['checksum']} != baseline "
-                            f"{then['rust']['checksum']}")
-        gains.append(ratio(row) / ratio(then))
-        print(f"| {lib} `{case}` | {per_op(ts['ops_per_sec'])} | {per_op(rs['ops_per_sec'])} "
-              f"| {slower(ratio(row))} | {slower(ratio(then))} | {change(ratio(row), ratio(then))} |")
+        previous = "— | new case"
+        if then:
+            gains.append(ratio(row) / ratio(then))
+            previous = f"{slower(ratio(then))} | {change(ratio(row), ratio(then))}"
+        bun_time = per_op(row["bun"]["ops_per_sec"]) if with_bun else "—"
+        bun_ratio = slower(ratio(row, "bun")) if with_bun else "—"
+        print(f"| {lib} `{case}` | {per_op(ts['ops_per_sec'])} | {bun_time} | "
+              f"{per_op(rs['ops_per_sec'])} | {bun_ratio} | {slower(ratio(row))} | {previous} |")
     for key in base_rows.keys() - now_rows.keys():
-        problems.append(f"{key[0]}/{key[1]}: in the baseline, missing or failed in this run")
-    for row in new["rows"]:
-        for side in ("ts", "rust"):
-            if row.get(f"{side}_error"):
-                problems.append(f"{row['lib']}/{row['case']} ({side}): {row[f'{side}_error']}")
+        errors.append(f"{key[0]}/{key[1]}: in the baseline, missing or failed in this run")
+    if errors:
+        for error in errors:
+            print(f"!! {error}")
+        return 1
 
-    if now_rows:
-        ratios = [ratio(r) for r in now_rows.values()]
-        geo = math.exp(sum(map(math.log, ratios)) / len(ratios))
-        print()
-        print(f"{len(ratios)} paired cases; geometric mean: Rust {slower(geo)}.")
+    print()
+    for side, label in [("ts", "Node"), ("bun", "Bun AOT")]:
+        if side == "bun" and not with_bun:
+            continue
+        ratios = [ratio(r, side) for r in now_rows.values()]
+        wins = sum(r > 1 for r in ratios)
+        print(f"Rust vs {label}: {wins}/{len(ratios)} wins, "
+              f"geometric mean {slower(statistics.geometric_mean(ratios))}.")
     if gains:
         geo_gain = math.exp(sum(map(math.log, gains)) / len(gains))
         print(f"Against the baseline: {sum(g > 1 for g in gains)} better, "
               f"{sum(g < 1 for g in gains)} worse; geometric mean {change(geo_gain, 1)}.")
-    for problem in problems:
-        print(f"!! {problem}")
-    return 1 if problems else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -205,6 +205,7 @@ pub struct Measurement {
     pub ops_per_sec: f64,
     pub samples: usize,
     pub iterations: u64,
+    pub cpu_ns_per_op: Option<f64>,
     pub checksum: u32,
 }
 
@@ -243,6 +244,7 @@ pub fn measure<T, F: FnMut() -> T, C: Fn(&T) -> u32>(mut op: F, checksum_of: C) 
     // --- measurement ---
     let mut samples: Vec<f64> = Vec::new();
     let mut total_iters: u64 = 0;
+    let (user_start, sys_start) = cpu_seconds();
     let meas_start = std::time::Instant::now();
     let meas_budget = std::time::Duration::from_secs_f64(measure_ms / 1000.0);
     let hard_budget = std::time::Duration::from_secs_f64(max_ms / 1000.0);
@@ -260,6 +262,8 @@ pub fn measure<T, F: FnMut() -> T, C: Fn(&T) -> u32>(mut op: F, checksum_of: C) 
         }
     }
 
+    let (user_end, sys_end) = cpu_seconds();
+    let cpu = user_end - user_start + sys_end - sys_start;
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median = samples[samples.len() / 2];
     Measurement {
@@ -268,6 +272,7 @@ pub fn measure<T, F: FnMut() -> T, C: Fn(&T) -> u32>(mut op: F, checksum_of: C) 
         ops_per_sec: 1e9 / median,
         samples: samples.len(),
         iterations: total_iters,
+        cpu_ns_per_op: (cpu > 0.0).then(|| 1e9 * cpu / total_iters as f64),
         checksum,
     }
 }
