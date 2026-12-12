@@ -165,6 +165,15 @@ one es-toolkit record and the total, in the commit that changed the lowering
 | `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and the Python parity fixtures, except the four that need definition-time specialization (`functools_basics`, `module_entry_and_definition_output`, `sweep_semantics`, `writes_through_module_globals`; in-process lowering does not run the host-Python guest) | blocking |
 | `typedness-baseline-remeda.json` | remeda build sidecar | advisory |
 
+## Callback keys in the benchmark build
+
+In the [record pipeline experiment](../benchmarks/pipeline/README.md), the
+es-toolkit benchmark sidecar moved 12 values, one read and two calls from
+erased to generic relative to `1916bb37e`. All changes were in `uniqBy` and
+`unionBy`. Erased totals fell from 954 to 942 values, 155 to 154 reads and
+116 to 114 calls. The full CI corpus includes callers outside the supported
+key shapes. Its before and after sidecars were byte-identical.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that

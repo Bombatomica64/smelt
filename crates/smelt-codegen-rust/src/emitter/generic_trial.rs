@@ -978,6 +978,7 @@ impl EmitContext {
             &self.type_param_elision,
             &self.erased_arguments,
             crate::classes::generated_type_param_bounds(&self.demand),
+            &self.map_key_bounds,
         )
     }
 
