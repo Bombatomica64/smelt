@@ -163,6 +163,16 @@ build and scan. The advisory steps still fail when their baseline file is missin
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 
+## Callback keys in the benchmark build
+
+In the [record pipeline experiment](../benchmarks/pipeline/README.md), scanning
+the 210 generated es-toolkit files before harness injection gave 1,702 avoidable
+occurrences, down from 1,721 at `1916bb37e`. Legitimate boundaries stayed at
+3,977 and runtime occurrences at 2,029. Only `uniqBy` and `unionBy` changed.
+The 744-file CI build includes additional callers that prevent the lift. The
+two compiler revisions produced identical CI reports (13,143 avoidable), so
+the committed CI baseline stays unchanged.
+
 ## Regression gating
 
 Without `--fail-on-regression`, `--baseline` only adds a "Change vs baseline" section and the

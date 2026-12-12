@@ -4077,3 +4077,27 @@ fn list_to_set_index() -> TestResult {
         "list-to-set construction lost the concrete or generic element type".to_owned(),
     )
 }
+
+/// Callback order, indices, the original array, repeated NaN keys and insertion
+/// order must agree with Node. The shorter callback forwards a different key
+/// parameter through a second generic function without rebuilding the rows.
+#[test]
+fn map_callback_pipeline() -> TestResult {
+    let name = "map_callback_pipeline";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let first = generated_fn_body(&program, "first_by<")?;
+    let forward = generated_fn_body(&program, "by_group<")?;
+    ensure(
+        first.contains("SmeltJsMap<K, T>")
+            && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
+            && forward.contains("G: SmeltJsKeyEq")
+            && forward.contains("Fn(&T) -> G")
+            && forward.contains("first_by(rows,")
+            && program.contains("SmeltList<Row>")
+            && program.contains("smelt_arg0: &Row")
+            && !first.contains("SmeltList<SmeltUnknown>")
+            && !forward.contains("into_smelt_unknown"),
+        "map callback pipeline lost its record or callback result type".to_owned(),
+    )
+}

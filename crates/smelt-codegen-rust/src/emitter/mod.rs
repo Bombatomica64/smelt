@@ -178,6 +178,7 @@ mod local_analysis;
 mod local_declaration;
 mod local_use;
 mod map;
+mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
 mod object_integrity;
@@ -384,6 +385,8 @@ pub(crate) struct EmitContext {
     /// [`EmitContext::populate_generic_functions`] and read through
     /// [`EmitContext::is_generic_function`].
     generic_functions: RefCell<HashSet<FuncId>>,
+    /// Callback results used as Map keys, including through forwarding calls.
+    map_key_bounds: HashSet<(FuncId, Symbol)>,
     /// The functions whose generic status the running trial asked about.
     generic_reads: RefCell<HashSet<FuncId>>,
     /// Which call arguments each callee only reads, computed on first use by
@@ -664,6 +667,7 @@ impl EmitContext {
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
+            map_key_bounds: map_key_bounds::plan(mir),
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
             frame_owned_lists: ::std::cell::OnceCell::new(),
