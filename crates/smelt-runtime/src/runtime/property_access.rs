@@ -164,13 +164,23 @@ fn smelt_record_property(record: &SmeltRecord<JsString, SmeltUnknown>, key: &(im
 
 // @smelt:item smelt_get_object_field
 // @smelt:if unknown
+//~ A plain object's own fields determine every read. A call slot affects
+//~ invocation only, so an own hit on an otherwise plain callable also
+//~ needs no prototype or host lookup. Check the actual key, never a
+//~ fingerprint hit. Keep misses on callables and live views on the full
+//~ path. Release storage borrows before the caller runs an accessor.
+#[inline]
+fn smelt_ordinary_field(map: &SmeltObject, field: &str) -> Option<SmeltUnknown> {
+    let internal = map.store.borrow().internal;
+    if internal == 0 { return Some(map.get(field).unwrap_or(SmeltUnknown::Undefined)); }
+    if internal == 1 /*@if live_views*/&& !map.store.is_live() /*@end*/&& map.contains_key("__smelt_call") {
+        return map.get(field);
+    }
+    None
+}
+
 fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
-    //~ Every branch below answers from a key in the runtime's own `__smelt`
-    //~ namespace (a host or class marker, a prototype or method slot), so an
-    //~ object holding none -- an object literal, a JSON value, a lazy result
-    //~ -- is answered by its own entry alone, the read the last line makes,
-    //~ instead of probing each marker in turn on every miss.
-    if !map.store.borrow().has_internal_keys() { return smelt_resolve_accessor(map.get(field).unwrap_or(SmeltUnknown::Undefined), || SmeltUnknown::Object(map.clone())); }
+    if let Some(own) = smelt_ordinary_field(map, field) { return smelt_resolve_accessor(own, || SmeltUnknown::Object(map.clone())); }
 // @smelt:end
 // @smelt:if vitest_mock
     //~ Vitest exposes a `.mock` accessor on every mock function carrying

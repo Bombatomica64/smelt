@@ -818,9 +818,18 @@ impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter =
 impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.clone().into_iter() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> PartialEq for SmeltPrimSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
+#[inline]
+fn smelt_short_name(bytes: &[u8]) -> u64 {
+    let mut tag = [0_u8; 8];
+    tag[..bytes.len()].copy_from_slice(bytes);
+    tag[7] = u8::try_from(bytes.len()).expect("at most seven ASCII bytes") + 1;
+    u64::from_le_bytes(tag)
+}
+
 pub trait SmeltObjectKey {
     fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R;
     fn smelt_marker_text(&self) -> Option<&str> { None }
+    fn smelt_short_tag(&self) -> Option<u64> { None }
 }
 
 impl SmeltObjectKey for str {
@@ -833,12 +842,16 @@ impl SmeltObjectKey for str {
         read(JsString::from(self).as_js_str())
     }
     #[inline]
+    fn smelt_short_tag(&self) -> Option<u64> {
+        (self.len() <= 7 && self.is_ascii()).then(|| smelt_short_name(self.as_bytes()))
+    }
+    #[inline]
     fn smelt_marker_text(&self) -> Option<&str> { (self.starts_with("__smelt") && self.is_ascii()).then_some(self) }
 }
-impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } }
+impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { self.as_str().with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { self.as_str().smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { self.as_str().smelt_short_tag() } }
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
-impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } }
+impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -885,7 +898,7 @@ fn main() {
     let _ = { println!("{}", _smelt_tmp_14); };
     _smelt_tmp_16 = reg_exp_meta_chars.clone().contains(&JsString::from("a"));
     let _ = { println!("{}", _smelt_tmp_16); };
-    _smelt_tmp_18 = Into::<SmeltList<_>>::into(reg_exp_meta_chars.iter().collect::<Vec<_>>());
+    _smelt_tmp_18 = Into::<SmeltList<_>>::into(reg_exp_meta_chars.into_iter().collect::<Vec<_>>());
     _smelt_tmp_19 = JsString::join(_smelt_tmp_18.borrow().iter(), &JsString::new());
     let _ = { println!("{}", _smelt_tmp_19); };
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(JsString::from("aabbcc").code_point_strings());
@@ -906,7 +919,7 @@ fn main() {
     copied = from_array.fresh_copy();
     _smelt_tmp_37 = copied.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_37)); };
-    _smelt_tmp_39 = Into::<SmeltList<_>>::into(copied.iter().collect::<Vec<_>>());
+    _smelt_tmp_39 = Into::<SmeltList<_>>::into(copied.into_iter().collect::<Vec<_>>());
     _smelt_tmp_40 = JsString::join(_smelt_tmp_39.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_40); };
     _smelt_tmp_42 = Into::<SmeltList<_>>::into(JsString::from("hello").code_point_strings());
@@ -916,9 +929,9 @@ fn main() {
     _smelt_tmp_46 = Into::<SmeltList<_>>::into(direct.iter().collect::<Vec<_>>());
     _smelt_tmp_47 = JsString::join(_smelt_tmp_46.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_47); };
-    _smelt_tmp_49 = Into::<SmeltList<_>>::into(direct.iter().collect::<Vec<_>>());
+    _smelt_tmp_49 = Into::<SmeltList<_>>::into(direct.into_iter().collect::<Vec<_>>());
     _smelt_tmp_50 = JsString::join(_smelt_tmp_49.borrow().iter(), &JsString::from("|"));
-    _smelt_tmp_51 = Into::<SmeltList<_>>::into(via_spread.iter().collect::<Vec<_>>());
+    _smelt_tmp_51 = Into::<SmeltList<_>>::into(via_spread.into_iter().collect::<Vec<_>>());
     _smelt_tmp_52 = JsString::join(_smelt_tmp_51.borrow().iter(), &JsString::from("|"));
     _smelt_tmp_53 = _smelt_tmp_50 == _smelt_tmp_52;
     let _ = { println!("{}", _smelt_tmp_53); };
