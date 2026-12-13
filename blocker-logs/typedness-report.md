@@ -174,6 +174,15 @@ erased to generic relative to `1916bb37e`. All changes were in `uniqBy` and
 116 to 114 calls. The full CI corpus includes callers outside the supported
 key shapes. Its before and after sidecars were byte-identical.
 
+## Inline record values in Map.set
+
+For the [order event replay](../benchmarks/order_events/README.md), the
+`orders.ts` projection at `dde00cc40` had 51 concrete and one erased value.
+With contextual typing at insertion it has 51 concrete and zero erased
+values. The erased temporary disappeared. All 20 reads and one call remain
+concrete. Across the projection and its driver, erased values fell from two
+to one. The pinned 744-file es-toolkit sidecar is byte-identical.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that

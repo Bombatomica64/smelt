@@ -1,0 +1,11 @@
+[project]
+name = "order-events"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts"]
+
+[output]
+target = "./dist-smelt"
+crate-name = "order_events"
+build = false

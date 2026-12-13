@@ -4140,3 +4140,20 @@ fn map_row_ownership() -> TestResult {
         "a writing callback needs an owned row and the map snapshot must stay typed".to_owned(),
     )
 }
+
+/// Fresh map values inherit the declared record shape. Chaining preserves
+/// key/value evaluation order and a later read observes the same mutable seat.
+#[test]
+fn map_value_context() -> TestResult {
+    let name = "map_value_context";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let fill = generated_fn_body(&program, "fill(")?;
+    ensure(
+        fill.contains("SmeltJsMap<f64, Seat>")
+            && fill.matches("SeatInner {").count() == 2
+            && !fill.contains("SmeltUnknown")
+            && !fill.contains("SmeltRecord"),
+        format!("inline map values should be built as Seat directly:\n{fill}"),
+    )
+}

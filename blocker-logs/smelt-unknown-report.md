@@ -183,6 +183,15 @@ Both scans have 30,144 legitimate boundary and 2,660 runtime occurrences.
 The refreshed baseline includes earlier changes since the prior snapshot,
 which recorded 13,159 avoidable occurrences.
 
+## Inline record values in Map.set
+
+The [order event benchmark](../benchmarks/order_events/README.md) emits three
+Rust files. Relative to `dde00cc40`, avoidable occurrences fell from eight
+to four, legitimate boundary occurrences from 461 to 428, and runtime
+occurrences stayed at 1,691. The map receives a concrete order without a
+dynamic dictionary adapter. The es-toolkit CI report stayed byte-identical
+at 13,078 avoidable occurrences and the examples gate stayed at zero.
+
 ## Regression gating
 
 Without `--fail-on-regression`, `--baseline` only adds a "Change vs baseline" section and the
