@@ -230,6 +230,7 @@ mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
+mod union_projection;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
@@ -2144,6 +2145,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).
     element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// Single-use primitive fields read from narrowed concrete unions.
+    union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.
     enumeration: ::std::cell::OnceCell<Option<enumeration::Enumeration>>,
     /// Compiler temporaries folded into the `throw` expression that consumes

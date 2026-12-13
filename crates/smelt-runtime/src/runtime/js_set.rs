@@ -201,8 +201,28 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
         Some(Self { entries, index: SmeltSetIndex::Dense { first: low, words } })
     }
 
-    //~ A bitmap has no slot numbers and a later insert can be any value.
-    //~ Switch once, in the shared store, before the first mutation.
+    //~ Once membership has ruled out a duplicate, keep the bitmap for
+    //~ incremental integer inserts too. Bound growth by cardinality, never
+    //~ by the magnitude of an isolated key. A large gap or a lower key switches
+    //~ to the ordinary index instead of shifting or extending a sparse range.
+    fn try_append_dense(&mut self, value: &T) -> bool {
+        if self.entries.is_empty() {
+            let Some(first) = value.smelt_integer_key() else { return false };
+            self.index = SmeltSetIndex::Dense { first, words: vec![1] };
+            return true;
+        }
+        let SmeltSetIndex::Dense { first, words } = &mut self.index else { return false };
+        let Some(key) = value.smelt_integer_key() else { return false };
+        let offset = first.abs_diff(key) as usize;
+        //~ Allow one missing key per member. Divide before comparing so
+        //~ even the full i32 span fits on a 32-bit host.
+        if key < *first || offset / 2 > self.entries.len() { return false; }
+        if offset / 64 >= words.len() { words.resize(offset / 64 + 1, 0); }
+        words[offset / 64] |= 1_u64 << (offset % 64);
+        true
+    }
+
+    //~ A deletion needs slot numbers. So does insertion outside the bitmap.
     fn writable_index(&mut self) -> &mut SmeltJsSlotIndex {
         if matches!(self.index, SmeltSetIndex::Dense { .. }) {
             let mut index = SmeltJsSlotIndex::new();
@@ -285,11 +305,13 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
     fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
     fn insert(&mut self, value: T) -> bool {
-        let key = Self::member_key(&value);
-        if self.store.borrow().contains(&value, || key) { return false; }
+        let mut key = None;
+        if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
-        let slot = store.entries.len();
-        store.writable_index().remember(slot, key);
+        if !store.try_append_dense(&value) {
+            let slot = store.entries.len();
+            store.writable_index().remember(slot, key.unwrap_or_else(|| Self::member_key(&value)));
+        }
         store.entries.push(value);
         true
     }

@@ -2620,7 +2620,7 @@ impl FunctionEmitter<'_> {
     /// Returns `None` when the type is not a materialized record or the field is
     /// not one of its declared members, which is how the union write dispatch
     /// above decides that an arm cannot take a typed write.
-    fn class_named_field_ty(&self, ty: TypeId, field: Symbol) -> Option<TypeId> {
+    pub(super) fn class_named_field_ty(&self, ty: TypeId, field: Symbol) -> Option<TypeId> {
         if !self.class_has_named_field(ty, field) {
             return None;
         }

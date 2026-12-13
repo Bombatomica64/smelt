@@ -382,7 +382,8 @@ pub trait SmeltJsText {
     fn to_string_lossy(&self) -> String {
         let text = self.as_js_str();
         if text.0.iter().all(|unit| *unit < 0x80) {
-            return text.0.iter().map(|unit| char::from(u8::try_from(*unit).unwrap_or(b'?'))).collect();
+            let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
+            return String::from_utf8(bytes).unwrap_or_default();
         }
         text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
     }

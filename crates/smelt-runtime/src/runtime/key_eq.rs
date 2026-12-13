@@ -16,6 +16,9 @@ pub trait SmeltJsKeyEq {
     //~ costs a `same_js_key` comparison. `None` means the key has no stable
     //~ hashable identity and must keep the linear scan.
     fn js_key_hash(&self) -> Option<u64> { None }
+    //~ Opt in only when the integer uniquely identifies a SameValueZero
+    //~ class, and extracting it cannot run user code.
+    fn js_integer_key(&self) -> Option<i32> { None }
 }
 
 impl SmeltJsKeyEq for SmeltUnknown {
@@ -27,7 +30,7 @@ impl SmeltJsKeyEq for String { fn same_js_key(&self, other: &Self) -> bool { sel
 impl SmeltJsKeyEq for JsString { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for bool { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for i64 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
-impl SmeltJsKeyEq for f64 { fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
+impl SmeltJsKeyEq for f64 { fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
 //~ A record/object used as a collection key compares by JavaScript
 //~ reference identity (its stable object `id`), matching `same_js_key`'s
 //~ object arm on the erased value. This lets a `Set`/`Map`/cache keyed by

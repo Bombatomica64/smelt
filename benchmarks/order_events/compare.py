@@ -20,7 +20,7 @@ ENGINES = {
 }
 
 
-def workload():
+def workload(*, sparse=False):
     events = []
     notices = []
     paid = 0
@@ -54,6 +54,19 @@ def workload():
             if i % 10 == 2:
                 events.append(events[-1])  # redelivery with identical ID
 
+    if sparse:
+        # Redeliveries share a dictionary with the first delivery. Remap
+        # each entry into a fresh record so shared IDs stay identical.
+        for index, event in enumerate(events):
+            row = dict(event)
+            row["eventId"] *= 7919
+            row["orderId"] *= 97
+            if index % 3 == 0:
+                row = dict(reversed(list(row.items())), metadata={"locale": "us"})
+            events[index] = row
+        for notice in notices:
+            notice["orderId"] *= 97
+
     report = {
         "orders": 320,
         "paidCents": paid,
@@ -84,11 +97,14 @@ def main():
     parser.add_argument(
         "--before", type=Path, help="previous generated benchmark executable"
     )
+    parser.add_argument(
+        "--sparse", action="store_true", help="space IDs and vary record shapes"
+    )
     args = parser.parse_args()
     engines = dict(ENGINES)
     if args.before:
         engines["before"] = [args.before.resolve()]
-    events, expected = workload()
+    events, expected = workload(sparse=args.sparse)
     env = dict(os.environ, ORDER_EVENTS=compact(events))
     for app in [
         [TOOLS / "node", "--experimental-strip-types", APP / "src/main.ts"],

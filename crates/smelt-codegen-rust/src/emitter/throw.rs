@@ -176,7 +176,7 @@ fn is_foldable_payload_rvalue(value: &Rvalue) -> bool {
 }
 
 /// Count every read of every local in a function body.
-fn local_read_counts(function: &MirFunction) -> HashMap<LocalId, usize> {
+pub(super) fn local_read_counts(function: &MirFunction) -> HashMap<LocalId, usize> {
     let mut counts: HashMap<LocalId, usize> = HashMap::new();
     let mut count = |local: LocalId| {
         let entry = counts.entry(local).or_default();
@@ -201,7 +201,7 @@ fn local_read_counts(function: &MirFunction) -> HashMap<LocalId, usize> {
 /// closures it constructs, and transitively those they construct in turn. The
 /// walk is bounded by the visited set, so a closure table that refers to itself
 /// cannot loop.
-fn closure_captured_locals(mir: &Mir, function: &MirFunction) -> HashSet<LocalId> {
+pub(super) fn closure_captured_locals(mir: &Mir, function: &MirFunction) -> HashSet<LocalId> {
     /// Append the id of every closure constructed in `blocks`.
     fn collect_closure_ids(blocks: &[BasicBlock], into: &mut Vec<ClosureId>) {
         for block in blocks {

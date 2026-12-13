@@ -584,3 +584,18 @@ return result;
 }"
     );
 }
+
+/// Overlapping literal tags cannot select a unique arm. A required extra
+/// property can make the first arm fail and the second one succeed.
+#[test]
+fn ambiguous_record_arrays_keep_first_success_decoding() {
+    let source = source_for(
+        r#"
+type Packet = { tag: "same"; left: number } | { tag: "same"; right: string };
+const packets: Packet[] = JSON.parse('[{"tag":"same","right":"ok"}]');
+console.log(packets.length);
+"#,
+    );
+    assert!(source.contains("smelt_decode_union_fail(path,"), "{source}");
+    assert!(!source.contains("SmeltJsonReader::try_records("), "{source}");
+}

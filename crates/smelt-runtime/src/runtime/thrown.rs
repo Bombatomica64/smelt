@@ -293,6 +293,35 @@ enum SmeltJsonFrame {
 }
 
 impl SmeltJsonReader<'_> {
+    //~ Speculative typed reads accept only complete arrays. Any mismatch,
+    //~ including an extra key or trailing input, restarts the strict decoder
+    //~ on the original text so syntax faults retain their exact precedence.
+    fn try_records<T>(text: &str, read: impl Fn(&mut SmeltJsonReader<'_>) -> Option<T>) -> Option<Vec<T>> {
+        let mut reader = SmeltJsonReader { text: text.as_bytes(), at: 0 };
+        reader.expect_token(b"[")?;
+        let mut rows = Vec::new();
+        if !reader.eat(b"]") {
+            loop {
+                reader.expect_token(b"{")?;
+                rows.push(read(&mut reader)?);
+                reader.expect_token(b"}")?;
+                if reader.eat(b"]") { break; }
+                reader.expect_token(b",")?;
+            }
+        }
+        reader.skip_space();
+        (reader.at == reader.text.len()).then_some(rows)
+    }
+    fn expect_token(&mut self, token: &[u8]) -> Option<()> {
+        self.skip_space();
+        self.eat(token).then_some(())?;
+        self.skip_space();
+        Some(())
+    }
+    fn read_string(&mut self) -> Option<JsString> {
+        (self.text.get(self.at) == Some(&b'"')).then_some(())?;
+        self.string().ok()
+    }
     //~ The value of the whole of `text`, or where and why it is not JSON.
     fn read(text: &str) -> Result<SmeltUnknown, SmeltJsonFault> {
         let mut reader = SmeltJsonReader { text: text.as_bytes(), at: 0 };
@@ -341,7 +370,7 @@ impl SmeltJsonReader<'_> {
                 b't' => self.literal(b"true", SmeltUnknown::Bool(true))?,
                 b'f' => self.literal(b"false", SmeltUnknown::Bool(false))?,
                 b'n' => self.literal(b"null", SmeltUnknown::Null)?,
-                b'-' | b'0'..=b'9' => self.number()?,
+                b'-' | b'0'..=b'9' => SmeltUnknown::Number(self.number()?),
                 _ => return Err(self.fault(SmeltJsonFaultKind::Token)),
             };
             //~ Hand the finished value to the enclosing frames, closing every
@@ -383,7 +412,7 @@ impl SmeltJsonReader<'_> {
     //~ The grammar is JSON's (`-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?`);
     //~ a value beyond the range of an `f64` is `Infinity`, and `-0` keeps its
     //~ sign.
-    fn number(&mut self) -> Result<SmeltUnknown, SmeltJsonFault> {
+    fn number(&mut self) -> Result<f64, SmeltJsonFault> {
         let start = self.at;
         let digits = |reader: &mut Self| { let from = reader.at; while matches!(reader.text.get(reader.at), Some(b'0'..=b'9')) { reader.at += 1; } reader.at > from };
         self.eat(b"-");
@@ -400,7 +429,7 @@ impl SmeltJsonReader<'_> {
         }
         //~ The bytes just matched are ASCII digits and signs.
         let text = ::std::str::from_utf8(&self.text[start..self.at]).unwrap_or_default();
-        Ok(SmeltUnknown::Number(text.parse::<f64>().unwrap_or(f64::NAN)))
+        Ok(text.parse::<f64>().unwrap_or(f64::NAN))
     }
     //~ A JSON string, as code units.
     fn string(&mut self) -> Result<JsString, SmeltJsonFault> {
@@ -409,7 +438,7 @@ impl SmeltJsonReader<'_> {
         loop {
             let Some(&byte) = self.text.get(self.at) else { return Err(self.fault(SmeltJsonFaultKind::UnterminatedString)) };
             match byte {
-                b'"' => { self.at += 1; return Ok(JsString::from_units(&units)); }
+                b'"' => { self.at += 1; return Ok(JsString::from(units)); }
                 b'\\' => {
                     self.at += 1;
                     let Some(&escape) = self.text.get(self.at) else { return Err(self.fault(SmeltJsonFaultKind::Token)) };

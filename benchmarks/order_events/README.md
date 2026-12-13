@@ -34,7 +34,77 @@ a tagged union. Both assume nonnegative integer amounts and positive IDs
 that fit the safe integer range. The handwritten version uses Serde for
 JSON. This compares complete implementations, including their decoders.
 
-## Results
+## Event handling, JSON and collection indexing
+
+The baseline is [the typed map insertion change](https://github.com/Bombatomica64/smelt/pull/670)
+at `9c154bbb7`. Both versions compile the same TypeScript. The
+[five interleaved rounds](hot-paths.jsonl) below give median wall time
+in microseconds per batch with min–max in parentheses. Lower is faster.
+
+| Implementation | Replay | Parse, replay and serialize |
+| --- | ---: | ---: |
+| Smelt before | 117.4 (115.8–118.6) | 1,100.9 (1,096.9–1,106.0) |
+| Smelt after | 70.3 (69.3–72.9) | 252.5 (250.8–276.7) |
+| Bun standalone | 19.3 (19.1–19.7) | 95.1 (89.8–100.2) |
+| Node | 39.0 (38.8–39.3) | 242.2 (240.4–252.7) |
+| Handwritten Rust | 20.8 (20.5–21.0) | 200.5 (198.9–206.4) |
+
+Replay improved 1.67× and the complete JSON path improved 4.36×. Generated
+Rust took 3.64× Bun's time for replay and 2.66× with JSON. The corresponding
+ratios against handwritten Rust were 3.38× and 1.26×. These two measurements
+overlap in the work they do, so they should be read separately.
+
+Each round rotated fresh processes on CPU 2 of a Linux Ryzen 7 PRO 8700GE
+host. Each process warmed up for 300 ms and measured for 1,200 ms. Versions
+were Node 22.22.2, Bun 1.4.5 (`bun build --compile`) and rustc 1.99.1
+(release builds, no LTO). Startup and printing are outside the timed loop.
+
+### What changed
+
+- A narrowing whose only use reads one primitive field of a value record
+  can now match the enum by reference and save the field. The borrow ends
+  at the assignment. A subscriber can still write through a list alias.
+- The JSON reader can construct flat records in typed arrays directly. For
+  a union, every variant must start with the same property and a distinct
+  string literal. Missing, repeated, reordered or extra keys and invalid
+  input restart the strict decoder on the same UTF-8 text. This preserves
+  unknown properties, first-success union selection and error precedence.
+  The string reader also moves its UTF-16 buffer into the result. ASCII
+  conversion writes bytes directly into the buffer validated as UTF-8.
+- Sets built by insertion can grow a bitmap with a bounded number of gaps.
+  Maps with consecutive integer keys can use an offset into their ordered
+  entries. Sparse keys and deletion restore ordinary indexing. All aliases
+  see the transition. No allocation scales with an isolated key's magnitude.
+
+Counters around one untimed `deliver` in separate generated builds measured
+2,784 → 960 event clones, 7,584 → 5,056 string handle clones and 1,632 → 1,632
+order handle clones. Handle counts include reference count increments.
+There is still one owned event per delivery. The handwritten loop borrows
+events directly. The generated list can be mutated through aliases during
+notification, so a borrow of the list across that call needs further proof.
+
+Separate Linux `perf record` samples (user CPU clock, 1,499 Hz) put string
+comparison at about 4% of replay samples. Converting strings to UTF-8 and
+reading JSON strings accounted for about 5% and 8% of JSON samples.
+The largest remaining replay symbol was the loop itself, with inlined work.
+
+### When the input shape changes
+
+`--sparse` multiplies event IDs by 7,919 and order IDs by 97. Every third
+record has reversed keys and extra metadata. This forces the general
+collection indexes and the strict JSON fallback. The same 192 notices
+and six report fields were checked with remapped IDs. The [paired Rust
+runs](sparse.jsonl) alternated the two executables five times per mode.
+
+| Implementation | Replay | Parse, replay and serialize |
+| --- | ---: | ---: |
+| Smelt before | 149.6 (147.2–153.3) | 1,330.4 (1,328.5–1,437.1) |
+| Smelt after | 108.2 (106.7–111.1) | 1,233.3 (1,214.6–1,258.9) |
+
+Replay improved 1.38× here. The JSON path improved only 1.08×. The
+4.36× result depends on the producer sending the declared shape in order.
+
+## Earlier comparison of typed map insertion
 
 Median wall time in microseconds per 960-event batch. Parentheses give the range across [five rounds](observations.jsonl). Lower is faster.
 
@@ -53,7 +123,7 @@ Each process warmed up for 300 ms and measured for 1,200 ms. Versions
 were Node 22.22.2, Bun 1.4.5 (`bun build --compile`) and rustc 1.99.1
 (release builds). Process startup and printing are outside the timed loop.
 
-## What the generated code does
+### What changed at `9c154bbb7`
 
 The original `orders.set(id, { ... })` built a dictionary of string keys
 and erased values, then converted it to an order. As a control, assigning
@@ -62,7 +132,7 @@ frontend now applies the map's declared record type directly to a fresh
 object literal. This builds an `OrderInner` at insertion and removes the
 last erased temporary from the projection.
 
-That change made replay 2.23× faster. Replay still takes 5.53× Bun's time
+That change made replay 2.23× faster. Replay took 5.53× Bun's time
 and 5.72× the handwritten Rust time. Including JSON, the speedup was
 1.07× and the ranges overlapped. Smelt took 12.84× Bun's time there.
 
@@ -76,27 +146,6 @@ copied or heap allocations.
 | String handles | 13,024 | 7,584 |
 | Order handles | 1,952 | 1,632 |
 | Event enum | 2,784 | 2,784 |
-
-Two costs remain visible in the generated code and in separate Linux
-`perf record` samples of the optimized binary (user CPU clock, 1,499 Hz).
-
-- The handwritten loop matches on a borrowed event. The generated loop
-  copies events when reading and narrowing them. The event clone function
-  accounted for about 7% of replay samples. Rehashing the slot index and
-  locating map entries accounted for about 9% and 7% respectively.
-- JSON decoding builds a dynamic tree before constructing typed events.
-  Field insertion, reading strings and checking undeclared fields each
-  accounted for about 5% of JSON samples. Direct decoding would need to
-  preserve extra fields and the existing union selection semantics.
-
-The subscriber receives a concrete `Notice` via `&dyn Fn(Notice)`. The
-handwritten version takes `impl FnMut(Notice<'a>)`. This difference alone
-doesn't establish the cost of dispatch. The first place to try borrowing
-is inside each event branch. For example, the generated placement branch
-matches `event.clone()` to read the price, matches another clone to get
-the customer and finally moves the event to read the price again. A
-single match by reference can serve those reads. Any borrow of the list
-itself must end before a subscriber that can mutate it via another alias.
 
 ## Reproduce
 
@@ -119,3 +168,5 @@ Choose an available CPU for `taskset`. For a paired compiler comparison,
 first generate the benchmark with the earlier compiler and save a copy of
 `target/bench-orders/dist-smelt/target/release/bench_orders`. Rebuild with
 the newer compiler and pass `--before /path/to/saved/binary` to the runner.
+
+Add `--sparse` for the alternate input. Use a separate output file for each run.

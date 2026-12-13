@@ -51,6 +51,9 @@ impl FunctionEmitter<'_> {
                 self.rendered_type(item_ty)?
             )));
         }
+        if let Some(projection) = self.union_projection(local) {
+            return self.rendered_type(projection.ty);
+        }
         if let Some(view) = self.element_view_type(local, ty)? {
             return Ok(view);
         }

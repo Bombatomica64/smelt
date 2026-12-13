@@ -80,6 +80,7 @@ impl<'mir> FunctionEmitter<'mir> {
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
             element_views: ::std::cell::OnceCell::new(),
+            union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
             borrowed_callback_locals: HashSet::new(),

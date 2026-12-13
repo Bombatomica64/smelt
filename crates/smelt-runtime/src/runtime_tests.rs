@@ -376,6 +376,49 @@ mod map_and_set_family {
         assert_eq!(mixed.len(), 2, "fallback from the constructor");
     }
 
+    /// Missing IDs do not force a hash table, but an extreme gap must never
+    /// size the bitmap. Deletes and writes through aliases keep insertion order.
+    #[test]
+    fn incremental_set_bounds_gaps_and_promotes_on_delete() {
+        let mut set = SmeltJsSet::new();
+        let mut alias = set.clone();
+        for n in -65..=65 {
+            assert!(set.insert(f64::from(n * 2)), "new even key");
+        }
+        assert!(matches!(&set.store.borrow().index, SmeltSetIndex::Dense { words, .. } if words.len() == 5), "261 positions need only five words");
+        assert!(!alias.insert(-0.0), "negative zero is already present");
+        assert!(!alias.contains(&1.0) && alias.insert(1.0), "fill a gap");
+        assert!(alias.remove(&-128.0) && !set.contains(&-128.0), "delete across aliases");
+        assert!(set.contains(&130.0) && set.iter().last() == Some(1.0), "slots shifted in order");
+        set.clear();
+        assert!(set.insert(f64::from(i32::MIN)) && set.insert(f64::from(i32::MAX)), "extreme keys");
+        assert!(matches!(set.store.borrow().index, SmeltSetIndex::General(_)), "bounded allocation");
+    }
+
+    /// The ordered vector can answer a consecutive run without a hash table.
+    /// Both insertion APIs and the constructor share the same transition.
+    #[test]
+    fn consecutive_map_preserves_positions_across_mutations() {
+        let mut map = SmeltJsMap::from([(-1.0, 1), (-0.0, 2), (0.0, 3)]);
+        let mut alias = map.clone();
+        *alias.entry_or_insert(1.0, || 4) += 1;
+        assert!(matches!(map.store.borrow().index, SmeltMapIndex::Consecutive(-1)), "three positions");
+        assert_eq!(map.get(&0.0), Some(3), "last value wins");
+        assert_eq!(map.get(&-2.0), None, "no mirrored offsets");
+        assert_eq!(map.get(&0.5), None, "no rounding");
+        assert_eq!(map.remove(&0.0), Some(3), "middle deletion");
+        assert_eq!(alias.get(&1.0), Some(5), "shifted slot");
+        assert_eq!(alias.insert(0.0, 6), None, "append after deletion");
+        assert_eq!(map.values().collect::<Vec<_>>(), vec![1, 5, 6], "preserve order");
+        alias.clear();
+        map.insert(f64::from(i32::MIN), 7);
+        map.insert(f64::from(i32::MAX), 8);
+        assert!(matches!(alias.store.borrow().index, SmeltMapIndex::General(_)), "sparse keys");
+        assert_eq!(map.get(&f64::from(i32::MIN)), Some(7), "no overflow");
+        assert_eq!(alias.insert(f64::NAN, 9), None, "first NaN");
+        assert_eq!(map.insert(f64::NAN, 10), Some(9), "SameValueZero after promotion");
+    }
+
     /// `Map` compares keys with SameValueZero: `NaN` equals itself and `0` is `-0`.
     #[test]
     fn map_keys_use_same_value_zero() {

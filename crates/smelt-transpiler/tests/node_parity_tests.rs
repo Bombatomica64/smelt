@@ -4157,3 +4157,23 @@ fn map_value_context() -> TestResult {
         format!("inline map values should be built as Seat directly:\n{fill}"),
     )
 }
+
+/// Array decoding can construct the tagged records directly. Duplicate and
+/// extra keys still observe the ordinary JSON semantics. Narrowing to read
+/// the measurement or the remaining tags borrows the concrete enum.
+#[test]
+fn telemetry_batch() -> TestResult {
+    let name = "telemetry_batch";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let tally = generated_fn_body(&program, "tally(")?;
+    ensure(
+        program.contains("SmeltJsonReader::try_records(")
+            && tally.contains("SmeltList<SmeltUnion")
+            && tally.contains("match &reading")
+            && tally.contains("=> value.value,")
+            && !tally.contains("reading.clone()")
+            && !tally.contains("SmeltUnknown"),
+        format!("read primitive fields through the tagged record:\n{tally}"),
+    )
+}
