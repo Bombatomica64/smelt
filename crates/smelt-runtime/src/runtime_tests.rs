@@ -1349,6 +1349,23 @@ mod js_string_family {
         JsString::from_units(code_units)
     }
 
+    /// Widening ASCII and comparing with a host literal must agree with
+    /// exact UTF-16 equality, including embedded NULs and surrogate halves.
+    #[test]
+    fn host_string_fast_paths_preserve_units() {
+        let ascii: String = (0..=127_u8).map(char::from).collect();
+        let samples = ["", "a", "a\0", "é", "e\u{301}", "😀", ascii.as_str()];
+        for left in samples {
+            let text = JsString::from(left);
+            assert_eq!(text.units(), left.encode_utf16().collect::<Vec<_>>(), "units of {left:?}");
+            for right in samples {
+                assert_eq!(text.eq_str(right), left == right, "{left:?} vs {right:?}");
+            }
+        }
+        assert!(!units(&[0x0141]).eq_str("A"), "high byte matters");
+        assert!(!units(&[0xd800]).eq_str("�"), "a lone surrogate stays distinct");
+    }
+
     /// `"😀".slice(0, 1)` is the lone leading half, and the halves join back.
     #[test]
     fn a_cut_pair_leaves_lone_halves() {

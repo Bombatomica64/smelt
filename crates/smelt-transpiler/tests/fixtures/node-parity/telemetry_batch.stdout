@@ -2,3 +2,4 @@
 151 [{"unit":"C","value":150,"site":"München"},{"unit":"on","active":true},{"unit":"off","reason":"cold"}]
 0 [{"unit":"on","active":false},{"unit":"C","value":-4,"site":"\ud800"}]
 1 [{"unit":"on","active":true},{"unit":"off","reason":"cold","extra":[1,2]}]
+7 9

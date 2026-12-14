@@ -165,7 +165,7 @@ impl Analysis<'_> {
         for body in &self.bodies {
             let mut effects = HashMap::new();
             for candidate in self.candidates(body) {
-                let outcome = match Self::owned_use(body, candidate.local) {
+                let outcome = match self.owned_use(body, candidate.local) {
                     Some(owned) => Err(ElementLocalVerdict::Owned(owned)),
                     None if self.body_suspends(body.key) => {
                         Err(ElementLocalVerdict::Released(RangeHazard::Suspends))
@@ -248,8 +248,31 @@ impl Analysis<'_> {
         }
     }
 
+    /// An exact arm or subset of a record union inspects the binding
+    /// without erasing it. Consumers that need the owned payload copy it
+    /// at the cast. The range proof still has to rule out all list writes.
+    fn narrows_record_union(&self, cast: &Rvalue, local: LocalId, ty: smelt_hir::TypeId) -> bool {
+        use smelt_hir::Type;
+        let Rvalue::UnknownCast { value, target } = cast else {
+            return false;
+        };
+        let Some(Type::Union(arms)) = self.mir.types.get(ty) else {
+            return false;
+        };
+        if value.local() != Some(local)
+            || !arms
+                .iter()
+                .all(|arm| matches!(self.mir.types.get(*arm), Some(Type::Class { .. })))
+        {
+            return false;
+        }
+        arms.contains(target)
+            || matches!(self.mir.types.get(*target),
+            Some(Type::Union(subset)) if subset.len() < arms.len() && subset.iter().all(|arm| arms.contains(arm)))
+    }
+
     /// The first use of `local` in `body` that needs an owned value, if any.
-    fn owned_use(body: &BodyFacts<'_>, local: LocalId) -> Option<OwnedUse> {
+    fn owned_use(&self, body: &BodyFacts<'_>, local: LocalId) -> Option<OwnedUse> {
         let decl = body.locals.get(local_index(local))?;
         if decl.init == LocalInit::MaybeUnbound
             || body
@@ -276,6 +299,9 @@ impl Analysis<'_> {
                     }
                 });
                 if let Some(value) = statement.value() {
+                    if self.narrows_record_union(value, local, decl.ty) {
+                        return;
+                    }
                     rvalue_owned_use(value, local, &mut note);
                 }
             }
