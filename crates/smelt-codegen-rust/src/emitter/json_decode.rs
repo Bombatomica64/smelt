@@ -63,6 +63,8 @@
 //! definitions: they are boundary adapters from the erased JSON value
 //! (`SmeltUnknown`, the parser's output) into concrete storage.
 
+mod records;
+
 use super::*;
 use crate::rust::RustExpr;
 
@@ -579,14 +581,22 @@ impl FunctionEmitter<'_> {
         let rust_ty = self.rendered_type(ty)?;
         let expected = self.json_decode_expected(ty);
         let decode = self.json_decode_call(ty, &RustExpr::loose("&value"), deps);
+        // The speculative reader and its fallback share one host conversion.
+        let direct = self.direct_records(ty);
+        let input = if direct.is_some() {
+            "smelt_text"
+        } else {
+            "text"
+        };
         Ok(format!(
             "\n/// `JSON.parse` into `{expected}`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.\n\
              fn {name}(text: &(impl SmeltHostText + ?Sized)) -> Result<{rust_ty}, Box<dyn ::std::error::Error>> {{\n    \
-             let value = {parse}(text)?;\n    \
+             {direct}let value = {parse}({input})?;\n    \
              let path = &mut String::new();\n    \
              {decode}.map_err(smelt_decode_throw)\n}}\n",
             name = json_decode_entry_name(ty),
             parse = crate::thrown::JSON_PARSE_FN,
+            direct = direct.unwrap_or_default(),
         ))
     }
 }

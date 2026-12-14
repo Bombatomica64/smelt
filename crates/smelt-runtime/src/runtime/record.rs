@@ -97,6 +97,9 @@ pub trait SmeltPropertyKey {
     fn smelt_key_hash(&self) -> u64;
     //~ The stored-entry tie-break for this key; see `smelt_field_fingerprint`.
     fn smelt_key_fingerprint(&self) -> u32;
+    //~ The property store can keep a complete short name in the space of
+    //~ a fingerprint and its padding. Marker masks still use their own print.
+    fn smelt_entry_tag(&self) -> u64 { u64::from(self.smelt_key_fingerprint()) }
     //~ The print whose bit marks an internal key in a store's
     //~ `internal_prints`: an ASCII text's is `smelt_field_fingerprint` of its
     //~ bytes, whichever form spells it, so a marker spelled as `&str` finds the
@@ -119,8 +122,8 @@ impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { 
 //~ A JavaScript string key hashes its code units. `[u16]` is the form a
 //~ `JsString` key borrows as (`Borrow<[u16]>`), so a lookup by a `JsStr`
 //~ view passes `view.units()` and finds the stored key.
-impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(JsStr::from_units(self)) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } }
-impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(self.as_js_str()) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } }
+impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(JsStr::from_units(self)) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self) } }
+impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() } /*@if live_views*/#[inline] fn smelt_live_key(&self) -> Option<JsStr<'_>> { Some(self.as_js_str()) } /*@end*/ #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self.units()) } }
 // @smelt:end
 // @smelt:if js_key_order
 // @smelt:else

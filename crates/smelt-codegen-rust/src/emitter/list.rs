@@ -285,16 +285,19 @@ impl FunctionEmitter<'_> {
                 "list-to-set destination must be set of the list item type",
             ));
         }
-        // Collect into whichever container the destination `Set` uses:
-        // `SmeltPrimSet` (Rust equality, hash index) for value-equality
-        // primitives, or `SmeltJsSet` (SameValueZero membership) for `f64`,
-        // unions, generics, and object-like elements. Both are
-        // insertion-ordered and both dedup on `FromIterator`, so
-        // `new Set(array)` keeps first-appearance order as JS requires.
+        // A JS Set can choose its membership index from the whole slice.
+        // Keep the original element type and first-appearance order for
+        // both representations, including generics instantiated at numbers.
+        let read = list_read_expr(&self.operand_expr(list)?);
+        if self.type_is_hash_set_key_safe(set_item_ty) {
+            return Ok(RustExpr::opaque(format!(
+                "{}.iter().cloned().collect::<SmeltPrimSet<_>>()",
+                read.tight()
+            )));
+        }
         Ok(RustExpr::opaque(format!(
-            "{}.iter().cloned().collect::<{}<_>>()",
-            list_read_expr(&self.operand_expr(list)?).tight(),
-            self.set_container_name(set_item_ty)
+            "SmeltJsSet::from_slice(&{})",
+            read.tight()
         )))
     }
 

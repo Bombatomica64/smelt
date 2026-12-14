@@ -567,7 +567,7 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMapStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for (key, value) in &self.entries { key.smelt_cc_edges(edges); value.smelt_cc_edges(edges); } }
-    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = SmeltJsSlotIndex::new(); }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries)); self.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
     fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|(key, value)| key.smelt_cc_has_edges() || value.smelt_cc_has_edges()) }
 }
 

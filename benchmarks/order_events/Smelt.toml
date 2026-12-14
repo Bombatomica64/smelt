@@ -1,0 +1,11 @@
+[project]
+name = "bench-orders"
+version = "0.1.0"
+
+[sources]
+entries = ["driver.ts"]
+
+[output]
+target = "../../target/bench-orders/dist-smelt"
+crate-name = "bench_orders"
+build = false

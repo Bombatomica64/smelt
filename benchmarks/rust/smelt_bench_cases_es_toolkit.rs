@@ -9,8 +9,8 @@
 //! a family of generic
 //! `fn f<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown>(...)`. Where a
 //! function is generic, two cases are registered: the `SmeltUnknown` instantiation
-//! that erased callers get, and (suffix `_typed`) the `f64` instantiation a caller
-//! holding a concrete `number[]` gets. The gap between them is the cost of erasure.
+//! that erased callers get, and (suffix `_typed`) a concrete `f64` or `Rec`
+//! instantiation. The gap between them is the cost of erasure.
 //!
 //! Callback closures below take their array parameter as `&SmeltList<..>`: a list-typed
 //! callback parameter is passed by shared reference, because by value it cost a full
@@ -144,6 +144,15 @@ pub fn run_case(name: &str) -> Option<Measurement> {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
             let key = |item: &SmeltUnknown, _i: f64, _all: &SmeltList<SmeltUnknown>| field(item, "group");
             measure(|| entry_uniq_by(data.clone(), &key), |out| hash_list(0, out))
+        }
+        "unique_by_typed" => {
+            // Same input and fold as unique_by. Convert only the output of the
+            // single untimed checksum call, keeping both T and K concrete.
+            let data: SmeltList<Rec> = SmeltList::from(records(N, 8).iter().map(Rec::from_unknown_record).collect::<Vec<_>>());
+            let key = |item: &Rec, _i: f64, _all: &SmeltList<Rec>| item.group.clone();
+            measure(|| entry_uniq_by(data.clone(), &key), |out| {
+                out.iter().fold(mix(0, out.len() as u32), |h, item| hash_unknown(h, &item.into_smelt_unknown()))
+            })
         }
         "sum_by" => {
             let data: SmeltList<SmeltUnknown> = SmeltList::from(records(N, 8));
@@ -303,7 +312,7 @@ pub const CASES: &[&str] = &[
     "chunk", "unique", "unique_typed", "flatten", "zip",
     "partition_typed", "chunk_typed",
     "difference", "intersection",
-    "group_by", "count_by", "count_by_typed", "unique_by", "sum_by", "sum_by_typed", "partition", "sort_by",
+    "group_by", "count_by", "count_by_typed", "unique_by", "unique_by_typed", "sum_by", "sum_by_typed", "partition", "sort_by",
     "deep_equal", "clone_deep",
     "camel_case", "kebab_case",
 ];

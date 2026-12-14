@@ -1,0 +1,12 @@
+{"engine": "smelt", "round": 0, "cpu_us": 43.8, "rps": 22766.610366842688}
+{"engine": "typed", "round": 0, "cpu_us": 33.6, "rps": 29632.68651122996}
+{"engine": "typed", "round": 1, "cpu_us": 34.2, "rps": 29224.039071249703}
+{"engine": "smelt", "round": 1, "cpu_us": 41.800000000000004, "rps": 23918.725536863338}
+{"engine": "smelt", "round": 2, "cpu_us": 43.0, "rps": 23235.52671251347}
+{"engine": "typed", "round": 2, "cpu_us": 34.400000000000006, "rps": 29283.31799624434}
+{"engine": "typed", "round": 3, "cpu_us": 38.2, "rps": 26220.98125053842}
+{"engine": "smelt", "round": 3, "cpu_us": 43.99999999999999, "rps": 22597.69441463702}
+{"engine": "smelt", "round": 4, "cpu_us": 58.599999999999994, "rps": 17077.398654100838}
+{"engine": "typed", "round": 4, "cpu_us": 50.0, "rps": 20012.300440391886}
+{"engine": "typed", "round": 5, "cpu_us": 42.199999999999996, "rps": 23392.472177537467}
+{"engine": "smelt", "round": 5, "cpu_us": 52.2, "rps": 19134.86325752363}

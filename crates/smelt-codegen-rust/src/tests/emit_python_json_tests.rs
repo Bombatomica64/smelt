@@ -445,7 +445,11 @@ const fromSource = new Set(source);
     );
     assert!(source.contains(".contains(&2.0)"));
     assert!(source.contains("SmeltPrimSet::new();"));
-    assert!(source.contains(".iter().cloned().collect::<SmeltJsSet<_>>()"));
+    // Give the constructor the whole slice so it can bound the key range.
+    assert!(
+        source.contains("SmeltJsSet::from_slice(&source"),
+        "{source}"
+    );
 }
 
 #[test]
@@ -581,5 +585,23 @@ return result;
 let result: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (n as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| JsString::new()).collect::<Vec<_>>() });
 return result;
 }"
+    );
+}
+
+/// Overlapping literal tags cannot select a unique arm. A required extra
+/// property can make the first arm fail and the second one succeed.
+#[test]
+fn ambiguous_record_arrays_keep_first_success_decoding() {
+    let source = source_for(
+        r#"
+type Packet = { tag: "same"; left: number } | { tag: "same"; right: string };
+const packets: Packet[] = JSON.parse('[{"tag":"same","right":"ok"}]');
+console.log(packets.length);
+"#,
+    );
+    assert!(source.contains("smelt_decode_union_fail(path,"), "{source}");
+    assert!(
+        !source.contains("SmeltJsonReader::try_records("),
+        "{source}"
     );
 }

@@ -354,10 +354,8 @@ let mut count: Option<f64>;
 let mut _smelt_tmp_6: usize;
 let mut _smelt_tmp_7: bool;
 let mut _smelt_tmp_9: bool;
-let mut _smelt_tmp_10: SmeltJsMap<JsString, f64>;
 let mut _smelt_tmp_11: f64;
 let mut _smelt_tmp_12: f64;
-let mut _smelt_tmp_13: SmeltJsMap<JsString, f64>;
 let mut _smelt_tmp_14: SmeltRecord<JsString, f64>;
 let mut out: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
 let mut _smelt_tmp_5: usize = 0;
@@ -369,11 +367,11 @@ value = values.borrow().get(_smelt_tmp_5).cloned().unwrap_or_else(|| JsString::n
 count = out.get(&value);
 _smelt_tmp_9 = count.is_none();
 if _smelt_tmp_9 {
-_smelt_tmp_10 = { (out).insert(value, 1.0); (out).clone() };
+(out).insert(value, 1.0);
 } else {
 _smelt_tmp_11 = count.expect("optional value was absent after narrowing");
 _smelt_tmp_12 = _smelt_tmp_11 + 1.0;
-_smelt_tmp_13 = { (out).insert(value, _smelt_tmp_12); (out).clone() };
+(out).insert(value, _smelt_tmp_12);
 }
 _smelt_tmp_5 = _smelt_tmp_5 + 1;
 continue;

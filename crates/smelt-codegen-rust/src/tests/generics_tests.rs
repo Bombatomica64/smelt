@@ -1095,6 +1095,34 @@ fn outer(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>"
 }
 
 #[test]
+fn callback_key_bound_requires_supported_leaves_through_forwarders() {
+    // A by-value struct has no JS identity. A call two levels up must prevent
+    // imposing an unsatisfiable equality bound on either function.
+    let source = source_for(
+        r"
+interface Key { n: number }
+export function indexRows<T, K>(rows: T[], keyOf: (x: T) => K): T[] {
+  const map = new Map<K, T>();
+  for (const row of rows) map.set(keyOf(row), row);
+  return Array.from(map.values());
+}
+export function forward<T, U>(rows: T[], key: (x: T) => U): T[] {
+  return indexRows(rows, key);
+}
+export function run(rows: number[]): number[] {
+  return forward(rows, (n): Key => ({ n }));
+}
+",
+    );
+    assert_eq!(
+        rust_items(&source, &["sig index_rows", "sig forward"]),
+        r"fn index_rows(rows: SmeltList<SmeltUnknown>, key_of: &dyn Fn(&SmeltUnknown) -> SmeltUnknown) -> SmeltList<SmeltUnknown>
+
+fn forward(rows: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown) -> SmeltList<SmeltUnknown>"
+    );
+}
+
+#[test]
 fn constrained_type_param_erases_alone_with_callback() {
     // `groupBy<T, K extends { tag: string }>` emits `T` generically while `K` erases: lifting
     // is decided per parameter. `K`'s bound is an object-literal type, which has no liftable

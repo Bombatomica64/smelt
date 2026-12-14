@@ -69,7 +69,7 @@ let empty_names: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([]);
 let _smelt_tmp_29: (String, SmeltPyInt) = ("Ada".to_owned(), SmeltPyInt::Small(1));
 let pairs: SmeltList<(String, SmeltPyInt)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(String, SmeltPyInt)> = vec![_smelt_tmp_29.clone()]; smelt_list_items }));
 let pair_names: SmeltRecord<String, SmeltPyInt> = pairs.borrow().iter().cloned().collect::<SmeltRecord<String, SmeltPyInt>>();
-let item_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(items.iter().collect::<Vec<_>>());
+let item_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(items.into_iter().collect::<Vec<_>>());
 let name_keys: SmeltList<String> = Into::<SmeltList<_>>::into(names.keys().collect::<Vec<_>>());
 let coords: (SmeltPyInt, SmeltPyInt) = (SmeltPyInt::Small(1), SmeltPyInt::Small(2));
 let coord_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(vec![coords.clone().0.clone(), coords.clone().1.clone()]);

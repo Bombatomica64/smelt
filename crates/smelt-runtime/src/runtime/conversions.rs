@@ -15,6 +15,10 @@ pub trait IntoSmeltUnknown {
     fn smelt_member_hash_key(&self) -> Option<u64> where Self: Clone + Sized {
         smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
     }
+    //~ A lossless integer key for Set membership, only for representations
+    //~ where equal keys imply SameValueZero and no other value equals one.
+    //~ Opt out by default: discovering keys must never invoke user code.
+    fn smelt_integer_key(&self) -> Option<i32> { None }
 // @smelt:if json_typed
     //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
     //~ contributes as the property `key`), appended to `out`: `Ok(false)`, with
@@ -47,6 +51,9 @@ impl IntoSmeltUnknown for SmeltUnknown {
     }
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
+    fn smelt_integer_key(&self) -> Option<i32> {
+        if let Self::Number(number) = self { number.smelt_integer_key() } else { None }
+    }
 // @smelt:if json_typed
     fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         smelt_json_write_erased(key, self.clone(), out)
@@ -79,6 +86,13 @@ impl IntoSmeltUnknown for f64 {
         match (smelt_is_number_hole(*self), smelt_is_number_hole(*other)) { (false, false) => self.same_js_key(other), (left, right) => left == right }
     }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(&self.into_smelt_unknown()) }
+    #[expect(clippy::cast_possible_truncation, clippy::float_cmp, reason = "the exact round trip rejects every lossy cast and accepts both zeros")]
+    fn smelt_integer_key(&self) -> Option<i32> {
+        //~ Round-tripping rejects fractions, infinities, NaNs (including a
+        //~ hole) and out-of-range values. The two zeros share one key.
+        let key = *self as i32;
+        (Self::from(key) == *self).then_some(key)
+    }
 // @smelt:if json_typed
     //~ A hole is the `undefined` it erases to: no JSON text.
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {

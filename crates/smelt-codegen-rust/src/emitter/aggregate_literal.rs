@@ -450,12 +450,10 @@ impl FunctionEmitter<'_> {
                 .join(", "),
         );
         if dest_is_js_map {
-            return Ok(RustExpr::atom(self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "SmeltJsMap::from([{entries_text}])",
-                    entries_text = entries_text.delimited()
-                ),
+            // The destination type accounts for erased keys and values.
+            return Ok(RustExpr::atom(format!(
+                "SmeltJsMap::from([{entries_text}])",
+                entries_text = entries_text.delimited()
             )));
         }
         if let Some((key_ty, _)) = dict_types {

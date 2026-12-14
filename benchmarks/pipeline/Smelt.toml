@@ -1,0 +1,14 @@
+[project]
+name = "record-pipeline"
+version = "0.1.0"
+
+[sources]
+entries = ["main.ts"]
+
+[output]
+target = "./dist"
+crate-name = "record_pipeline"
+build = false
+
+[runtime]
+clone-strategy = "aggressive"

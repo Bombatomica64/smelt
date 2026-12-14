@@ -2470,6 +2470,7 @@ pub(crate) fn function_impl_generics_list(
     elision: &TypeParamElision,
     erased_arguments: &ErasedArgumentMemo,
     type_param_bounds: &str,
+    key_bounds: &HashSet<(FuncId, Symbol)>,
 ) -> Result<Vec<String>, EmitError> {
     let liftable = liftable_type_params(
         mir,
@@ -2510,11 +2511,16 @@ pub(crate) fn function_impl_generics_list(
                     .map(|planned| format!("{} + ", planned.trait_name))
                     .unwrap_or_default()
             };
+            let key_bound = if key_bounds.contains(&(function.id, param.name)) {
+                "SmeltJsKeyEq + "
+            } else {
+                ""
+            };
             mir.symbols
                 .get(param.name)
                 .map(|name| {
                     format!(
-                        "{}: {bound_trait}{type_param_bounds}",
+                        "{}: {bound_trait}{key_bound}{type_param_bounds}",
                         crate::names::type_param(name)
                     )
                 })

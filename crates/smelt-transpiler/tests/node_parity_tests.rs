@@ -4041,7 +4041,17 @@ fn list_element_local_view() -> TestResult {
     let name = "list_element_local_view";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    for viewed in ["count_by", "weighted_total"] {
+    for (viewed, list) in [("count_by", "arr"), ("weighted_total", "items")] {
+        let body = generated_fn_body(&program, viewed)?;
+        ensure(
+            body.contains(&format!(
+                "for (i, item) in {list}.borrow().iter().enumerate()"
+            )) && !body.contains(".cloned()")
+                && !body.contains("item.clone()"),
+            format!("canonical traversal must borrow its slots:\n{body}"),
+        )?;
+    }
+    for viewed in ["count_suffix", "weighted_suffix"] {
         let body = generated_fn_body(&program, viewed)?;
         ensure(
             body.contains("SmeltElementRef<'_,")
@@ -4053,9 +4063,117 @@ fn list_element_local_view() -> TestResult {
     for copied in ["label_all", "rotate_names", "keep_positive"] {
         let body = generated_fn_body(&program, copied)?;
         ensure(
-            !body.contains("SmeltElementRef"),
+            !body.contains("SmeltElementRef") && !body.contains(".iter().enumerate()"),
             format!("`{copied}` views an element its list may lose meanwhile:\n{body}"),
         )?;
     }
     Ok(())
+}
+
+/// Set construction keeps the caller's element type and observes first
+/// occurrences, `SameValueZero`, and mutations through any handle.
+#[test]
+fn list_to_set_index() -> TestResult {
+    let name = "list_to_set_index";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let collect = generated_fn_body(&program, "collect<")?;
+    let snapshot = generated_fn_body(&program, "snapshot<")?;
+    ensure(
+        snapshot.contains("set.into_iter()")
+            && collect.contains("SmeltJsSet::from_slice(")
+            && program.contains("SmeltJsSet<f64>")
+            && collect.contains("SmeltJsSet<T>"),
+        "list-to-set construction lost the concrete or generic element type".to_owned(),
+    )
+}
+
+/// Callback order, indices, the original array, repeated NaN keys and insertion
+/// order must agree with Node. The shorter callback forwards a different key
+/// parameter through a second generic function without rebuilding the rows.
+#[test]
+fn map_callback_pipeline() -> TestResult {
+    let name = "map_callback_pipeline";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let first = generated_fn_body(&program, "first_by<")?;
+    let forward = generated_fn_body(&program, "by_group<")?;
+    ensure(
+        first.contains("for (i, row) in rows.borrow().iter().enumerate()")
+            && first.contains("seen.into_values()")
+            && first.matches(".clone()").count() == 1
+            && first
+                .lines()
+                .any(|line| line.contains(".insert(") && line.contains(".clone()"))
+            && program.contains("&|closure_arg_0: &Row|"),
+        format!("only map insertion should own a row:\n{first}"),
+    )?;
+    ensure(
+        first.contains("SmeltJsMap<K, T>")
+            && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
+            && forward.contains("G: SmeltJsKeyEq")
+            && forward.contains("Fn(&T) -> G")
+            && forward.contains("first_by(rows,")
+            && program.contains("SmeltList<Row>")
+            && program.contains("smelt_arg0: &Row")
+            && !first.contains("SmeltList<SmeltUnknown>")
+            && !forward.contains("into_smelt_unknown"),
+        "map callback pipeline lost its record or callback result type".to_owned(),
+    )
+}
+
+/// Snapshot the original element before a callback replaces it, and keep
+/// Map aliases alive across a last-use projection through another handle.
+#[test]
+fn map_row_ownership() -> TestResult {
+    let name = "map_row_ownership";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let remember = generated_fn_body(&program, "remember<")?;
+    let snapshot = generated_fn_body(&program, "snapshot(")?;
+    ensure(
+        remember.contains("SmeltJsMap<f64, T>")
+            && !remember.contains(".element_ref(")
+            && !remember.contains(".iter().enumerate()")
+            && snapshot.contains("SmeltJsMap<f64, Entry>")
+            && snapshot.contains("values.into_values()"),
+        "a writing callback needs an owned row and the map snapshot must stay typed".to_owned(),
+    )
+}
+
+/// Fresh map values inherit the declared record shape. Chaining preserves
+/// key/value evaluation order and a later read observes the same mutable seat.
+#[test]
+fn map_value_context() -> TestResult {
+    let name = "map_value_context";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let fill = generated_fn_body(&program, "fill(")?;
+    ensure(
+        fill.contains("SmeltJsMap<f64, Seat>")
+            && fill.matches("SeatInner {").count() == 2
+            && !fill.contains("SmeltUnknown")
+            && !fill.contains("SmeltRecord"),
+        format!("inline map values should be built as Seat directly:\n{fill}"),
+    )
+}
+
+/// Array decoding can construct the tagged records directly. Duplicate and
+/// extra keys still observe the ordinary JSON semantics. Narrowing to read
+/// the measurement or the remaining tags borrows the concrete enum.
+#[test]
+fn telemetry_batch() -> TestResult {
+    let name = "telemetry_batch";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let tally = generated_fn_body(&program, "tally(")?;
+    ensure(
+        program.contains("SmeltJsonReader::try_records(")
+            && tally.contains("SmeltList<SmeltUnion")
+            && tally.contains("match &reading")
+            && tally.contains("=> value.value,")
+            && !tally.contains("reading.clone()")
+            && !tally.contains("SmeltUnknown"),
+        format!("read primitive fields through the tagged record:\n{tally}"),
+    )
 }

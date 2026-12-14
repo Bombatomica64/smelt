@@ -353,8 +353,16 @@ impl FunctionEmitter<'_> {
                 ));
             }
         }
-        // Read by borrow: both projections are `.iter()` receivers, which
-        // answer an owned snapshot of the members.
+        // A last-use local can hand off its ordered buffer. IntoIterator
+        // takes it only when the runtime handle is unique, otherwise it
+        // snapshots the members just as a borrowed projection does.
+        if matches!(op, smelt_hir::SetProjectionOp::Values)
+            && matches!(set, Operand::Move(Place::Local(_)))
+        {
+            return Ok(self
+                .operand_expr(set)?
+                .postfix(".into_iter().collect::<Vec<_>>()"));
+        }
         let set_text = self.operand_borrow_expr(set)?;
         match op {
             smelt_hir::SetProjectionOp::Values => Ok(RustExpr::atom_on(

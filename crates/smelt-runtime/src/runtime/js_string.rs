@@ -405,7 +405,10 @@ pub trait SmeltJsText {
         let text = self.as_js_str();
         if text.0.iter().all(|unit| *unit < 0x80) {
             //~ ASCII: every unit is one byte.
-            return text.0.iter().map(|unit| char::from(u8::try_from(*unit).unwrap_or(b'?'))).collect();
+            //~ Narrow straight into the final byte buffer. Collecting chars
+            //~ encodes each scalar separately even after proving ASCII.
+            let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
+            return String::from_utf8(bytes).unwrap_or_default();
         }
         text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
     }

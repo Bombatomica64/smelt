@@ -192,6 +192,17 @@ fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
     let bytes = u32::try_from(units.len()).unwrap_or(u32::MAX).wrapping_mul(2);
     (bytes << 16) | (first << 8) | last
 }
+
+#[inline]
+fn smelt_entry_tag(units: &[u16]) -> u64 {
+    if units.len() > 7 { return u64::from(smelt_field_fingerprint_units(units)); }
+    let mut tag = 0_u64;
+    for &unit in units.iter().rev() {
+        if unit > 0x7f { return u64::from(smelt_field_fingerprint_units(units)); }
+        tag = (tag << 8) | u64::from(unit);
+    }
+    tag | ((units.len() as u64 + 1) << 56)
+}
 // @smelt:end
 
 /// One property of a store: its key, its value, and the key's fingerprint.
@@ -201,7 +212,7 @@ fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
 //~ value is -- so the two cannot drift apart.
 #[derive(Debug)]
 pub struct SmeltFieldEntry<K, V> {
-    fingerprint: u32,
+    fingerprint: u64,
     key: K,
     value: V,
 }
@@ -310,7 +321,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
         if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
-        let fingerprint = key.smelt_key_fingerprint();
+        let fingerprint = key.smelt_entry_tag();
         if let Some(index) = self.index.as_ref() {
             let start = *index.get(&key.smelt_key_hash())?;
             let entry = &self.entries[start];
@@ -350,14 +361,14 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
         let position = smelt_js_key_order_position(&self.entries, &key);
         if position == self.entries.len() {
             let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
-            let fingerprint = key.smelt_key_fingerprint();
+            let fingerprint = key.smelt_entry_tag();
             self.entries.push(SmeltFieldEntry { fingerprint, key, value });
             match self.index.as_mut() {
                 Some(index) => { index.entry(hash).or_insert(position); }
                 None => self.reindex(),
             }
         } else {
-            let fingerprint = key.smelt_key_fingerprint();
+            let fingerprint = key.smelt_entry_tag();
             self.entries.insert(position, SmeltFieldEntry { fingerprint, key, value });
             self.reindex();
         }

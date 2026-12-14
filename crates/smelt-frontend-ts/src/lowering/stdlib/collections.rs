@@ -497,7 +497,17 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let mut key = self.argument(key_argument, body)?;
-                let mut value = self.argument(value_argument, body)?;
+                // Contextually type a fresh record at its Map value slot, just
+                // as a typed local would. Without this hint a mixed-field
+                // literal is first built as a dynamic dictionary and then
+                // converted back to the known record at insertion.
+                let mut value = if matches!(value_argument, Argument::ObjectExpression(_))
+                    && matches!(self.ctx.krate.types.get(value_ty), Some(Type::Class { .. }))
+                {
+                    self.argument_with_hint(value_argument, body, Some(value_ty))?
+                } else {
+                    self.argument(value_argument, body)?
+                };
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },

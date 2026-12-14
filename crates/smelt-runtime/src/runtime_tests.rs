@@ -247,6 +247,65 @@ mod record_family {
         assert!(!object.contains_key("a"), "the field is gone");
     }
 
+    /// Callability alone does not override an ordinary data property.
+    /// Adding a second marker can change the lookup, including on a hit.
+    #[test]
+    fn callable_property_reads_follow_marker_changes() {
+        let object = SmeltObject::new(vec![
+            ("__smelt_call", SmeltUnknown::Function(::std::rc::Rc::new(|_| Ok(SmeltUnknown::Null)))),
+            ("size", SmeltUnknown::Number(7.0)),
+        ]);
+        assert_eq!(smelt_get_object_field(&object, "size"), SmeltUnknown::Number(7.0));
+        object.insert("__smelt_set", SmeltUnknown::Array(SmeltArray::new(Vec::new())));
+        assert_eq!(smelt_get_object_field(&object, "size"), SmeltUnknown::Number(0.0));
+        object.remove("__smelt_set");
+        assert_eq!(smelt_get_object_field(&object, "size"), SmeltUnknown::Number(7.0));
+        object.remove("size");
+        assert_eq!(smelt_get_object_field(&object, "size"), SmeltUnknown::Undefined);
+    }
+
+    /// Short names are exact, even with embedded NULs, equal ends and
+    /// non-ASCII lookalikes. Both sides of the scan limit must agree.
+    #[test]
+    fn short_names_are_distinct_across_reindex_and_delete() {
+        let keys = ["", "\0", "a", "a\0", "a\0b", "axb", "abcdefg", "abcdefgh", "aé", "aš", "__smelt"];
+        let obj = SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new());
+        for (i, key) in (0_u32..).zip(&keys) {
+            obj.insert(*key, SmeltUnknown::Number(f64::from(i)));
+        }
+        let check = || {
+            for (i, key) in (0_u32..).zip(&keys) {
+                let expected = Some(SmeltUnknown::Number(f64::from(i)));
+                assert_eq!(obj.get(*key), expected, "host key {key:?}");
+                assert_eq!(obj.get(&JsString::from(*key)), expected, "JS key {key:?}");
+            }
+            assert!(obj.get("ayb").is_none(), "equal ends are insufficient");
+        };
+        check();
+        for n in 0..20 { obj.insert(format!("key{n}"), SmeltUnknown::Null); }
+        check();
+        for n in 0..20 { obj.remove(&format!("key{n}")); }
+        check();
+        obj.remove("a");
+        assert!(obj.get("a").is_none(), "removed tag is absent");
+        assert_eq!(obj.get("a\0"), Some(SmeltUnknown::Number(3.0)), "NUL-padded key remains");
+        obj.insert("a", SmeltUnknown::Bool(true));
+        assert_eq!(obj.get("a"), Some(SmeltUnknown::Bool(true)), "reinserted value");
+    }
+
+    /// The tag must fit in the entry's old alignment padding. A live
+    /// dictionary view cannot answer a short key from its cached entries.
+    #[test]
+    fn short_read_uses_the_live_record_and_keeps_entry_size() {
+        type Entry = SmeltFieldEntry<JsString, SmeltUnknown>;
+        assert_eq!(std::mem::size_of::<Entry>(), std::mem::size_of::<(u32, JsString, SmeltUnknown)>(), "the entry did not grow");
+        let record = SmeltRecord::from([(JsString::from("a"), 1.0)]);
+        let view = record.clone().smelt_live_object(|n| SmeltUnknown::Number(*n));
+        assert_eq!(view.get("a"), Some(SmeltUnknown::Number(1.0)), "read through view");
+        record.insert(JsString::from("a"), 9.0);
+        assert_eq!(view.get("a"), Some(SmeltUnknown::Number(9.0)), "read after typed write");
+    }
+
     /// Past the linear scan limit, the store still finds every key.
     #[test]
     fn a_large_object_keeps_every_field() {
@@ -264,6 +323,101 @@ mod record_family {
 
 mod map_and_set_family {
     use super::*;
+
+    /// A dense range needs at most one bit per input element, rounded to
+    /// words. Negative offsets, boundary bits and out-of-range misses matter.
+    #[test]
+    fn dense_set_matches_ordered_hash_membership_across_words() {
+        let mut items: Vec<f64> = (-65..=65).rev().map(f64::from).collect();
+        items.extend([-0.0, -65.0, 64.0]);
+        let mut set = SmeltJsSet::from_slice(&items);
+        assert!(matches!(&set.store.borrow().index, SmeltSetIndex::Dense { words, .. } if words.len() == 3), "131 integer keys occupy three words");
+        let mut reference: SmeltJsSet<_> = items.iter().copied().collect();
+        for n in -70..=70 {
+            let key = f64::from(n);
+            assert_eq!(set.contains(&key), reference.contains(&key), "membership of {n}");
+        }
+        assert!(!set.contains(&-66.0) && !set.contains(&0.5), "no rounding or mirrored offsets");
+        assert_eq!(set.iter().collect::<Vec<_>>(), reference.iter().collect::<Vec<_>>(), "first appearances");
+        let alias = set.clone();
+        let copy = set.fresh_copy();
+        for key in [0.0, 0.25, 1000.0] {
+            assert_eq!(set.insert(key), reference.insert(key), "insert {key}");
+            assert!(alias.contains(&key), "aliases see the new index");
+        }
+        assert!(!copy.contains(&0.25), "copies keep their own index");
+        assert_eq!(set.remove(&-64.0), reference.remove(&-64.0), "shift later slots");
+        assert_eq!(set.iter().collect::<Vec<_>>(), reference.iter().collect::<Vec<_>>(), "order survives promotion");
+    }
+
+    /// The numeric probe never coerces a different JS type and an extreme
+    /// span never determines the amount of storage reserved.
+    #[test]
+    fn dense_set_falls_back_without_losing_same_value_zero() {
+        let empty = SmeltJsSet::<f64>::from_slice(&[]);
+        assert!(empty.is_empty(), "empty input");
+        for items in [
+            [f64::from(i32::MIN), f64::from(i32::MAX)],
+            [0.0, f64::INFINITY], [0.0, f64::NAN], [1.0, 1.5],
+            [smelt_number_hole(), f64::NAN], [1e20, 1e20],
+        ] {
+            let set = SmeltJsSet::from_slice(&items);
+            assert!(matches!(set.store.borrow().index, SmeltSetIndex::General(_)), "general index for {items:?}");
+            assert!(items.iter().all(|v| set.contains(v)), "both members found in {items:?}");
+        }
+        let number = SmeltUnknown::Number(1.0);
+        let text = SmeltUnknown::String("1".into());
+        let mut erased = SmeltJsSet::from_slice(&[number.clone(), number.clone()]);
+        assert!(matches!(erased.store.borrow().index, SmeltSetIndex::Dense { .. }), "numeric erased inputs use a bitmap");
+        assert!(!erased.contains(&text), "no string coercion");
+        assert!(erased.insert(text.clone()) && erased.contains(&number), "promote before inserting text");
+        assert_eq!(erased.len(), 2, "distinct types");
+        let mixed = SmeltJsSet::from_slice(&[number, text]);
+        assert_eq!(mixed.len(), 2, "fallback from the constructor");
+    }
+
+    /// Missing IDs do not force a hash table, but an extreme gap must never
+    /// size the bitmap. Deletes and writes through aliases keep insertion order.
+    #[test]
+    fn incremental_set_bounds_gaps_and_promotes_on_delete() {
+        let mut set = SmeltJsSet::new();
+        let mut alias = set.clone();
+        for n in -65..=65 {
+            assert!(set.insert(f64::from(n * 2)), "new even key");
+        }
+        assert!(matches!(&set.store.borrow().index, SmeltSetIndex::Dense { words, .. } if words.len() == 5), "261 positions need only five words");
+        assert!(!alias.insert(-0.0), "negative zero is already present");
+        assert!(!alias.contains(&1.0) && alias.insert(1.0), "fill a gap");
+        assert!(alias.remove(&-128.0) && !set.contains(&-128.0), "delete across aliases");
+        assert!(set.contains(&130.0) && set.iter().last() == Some(1.0), "slots shifted in order");
+        set.clear();
+        assert!(set.insert(f64::from(i32::MIN)) && set.insert(f64::from(i32::MAX)), "extreme keys");
+        assert!(matches!(set.store.borrow().index, SmeltSetIndex::General(_)), "bounded allocation");
+    }
+
+    /// The ordered vector can answer a consecutive run without a hash table.
+    /// Both insertion APIs and the constructor share the same transition.
+    #[test]
+    fn consecutive_map_preserves_positions_across_mutations() {
+        let mut map = SmeltJsMap::from([(-1.0, 1), (-0.0, 2), (0.0, 3)]);
+        let mut alias = map.clone();
+        *alias.entry_or_insert(1.0, || 4) += 1;
+        assert!(matches!(map.store.borrow().index, SmeltMapIndex::Consecutive(-1)), "three positions");
+        assert_eq!(map.get(&0.0), Some(3), "last value wins");
+        assert_eq!(map.get(&-2.0), None, "no mirrored offsets");
+        assert_eq!(map.get(&0.5), None, "no rounding");
+        assert_eq!(map.remove(&0.0), Some(3), "middle deletion");
+        assert_eq!(alias.get(&1.0), Some(5), "shifted slot");
+        assert_eq!(alias.insert(0.0, 6), None, "append after deletion");
+        assert_eq!(map.values().collect::<Vec<_>>(), vec![1, 5, 6], "preserve order");
+        alias.clear();
+        map.insert(f64::from(i32::MIN), 7);
+        map.insert(f64::from(i32::MAX), 8);
+        assert!(matches!(alias.store.borrow().index, SmeltMapIndex::General(_)), "sparse keys");
+        assert_eq!(map.get(&f64::from(i32::MIN)), Some(7), "no overflow");
+        assert_eq!(alias.insert(f64::NAN, 9), None, "first NaN");
+        assert_eq!(map.insert(f64::NAN, 10), Some(9), "SameValueZero after promotion");
+    }
 
     /// `Map` compares keys with SameValueZero: `NaN` equals itself and `0` is `-0`.
     #[test]

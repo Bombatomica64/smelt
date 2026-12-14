@@ -73,6 +73,9 @@ impl<'mir> FunctionEmitter<'mir> {
             // subclass's type (`redeclared_field`). Writes build their target
             // in `assignment_place_target`, never here.
             Place::Field { base, field } => {
+                if self.union_projection(*base).is_some() {
+                    return self.local_value(*base);
+                }
                 let read = self.field_place_expr(*base, *field)?;
                 match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
                     Some(stored) => {

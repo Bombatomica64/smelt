@@ -236,6 +236,36 @@ impl FunctionEmitter<'_> {
 
     /// Emits a basic block after recursion-depth accounting has been applied.
     fn emit_block_body(&self, block: &BasicBlock, out: &mut String) -> Result<(), EmitError> {
+        if let Some(plan) = self.enumeration().filter(|plan| plan.header == block.id)
+            && let Some(Terminator::Switch {
+                then_block,
+                else_block,
+                ..
+            }) = &block.terminator
+        {
+            let scope = self.declared_scope();
+            let open = self
+                .flow
+                .open_loop(block.id, None, Some(*else_block), None, out.len());
+            out.push_str(&format!(
+                "    for ({}, {}) in {}.borrow().iter().enumerate() {{\n",
+                self.local_name(plan.index)?,
+                self.local_name(plan.item)?,
+                self.local_value(plan.list)?.tight()
+            ));
+            self.emit_block_until_goto(
+                self.block(*then_block)?,
+                block.id,
+                RegionExit::LoopBody {
+                    break_block: Some(*else_block),
+                },
+                out,
+            )?;
+            out.push_str("    }\n");
+            let _ = open.close(out);
+            scope.close();
+            return self.emit_block(self.block(*else_block)?, out);
+        }
         if let Some((_, exit_block)) = self.call_condition_loop(block, &[])? {
             let exit_join = self.loop_exit_join(block.id, exit_block, None);
             let used_join = self.emit_call_condition_loop(block, exit_block, exit_join, out)?;
@@ -388,6 +418,12 @@ impl FunctionEmitter<'_> {
         statement: &Statement,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if statement
+            .defs()
+            .is_some_and(|local| self.enumeration().is_some_and(|plan| plan.replaces(local)))
+        {
+            return Ok(());
+        }
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its
@@ -403,8 +439,23 @@ impl FunctionEmitter<'_> {
                 let local = self.local_decl(*dest)?;
                 let name = self.local_name(*dest)?;
                 if matches!(value, Rvalue::Closure { .. })
-                    && !self.closure_binding_is_read(*dest)?
+                    && (!self.closure_binding_is_read(*dest)?
+                        || self.borrowed_selector(*dest)?.is_some())
                 {
+                    return Ok(());
+                }
+                // Discarding the result of Map.set must not leave a second
+                // handle alive until the end of the function.
+                if let Rvalue::DictSet {
+                    dict,
+                    key,
+                    value: stored,
+                } = value
+                    && self.discarded_map_result(*dest)?
+                {
+                    if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
+                        out.push_str(&format!("    {insert};\n"));
+                    }
                     return Ok(());
                 }
                 // A UNIT-typed slot read is a touch: it only forces the slot's
@@ -447,6 +498,11 @@ impl FunctionEmitter<'_> {
                     reason = "two rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
                 )]
                 let rendered_value = match value {
+                    Rvalue::UnknownCast { .. }
+                        if let Some(projection) = self.union_projection(*dest) =>
+                    {
+                        self.project_union_field(projection)?
+                    }
                     // A base initializer copy is handed its instance: the
                     // constructor's allocation of `this` becomes the receiver.
                     Rvalue::Struct { .. } if self.is_base_initializer_receiver(*dest) => {

@@ -204,6 +204,17 @@ pub(crate) fn collect_bindings(
     source_function: &MirFunction,
     args: &[Operand],
 ) -> CalleeTypeParamBindings {
+    collect_bindings_in_scope(mir, target_function, source_function, args, &HashSet::new())
+}
+
+/// Like `collect_bindings`, retaining caller parameters that can carry a forwarded bound.
+pub(crate) fn collect_bindings_in_scope(
+    mir: &Mir,
+    target_function: &MirFunction,
+    source_function: &MirFunction,
+    args: &[Operand],
+    caller_generics: &HashSet<Symbol>,
+) -> CalleeTypeParamBindings {
     let type_params = target_function
         .type_params
         .iter()
@@ -253,7 +264,13 @@ pub(crate) fn collect_bindings(
         actual.push(actual_ty);
     }
 
-    let mut bindings = collect_bindings_from_types(mir, &type_params, &declared, &actual);
+    let mut bindings = collect_bindings_from_types_in_scope(
+        mir,
+        &type_params,
+        &declared,
+        &actual,
+        caller_generics,
+    );
     for (declared_ty, reason) in unresolved {
         bindings.observe_occurrences(mir, declared_ty, TypeParamBinding::Unsupported(reason));
     }

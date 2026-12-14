@@ -434,6 +434,37 @@ impl FunctionEmitter<'_> {
         value: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let Some((insert, receiver)) = self.dict_insert(dict, key, value, dest_ty)? else {
+            return self.operand_expr(dict);
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ {insert}; {} }}",
+            receiver.cloned_value().tight()
+        )))
+    }
+
+    /// The result handle of a standalone Map.set call has no owner. This
+    /// applies only to compiler temporaries, never a named or chained result.
+    pub(super) fn discarded_map_result(&self, local: LocalId) -> Result<bool, EmitError> {
+        let decl = self.local_decl(local)?;
+        Ok(matches!(decl.kind, LocalKind::Temp)
+            && matches!(self.mir.types.get(decl.ty), Some(Type::JsMap(..)))
+            && self.local_assignment_count(local) == 1
+            && !self.local_has_uses(local)
+            && self.function.blocks.iter().flat_map(|block| &block.statements).any(|statement| {
+                matches!(statement, Statement::Assign { dest, value: Rvalue::DictSet { .. } } if *dest == local)
+            }))
+    }
+
+    /// The mutation and its receiver. A statement needs just the mutation,
+    /// while an expression like `m.set(k, v).set(j, w)` also returns the map.
+    pub(super) fn dict_insert(
+        &self,
+        dict: &Operand,
+        key: &Operand,
+        value: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<Option<(String, RustExpr)>, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
         let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
             self.mir.types.get(dict_ty)
@@ -441,10 +472,10 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict merge receiver must be a dict"));
         };
         if !self.dict_key_operand_is_compatible(key, *key_ty)? {
-            return Ok(self.operand_expr(dict)?);
+            return Ok(None);
         }
         if !self.dict_value_operand_is_compatible(value, *value_ty)? {
-            return Ok(self.operand_expr(dict)?);
+            return Ok(None);
         }
         if dest_ty != dict_ty {
             return Err(EmitError::new(
@@ -461,13 +492,13 @@ impl FunctionEmitter<'_> {
         let dict_text = self.assignment_place_expr(dict_place)?;
         let key_text = self.dict_key_operand_expr(key, *key_ty)?;
         let value_text = self.value_at_type(value, *value_ty)?;
-        Ok(RustExpr::atom(format!(
-            "{{ {dict_text}.insert({key_text}, {value_text}); {dict_text_owned} }}",
-            dict_text_owned = dict_text.cloned_value().tight(),
+        let insert = format!(
+            "{dict_text}.insert({key_text}, {value_text})",
             dict_text = dict_text.tight(),
             key_text = key_text.delimited(),
             value_text = value_text.delimited()
-        )))
+        );
+        Ok(Some((insert, dict_text)))
     }
 
     /// Return whether a key operand can be used for a dictionary operation.
@@ -1677,6 +1708,14 @@ impl FunctionEmitter<'_> {
                     // hold the representation markers or a symbol, which only a
                     // key rendered as `SmeltUnknown` can spell, so the entries
                     // are read directly.
+                    if matches!(dict, Operand::Move(Place::Local(_)))
+                        && matches!(
+                            self.mir.types.get(self.operand_ty(dict)?),
+                            Some(Type::JsMap(..))
+                        )
+                    {
+                        return Ok(dict_text.postfix(".into_values()"));
+                    }
                     Ok(dict_text.postfix(".values().collect::<Vec<_>>()"))
                 } else if self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty) {
                     // Own, non-symbol entries only -- same rule as the `Keys` arm.

@@ -105,6 +105,7 @@ mod backend_erasure;
 mod bigint;
 mod binary_ops;
 mod binding_storage;
+mod borrowed_selector;
 pub(crate) mod bound_dispatch;
 mod call;
 mod call_generics;
@@ -120,6 +121,7 @@ mod closure_call;
 mod closures;
 mod coercion;
 mod element_ref;
+mod enumeration;
 mod proto_argument;
 mod record_spread;
 mod render_state;
@@ -178,6 +180,7 @@ mod local_analysis;
 mod local_declaration;
 mod local_use;
 mod map;
+mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
 mod object_integrity;
@@ -227,6 +230,7 @@ mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
+mod union_projection;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
@@ -384,6 +388,8 @@ pub(crate) struct EmitContext {
     /// [`EmitContext::populate_generic_functions`] and read through
     /// [`EmitContext::is_generic_function`].
     generic_functions: RefCell<HashSet<FuncId>>,
+    /// Callback results used as Map keys, including through forwarding calls.
+    map_key_bounds: HashSet<(FuncId, Symbol)>,
     /// The functions whose generic status the running trial asked about.
     generic_reads: RefCell<HashSet<FuncId>>,
     /// Which call arguments each callee only reads, computed on first use by
@@ -664,6 +670,7 @@ impl EmitContext {
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
+            map_key_bounds: map_key_bounds::plan(mir),
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
             frame_owned_lists: ::std::cell::OnceCell::new(),
@@ -2138,6 +2145,10 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).
     element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// Single-use primitive fields read from narrowed concrete unions.
+    union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
+    /// Counted traversal whose body can borrow the whole list.
+    enumeration: ::std::cell::OnceCell<Option<enumeration::Enumeration>>,
     /// Compiler temporaries folded into the `throw` expression that consumes
     /// them, so neither their declaration nor their assignment is emitted.
     folded_throw_payloads: HashSet<LocalId>,

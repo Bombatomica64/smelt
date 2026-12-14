@@ -474,8 +474,18 @@ impl FunctionEmitter<'_> {
             // `__smelt_map` marker so erased `Map`s remain observable as Maps
             // (`isMap`, `[object Map]`, structural `isEqual`).
             Type::JsMap(key, value) => {
+                // A typed Map needs the runtime container, but neither a key nor
+                // a value conversion. Let each child report its own erasure.
+                let typed_key = matches!(self.mir.types.get(*key),
+                    Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name) && self.context.map_key_bounds.contains(&(self.function.id, *name)));
                 let key = self.rust_type(*key, false, substitution)?;
                 let value = self.rust_type(*value, false, substitution)?;
+                if typed_key {
+                    return Ok(RustType::composed(
+                        format!("SmeltJsMap<{key}, {value}>"),
+                        [&key, &value],
+                    ));
+                }
                 Ok(RustType::composed(
                     self.carrier_format(
                         self.carrier()?,

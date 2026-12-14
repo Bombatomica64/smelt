@@ -33,9 +33,20 @@ impl FunctionEmitter<'_> {
     /// Converts a non-escaping MIR closure into a Rust closure literal.
     pub(super) fn closure_expr(&self, id: smelt_mir::ClosureId) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(
-            self.closure_text_with_extra_params(id, &[], &[], None, None)?
+            self.closure_text_with_extra_params(id, &[], &[], None, &|_, _| false)?
                 .text,
         ))
+    }
+
+    /// A selector used once as a borrowed callback can read the field out of
+    /// the caller's record. Keep the closure emitter in charge of field access,
+    /// ownership of the result, and the invocation prelude.
+    pub(super) fn borrowed_selector_expr(
+        &self,
+        id: smelt_mir::ClosureId,
+    ) -> Result<RustExpr, EmitError> {
+        let closure = self.closure_text_with_extra_params(id, &[], &[], None, &|_, _| true)?;
+        Ok(RustExpr::loose(format!("&{}", closure.text)))
     }
 
     /// Whether a contextual `target_ty` re-types a closure parameter whose own
@@ -127,7 +138,11 @@ impl FunctionEmitter<'_> {
             &extra_param_tys,
             &target_param_tys,
             target_return_ty,
-            target_function.as_ref(),
+            &|index, param| {
+                target_function.as_ref().is_some_and(|function| {
+                    self.callback_param_is_shared_reference(function, index, param)
+                })
+            },
         )?;
         let RenderedClosure {
             text: closure,
@@ -494,21 +509,14 @@ impl FunctionEmitter<'_> {
         extra_param_tys: &[TypeId],
         target_param_tys: &[TypeId],
         return_override: Option<TypeId>,
-        target_function: Option<&FunctionType>,
+        by_reference: &dyn Fn(usize, TypeId) -> bool,
     ) -> Result<RenderedClosure, EmitError> {
         // `&` for a parameter the contextual callback type passes by shared
         // reference, empty otherwise. Every parameter-rendering site below goes
         // through this, so the closure's signature cannot drift from the `dyn Fn`
         // it is assigned to.
         let by_ref_prefix = |index: usize, param: TypeId| -> &'static str {
-            match target_function {
-                Some(function)
-                    if self.callback_param_is_shared_reference(function, index, param) =>
-                {
-                    "&"
-                }
-                _ => "",
-            }
+            if by_reference(index, param) { "&" } else { "" }
         };
         let closure = self.mir_closure(id)?;
         self.ensure_closure_owns_callbacks(closure, false)?;

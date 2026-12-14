@@ -163,6 +163,35 @@ build and scan. The advisory steps still fail when their baseline file is missin
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 
+## Callback keys in the benchmark build
+
+In the [record pipeline experiment](../benchmarks/pipeline/README.md), scanning
+the 210 generated es-toolkit files before harness injection gave 1,702 avoidable
+occurrences, down from 1,721 at `1916bb37e`. Legitimate boundaries stayed at
+3,977 and runtime occurrences at 2,029. Only `uniqBy` and `unionBy` changed.
+The 744-file CI build includes additional callers that prevent the lift. The
+two compiler revisions produced identical CI reports (13,143 avoidable), so
+the committed CI baseline stays unchanged.
+
+## Borrowing rows and discarding unused map handles
+
+On the pinned 744-file es-toolkit corpus, the compiler at `fa13894db`
+emitted 13,143 avoidable occurrences. The borrowing pass emits 13,078.
+Discarding the result of a map update removes temporaries whose types
+previously repeated an erased argument. The typedness sidecar is unchanged.
+Both scans have 30,144 legitimate boundary and 2,660 runtime occurrences.
+The refreshed baseline includes earlier changes since the prior snapshot,
+which recorded 13,159 avoidable occurrences.
+
+## Inline record values in Map.set
+
+The [order event benchmark](../benchmarks/order_events/README.md) emits three
+Rust files. Relative to `dde00cc40`, avoidable occurrences fell from eight
+to four, legitimate boundary occurrences from 461 to 428, and runtime
+occurrences stayed at 1,691. The map receives a concrete order without a
+dynamic dictionary adapter. The es-toolkit CI report stayed byte-identical
+at 13,078 avoidable occurrences and the examples gate stayed at zero.
+
 ## Regression gating
 
 Without `--fail-on-regression`, `--baseline` only adds a "Change vs baseline" section and the

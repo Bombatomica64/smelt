@@ -493,6 +493,11 @@ impl FunctionEmitter<'_> {
             }
             return self.borrowed_default_function_expr(target, callee_bindings);
         }
+        if let Some(local) = operand.local()
+            && let Some(id) = self.borrowed_selector(local)?
+        {
+            return self.borrowed_selector_expr(id);
+        }
         if let Some(adapter) = self.rest_vector_function_adapter(operand, target, true)? {
             return Ok(adapter);
         }

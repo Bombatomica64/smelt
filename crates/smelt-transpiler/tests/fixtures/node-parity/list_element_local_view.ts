@@ -92,3 +92,23 @@ const rotating: Item[] = [{ name: "x", value: 1 }, { name: "y", value: 2 }];
 console.log(rotateNames(rotating), rotating.map((item) => item.name + item.value).join(","));
 
 console.log(keepPositive(items).map((item) => item.name).join(","));
+
+// A suffix still needs indexed access. The element itself can be viewed.
+function countSuffix<T>(arr: T[], matches: (item: T) => boolean): number {
+  let total = 0;
+  for (let i = 1; i < arr.length; i++) {
+    const item = arr[i];
+    if (matches(item)) total++;
+  }
+  return total;
+}
+
+function weightedSuffix(items: Item[]): number {
+  let total = 0;
+  for (let i = 1; i < items.length; i++) {
+    const item = items[i];
+    total += item.value * item.name.length;
+  }
+  return total;
+}
+console.log(countSuffix(items, item => item.value > 0), weightedSuffix(items));

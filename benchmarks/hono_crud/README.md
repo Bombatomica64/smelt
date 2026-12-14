@@ -1,5 +1,8 @@
 # hono_crud HTTP benchmark
 
+For Node, Bun standalone, generated Rust and a handwritten Rust reference, see
+the [four-server comparison](FOUR-WAY.md).
+
 Defined before any measurement was taken (CLAUDE.md "Audit evidence": the
 benchmark and acceptance criteria come first). `bench.sh` is the harness;
 `probe.sh` is the byte-for-byte route conformance probe.
