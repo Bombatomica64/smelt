@@ -34,7 +34,63 @@ a tagged union. Both assume nonnegative integer amounts and positive IDs
 that fit the safe integer range. The handwritten version uses Serde for
 JSON. This compares complete implementations, including their decoders.
 
-## Event handling, JSON and collection indexing
+## Borrowing event records and handling ASCII
+
+The [five paired rounds](borrowed-orders.jsonl) compare the compiler from
+[#671](https://github.com/Bombatomica64/smelt/pull/671) with the same
+TypeScript compiled after extending the list borrow analysis and changing
+string construction and equality. Numbers are median wall time in µs per
+960 deliveries, with min–max in parentheses. Both Rust builds used the
+same dependency lockfile. The runner, versions and CPU are described below.
+
+| Implementation | Replay | Parse, replay and serialize |
+| --- | ---: | ---: |
+| Smelt before | 69.9 (69.3–70.6) | 255.5 (251.9–262.4) |
+| Smelt after | 49.4 (48.3–50.0) | 237.0 (232.9–249.7) |
+| Bun standalone | 20.3 (19.2–21.4) | 90.2 (87.8–91.5) |
+| Node | 39.2 (38.9–40.3) | 244.2 (241.1–257.9) |
+| Handwritten Rust | 20.8 (20.6–21.5) | 201.4 (199.6–236.7) |
+
+Replay took 29% less time. With JSON included, elapsed time fell 7%.
+Smelt's JSON median was slightly below Node's but their ranges overlapped.
+Bun still finished in about 41% of Smelt's replay time and 38% of its JSON
+time.
+
+The [sparse runs](borrowed-sparse.jsonl) use the same `--sparse` mode as
+the earlier comparison. They include the two JavaScript engines and the
+handwritten Rust reference as well as both Smelt builds.
+
+| Implementation | Replay | Parse, replay and serialize |
+| --- | ---: | ---: |
+| Smelt before | 106.0 (104.7–106.4) | 1,220.8 (1,217.0–1,230.8) |
+| Smelt after | 75.9 (75.5–82.6) | 1,177.6 (1,170.7–1,213.1) |
+| Bun standalone | 28.0 (27.3–33.0) | 112.2 (110.6–118.4) |
+| Node | 41.9 (41.4–44.0) | 321.0 (320.4–322.9) |
+| Handwritten Rust | 20.8 (20.6–21.2) | 250.6 (248.4–263.5) |
+
+### What changed
+
+- Reading an exact variant or subset of a record union no longer forces an
+  owned list element. The generated Rust iterates by reference when the
+  range analysis proves the list stays stable. Field reads through a final
+  narrowing, including in an accumulator update, match the borrowed enum.
+  A callback that can replace an item still gets the original snapshot
+  semantics. The [telemetry fixture](../../crates/smelt-transpiler/tests/fixtures/node-parity/telemetry_batch.ts)
+  exercises both paths.
+- ASCII input supplies the exact UTF-16 length. Smelt widens each byte
+  into the final buffer. ASCII comparisons check the length and compare
+  full code units against widened bytes. Other text still uses UTF-16
+  encoding, including surrogate pairs.
+
+An untimed counter run around `deliver` found 960 → 0 event clones,
+5,056 → 3,744 string handle clones and 1,632 → 1,632 order handle clones.
+Counts include reference count increments. They do not measure allocations.
+In a separate Linux CPU profile (1,499 Hz), constructing strings from Rust
+text accounted for about 6% of replay samples. Converting strings to UTF-8
+and reading JSON strings accounted for about 12% and 10% of JSON samples.
+Sparse input still falls back to the general decoder.
+
+## Earlier comparison of event handling, JSON and collection indexing
 
 The baseline is [the typed map insertion change](https://github.com/Bombatomica64/smelt/pull/670)
 at `9c154bbb7`. Both versions compile the same TypeScript. The
@@ -79,7 +135,7 @@ were Node 22.22.2, Bun 1.4.5 (`bun build --compile`) and rustc 1.99.1
 Counters around one untimed `deliver` in separate generated builds measured
 2,784 → 960 event clones, 7,584 → 5,056 string handle clones and 1,632 → 1,632
 order handle clones. Handle counts include reference count increments.
-There is still one owned event per delivery. The handwritten loop borrows
+That version still owned one event per delivery. The handwritten loop borrows
 events directly. The generated list can be mutated through aliases during
 notification, so a borrow of the list across that call needs further proof.
 

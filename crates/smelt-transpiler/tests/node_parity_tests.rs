@@ -4167,10 +4167,18 @@ fn telemetry_batch() -> TestResult {
     verify_node_parity(name)?;
     let program = generated_program(name)?;
     let tally = generated_fn_body(&program, "tally(")?;
+    let changing = generated_fn_body(&program, "changing(")?;
+    ensure(
+        changing.contains(".cloned()") && !changing.contains("readings.borrow().iter()"),
+        format!("the subscriber can replace a slot through an alias:\n{changing}"),
+    )?;
     ensure(
         program.contains("SmeltJsonReader::try_records(")
             && tally.contains("SmeltList<SmeltUnion")
-            && tally.contains("match &reading")
+            && tally.contains("readings.borrow().iter().enumerate()")
+            && tally.contains("match &(*reading)")
+            && !tally.contains(".cloned()")
+            && !tally.contains("(*reading)).clone()")
             && tally.contains("=> value.value,")
             && !tally.contains("reading.clone()")
             && !tally.contains("SmeltUnknown"),

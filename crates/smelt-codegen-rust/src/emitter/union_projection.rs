@@ -32,16 +32,16 @@ impl FunctionEmitter<'_> {
             for statement in &block.statements {
                 if let Statement::Assign {
                     dest,
-                    value:
-                        Rvalue::UnknownCast {
-                            value: Operand::Copy(Place::Local(source)),
-                            target,
-                        },
+                    value: Rvalue::UnknownCast { value, target },
                 } = statement
-                    && let Ok(decl) = self.local_decl(*source)
+                    && let Some(source) = value.local()
+                    && let Ok(decl) = self.local_decl(source)
                     && self.concrete_union_members(decl.ty).is_some()
+                    // A last use of an owned enum can move the payload.
+                    // Moving out of a borrowed slot would clone it instead.
+                    && (matches!(value, Operand::Copy(_)) || self.is_element_view(source))
                 {
-                    casts.insert(*dest, (*source, *target));
+                    casts.insert(*dest, (source, *target));
                 }
             }
         }
@@ -58,13 +58,22 @@ impl FunctionEmitter<'_> {
         let reads = throw::local_read_counts(self.function);
         let captured = throw::closure_captured_locals(self.mir, self.function);
         for statement in self.function.blocks.iter().flat_map(|b| &b.statements) {
-            let Statement::Assign {
-                value: value @ (Rvalue::Binary { .. } | Rvalue::Struct { .. } | Rvalue::Dict(_)),
-                ..
-            } = statement
+            // A local update (such as +=) can use AssignPlace instead
+            // of Assign. Neither form needs the whole narrowed record.
+            let (Statement::Assign { value, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(_),
+                value,
+            }) = statement
             else {
                 continue;
             };
+            if !matches!(
+                value,
+                Rvalue::Binary { .. } | Rvalue::Struct { .. } | Rvalue::Dict(_) | Rvalue::Use(_)
+            ) {
+                continue;
+            }
             value.reads(|operand| {
                 let Operand::Copy(Place::Field { base, field }) = operand else {
                     return;

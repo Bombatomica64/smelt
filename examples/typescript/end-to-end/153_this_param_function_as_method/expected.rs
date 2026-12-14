@@ -587,8 +587,12 @@ pub trait SmeltJsText {
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
     fn eq_str(&self, other: &str) -> bool {
-        let mut units = other.encode_utf16();
-        self.as_js_str().0.iter().all(|unit| units.next() == Some(*unit)) && units.next().is_none()
+        let units = self.as_js_str().0;
+        if other.is_ascii() {
+            return units.len() == other.len()
+                && units.iter().zip(other.bytes()).all(|(&unit, byte)| unit == u16::from(byte));
+        }
+        units.iter().copied().eq(other.encode_utf16())
     }
 }
 
@@ -632,6 +636,9 @@ impl From<Vec<u16>> for JsString {
 
 impl From<&str> for JsString {
     fn from(text: &str) -> Self {
+        if text.is_ascii() {
+            return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
+        }
         Self::from(text.encode_utf16().collect::<Vec<u16>>())
     }
 }
