@@ -1,5 +1,5 @@
 /**
- * Shared benchmark harness for the TypeScript (Node) side of the
+ * Shared benchmark harness for the TypeScript (Node and Bun) side of the
  * "hand-written TS vs Smelt-generated Rust" comparison.
  *
  * This file and `benchmarks/rust/smelt_bench_harness.rs` implement the same PRNG, datasets,
@@ -212,6 +212,7 @@ export function measure(op, checksumOf) {
   // --- measurement ---
   const samples = [];
   let totalIters = 0;
+  const cpuStart = cpuSeconds();
   const measStart = nowNs();
   const measDeadline = measStart + BigInt(MEASURE_MS) * 1000000n;
   const hardDeadline = measStart + BigInt(MAX_MS) * 1000000n;
@@ -224,6 +225,8 @@ export function measure(op, checksumOf) {
     if (samples.length > 10000) break; // pathological safety valve
   }
 
+  const cpuEnd = cpuSeconds();
+  const cpu = cpuEnd.user - cpuStart.user + cpuEnd.sys - cpuStart.sys;
   samples.sort((a, b) => a - b);
   const median = samples[Math.floor(samples.length / 2)];
   return {
@@ -232,6 +235,7 @@ export function measure(op, checksumOf) {
     ops_per_sec: 1e9 / median,
     samples: samples.length,
     iterations: totalIters,
+    cpu_ns_per_op: cpu > 0 ? 1e9 * cpu / totalIters : null,
     checksum: checksum >>> 0,
   };
 }

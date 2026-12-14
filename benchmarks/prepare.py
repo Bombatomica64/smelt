@@ -65,10 +65,11 @@ LIBRARIES = {
 
 CARGO = os.environ.get("CARGO", "cargo")
 
-# Pinned Node and Bun (`tools/package.json`): the bench compares against one exact
-# JavaScript engine, and a fresh checkout needs nothing but npm to get it.
+# Pinned Node and Bun (`tools/package.json`): the bench uses exactly these two engines.
 TOOLS = BENCH / "tools"
 BUN = TOOLS / "node_modules/.bin/bun"
+NODE = TOOLS / "node_modules/.bin/node"
+BUN_BIN = ROOT / "target/bench-bun"
 
 
 def run(cmd, **kw):
@@ -240,8 +241,8 @@ def bundle_typescript(name: str, repo: pathlib.Path) -> None:
 
     The benchmark deliberately measures the library's *source* at the pinned ref, the
     same input Smelt was given, rather than its published npm build -- otherwise the
-    two sides would not be running the same program. Bun is used only as the bundler;
-    the benchmark itself always runs on Node.
+    two sides would not be running the same program. Node imports the ESM bundle. Each Bun executable
+    statically imports the same source, so it needs no vendor files at runtime.
 
     The bundles are derived third-party code, so they are generated here and gitignored
     rather than vendored into the repository.
@@ -251,6 +252,25 @@ def bundle_typescript(name: str, repo: pathlib.Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     run([str(BUN), "build", str(repo / cfg["entry"]),
          "--target=node", "--format=esm", "--outfile", str(out)])
+
+    # Use the JS case table as the single source of names. The compiled runner
+    # accepts only a command, never a case or path that could load a different input.
+    runner = BENCH / "ts/runner.mjs"
+    cases = subprocess.check_output(
+        [NODE, BENCH / "ts/run.mjs", "list", name], text=True
+    ).split()
+    if not cases:
+        raise SystemExit(f"{name}: no TypeScript cases")
+    directory = BUN_BIN / name
+    directory.mkdir(parents=True, exist_ok=True)
+    for case in cases:
+        entry = directory / f"{case}.ts"
+        entry.write_text(
+            f'import * as lib from {json.dumps(str(repo / cfg["entry"]))};\n'
+            f'import {{ runCase }} from {json.dumps(str(runner))};\n'
+            f'runCase(process.argv[2], {json.dumps(name)}, lib, {json.dumps(case)});\n'
+        )
+        run([BUN, "build", "--compile", entry, "--outfile", directory / case])
 
 
 def main() -> int:
