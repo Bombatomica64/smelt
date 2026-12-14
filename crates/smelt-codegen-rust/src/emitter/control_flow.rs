@@ -498,7 +498,9 @@ impl FunctionEmitter<'_> {
                     reason = "two rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
                 )]
                 let rendered_value = match value {
-                    Rvalue::UnknownCast { .. } if let Some(projection) = self.union_projection(*dest) => {
+                    Rvalue::UnknownCast { .. }
+                        if let Some(projection) = self.union_projection(*dest) =>
+                    {
                         self.project_union_field(projection)?
                     }
                     // A base initializer copy is handed its instance: the

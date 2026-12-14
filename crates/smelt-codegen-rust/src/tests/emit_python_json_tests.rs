@@ -446,7 +446,10 @@ const fromSource = new Set(source);
     assert!(source.contains(".contains(&2.0)"));
     assert!(source.contains("SmeltPrimSet::new();"));
     // Give the constructor the whole slice so it can bound the key range.
-    assert!(source.contains("SmeltJsSet::from_slice(&source"), "{source}");
+    assert!(
+        source.contains("SmeltJsSet::from_slice(&source"),
+        "{source}"
+    );
 }
 
 #[test]
@@ -597,5 +600,8 @@ console.log(packets.length);
 "#,
     );
     assert!(source.contains("smelt_decode_union_fail(path,"), "{source}");
-    assert!(!source.contains("SmeltJsonReader::try_records("), "{source}");
+    assert!(
+        !source.contains("SmeltJsonReader::try_records("),
+        "{source}"
+    );
 }
