@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13203,
+      "concrete": 13120,
       "generic": 368,
-      "erased": 8774
+      "erased": 8771
     },
     "reads": {
-      "concrete": 319,
+      "concrete": 320,
       "generic": 30,
-      "erased": 790
+      "erased": 789
     },
     "calls": {
       "concrete": 1772,
@@ -266,7 +266,7 @@
       "values": {
         "concrete": 28,
         "generic": 0,
-        "erased": 9
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
@@ -298,7 +298,7 @@
     },
     "packages/remeda/src/anyPass.test.ts": {
       "values": {
-        "concrete": 33,
+        "concrete": 26,
         "generic": 0,
         "erased": 6
       },
@@ -2933,14 +2933,14 @@
     },
     "packages/remeda/src/intersectionWith.test.ts": {
       "values": {
-        "concrete": 64,
+        "concrete": 49,
         "generic": 0,
         "erased": 31
       },
       "reads": {
-        "concrete": 0,
+        "concrete": 1,
         "generic": 0,
-        "erased": 4
+        "erased": 3
       },
       "calls": {
         "concrete": 2,
@@ -6197,7 +6197,7 @@
     },
     "packages/remeda/src/tap.test.ts": {
       "values": {
-        "concrete": 53,
+        "concrete": 56,
         "generic": 0,
         "erased": 28
       },
@@ -6605,7 +6605,7 @@
     },
     "packages/remeda/src/uniqueWith.test.ts": {
       "values": {
-        "concrete": 121,
+        "concrete": 57,
         "generic": 0,
         "erased": 57
       },

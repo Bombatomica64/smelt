@@ -765,22 +765,13 @@ impl ModuleBuilder<'_> {
     /// live value, if it was lifted.
     ///
     /// An open `describe` scope's slot answers first, then this module's own
-    /// slot (see [`Self::slot_item`]). Otherwise the name may be an
-    /// imported slot, which `items` carries under its local name. `items` is
-    /// seeded with every earlier module's items by bare name
-    /// (`visible_items`), so a same-named PRIVATE slot of another module is
-    /// in there too. A binding this module declares at its top level shadows
-    /// that slot, as JavaScript module scope does. Without this rule, date-fns'
-    /// `eo` locale read `en-US`'s `matchMonthPatterns` slot in place of its own
-    /// folded `matchMonthPatterns`.
+    /// slot (see [`Self::slot_item`]), then an imported one, which `items`
+    /// carries under its local name.
     pub(in crate::lowering) fn mutable_global_ref(&self, name: &str) -> Option<MutableGlobalRef> {
         if let Some(item) = self.slot_item(name) {
             return self
                 .mutable_global_type(item)
                 .map(|ty| MutableGlobalRef { item, ty });
-        }
-        if self.source_facts.declares_module_value(name) {
-            return None;
         }
         let item = self.items.get(name).copied()?;
         self.mutable_global_type(item)

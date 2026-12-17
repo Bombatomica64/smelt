@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13130,
+      "concrete": 13135,
       "generic": 319,
-      "erased": 4437
+      "erased": 4432
     },
     "reads": {
       "concrete": 2157,
@@ -302,9 +302,9 @@
     },
     "src/middleware/mount/index.test.ts": {
       "values": {
-        "concrete": 557,
+        "concrete": 562,
         "generic": 0,
-        "erased": 139
+        "erased": 134
       },
       "reads": {
         "concrete": 85,
@@ -642,7 +642,7 @@
     },
     "src/router/pattern-router/router.ts": {
       "values": {
-        "concrete": 74,
+        "concrete": 75,
         "generic": 11,
         "erased": 4
       },
@@ -1237,7 +1237,7 @@
     },
     "src/utils/mime.ts": {
       "values": {
-        "concrete": 31,
+        "concrete": 30,
         "generic": 0,
         "erased": 0
       },

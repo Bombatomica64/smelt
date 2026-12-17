@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14348,
+      "concrete": 14361,
       "generic": 463,
-      "erased": 6719
+      "erased": 6717
     },
     "reads": {
       "concrete": 368,
@@ -12,11 +12,198 @@
       "erased": 965
     },
     "calls": {
-      "concrete": 2238,
+      "concrete": 2237,
       "generic": 76,
       "erased": 1138
     }
   },
+  "test_files": [
+    "src/array/at.spec.ts",
+    "src/array/cartesianProduct.spec.ts",
+    "src/array/chunk.spec.ts",
+    "src/array/combinations.spec.ts",
+    "src/array/compact.spec.ts",
+    "src/array/countBy.spec.ts",
+    "src/array/difference.spec.ts",
+    "src/array/differenceBy.spec.ts",
+    "src/array/differenceWith.spec.ts",
+    "src/array/drop.spec.ts",
+    "src/array/dropRight.spec.ts",
+    "src/array/dropRightWhile.spec.ts",
+    "src/array/dropWhile.spec.ts",
+    "src/array/fill.spec.ts",
+    "src/array/filterAsync.spec.ts",
+    "src/array/flatMap.spec.ts",
+    "src/array/flatMapAsync.spec.ts",
+    "src/array/flatMapDeep.spec.ts",
+    "src/array/flatten.spec.ts",
+    "src/array/flattenDeep.spec.ts",
+    "src/array/forEachAsync.spec.ts",
+    "src/array/forEachRight.spec.ts",
+    "src/array/groupBy.spec.ts",
+    "src/array/head.spec.ts",
+    "src/array/initial.spec.ts",
+    "src/array/intersection.spec.ts",
+    "src/array/intersectionBy.spec.ts",
+    "src/array/intersectionWith.spec.ts",
+    "src/array/isSubset.spec.ts",
+    "src/array/isSubsetWith.spec.ts",
+    "src/array/keyBy.spec.ts",
+    "src/array/last.spec.ts",
+    "src/array/limitAsync.spec.ts",
+    "src/array/mapAsync.spec.ts",
+    "src/array/maxBy.spec.ts",
+    "src/array/minBy.spec.ts",
+    "src/array/orderBy.spec.ts",
+    "src/array/partition.spec.ts",
+    "src/array/pull.spec.ts",
+    "src/array/pullAt.spec.ts",
+    "src/array/reduceAsync.spec.ts",
+    "src/array/remove.spec.ts",
+    "src/array/sample.spec.ts",
+    "src/array/sampleSize.spec.ts",
+    "src/array/shuffle.spec.ts",
+    "src/array/sortBy.spec.ts",
+    "src/array/tail.spec.ts",
+    "src/array/take.spec.ts",
+    "src/array/takeRight.spec.ts",
+    "src/array/takeRightWhile.spec.ts",
+    "src/array/takeWhile.spec.ts",
+    "src/array/toFilled.spec.ts",
+    "src/array/union.spec.ts",
+    "src/array/unionBy.spec.ts",
+    "src/array/unionWith.spec.ts",
+    "src/array/uniq.spec.ts",
+    "src/array/uniqBy.spec.ts",
+    "src/array/uniqWith.spec.ts",
+    "src/array/unzip.spec.ts",
+    "src/array/unzipWith.spec.ts",
+    "src/array/windowed.spec.ts",
+    "src/array/without.spec.ts",
+    "src/array/xor.spec.ts",
+    "src/array/xorBy.spec.ts",
+    "src/array/xorWith.spec.ts",
+    "src/array/zip.spec.ts",
+    "src/array/zipObject.spec.ts",
+    "src/array/zipWith.spec.ts",
+    "src/error/AbortError.spec.ts",
+    "src/error/TimeoutError.spec.ts",
+    "src/function/after.spec.ts",
+    "src/function/ary.spec.ts",
+    "src/function/asyncNoop.spec.ts",
+    "src/function/before.spec.ts",
+    "src/function/curry.spec.ts",
+    "src/function/curryRight.spec.ts",
+    "src/function/debounce.spec.ts",
+    "src/function/flow.spec.ts",
+    "src/function/flowRight.spec.ts",
+    "src/function/identity.spec.ts",
+    "src/function/memoize.spec.ts",
+    "src/function/negate.spec.ts",
+    "src/function/noop.spec.ts",
+    "src/function/once.spec.ts",
+    "src/function/partial.spec.ts",
+    "src/function/partialRight.spec.ts",
+    "src/function/rest.spec.ts",
+    "src/function/retry.spec.ts",
+    "src/function/spread.spec.ts",
+    "src/function/throttle.spec.ts",
+    "src/function/unary.spec.ts",
+    "src/math/clamp.spec.ts",
+    "src/math/inRange.spec.ts",
+    "src/math/mean.spec.ts",
+    "src/math/meanBy.spec.ts",
+    "src/math/median.spec.ts",
+    "src/math/medianBy.spec.ts",
+    "src/math/percentile.spec.ts",
+    "src/math/random.spec.ts",
+    "src/math/randomInt.spec.ts",
+    "src/math/range.spec.ts",
+    "src/math/rangeRight.spec.ts",
+    "src/math/round.spec.ts",
+    "src/math/sum.spec.ts",
+    "src/math/sumBy.spec.ts",
+    "src/object/clone.spec.ts",
+    "src/object/cloneDeep.spec.ts",
+    "src/object/cloneDeepWith.spec.ts",
+    "src/object/findKey.spec.ts",
+    "src/object/flattenObject.spec.ts",
+    "src/object/invert.spec.ts",
+    "src/object/mapKeys.spec.ts",
+    "src/object/mapValues.spec.ts",
+    "src/object/merge.spec.ts",
+    "src/object/mergeWith.spec.ts",
+    "src/object/omit.spec.ts",
+    "src/object/omitBy.spec.ts",
+    "src/object/pick.spec.ts",
+    "src/object/pickBy.spec.ts",
+    "src/object/sortKeys.spec.ts",
+    "src/object/toCamelCaseKeys.spec.ts",
+    "src/object/toMerged.spec.ts",
+    "src/object/toSnakeCaseKeys.spec.ts",
+    "src/predicate/isArrayBuffer.spec.ts",
+    "src/predicate/isBlob.spec.ts",
+    "src/predicate/isBoolean.spec.ts",
+    "src/predicate/isBrowser.spec.ts",
+    "src/predicate/isBuffer.spec.ts",
+    "src/predicate/isDate.spec.ts",
+    "src/predicate/isEmptyObject.spec.ts",
+    "src/predicate/isEqual.spec.ts",
+    "src/predicate/isEqualWith.spec.ts",
+    "src/predicate/isError.spec.ts",
+    "src/predicate/isFile.spec.ts",
+    "src/predicate/isFunction.spec.ts",
+    "src/predicate/isJSON.spec.ts",
+    "src/predicate/isJSONValue.spec.ts",
+    "src/predicate/isLength.spec.ts",
+    "src/predicate/isMap.spec.ts",
+    "src/predicate/isNil.spec.ts",
+    "src/predicate/isNode.spec.ts",
+    "src/predicate/isNotNil.spec.ts",
+    "src/predicate/isNull.spec.ts",
+    "src/predicate/isNumber.spec.ts",
+    "src/predicate/isPlainObject.spec.ts",
+    "src/predicate/isPrimitive.spec.ts",
+    "src/predicate/isPromise.spec.ts",
+    "src/predicate/isRegExp.spec.ts",
+    "src/predicate/isSet.spec.ts",
+    "src/predicate/isString.spec.ts",
+    "src/predicate/isSymbol.spec.ts",
+    "src/predicate/isTypedArray.spec.ts",
+    "src/predicate/isUndefined.spec.ts",
+    "src/predicate/isWeakMap.spec.ts",
+    "src/predicate/isWeakSet.spec.ts",
+    "src/promise/allKeyed.spec.ts",
+    "src/promise/delay.spec.ts",
+    "src/promise/mutex.spec.ts",
+    "src/promise/semaphore.spec.ts",
+    "src/promise/timeout.spec.ts",
+    "src/promise/withTimeout.spec.ts",
+    "src/string/camelCase.spec.ts",
+    "src/string/capitalize.spec.ts",
+    "src/string/constantCase.spec.ts",
+    "src/string/deburr.spec.ts",
+    "src/string/escape.spec.ts",
+    "src/string/escapeRegExp.spec.ts",
+    "src/string/kebabCase.spec.ts",
+    "src/string/lowerCase.spec.ts",
+    "src/string/lowerFirst.spec.ts",
+    "src/string/pad.spec.ts",
+    "src/string/pascalCase.spec.ts",
+    "src/string/reverseString.spec.ts",
+    "src/string/snakeCase.spec.ts",
+    "src/string/startCase.spec.ts",
+    "src/string/trim.spec.ts",
+    "src/string/trimEnd.spec.ts",
+    "src/string/trimStart.spec.ts",
+    "src/string/unescape.spec.ts",
+    "src/string/upperCase.spec.ts",
+    "src/string/upperFirst.spec.ts",
+    "src/string/words.spec.ts",
+    "src/util/attempt.spec.ts",
+    "src/util/attemptAsync.spec.ts",
+    "src/util/invariant.spec.ts"
+  ],
   "programs": {
     "src/_internal/DOMException.ts": {
       "values": {
@@ -241,7 +428,7 @@
     },
     "src/array/chunk.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 12,
         "generic": 3,
         "erased": 2
       },
@@ -275,7 +462,7 @@
     },
     "src/array/combinations.ts": {
       "values": {
-        "concrete": 21,
+        "concrete": 22,
         "generic": 0,
         "erased": 11
       },
@@ -3250,7 +3437,7 @@
     },
     "src/compat/_internal/isIndex.ts": {
       "values": {
-        "concrete": 14,
+        "concrete": 15,
         "generic": 0,
         "erased": 0
       },
@@ -3284,7 +3471,7 @@
     },
     "src/compat/_internal/isKey.ts": {
       "values": {
-        "concrete": 24,
+        "concrete": 26,
         "generic": 0,
         "erased": 7
       },
@@ -3420,7 +3607,7 @@
     },
     "src/compat/_internal/toKey.ts": {
       "values": {
-        "concrete": 5,
+        "concrete": 8,
         "generic": 0,
         "erased": 4
       },
@@ -7143,7 +7330,7 @@
     },
     "src/compat/predicate/isNative.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 16,
         "generic": 0,
         "erased": 11
       },
@@ -7755,7 +7942,7 @@
     },
     "src/compat/string/template.ts": {
       "values": {
-        "concrete": 130,
+        "concrete": 131,
         "generic": 0,
         "erased": 30
       },
@@ -7874,7 +8061,7 @@
     },
     "src/compat/string/truncate.ts": {
       "values": {
-        "concrete": 61,
+        "concrete": 62,
         "generic": 0,
         "erased": 1
       },
@@ -9321,7 +9508,7 @@
       "values": {
         "concrete": 8,
         "generic": 0,
-        "erased": 24
+        "erased": 22
       },
       "reads": {
         "concrete": 0,
@@ -9329,7 +9516,7 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 1,
+        "concrete": 0,
         "generic": 0,
         "erased": 5
       }
@@ -9710,7 +9897,7 @@
     },
     "src/math/range.ts": {
       "values": {
-        "concrete": 18,
+        "concrete": 19,
         "generic": 0,
         "erased": 2
       },
@@ -12532,7 +12719,7 @@
     },
     "src/string/words.ts": {
       "values": {
-        "concrete": 6,
+        "concrete": 7,
         "generic": 0,
         "erased": 0
       },
