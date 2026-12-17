@@ -24,10 +24,8 @@
 //! this module, not in the user's program: [`ModuleGraph::resolved_specifier`]
 //! lets the diagnostics turn it into an internal error.
 
-#[cfg(feature = "ts7")]
 use std::collections::BTreeSet;
 use std::collections::{BTreeMap, HashMap};
-#[cfg(feature = "ts7")]
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -68,7 +66,6 @@ impl<'run> ModuleGraph<'run> {
 
     /// Whether `importer` (a source path as the checker reports it) has an
     /// import of `specifier` that Smelt resolved.
-    #[cfg(feature = "ts7")]
     pub(crate) fn resolved_specifier(&self, importer: &Path, specifier: &str) -> bool {
         self.source_at(importer).is_some_and(|source| {
             source
@@ -187,7 +184,6 @@ impl CrossLanguageStubs {
 
     /// The `.d.ts` stubs, each as a checker input at the path a TypeScript
     /// import of its provider looks.
-    #[cfg(feature = "ts7")]
     pub(crate) fn typescript_declarations(&self) -> Vec<smelt_ts_types::SourceInput> {
         self.typescript
             .iter()
@@ -210,7 +206,6 @@ impl CrossLanguageStubs {
 
 /// Where a stub of `provider` goes: beside it with `extension`, or, for a
 /// package's `__init__.py` / `index.ts`, as the package's `package_entry`.
-#[cfg(any(feature = "python", feature = "ts7", test))]
 fn stub_path(provider: &Path, extension: &str, package_entry: &str) -> PathBuf {
     let is_entry = provider
         .file_stem()
@@ -233,7 +228,6 @@ fn stub_path(provider: &Path, extension: &str, package_entry: &str) -> PathBuf {
 /// resolve `./x` to `link/src/x.ts`, a second copy of the program's
 /// `real/src/x.ts`, and the two copies' types did not meet. The name the
 /// facts are filed under stays the spelled path ([`SourceInput::new`]).
-#[cfg(feature = "ts7")]
 pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
     let absolute = canonical(&source.path);
     if source.lang != SourceLang::TypeScript {
@@ -259,14 +253,12 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// Whether `specifier` is bare (a package name), not relative or absolute.
-#[cfg(any(feature = "ts7", test))]
 fn is_bare(specifier: &str) -> bool {
     !(specifier.starts_with('.') || specifier.starts_with('/'))
 }
 
 /// The TypeScript checker's program for `graph`, with `stubs` for the Python
 /// modules TypeScript imports.
-#[cfg(feature = "ts7")]
 pub(crate) fn typescript_program(
     graph: &ModuleGraph<'_>,
     stubs: &CrossLanguageStubs,
@@ -377,7 +369,6 @@ pub(crate) fn typescript_program(
 }
 
 /// Program path of the declarations of the npm packages Smelt models natively.
-#[cfg(feature = "ts7")]
 const HOST_MODULES_PATH: &str = "__smelt_host_modules.d.ts";
 
 /// Ambient declarations of the npm packages Smelt models natively
@@ -389,7 +380,6 @@ const HOST_MODULES_PATH: &str = "__smelt_host_modules.d.ts";
 /// `@date-fns/tz`) are declared here. Their exports are `any`: Smelt models a
 /// name, not a TypeScript signature, and an export it only declares is a named
 /// lowering blocker when used, not a type error.
-#[cfg(feature = "ts7")]
 fn host_module_declarations() -> String {
     let mut text = String::new();
     for module in smelt_stdlib::HOST_MODULES {
@@ -449,7 +439,6 @@ mod tests {
     }
 
     /// Every modeled npm package is declared with every export it models.
-    #[cfg(feature = "ts7")]
     #[test]
     fn modeled_npm_packages_are_declared() {
         let text = host_module_declarations();

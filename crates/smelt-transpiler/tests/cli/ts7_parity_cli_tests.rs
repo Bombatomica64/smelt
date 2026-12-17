@@ -7,7 +7,6 @@
 //! the report exists to measure), and a source `unknown` is TypeScript's own
 //! dynamic boundary, never counted against Smelt.
 
-#![cfg(feature = "ts7")]
 
 use crate::common;
 

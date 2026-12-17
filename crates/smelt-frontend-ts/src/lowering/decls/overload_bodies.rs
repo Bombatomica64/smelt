@@ -238,7 +238,7 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` is or holds a part that renders erased: `unknown`, or a
     /// type name nothing in the program declares (a type-level computation such
     /// as `Merge<T, Source>`, which keeps its name and has no Rust type).
-    fn type_holds_erased_part(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn type_holds_erased_part(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(smelt_hir::Type::Unknown | smelt_hir::Type::Never) | None => true,
             Some(smelt_hir::Type::Class { .. })

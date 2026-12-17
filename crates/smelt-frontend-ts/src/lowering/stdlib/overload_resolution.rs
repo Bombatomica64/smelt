@@ -74,12 +74,18 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
+        for bound in bindings.values_mut() {
+            *bound = self.inferred_tuple_as_list(*bound, false);
+            if self.type_mentions_void(*bound) {
+                return None;
+            }
+        }
         // The declared type keeps the names its source gives it (an alias, an
         // interface), so it is preferred wherever the bindings close it.
         let mut types = Vec::with_capacity(slots.len());
         for ((declared, _), spelled) in slots.iter().zip(spelled) {
             let bound = self.substitute_type_params(*declared, &bindings);
-            let closed = !self.type_mentions_unknown(bound)
+            let closed = !self.type_holds_erased_part(bound)
                 && !self.mentions_type_params(bound, &overload.type_params);
             types.push(if closed { bound } else { spelled? });
         }
@@ -131,7 +137,7 @@ impl ModuleBuilder<'_> {
     /// The checker type `resolved`, in HIR, for a slot declared `declared`.
     fn checker_slot_type(&mut self, declared: TypeId, resolved: TsTypeId) -> Option<TypeId> {
         let ty = self.checker_type_spelled(resolved)?;
-        if self.type_mentions_unknown(ty) {
+        if self.type_mentions_unknown(ty) || self.type_mentions_never(ty) {
             return None;
         }
         Some(match self.ctx.krate.types.get(declared) {
@@ -146,10 +152,24 @@ impl ModuleBuilder<'_> {
     /// union.
     ///
     /// TypeScript infers the tuple of an array literal's elements for a
-    /// parameter constrained to an array, where a port writes a list.
+    /// parameter constrained to an array, where a port writes a list; and the
+    /// union of the tuples such an array can be (`[] | [T] | [T, T]`) is a
+    /// list too.
     pub(in crate::lowering) fn inferred_tuple_as_list(&mut self, ty: TypeId, mixed: bool) -> TypeId {
-        let Some(Type::Tuple(mut items)) = self.ctx.krate.types.get(ty).cloned() else {
-            return ty;
+        let mut items = match self.ctx.krate.types.get(ty).cloned() {
+            Some(Type::Tuple(items)) => items,
+            Some(Type::Union(arms)) => {
+                let mut items = Vec::new();
+                for arm in arms {
+                    match self.ctx.krate.types.get(arm).cloned() {
+                        Some(Type::Tuple(parts)) => items.extend(parts),
+                        Some(Type::List(item)) => items.push(item),
+                        _ => return ty,
+                    }
+                }
+                items
+            }
+            _ => return ty,
         };
         items.sort_unstable_by_key(|item| item.0);
         items.dedup();

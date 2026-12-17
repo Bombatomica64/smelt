@@ -16,11 +16,9 @@ flags=(--workspace --lib)
 case "${1:-}" in
   "") ;;
   --ts)
-    # Keep `ts7`: plain `--no-default-features` also drops the TypeScript checker,
-    # and the resulting `smelt` refuses every TypeScript build as unverified.
     # `smelt-py-types` always depends on ty, so it has to be excluded by name.
     flags+=(--exclude smelt-py-types --exclude smelt-frontend-py
-      --no-default-features --features smelt-transpiler/ts7)
+      --no-default-features)
     ;;
   --full)
     messages=$(mktemp)

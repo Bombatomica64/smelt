@@ -71,7 +71,7 @@ Steps 1–4 from `build`. No MIR, no codegen, no emit. Exit 0 if all phases pass
 
 Sources are also type-checked as in `build` step 2, and the checkers' errors and warnings are printed as `warning[type-check]: <file>:<line>:<col>: <message>` (`TSnnnn: …` from TypeScript, `<rule>: …` from ty), or as `type-check` rows with `--message-format json`. Unlike `build`, `check` reports them without failing unless `--deny-type-errors` is given, so a project can list its type errors and its lowering blockers in one pass. The checker's program is the one `build` checks (see step 2): a library whose dev dependencies are not installed gets "cannot find module" errors for their imports, as its own `tsc` would.
 
-When the checker cannot run, lowering proceeds on annotations alone, which changes the output's types, and nothing vouches for the sources: `check` warns that they were not type-checked, and `build` and `check --deny-type-errors` refuse them. `SMELT_TS7=0` turns the TypeScript checker off on purpose, to compare a run with and without its facts; pair it with `--allow-type-errors` to build.
+Lowering reads the TypeScript checker's types (which overload a call resolves to, and at which types), so a TypeScript checker that fails fails the run. When ty cannot run, nothing vouches for the Python sources: `check` warns that they were not type-checked, and `build` and `check --deny-type-errors` refuse them.
 
 ### `smelt dump-hir <file>`
 

@@ -23,11 +23,9 @@ dependency (`KNOWN_BLOCKED` in [`scripts/publish-crates.sh`](scripts/publish-cra
 For the current code, install from a checkout with
 `cargo install --locked --path crates/smelt-transpiler`. The default features
 include the TypeScript frontend, the Python frontend with ty-backed type
-resolution, and the TypeScript 7 checker (feature `ts7`), which every
-TypeScript lowering and the type gate use. `--no-default-features --features ts7`
-builds a TypeScript-only CLI; plain `--no-default-features` also drops the
-checker, and such a `smelt` refuses every TypeScript build unless
-`--allow-type-errors` is given.
+resolution, and the TypeScript 7 checker, whose types every TypeScript
+lowering and the type gate read. `--no-default-features` builds a
+TypeScript-only CLI.
 
 ## North star
 

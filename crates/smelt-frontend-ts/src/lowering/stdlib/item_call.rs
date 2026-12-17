@@ -222,20 +222,33 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         // The overload's parameters by argument, however the implementation
         // packs them.
+        let mut params = Vec::new();
         let mut passed = Vec::new();
         for (index, arg) in args.iter().enumerate() {
             match body.exprs.get(arg.0 as usize).map(|expr| &expr.kind) {
                 Some(ExprKind::ListLit(items)) if callee.rest == Some(index) => {
-                    passed.extend(items);
+                    for (offset, item) in items.iter().enumerate() {
+                        if let Some(param) = self.parameter_at(overload, index + offset) {
+                            params.push(param);
+                            passed.push(*item);
+                        }
+                    }
                 }
-                _ => passed.push(*arg),
+                // A spread the call passes whole is the rest list itself.
+                _ if callee.rest == Some(index) => {
+                    if overload.rest == Some(index) {
+                        params.extend(overload.params.get(index));
+                        passed.push(*arg);
+                    }
+                }
+                _ => {
+                    if let Some(param) = self.parameter_at(overload, index) {
+                        params.push(param);
+                        passed.push(*arg);
+                    }
+                }
             }
         }
-        let (params, passed): (Vec<_>, Vec<_>) = passed
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, arg)| Some((self.parameter_at(overload, index)?, arg)))
-            .unzip();
         let type_params = &overload.type_params;
         let evaluated = overload.deferred_return.and_then(|deferred| {
             self.deferred_call_return(type_params, &params, &passed, deferred, call, body)
@@ -243,14 +256,19 @@ impl ModuleBuilder<'_> {
         if evaluated.is_none() && overload.deferred_return.is_some() {
             self.note_unevaluated_deferred_return(call.span);
         }
-        let return_ty = evaluated.unwrap_or_else(|| {
+        let instantiated = || {
+            let facts = self.ts_facts?;
+            let resolved = facts.overload_call(&self.path, call.span.start, call.span.end)?;
+            Some(self.overload_at_call(overload, resolved)?.return_ty)
+        };
+        let return_ty = evaluated.or_else(instantiated).unwrap_or_else(|| {
             let declared = overload.return_ty;
             let resolved = self.checker_call_type(call.span.start, call.span.end);
             let mut bindings = self.call_type_bindings(
                 type_params,
                 &params,
                 &passed,
-                declared,
+                (declared, &[declared]),
                 (call, resolved),
                 body,
             );

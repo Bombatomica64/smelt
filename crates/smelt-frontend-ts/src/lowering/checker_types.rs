@@ -413,7 +413,7 @@ impl ModuleBuilder<'_> {
     /// A checker return such as `never[][]` (`flatMapDeep([], n => [[n]])`,
     /// where `n` is the element of an empty array) describes a branch no value
     /// reaches; as a closure's return it would ask the body to build a `never`.
-    fn type_mentions_never(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn type_mentions_never(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Never) => true,
             Some(other) => other
@@ -1747,7 +1747,18 @@ impl Respeller<'_, '_> {
             .enumerate()
             .map(|(index, parameter)| {
                 let text = self.respell(parameter.ty, depth)?;
-                Some(if signature.has_rest && Some(index) == last {
+                let rest = signature.has_rest && Some(index) == last;
+                // A choice of argument lists (`...args: [] | [A, B]`) is no
+                // single parameter list.
+                if rest
+                    && matches!(
+                        self.facts.types.get(parameter.ty)?.kind,
+                        TsTypeKind::Union { .. }
+                    )
+                {
+                    return None;
+                }
+                Some(if rest {
                     format!("...p{index}: {text}")
                 } else if index >= signature.min_argument_count {
                     format!("p{index}?: {text}")

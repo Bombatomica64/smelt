@@ -126,7 +126,7 @@ impl ModuleBuilder<'_> {
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
         let mut substitutions =
-            self.call_type_bindings(type_params, params, args, return_ty, (call, resolved), body);
+            self.call_type_bindings(type_params, params, args, (return_ty, params), (call, resolved), body);
         // A parameter reachable only through a union has no Rust generic to carry
         // it, so the definition yields it erased, and a generator's yield type
         // has no conversion at the call: the result keeps what the definition
@@ -155,13 +155,14 @@ impl ModuleBuilder<'_> {
     /// `return_ty` stands for in `call`, whose checker type is `resolved`: from
     /// the lowered arguments, an explicit type argument, the checker's result,
     /// a callback's own annotations and an assertion around the call. A
-    /// parameter none of them names has no entry.
+    /// parameter none of them names has no entry; the checker's result binds
+    /// only one that a type of `bindable` mentions.
     pub(in crate::lowering) fn call_type_bindings(
         &mut self,
         type_params: &[TypeParamDef],
         params: &[smelt_hir::TypeId],
         args: &[smelt_hir::ExprId],
-        return_ty: smelt_hir::TypeId,
+        (return_ty, bindable): (smelt_hir::TypeId, &[smelt_hir::TypeId]),
         (call, resolved): (
             &oxc::ast::ast::CallExpression<'_>,
             Option<smelt_hir::TypeId>,
@@ -189,7 +190,7 @@ impl ModuleBuilder<'_> {
                 substitutions.insert(name, explicit);
             }
         }
-        self.bind_from_checker_result(type_params, params, return_ty, call, &mut substitutions);
+        self.bind_from_checker_result(type_params, bindable, return_ty, call, &mut substitutions);
         self.bind_from_callback_params(type_params, params, args, body, &mut substitutions);
         self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
         substitutions
@@ -351,16 +352,18 @@ impl ModuleBuilder<'_> {
     }
 
     /// Bind each parameter the arguments left open, or bound to a type with an
-    /// erased part, as the checker's result of the call does.
+    /// erased part or to the callee's own parameters (an argument lowered at
+    /// the parameter's declared type), as the checker's result of the call does.
     ///
     /// A data-last call (`dropWhile((x: number) => x < 2)`) passes no value of
     /// `T`; TypeScript reads the callback and the call's context. Only a
-    /// parameter some argument's type mentions is bound: Rust infers the
-    /// generic from that argument, where one only the return names is erased.
+    /// parameter some type of `bindable` mentions is bound. For a generic
+    /// callee those are its parameters: Rust infers the generic from an
+    /// argument, and one only the return names is erased.
     pub(in crate::lowering) fn bind_from_checker_result(
         &mut self,
         type_params: &[TypeParamDef],
-        params: &[smelt_hir::TypeId],
+        bindable: &[smelt_hir::TypeId],
         return_ty: smelt_hir::TypeId,
         call: &oxc::ast::ast::CallExpression<'_>,
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
@@ -370,8 +373,11 @@ impl ModuleBuilder<'_> {
             .filter(|param| {
                 substitutions
                     .get(&param.name)
-                    .is_none_or(|bound| self.type_mentions_unknown(*bound))
-                    && params
+                    .is_none_or(|bound| {
+                        self.type_mentions_unknown(*bound)
+                            || self.mentions_type_params(*bound, type_params)
+                    })
+                    && bindable
                         .iter()
                         .any(|ty| self.mentions_type_params(*ty, std::slice::from_ref(*param)))
             })
@@ -394,6 +400,7 @@ impl ModuleBuilder<'_> {
                     && !self.type_mentions_unknown(*bound)
                     && !self.mentions_type_params(*bound, type_params)
                     && !self.type_mentions_void(*bound)
+                    && !self.type_mentions_never(*bound)
                 {
                     let bound = self.inferred_tuple_as_list(*bound, false);
                     substitutions.insert(name, bound);

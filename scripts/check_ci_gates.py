@@ -169,7 +169,7 @@ def workflow_violations(name, text):
     lint = jobs.get(LINT_JOB, "")
     if "check_clippy_ratchet.py" not in lint or "cargo clippy --workspace --all-targets" not in lint:
         found.append("ci.yml: job `lint` no longer runs the clippy ratchet over every target")
-    if "--no-default-features --features ts7" not in lint:
+    if "--lib --no-default-features" not in lint:
         found.append("ci.yml: job `lint` no longer compiles the TypeScript-only feature set")
     if "needs:" in lint:
         found.append("ci.yml: job `lint` waits on another job; it runs beside `build`")
