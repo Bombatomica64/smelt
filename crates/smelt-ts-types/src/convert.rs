@@ -484,15 +484,43 @@ impl<'checker> Converter<'checker> {
         let return_ty = self
             .checker
             .get_return_type_of_signature_exported(signature);
+        let min_argument_count = self.min_argument_count(signature, unexpanded);
         TsSignature {
             type_parameters,
             parameters,
-            min_argument_count: signature.min_argument_count(),
+            min_argument_count,
             has_rest: unexpanded
                 || self
                     .checker
                     .has_effective_rest_parameter_exported(signature),
             return_type: self.convert(return_ty),
+        }
+    }
+
+    /// How many arguments a call of `signature` must pass. A rest parameter
+    /// instantiated as a tuple (`(...args: A) => R` with `A` the tuple `[x:
+    /// number]`) requires the tuple's leading required elements, which the
+    /// signature's own count, taken from its declaration, leaves out.
+    fn min_argument_count(&mut self, signature: P<Signature>, unexpanded: bool) -> usize {
+        let declared = signature.min_argument_count();
+        if !signature.has_rest_parameter() || unexpanded {
+            return declared;
+        }
+        let Some(&rest) = signature.parameters().last() else {
+            return declared;
+        };
+        let leading = signature.parameters().len() - 1;
+        let rest_ty = self.checker.get_type_of_symbol_exported(rest);
+        let rest_id = self.convert(rest_ty);
+        match self.kind_of_converted(rest_id) {
+            Some(TsTypeKind::Tuple { elements, .. }) => declared.max(
+                leading
+                    + elements
+                        .iter()
+                        .take_while(|element| element.kind == TsTupleElementKind::Required)
+                        .count(),
+            ),
+            _ => declared,
         }
     }
 

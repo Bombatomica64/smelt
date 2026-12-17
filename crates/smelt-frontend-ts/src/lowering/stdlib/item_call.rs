@@ -105,6 +105,10 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         }
+        // A call the checker resolved to an overload reaches a body typed at
+        // its signature: the checker's answer binds what the arguments leave open.
+        let checked = overload.is_some();
+        let claimed = overload.clone();
         let instance = overload
             .as_ref()
             .filter(|_| {
@@ -163,7 +167,7 @@ impl ModuleBuilder<'_> {
                 callee,
                 rest,
                 overload.as_ref(),
-                instantiated.as_ref(),
+                (instantiated.as_ref(), checked),
                 body,
             )?
         };
@@ -181,6 +185,12 @@ impl ModuleBuilder<'_> {
             )
         } else if let Some(overload) = overload.as_ref().filter(|_| instance.is_none()) {
             self.overload_call_return(overload, callee, &args, call, body)
+        } else if let Some(evaluated) = claimed
+            .as_ref()
+            .filter(|_| instance.is_some())
+            .and_then(|claimed| self.indexed_claim(claimed, callee.return_ty, &args, call, body))
+        {
+            evaluated
         } else {
             // A declared return that indexes a type parameter (`T[K]`) is
             // evaluated for this call from the return the item's callers read
@@ -202,12 +212,12 @@ impl ModuleBuilder<'_> {
                 });
             match evaluated {
                 Some(evaluated) => evaluated,
-                None => self.instantiated_call_return(
+                None => self.instantiated_call_return_at(
                     &callee.type_params,
                     &callee.params,
                     &args,
                     callee.return_ty,
-                    call,
+                    (call, checked),
                     body,
                 )?,
             }
@@ -225,6 +235,31 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
         }))
+    }
+
+    /// The overload's indexed return (`T[K]`), evaluated for this call, where
+    /// it is one of the values of `answered`, the return of the body the call
+    /// reaches: that body takes `key` as any string, where the call names one
+    /// (`field(person, "age")` is the `number` of `name: string | age: number`).
+    fn indexed_claim(
+        &mut self,
+        claimed: &OverloadSignature,
+        answered: smelt_hir::TypeId,
+        args: &[smelt_hir::ExprId],
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        let deferred = claimed.deferred_return?;
+        let evaluated = self.deferred_call_return(
+            &claimed.type_params,
+            &claimed.params,
+            args,
+            deferred,
+            call,
+            body,
+        )?;
+        (evaluated != answered && self.type_accepts_all_of(answered, evaluated))
+            .then_some(evaluated)
     }
 
     /// The result of a call of the implementation `callee` with `args`, which
@@ -437,7 +472,7 @@ impl ModuleBuilder<'_> {
         callee: &ItemCallee,
         rest: Option<RestParam>,
         selected_overload: Option<&OverloadSignature>,
-        instantiated: Option<&OverloadSignature>,
+        (instantiated, checked): (Option<&OverloadSignature>, bool),
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let params = &callee.params;
@@ -533,7 +568,7 @@ impl ModuleBuilder<'_> {
             lowered[index] = Some(self.lower_call_arg(*arg, hint, body)?);
         }
         if !deferred.is_empty() {
-            let substitutions = self.deferred_callback_bindings(call, callee, &lowered, body);
+            let substitutions = self.deferred_callback_bindings(call, (callee, checked), &lowered, body);
             for index in deferred {
                 let arg = fixed_arguments[index];
                 // Only a `Source` entry is ever deferred (the loop above
@@ -577,7 +612,7 @@ impl ModuleBuilder<'_> {
     fn deferred_callback_bindings(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
-        callee: &ItemCallee,
+        (callee, checked): (&ItemCallee, bool),
         lowered: &[Option<smelt_hir::ExprId>],
         body: &Body,
     ) -> HashMap<smelt_hir::Symbol, smelt_hir::TypeId> {
@@ -598,17 +633,21 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        self.bind_from_checker_result(
-            callee_type_params,
-            &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
-                params
-                    .iter()
-                    .any(|param| builder.mentions_type_param_named(*param, name))
-            },
-            callee.return_ty,
-            call,
-            &mut substitutions,
-        );
+        // As for the call's result (`instantiated_call_return_at`): only a body
+        // typed at the checker's signature takes the checker's bindings.
+        if checked {
+            self.bind_from_checker_result(
+                callee_type_params,
+                &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                    params
+                        .iter()
+                        .any(|param| builder.mentions_type_param_named(*param, name))
+                },
+                callee.return_ty,
+                call,
+                &mut substitutions,
+            );
+        }
         // A callback's `key: K` with `K extends keyof T` is a string, whatever
         // the value arguments left unbound. A parameter only a callback's
         // RETURN spells is the callback's to answer instead: `groupBy(xs, n =>

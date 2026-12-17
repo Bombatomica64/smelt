@@ -243,6 +243,28 @@ impl ModuleBuilder<'_> {
             Type::Optional(inner, _) if !matches!(actual_ty, Type::Optional(..)) => {
                 self.collect_instance_bindings(inner, actual, bindings);
             }
+            // An argument list (`(...args: A) => R`) binds to the parameters it
+            // stands for, as the tuple of them: `A` is `[x: number]` for
+            // `(x: number) => number`.
+            Type::Function(function)
+                if let Some(index) = function.rest
+                    && let Some(&list) = function.params.get(index)
+                    && let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(list).cloned()
+                    && let Type::Function(given) = &actual_ty
+                    && given.rest.is_none()
+                    && given.params.len() >= index =>
+            {
+                for (part, instance) in function.params.iter().zip(&given.params).take(index) {
+                    self.collect_instance_bindings(*part, *instance, bindings);
+                }
+                let tuple = self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Tuple(given.params[index..].to_vec()));
+                bindings.entry(name).or_insert(tuple);
+                self.collect_instance_bindings(function.return_ty, given.return_ty, bindings);
+            }
             _ if self.same_shape(declared, actual) => {
                 for (part, instance) in declared_ty.children().zip(actual_ty.children()) {
                     self.collect_instance_bindings(part, instance, bindings);

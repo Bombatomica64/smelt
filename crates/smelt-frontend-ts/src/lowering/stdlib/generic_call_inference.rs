@@ -122,6 +122,25 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &Body,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
+        self.instantiated_call_return_at(type_params, params, args, return_ty, (call, false), body)
+    }
+
+    /// [`Self::instantiated_call_return`]; with `checked`, the callee is an
+    /// overload's body, typed at the checker's signature for its calls, and
+    /// the checker's result and a callback's annotations bind a parameter the
+    /// arguments leave open. A definition emitted once otherwise (generic over
+    /// what Rust infers from its arguments) may erase such a parameter
+    /// (`orDefault<T>(value: any, ..): T` answers the `undefined` it is given),
+    /// so only the arguments bind it.
+    pub(in crate::lowering) fn instantiated_call_return_at(
+        &mut self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        args: &[smelt_hir::ExprId],
+        return_ty: smelt_hir::TypeId,
+        (call, checked): (&oxc::ast::ast::CallExpression<'_>, bool),
+        body: &Body,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
         let return_ty = self.view_parts_at_bound(type_params, return_ty);
         if type_params.is_empty()
             || !self.overload_constraint_contains_unresolved_type_param(return_ty)
@@ -129,16 +148,6 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        // The definition is emitted once, generic over what Rust infers. One
-        // whose signature has an erased part may erase its parameters too
-        // (`orDefault<T>(value: any, ..): T` answers the `undefined` it is
-        // given), so only the arguments bind them; a typed one keeps them, and
-        // the checker's result and a callback's annotations bind one the
-        // arguments leave open.
-        let typed = !params
-            .iter()
-            .chain([&return_ty])
-            .any(|ty| self.type_holds_erased_part(*ty));
         let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
             params
                 .iter()
@@ -148,7 +157,7 @@ impl ModuleBuilder<'_> {
             type_params,
             params,
             args,
-            (return_ty, typed.then_some(&held)),
+            (return_ty, checked.then_some(&held)),
             (call, resolved),
             body,
         );
