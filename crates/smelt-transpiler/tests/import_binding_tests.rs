@@ -314,6 +314,23 @@ fn import_cycle() -> TestResult {
     })
 }
 
+/// Two Python modules that define the same name, imported from TypeScript. The
+/// TypeScript checker does not resolve a Python module, hence the flag.
+#[test]
+fn python_modules_defining_the_same_name() -> TestResult {
+    for order in [ImportOrder::Written, ImportOrder::Reversed] {
+        let project = project("python", order)?;
+        let root = project.path();
+        smelt_in(root, &["build", "--allow-type-errors"])?;
+        GeneratedSources::read(root)?.ensure_calls(
+            "src/main.ts",
+            "pick",
+            &["src/a.py", "src/b.py"],
+        )?;
+    }
+    Ok(())
+}
+
 /// Separate processes hash differently, so a binding or a name that depended
 /// on map order would differ between these builds.
 #[test]
