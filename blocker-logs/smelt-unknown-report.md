@@ -178,6 +178,20 @@ are new, all `erased-generic` from the backend: a typed body (`all_pass_at_0(dat
 an implementation whose generics the emitter already erases (a list of callbacks, the lazy
 `purryFromLazy` helpers), so the call carries the erased `T`. No file became less typed.
 
+Typing `NoInfer<T>`, template-literal and string-mapping types, and explicit type arguments
+precisely lowered Remeda's avoidable erasure from 12,688 to 12,631, and its erased values and calls
+by 55 and 22. Remeda's baselines were re-snapshotted with it. Legitimate boundaries rose by 649
+(48,073 -> 48,722). Most of the rise is in `prop_test`, `countBy_test`, `mapKeys_test` and
+`addProp_test`: `prop`'s overloads return `NoInfer<Prop<T, Key>>`, which is now typed, so the tests'
+JSON-like values are converted where they reach that typed result. es-toolkit's avoidable count
+rose by one (12,741 -> 12,742), and that is accepted. The occurrence is in `src/object/mergeWith.ts:77`,
+`mergeWith<any, S[keyof T]>([], sourceValue, merge)`. The explicit `any` makes the `target`
+parameter erased. An erased parameter is no shape to lower an argument into
+(`hint_preserves_argument_shape`), so `[]` is built as a `SmeltList<SmeltUnknown>` and converted at
+the `any` boundary, like any argument passed to an `any` parameter. Before, the literal was typed by
+the callee's own uninstantiated `T`, a type parameter leaking into the caller (`#1: T = []` in the
+HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 
