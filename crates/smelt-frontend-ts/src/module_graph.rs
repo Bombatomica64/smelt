@@ -41,7 +41,7 @@ use crate::lowering::{js_str_text, module_export_name};
 
 /// The name a module exports its default under, and the name an anonymous
 /// default export is declared by: no source binding can be spelled `default`.
-pub(crate) const DEFAULT_EXPORT: &str = "default";
+pub const DEFAULT_EXPORT: &str = "default";
 
 /// Which export of a module an import or re-export asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +96,7 @@ pub struct ModuleRecord {
 
 /// The declaration, or module, an import names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ExportTarget {
+pub enum ExportTarget {
     /// A binding, by its declaring module and the name it is declared by there.
     Binding(QualifiedExport),
     /// A module's namespace object.
@@ -105,7 +105,7 @@ pub(crate) enum ExportTarget {
 
 /// The answer to "what does this module export under this name".
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ExportResolution {
+pub enum ExportResolution {
     /// Exactly one declaration or namespace.
     Found(ExportTarget),
     /// Two `export *` provide the name from different declarations.
@@ -119,7 +119,7 @@ pub(crate) enum ExportResolution {
 
 /// The declarations of one module that modules lowered before it import.
 #[derive(Debug)]
-pub(crate) struct EarlyDeclarations {
+pub struct EarlyDeclarations {
     /// Their names in the declaring module.
     pub(crate) names: BTreeSet<String>,
     /// The place in the lowering order of the first module that imports one.
@@ -266,13 +266,13 @@ impl ModuleGraph {
         }
         match record.exports.get(name) {
             Some(ExportEntry::Local(local)) => {
-                return match record.imports.get(local) {
-                    Some(import) => self.resolve_request(module, import, asked),
-                    None => ExportResolution::Found(ExportTarget::Binding(QualifiedExport {
-                        module: module.clone(),
-                        name: local.clone(),
-                    })),
-                };
+                if let Some(import) = record.imports.get(local) {
+                    return self.resolve_request(module, import, asked);
+                }
+                return ExportResolution::Found(ExportTarget::Binding(QualifiedExport {
+                    module: module.clone(),
+                    name: local.clone(),
+                }));
             }
             Some(ExportEntry::From(import)) => {
                 return self.resolve_request(module, import, asked);
@@ -662,7 +662,7 @@ fn default_declaration_name<'a>(declaration: &'a ExportDefaultDeclarationKind<'_
 
 /// The type name an `export default` declares, if it declares a class or an
 /// interface.
-pub(crate) fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) -> Option<String> {
+pub fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) -> Option<String> {
     matches!(
         declaration,
         ExportDefaultDeclarationKind::ClassDeclaration(_)
@@ -684,7 +684,7 @@ pub(crate) fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) 
 /// `const default = f()` for `export default f()`), because it runs there, once,
 /// in source order; [`ModuleRecord::exported_bindings`] then makes the binding a
 /// module slot (`collect_module_bindings`). Spans are kept.
-pub(crate) fn export_declarations<'a>(
+pub fn export_declarations<'a>(
     program: &mut Program<'a>,
     record: &ModuleRecord,
     allocator: &'a Allocator,
@@ -762,7 +762,7 @@ pub(crate) fn export_declarations<'a>(
 /// Whether evaluating `expression` can run code of the program: a call, a
 /// construction, a wait or a write. What a function or class in it does is done
 /// when it is called, not here.
-pub(crate) fn runs_code(expression: &Expression<'_>) -> bool {
+pub fn runs_code(expression: &Expression<'_>) -> bool {
     let mut found = RunsCode(false);
     oxc::ast_visit::Visit::visit_expression(&mut found, expression);
     found.0

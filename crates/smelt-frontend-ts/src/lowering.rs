@@ -53,8 +53,8 @@ use std::{
 };
 use support::unknown_kind_from_typeof;
 
-pub(crate) use crate::lowering::js_text::js_str_text;
-pub(crate) use support::module_export_name;
+pub use crate::lowering::js_text::js_str_text;
+pub use support::module_export_name;
 
 use crate::context::ModuleKey;
 use crate::module_graph::{self, ModuleRecord};

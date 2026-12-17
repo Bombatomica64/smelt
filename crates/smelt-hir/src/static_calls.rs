@@ -512,12 +512,11 @@ impl Value {
     fn materializable(&self, in_closure: bool) -> bool {
         match self {
             Self::Const(..) | Self::CallerLocal(..) => true,
-            // Read where the call reads it, not when a closure runs later.
-            Self::CallerSlot(..) => !in_closure,
             Self::Param(..) => in_closure,
             Self::TupleField(base, ..) => base.materializable(in_closure),
             Self::Call { args, .. } => args.iter().all(|arg| arg.materializable(in_closure)),
-            Self::Closure(_) => !in_closure,
+            // A slot is read where the call reads it, not when a closure runs.
+            Self::CallerSlot(..) | Self::Closure(_) => !in_closure,
             Self::Function { .. } | Self::List(..) => false,
         }
     }

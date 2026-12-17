@@ -543,7 +543,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::for_unresolved_name(
                 self.span(callee_span.start, callee_span.end),
                 name,
-                format!("unresolved class `{}`", name),
+                format!("unresolved class `{name}`"),
             ));
         };
         let Item::Class(class) = self.item_ref(item).clone() else {
@@ -555,7 +555,7 @@ impl ModuleBuilder<'_> {
         if matches!(class.kind, smelt_hir::ClassKind::Abstract) {
             return Err(SmeltError::unsupported(
                 self.span(new_expr.span.start, new_expr.span.end),
-                format!("abstract class `{}` cannot be constructed", name),
+                format!("abstract class `{name}` cannot be constructed"),
             ));
         }
         let class_name = class.name;

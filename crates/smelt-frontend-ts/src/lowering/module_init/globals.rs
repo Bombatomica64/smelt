@@ -434,10 +434,10 @@ impl ModuleBuilder<'_> {
         init: &Expression<'_>,
         binding: &BindingIdentifier<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        match self.checker_literal_binding_type(binding.span.start, binding.span.end) {
-            Some(ty) => Ok(ty),
-            None => self.infer_module_global_initializer_type(init),
+        if let Some(ty) = self.checker_literal_binding_type(binding.span.start, binding.span.end) {
+            return Ok(ty);
         }
+        self.infer_module_global_initializer_type(init)
     }
 
     /// Infer the type of a top-level constant initializer for later test-body reads.

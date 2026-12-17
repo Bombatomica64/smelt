@@ -90,7 +90,7 @@ pub(super) fn is_static_property_key(key: &PropertyKey<'_>) -> bool {
 }
 
 /// Extract the source text represented by a module export name.
-pub(crate) fn module_export_name(name: &ModuleExportName<'_>) -> String {
+pub fn module_export_name(name: &ModuleExportName<'_>) -> String {
     match name {
         ModuleExportName::IdentifierName(ident) => ident.name.as_str().to_owned(),
         ModuleExportName::IdentifierReference(ident) => ident.name.as_str().to_owned(),
