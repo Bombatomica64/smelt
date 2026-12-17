@@ -6311,74 +6311,38 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_9: SmeltRegExp;
     let mut _smelt_tmp_11: JsString;
     let mut seen: JsString = JsString::from("none");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| prepare(1.0))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_3: f64 = __smelt_value;
-    n = _smelt_tmp_3;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(failing())))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_4 = __smelt_value;
-    match _smelt_tmp_4.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_5: () = { let _ = __smelt_value; };
-    seen = JsString::from("unreachable ") + &JsString::from(smelt_number_to_string(n));
-        }
-        Err(__smelt_error) => {
-            let err = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_7 = matches!(err.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("Failure")));
-    if _smelt_tmp_7 {
-    _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_8 = _smelt_tmp_9.is_match(&match smelt_get_unknown_field(&err.clone(), "message").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) });
-    } else {
-    _smelt_tmp_8 = false;
-    }
-    if _smelt_tmp_8 {
-    _smelt_tmp_11 = JsString::from("caught it");
-    } else {
-    _smelt_tmp_11 = JsString::from("wrong value");
-    }
-    seen = _smelt_tmp_11;
-        }
-    }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let err = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_7 = matches!(err.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("Failure")));
-    if _smelt_tmp_7 {
-    _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_8 = _smelt_tmp_9.is_match(&match smelt_get_unknown_field(&err.clone(), "message").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) });
-    } else {
-    _smelt_tmp_8 = false;
-    }
-    if _smelt_tmp_8 {
-    _smelt_tmp_11 = JsString::from("caught it");
-    } else {
-    _smelt_tmp_11 = JsString::from("wrong value");
-    }
-    seen = _smelt_tmp_11;
-        }
-    }
-        }
+    let err: SmeltUnknown;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_3: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| prepare(1.0))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
-            let err = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_7 = matches!(err.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("Failure")));
-    if _smelt_tmp_7 {
-    _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_8 = _smelt_tmp_9.is_match(&match smelt_get_unknown_field(&err.clone(), "message").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) });
-    } else {
-    _smelt_tmp_8 = false;
-    }
-    if _smelt_tmp_8 {
-    _smelt_tmp_11 = JsString::from("caught it");
-    } else {
-    _smelt_tmp_11 = JsString::from("wrong value");
-    }
-    seen = _smelt_tmp_11;
+            err = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_3;
         }
         Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let err = smelt_panic_error_value(&*__smelt_panic);
+            err = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    n = _smelt_tmp_3;
+    let _smelt_tmp_4 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(failing())))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            err = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    let _smelt_tmp_5: () = match _smelt_tmp_4.await {
+        Ok(__smelt_value) => { let _ = __smelt_value; },
+        Err(__smelt_error) => {
+            err = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_3;
+        }
+    };
+    seen = JsString::from("unreachable ") + &JsString::from(smelt_number_to_string(n));
+    break 'smelt_catch_3;
+    }
     _smelt_tmp_7 = matches!(err.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("Failure")));
     if _smelt_tmp_7 {
     _smelt_tmp_9 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1.with(|smelt_value| smelt_value.borrow().clone());
@@ -6392,7 +6356,6 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
     _smelt_tmp_11 = JsString::from("wrong value");
     }
     seen = _smelt_tmp_11;
-        }
     }
     return Ok(seen);
 }

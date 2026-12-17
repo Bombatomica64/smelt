@@ -5290,10 +5290,7 @@ pub(crate) fn context_of(req: Request) -> JsString {
             let _smelt_tmp_2: JsString = __smelt_value;
     context = Some(_smelt_tmp_2);
         }
-        Ok(Err(__smelt_error)) => {
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
+        Ok(Err(_)) | Err(_) => {
         }
     }
     _smelt_tmp_3 = context.unwrap_or(JsString::from("none"));
