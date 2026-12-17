@@ -75,6 +75,26 @@ const DEFERRED: [(TypeFlags, TsDeferredKind); 6] = [
     (TypeFlags::Substitution, TsDeferredKind::Substitution),
 ];
 
+/// The type `NoInfer<T>` stands for, `T`, when `ty` is one.
+///
+/// `NoInfer<T>` only blocks inference from the position it is written at;
+/// every value of it is a value of `T` and every `T` is one of it. The
+/// checker keeps it as a substitution type whose constraint is `unknown`
+/// (`isNoInferType` in the checker), which the model would otherwise only
+/// see as an unevaluated operator, losing `T` itself. Other substitution
+/// types (a type variable narrowed by a conditional branch) keep their kind.
+fn no_infer_base(ty: P<Type>) -> Option<P<Type>> {
+    if !ty.flags().intersects(TypeFlags::Substitution) {
+        return None;
+    }
+    let substitution = ty.as_substitution_type();
+    substitution
+        .subst_constraint()
+        .is_some_and(|constraint| constraint.flags().intersects(TypeFlags::Unknown))
+        .then(|| substitution.base_type())
+        .flatten()
+}
+
 /// Converts checker types into a [`TsTypeTable`].
 pub(crate) struct Converter<'checker> {
     /// The single program checker every type came from.
@@ -171,6 +191,11 @@ impl<'checker> Converter<'checker> {
     /// Converts `ty`, returning its interned id.
     pub(crate) fn convert(&mut self, ty: P<Type>) -> TsTypeId {
         if let Some(&id) = self.seen.get(&ty) {
+            return id;
+        }
+        if let Some(base) = no_infer_base(ty) {
+            let id = self.convert(base);
+            self.seen.insert(ty, id);
             return id;
         }
         let id = self.table.reserve();

@@ -49,7 +49,9 @@ use oxc::ast::ast::Statement;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
-use smelt_ts_model::model::{TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind};
+use smelt_ts_model::model::{
+    TsDeferredKind, TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
@@ -1388,9 +1390,9 @@ impl ModuleBuilder<'_> {
                 | TsTypeKind::NonPrimitive
                 | TsTypeKind::Symbol
                 | TsTypeKind::UniqueSymbol
-                | TsTypeKind::Deferred(_)
                 | TsTypeKind::Truncated
-        ) {
+        ) || (matches!(top.kind, TsTypeKind::Deferred(_)) && string_valued(&top.kind).is_none())
+        {
             return None;
         }
         let text = Respeller {
@@ -1630,8 +1632,8 @@ impl Respeller<'_, '_> {
             | TsTypeKind::Symbol
             | TsTypeKind::NonPrimitive
             | TsTypeKind::UniqueSymbol
-            | TsTypeKind::Deferred(_)
             | TsTypeKind::Truncated => None,
+            TsTypeKind::Deferred(_) => string_valued(kind).map(str::to_owned),
         }
     }
 
@@ -2050,6 +2052,25 @@ fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
     }
 }
 
+/// `string`, for the unevaluated operators whose every value is a string.
+///
+/// A template literal type (`` `item_${number}` ``) and an intrinsic string
+/// mapping (`Uppercase<S>`, `Capitalize<string>`) both denote a subset of
+/// the strings: TypeScript narrows which ones, Rust has no type for that
+/// subset, and a hand port holds them as the string type, as Smelt lowers
+/// the same operators written in source (`Uppercase<S>` in
+/// `ty/annotations/type_references.rs`, template literal types in
+/// `ty/annotations.rs`). The other deferred operators (conditional types,
+/// indexed accesses, `keyof`) denote no fixed kind and are not spelled.
+const fn string_valued(kind: &TsTypeKind) -> Option<&'static str> {
+    match kind {
+        TsTypeKind::Deferred(TsDeferredKind::TemplateLiteral | TsDeferredKind::StringMapping) => {
+            Some("string")
+        }
+        _ => None,
+    }
+}
+
 /// The keyword spelling of an intrinsic kind.
 const fn keyword(kind: &TsTypeKind) -> Option<&'static str> {
     Some(match kind {
@@ -2264,7 +2285,8 @@ fn number_literal(value: f64) -> Option<String> {
 }
 
 /// Whether the checker type `id` is a primitive: a string, number, boolean or
-/// bigint, a literal of one, or a union of those (`depth` bounds the walk).
+/// bigint, a literal of one, a string-valued operator ([`string_valued`]), or
+/// a union of those (`depth` bounds the walk).
 fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
     match facts.types.get(id).map(|ty| &ty.kind) {
         Some(
@@ -2277,6 +2299,7 @@ fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) ->
             | TsTypeKind::BooleanLiteral(_)
             | TsTypeKind::BigIntLiteral(_),
         ) => true,
+        Some(kind @ TsTypeKind::Deferred(_)) => string_valued(kind).is_some(),
         Some(TsTypeKind::Union { members, .. }) if depth < 4 => members
             .iter()
             .all(|member| checker_type_is_primitive(facts, *member, depth + 1)),

@@ -2,18 +2,18 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9253,
-      "generic": 194,
+      "concrete": 9292,
+      "generic": 199,
       "erased": 56
     },
     "reads": {
-      "concrete": 1017,
-      "generic": 50,
+      "concrete": 1025,
+      "generic": 51,
       "erased": 20
     },
     "calls": {
-      "concrete": 2578,
-      "generic": 16,
+      "concrete": 2590,
+      "generic": 17,
       "erased": 2
     }
   },
@@ -1885,6 +1885,23 @@
       "calls": {
         "concrete": 3,
         "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/210_checker_types_respelled_precisely/input.ts": {
+      "values": {
+        "concrete": 39,
+        "generic": 5,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 8,
+        "generic": 1,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 12,
+        "generic": 1,
         "erased": 0
       }
     },
