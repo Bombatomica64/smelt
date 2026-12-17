@@ -5502,11 +5502,10 @@ fn main() {
     let mut _smelt_tmp_20: Option<SmeltUnion9>;
     let mut _smelt_tmp_22: bool;
     let mut _smelt_tmp_23: SmeltList<JsString>;
-    let mut _smelt_tmp_24: Option<SmeltList<JsString>>;
-    let mut _smelt_tmp_25: SmeltList<JsString>;
-    let mut _smelt_tmp_26: f64;
-    let mut _smelt_tmp_27: Option<SmeltUnion9>;
-    let mut _smelt_tmp_28: bool;
+    let mut _smelt_tmp_24: SmeltList<JsString>;
+    let mut _smelt_tmp_25: f64;
+    let mut _smelt_tmp_26: Option<SmeltUnion9>;
+    let mut _smelt_tmp_27: bool;
     let mut results: SmeltRecord<JsString, SmeltUnion9> = SmeltRecord::from([]);
     let _smelt_tmp_8: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("hey")]; smelt_list_items }));
     let _smelt_tmp_9: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("ho")]; smelt_list_items }));
@@ -5522,7 +5521,7 @@ fn main() {
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     if closure_arg_0 {
     _smelt_tmp_17 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
-    _smelt_tmp_18 = match _smelt_tmp_17.clone().map(|smelt_value| smelt_value.into_smelt_unknown()) { None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true };
+    _smelt_tmp_18 = _smelt_tmp_17.as_ref().is_some_and(|smelt_value| match smelt_value { SmeltUnion9::M0(smelt_arm) => !smelt_arm.is_empty(), SmeltUnion9::M1(_) => true });
     if _smelt_tmp_18 {
     _smelt_tmp_20 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
     _smelt_tmp_19 = _smelt_tmp_20.as_ref().is_some_and(|smelt_value| matches!(smelt_value, SmeltUnion9::M1(_)));
@@ -5535,14 +5534,13 @@ fn main() {
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_23));
     } else {
     }
-    _smelt_tmp_24 = results.get(&(name.clone().clone().unwrap_or(JsString::new()))).map(|smelt_value| match smelt_value { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
-    _smelt_tmp_25 = Into::<SmeltList<_>>::into(_smelt_tmp_24.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")));
-    _smelt_tmp_26 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_25.borrow_mut().push(smelt_push_item); _smelt_tmp_25.len() as f64 };
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_25));
+    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_25 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
     } else {
-    _smelt_tmp_27 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
-    _smelt_tmp_28 = _smelt_tmp_27.is_none();
-    if _smelt_tmp_28 {
+    _smelt_tmp_26 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
+    _smelt_tmp_27 = _smelt_tmp_26.is_none();
+    if _smelt_tmp_27 {
     __smelt_logical_value_6 = value;
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.clone().map_or(SmeltUnion9::M0(JsString::new()), |smelt_value| SmeltUnion9::M0(smelt_value)));
     } else {
@@ -5576,8 +5574,7 @@ pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     let mut _smelt_tmp_6: SmeltList<JsString>;
     let _smelt_tmp_7: f64;
     let _smelt_tmp_8: SmeltRecord<JsString, (JsString, JsString, bool)>;
-    let _smelt_tmp_9: Option<(JsString, JsString, bool)>;
-    let _smelt_tmp_10: (JsString, JsString, bool);
+    let _smelt_tmp_9: (JsString, JsString, bool);
     let _smelt_tmp_1: SmeltRecord<JsString, (JsString, JsString, bool)> = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.contains_key(&label);
     let _smelt_tmp_3: bool = !(_smelt_tmp_2);
@@ -5589,7 +5586,6 @@ pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     _smelt_tmp_7 = { let smelt_push_item = label.clone(); _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     }
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = _smelt_tmp_8.get(&label);
-    _smelt_tmp_10 = _smelt_tmp_9.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
-    return _smelt_tmp_10;
+    _smelt_tmp_9 = _smelt_tmp_8.get(&label).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
+    return _smelt_tmp_9;
 }

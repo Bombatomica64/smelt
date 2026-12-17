@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13338,
+      "concrete": 13339,
       "generic": 566,
       "erased": 8367
     },
@@ -1658,7 +1658,7 @@
     },
     "packages/remeda/src/funnel.reference-batch.test.ts": {
       "values": {
-        "concrete": 92,
+        "concrete": 93,
         "generic": 0,
         "erased": 110
       },

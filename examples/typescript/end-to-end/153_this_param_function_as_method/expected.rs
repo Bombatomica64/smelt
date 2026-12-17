@@ -6079,9 +6079,8 @@ impl TableRouter {
     let mut _smelt_tmp_9: SmeltRecord<JsString, SmeltList<JsString>>;
     let _smelt_tmp_10: SmeltList<JsString>;
     let mut _smelt_tmp_11: SmeltRecord<JsString, SmeltList<JsString>>;
-    let _smelt_tmp_12: Option<SmeltList<JsString>>;
-    let mut _smelt_tmp_13: SmeltList<JsString>;
-    let _smelt_tmp_14: f64;
+    let mut _smelt_tmp_12: SmeltList<JsString>;
+    let _smelt_tmp_13: f64;
     let _smelt_tmp_5: JsString = method + &JsString::from(" ");
     let k: JsString = _smelt_tmp_5 + &path;
     let _smelt_tmp_7: bool = self.0.borrow().table.clone().contains_key(&k);
@@ -6093,11 +6092,10 @@ impl TableRouter {
     self.0.borrow_mut().table = _smelt_tmp_9;
     }
     _smelt_tmp_11 = self.0.borrow().table.clone();
-    _smelt_tmp_12 = _smelt_tmp_11.get(&k);
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into(_smelt_tmp_12.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")));
+    _smelt_tmp_12 = Into::<SmeltList<_>>::into(_smelt_tmp_11.get(&k).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")));
     self.0.borrow_mut().table = _smelt_tmp_11.clone();
-    _smelt_tmp_14 = { let smelt_push_item = handler; _smelt_tmp_13.borrow_mut().push(smelt_push_item); _smelt_tmp_13.len() as f64 };
-    _smelt_tmp_11.insert(k.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_13));
+    _smelt_tmp_13 = { let smelt_push_item = handler; _smelt_tmp_12.borrow_mut().push(smelt_push_item); _smelt_tmp_12.len() as f64 };
+    _smelt_tmp_11.insert(k.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_12));
     return;
     }
     fn count(&self, pairs: SmeltList<(JsString, JsString)>) -> f64 {

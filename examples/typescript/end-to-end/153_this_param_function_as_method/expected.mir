@@ -57,9 +57,8 @@ fn add (FuncId(2)) -> None
     %9 temp: Dict<String, List<String>>
     %10 temp: List<String>
     %11 temp: Dict<String, List<String>>
-    %12 temp: Optional<List<String>>
-    %13 temp: List<String>
-    %14 temp: Float
+    %12 temp: List<String>
+    %13 temp: Float
   bb0:
     %5 = move %1 + " "
     %4 = move %5 + move %2
@@ -74,11 +73,10 @@ fn add (FuncId(2)) -> None
     goto bb2
   bb2:
     %11 = copy %0.field8
-    %12 = copy %11[copy %4]
-    %13 = present move %12 else "Cannot read properties of undefined (reading 'push')"
+    %12 = present copy %11[copy %4] else "Cannot read properties of undefined (reading 'push')"
     %0.field8 = copy %11
-    %14 = list_push copy %13, move %3
-    %11[copy %4] = move %13
+    %13 = list_push copy %12, move %3
+    %11[copy %4] = move %12
     return none
 
 fn count (FuncId(3)) -> Float

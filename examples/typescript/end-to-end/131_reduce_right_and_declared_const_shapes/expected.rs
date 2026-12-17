@@ -5530,8 +5530,7 @@ pub(crate) fn last_minus_rest(values: SmeltList<f64>) -> f64 {
 
 pub(crate) fn handler_index(path: JsString) -> f64 {
     let _smelt_tmp_1: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: Option<(f64, SmeltList<(JsString, f64)>)> = _smelt_tmp_1.get(&path);
-    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_2.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
-    let _smelt_tmp_4: f64 = _smelt_tmp_3.0.clone();
-    return _smelt_tmp_4;
+    let _smelt_tmp_2: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_1.get(&path).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
+    let _smelt_tmp_3: f64 = _smelt_tmp_2.0.clone();
+    return _smelt_tmp_3;
 }

@@ -9,8 +9,7 @@ fn get_pattern (FuncId(0)) -> (String, String, Bool)
     %6 temp: List<String>
     %7 temp: Float
     %8 temp: Dict<String, (String, String, Bool)>
-    %9 temp: Optional<(String, String, Bool)>
-    %10 temp: (String, String, Bool)
+    %9 temp: (String, String, Bool)
   bb0:
     %1 = global_get #0
     %2 = dict_contains_key move %1, copy %0, own
@@ -25,9 +24,8 @@ fn get_pattern (FuncId(0)) -> (String, String, Bool)
     goto bb2
   bb2:
     %8 = global_get #0
-    %9 = move %8?.[move %0]
-    %10 = present move %9 else "Cannot read properties of undefined"
-    return move %10
+    %9 = present copy %8[copy %0] else "Cannot read properties of undefined"
+    return move %9
 
 fn smelt_global_init__cache__4 (FuncId(1)) -> Dict<String, (String, String, Bool)>
   locals
@@ -117,11 +115,10 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     %21 temp: Bool
     %22 temp: Bool
     %23 temp: List<String>
-    %24 temp: Optional<List<String>>
-    %25 temp: List<String>
-    %26 temp: Float
-    %27 temp: Optional<String | List<String>>
-    %28 temp: Bool
+    %24 temp: List<String>
+    %25 temp: Float
+    %26 temp: Optional<String | List<String>>
+    %27 temp: Bool
   bb0:
     %1 = {}
     %8 = ["name", "hey"]
@@ -149,9 +146,9 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     %18 = primitive_cast_bool move %17
     switch move %18 ? bb7 : bb8
   bb6:
-    %27 = copy %1?.[copy %4]
-    %28 = move %27 == none
-    switch move %28 ? bb13 : bb14
+    %26 = copy %1?.[copy %4]
+    %27 = move %26 == none
+    switch move %27 ? bb13 : bb14
   bb7:
     %20 = copy %1?.[copy %4]
     %19 = unknown_is Array move %20
@@ -167,10 +164,9 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     %1[copy %4] = move %23
     goto bb11
   bb11:
-    %24 = copy %1[copy %4]
-    %25 = present move %24 else "Cannot read properties of undefined (reading 'push')"
-    %26 = list_push copy %25, move %5
-    %1[copy %4] = move %25
+    %24 = present copy %1[copy %4] else "Cannot read properties of undefined (reading 'push')"
+    %25 = list_push copy %24, move %5
+    %1[copy %4] = move %24
     goto bb12
   bb12:
     goto bb3

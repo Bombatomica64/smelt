@@ -54,15 +54,13 @@ fn handler_index (FuncId(4)) -> Float
   locals
     %0 param path: String
     %1 temp: Dict<String, (Float, List<(String, Float)>)>
-    %2 temp: Optional<(Float, List<(String, Float)>)>
-    %3 temp: (Float, List<(String, Float)>)
-    %4 temp: Float
+    %2 temp: (Float, List<(String, Float)>)
+    %3 temp: Float
   bb0:
     %1 = global_get #0
-    %2 = move %1?.[move %0]
-    %3 = present move %2 else "Cannot read properties of undefined (reading '0')"
-    %4 = tuple_index move %3, 0
-    return move %4
+    %2 = present copy %1[copy %0] else "Cannot read properties of undefined (reading '0')"
+    %3 = tuple_index move %2, 0
+    return move %3
 
 fn smelt_global_init__paths__10 (FuncId(5)) -> Dict<String, (Float, List<(String, Float)>)>
   locals
