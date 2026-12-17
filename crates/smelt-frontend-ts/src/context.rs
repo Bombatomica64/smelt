@@ -285,7 +285,7 @@ pub struct ItemPredicate {
 }
 
 /// A source position, as a set or map key.
-pub type SourceSpan = (FileId, u32, u32);
+type SourceSpan = (FileId, u32, u32);
 
 /// What lowering knows about reads that may miss; see `lowering::record_reads`.
 #[derive(Debug, Default)]

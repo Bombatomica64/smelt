@@ -24,14 +24,14 @@ use oxc::ast::ast::{
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
-use smelt_hir::{Body, Expr, ExprKind, Literal, Span, Type, TypeId};
+use smelt_hir::{Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
 use smelt_ts_model::model::TsObjectType;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
-use crate::context::{ObjectPosition, SourceSpan};
+use crate::context::ObjectPosition;
 
 /// What a receiver's source type says about one key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,7 +45,7 @@ enum KeyPresence {
 }
 
 /// Map-key form of `span`.
-const fn source_span(span: Span) -> SourceSpan {
+const fn source_span(span: Span) -> (FileId, u32, u32) {
     (span.file, span.start, span.end)
 }
 
