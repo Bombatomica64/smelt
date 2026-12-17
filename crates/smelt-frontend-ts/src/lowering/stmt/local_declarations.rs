@@ -1097,16 +1097,26 @@ impl ModuleBuilder<'_> {
         else {
             return value;
         };
-        if present != slot {
+        // A slot of another type (a generic parameter, a wider union) takes the
+        // present value through its ordinary conversion, which has no place for
+        // a missing record entry either.
+        if present != slot && !self.record_read_may_miss(body, value) {
             return value;
         }
-        let fallback = match self.ctx.krate.types.get(slot) {
+        if self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Unknown | Type::None)
+            )
+        {
+            // A slot that can hold an absent value keeps it: a `T | null` as
+            // its absent case, an erased value or `T` as `undefined`.
+            return value;
+        }
+        let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
-            // A slot that can hold an absent value keeps it: a `T | null` as
-            // its absent case, an erased value or `T` as `undefined`.
-            Some(Type::Optional(..) | Type::TypeParam { .. } | Type::Unknown) => return value,
             // No use of an absent object does anything but throw.
             _ => {
                 return self.present_value(
@@ -1121,7 +1131,7 @@ impl ModuleBuilder<'_> {
             .map_or_else(|| self.span(0, 0), |expr| expr.span);
         let fallback = body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::Literal(fallback),
-            ty: slot,
+            ty: present,
             span,
         });
         body.push_expr(smelt_hir::Expr {
@@ -1129,7 +1139,7 @@ impl ModuleBuilder<'_> {
                 optional: value,
                 fallback,
             },
-            ty: slot,
+            ty: present,
             span,
         })
     }

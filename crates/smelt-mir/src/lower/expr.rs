@@ -1639,7 +1639,10 @@ impl LoweringCtx<'_> {
     }
 
     /// The record and the key of `value`, when it is a lookup in a record.
-    fn record_entry_lookup(&self, value: ExprId) -> Result<Option<(ExprId, ExprId)>, LowerError> {
+    pub(super) fn record_entry_lookup(
+        &self,
+        value: ExprId,
+    ) -> Result<Option<(ExprId, ExprId)>, LowerError> {
         let ExprKind::Index { receiver, index } = self.hir_expr(value)?.kind else {
             return Ok(None);
         };

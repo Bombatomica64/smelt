@@ -224,17 +224,24 @@ impl LoweringCtx<'_> {
         // `record[key].field = v` writes into the entry, or throws when there is
         // none: root at the entry's place and commit the written value to it.
         if let ExprKind::PresentValue { value, message } = &receiver_expr.kind {
-            let (base, mut writebacks) = self.place_base_local(*value, span)?;
+            // An entry of a record is checked and read in one step; another
+            // receiver is held in a local first.
+            let (held, mut writebacks) = if self.record_entry_lookup(*value)?.is_some() {
+                self.lower_place(*value)?
+            } else {
+                let (base, writebacks) = self.place_base_local(*value, span)?;
+                (Place::Local(base), writebacks)
+            };
             let present = self.place_source_call_op(
                 receiver_expr.ty,
                 span,
                 crate::Rvalue::PresentValue {
-                    value: Operand::Copy(Place::Local(base)),
+                    value: Operand::Copy(held.clone()),
                     message: message.clone(),
                 },
             )?;
             let local = self.materialize_operand_local(present, receiver_expr.ty, span)?;
-            writebacks.push((WritebackTarget::Place(Place::Local(base)), local));
+            writebacks.push((WritebackTarget::Place(held), local));
             return Ok((local, writebacks));
         }
         // The transparent wrappers (`TypeAssert`, `UnknownCast`) are deliberately
