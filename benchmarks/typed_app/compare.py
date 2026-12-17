@@ -70,7 +70,11 @@ def command(engine, stage):
 
 
 def output(engine, stage):
-    return subprocess.check_output([*command(engine, stage), "show"], text=True, timeout=120)
+    """A stage's whole result as JSON, or how the engine failed."""
+    run = subprocess.run(
+        [*command(engine, stage), "show"], capture_output=True, text=True, timeout=120
+    )
+    return run.stdout if run.returncode == 0 else f"exit {run.returncode}: {run.stderr}"
 
 
 def verify(names):
@@ -78,6 +82,8 @@ def verify(names):
     agreed = []
     for stage in names:
         expected = output("node", stage)
+        if not expected.startswith(("{", "[", '"')) and not expected[:1].isdigit():
+            raise RuntimeError(f"{stage}: node gave no result: {expected[:500]}")
         wrong = [engine for engine in ENGINES if output(engine, stage) != expected]
         if wrong:
             print(f"WRONG OUTPUT, NOT TIMED: {stage} on {', '.join(wrong)}", flush=True)
