@@ -3,7 +3,7 @@
 - Transpile: **yes** — Rust crate emitted
 - Generated `cargo test`: not run (pass `--run-tests`)
 - Files scanned: 258 · with blockers: 0
-- CI: `.github/workflows/ci.yml`'s `hono` job now hard-gates `smelt build` + `cargo check` on `dist-smelt` (mirroring radash); `cargo test` and the SmeltUnknown erasure report stay advisory until the phase-3 test baseline is stable.
+- CI: `.github/workflows/ci.yml`'s `hono` job now hard-gates `smelt build` + `cargo check` on `dist-smelt` (mirroring radash); the test build's error count and results are pinned (`hono-ci-baseline.json`), and the SmeltUnknown and typedness reports block on a rise.
 
 
 ## Phase 4 — Hono v5.0.0-rc.1 (`claude/hono-v5-phase4`)

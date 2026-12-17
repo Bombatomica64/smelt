@@ -108,17 +108,24 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14348 | 463 | 6719 | 31.2% |
 |  | reads | 368 | 58 | 965 | 69.4% |
 |  | calls | 2238 | 76 | 1138 | 33.0% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 13290 | 365 | 8490 | 38.3% |
-|  | reads | 347 | 30 | 783 | 67.5% |
-|  | calls | 1769 | 64 | 2623 | 58.9% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 13203 | 368 | 8774 | 39.3% |
+|  | reads | 319 | 30 | 790 | 69.4% |
+|  | calls | 1772 | 62 | 2643 | 59.0% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13130 | 319 | 4437 | 24.8% |
+|  | reads | 2157 | 117 | 691 | 23.3% |
+|  | calls | 2057 | 19 | 1493 | 41.8% |
 <!-- results:typedness:end -->
 
 The examples corpus is almost fully typed. The libraries are not: see the
-erased share of es-toolkit's and remeda's values, reads and calls. The
+erased share of es-toolkit's, remeda's and hono's values, reads and calls. The
 generated suites pass, but much of the code that makes them pass runs through
 `SmeltUnknown`. Closing this gap is the main open
-problem. CI blocks any rise in an erased count on the examples and es-toolkit;
-the remeda report is advisory.
+problem. CI blocks any rise in an erased count on every corpus above.
+
+Both reports count library files and test files apart (a test file is one the
+manifest's `test-globs` select), and `--group NAME=GLOB` divides each kind
+further. The goal the numbers are driven towards is
+[`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md).
 
 `smelt smelt-unknown-report` classifies every textual `SmeltUnknown` in the
 generated Rust as runtime prelude (shared scaffolding emitted into every
@@ -131,8 +138,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 186 | 149173 | 7488 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2660 | 30144 | 13078 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2304 | 37099 | 15961 | advisory |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2619 | 35576 | 9143 | advisory |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2319 | 37783 | 15962 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2642 | 36258 | 9142 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -262,8 +269,8 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt probe` | Report how far a project transpiles and group the remaining blockers by category (`--format md\|json`, `--run-tests`). |
 | `smelt rust-diagnostics --cargo-manifest <Cargo.toml>` | Run `cargo check` on a generated crate and write diagnostics grouped by rustc code, largest group first. |
 | `smelt rust-test-report` | Run generated tests (`--focus`, `--guard`, `--full`) and write a compact Markdown investigation report. |
-| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`. |
-| `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same baseline flags. |
+| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`, `--group NAME=GLOB`. |
+| `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
 | `smelt dump-ast` / `dump-hir` / `dump-mir <file>` | Print an intermediate form of one file. |

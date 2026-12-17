@@ -163,7 +163,42 @@ one es-toolkit record and the total, in the commit that changed the lowering
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |
 | `typedness-baseline-es-toolkit.json` | es-toolkit build sidecar | blocking |
 | `typedness-baseline-python.json` | `examples/python/end-to-end/*/input.py` and the Python parity fixtures, except the four that need definition-time specialization (`functools_basics`, `module_entry_and_definition_output`, `sweep_semantics`, `writes_through_module_globals`; in-process lowering does not run the host-Python guest) | blocking |
-| `typedness-baseline-remeda.json` | remeda build sidecar | advisory |
+| `typedness-baseline-remeda.json` | remeda build sidecar | blocking |
+| `typedness-baseline-hono.json` | hono build sidecar | blocking |
+
+The sidecar names the files the manifest's `[sources] test-globs` selected, so the report also
+totals library files and test files apart; `--group NAME=GLOB` divides each further, as in
+[`smelt-unknown-report.md`](smelt-unknown-report.md#library-files-and-test-files). The ratchet
+judges each file and the total, not those rows.
+
+### Remeda re-snapshot when its gate became blocking (2026-12-17)
+
+The remeda report was advisory until this date, and 36 program/kind records had risen on `main`
+without anyone seeing it. This is not a corrected expectation: the records below are typing losses
+that were accepted unreviewed, and the re-snapshot only fixes the level from which the gate blocks.
+
+`--update-baseline` keeps each file's lowest record, so the old total (8,490 erased values) was a
+sum of minima taken at different times. The measured total fell almost throughout: 10,953 (Oct 30),
+10,156 (Nov 5), 9,770 (Nov 9), 8,774 now, the lowest measured so far.
+
+Each rise was attributed by comparing `main`'s CI measurements before and after a merge. The
+attribution is to the PR, not to a line in it. Counts are erased values unless marked; a figure in
+brackets is the level right after the PR, where later work lowered it again.
+
+| PR | Records that rose |
+| --- | --- |
+| #311 | `flat.ts` calls 5 -> 6; `intersection.ts` 15 -> 17, calls 2 -> 3; `take.ts` calls 3 -> 4 |
+| #312 | `isNot.test.ts` calls 2 -> 4; `mergeAll.test.ts` 7 -> 9; `partialBind.ts` and `partialLastBind.ts` 8 -> 9; `purry.ts` 7 -> 8; `sortedIndexBy.test.ts` and `sortedLastIndexBy.test.ts` 50 -> 54 (67); `sumBy.ts` 13 -> 14; `toCamelCase.ts` reads 2 -> 4, calls 1 -> 3; `toTitleCase.ts` reads 1 -> 2, calls 1 -> 2; `funnel.test.ts` 90 -> 91 |
+| #317 | `debounce.test.ts` 127 -> 177 (180); `funnel.remeda-debounce.test.ts` 163 -> 202 (216); `funnel.test.ts` 91 -> 239 (244) |
+| #352 | `setPath.test.ts` 36 -> 38 |
+| #354 | `addProp.test.ts` 10 -> 12; `conditional.ts` reads 5 -> 7; `internal/purryOrderRules.ts` reads 13 -> 14 |
+| #442 | `firstBy.test.ts` 152 -> 154; `fromEntries.test.ts` 40 -> 45; `fromKeys.ts` 11 -> 13, reads 0 -> 2 |
+| #478 | `sample.test.ts` 66 -> 67 |
+| #487 | `test/typesDataProvider.ts` 0 -> 3 |
+| #517 | `partialBind.test.ts` and `partialLastBind.test.ts` 0 -> 12, calls 0 -> 6; `randomBigInt.ts` 2 -> 3 |
+| #521 | `randomInteger.test.ts` 14 -> 19 |
+| #584 | `clone.ts` 37 -> 38 |
+| #588 | `randomBigInt.ts` 3 -> 4 |
 
 ## Callback keys in the benchmark build
 
