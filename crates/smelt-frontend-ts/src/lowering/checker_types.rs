@@ -1290,11 +1290,11 @@ impl ModuleBuilder<'_> {
                 self.type_accepts_all_of(*wide_key, *narrow_key)
                     && self.type_accepts_all_of(*wide_value, *narrow_value)
             }
-            (Type::Function(wide), Type::Function(narrow)) => {
-                wide.params == narrow.params
-                    && wide.rest == narrow.rest
-                    && wide.is_async == narrow.is_async
-                    && self.type_accepts_all_of(wide.return_ty, narrow.return_ty)
+            (Type::Function(wide_fn), Type::Function(narrow_fn)) => {
+                wide_fn.params == narrow_fn.params
+                    && wide_fn.rest == narrow_fn.rest
+                    && wide_fn.is_async == narrow_fn.is_async
+                    && self.type_accepts_all_of(wide_fn.return_ty, narrow_fn.return_ty)
             }
             (Type::Tuple(wide_items), Type::Tuple(narrow_items)) => {
                 wide_items.len() == narrow_items.len()
@@ -2003,9 +2003,9 @@ fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, dept
     if depth > MAX_DEPTH {
         return false;
     }
-    let placeholder = |id| {
+    let placeholder = |member| {
         matches!(
-            facts.types.get(id).map(|ty| &ty.kind),
+            facts.types.get(member).map(|ty| &ty.kind),
             Some(TsTypeKind::Never | TsTypeKind::Undefined)
         )
     };

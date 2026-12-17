@@ -27,6 +27,7 @@ const ACCESSOR_SET: &str = smelt_stdlib::runtime_symbols::markers::SMELT_SETTER;
 pub(in crate::lowering) fn literal_values_equal(left: &Literal, right: &Literal) -> bool {
     #[expect(
         clippy::cast_precision_loss,
+        clippy::as_conversions,
         reason = "a JavaScript number literal is an f64"
     )]
     let number = |literal: &Literal| match literal {

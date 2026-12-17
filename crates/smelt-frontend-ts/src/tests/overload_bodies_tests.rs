@@ -249,7 +249,7 @@ export function square() { return draw({ side: 1, scale: 2 }, 1); }
 export function circle() { return draw({ radius: 1 }, 1); }
 export function ring() { return draw({ radius: 1, hole: 2 }, 1); }
 "))?;
-    for (name, overload) in [("square", 0), ("ring", 1), ("circle", 2)] {
+    for (name, overload) in [("square", 0_usize), ("ring", 1), ("circle", 2)] {
         let caller = function_named(&ctx, name).ok_or_else(|| format!("no `{name}`"))?;
         let body = format!("draw_overload_{overload}");
         let body = function_named(&ctx, &body).ok_or_else(|| format!("no `{body}`"))?;

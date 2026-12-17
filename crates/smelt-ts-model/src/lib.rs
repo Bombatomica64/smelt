@@ -20,6 +20,9 @@ pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 /// Byte span `(start, end)` of a node's tokens.
 pub type SpanKey = (u32, u32);
 
+/// Per input path, each call of an overloaded function, by the call's span.
+pub type OverloadCalls = HashMap<String, HashMap<SpanKey, OverloadCall>>;
+
 /// Type of each value-position node in one file, keyed by token span.
 pub type FileTypes = HashMap<SpanKey, TsTypeId>;
 
@@ -73,8 +76,11 @@ pub struct TsTypeFacts {
     /// (`const xs = []` grown by pushes), keyed by its declaration name.
     evolved_arrays: HashMap<String, FileTypes>,
     /// Per input path, each call of an overloaded function, by the call's span.
-    overload_calls: HashMap<String, HashMap<SpanKey, OverloadCall>>,
+    overload_calls: OverloadCalls,
 }
+
+/// A call of an overload: the input path, the call's span, what it resolved to.
+pub type OverloadCallSite<'facts> = (&'facts str, SpanKey, &'facts OverloadCall);
 
 /// One call of an overloaded function, as the checker resolved it.
 #[derive(Debug, Clone)]
@@ -113,10 +119,7 @@ impl TsTypeFacts {
     /// Adds the resolved calls of overloaded functions (see
     /// [`Self::overload_call`]).
     #[must_use]
-    pub fn with_overload_calls(
-        mut self,
-        calls: HashMap<String, HashMap<SpanKey, OverloadCall>>,
-    ) -> Self {
+    pub fn with_overload_calls(mut self, calls: OverloadCalls) -> Self {
         self.overload_calls = calls;
         self
     }
@@ -130,10 +133,7 @@ impl TsTypeFacts {
 
     /// Every call that resolved to `overload`, in a stable order.
     #[must_use]
-    pub fn calls_of_overload(
-        &self,
-        overload: &(String, u32),
-    ) -> Vec<(&str, SpanKey, &OverloadCall)> {
+    pub fn calls_of_overload(&self, overload: &(String, u32)) -> Vec<OverloadCallSite<'_>> {
         let mut calls = self
             .overload_calls
             .iter()

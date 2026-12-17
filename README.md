@@ -103,12 +103,12 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 186 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9253 | 194 | 56 | 0.6% |
 |  | reads | 1017 | 50 | 20 | 1.8% |
 |  | calls | 2578 | 16 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14361 | 467 | 6715 | 31.2% |
-|  | reads | 368 | 58 | 965 | 69.4% |
-|  | calls | 2238 | 77 | 1137 | 32.9% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 13338 | 566 | 8367 | 37.6% |
-|  | reads | 319 | 30 | 790 | 69.4% |
-|  | calls | 1849 | 90 | 2577 | 57.1% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14574 | 469 | 6513 | 30.2% |
+|  | reads | 388 | 58 | 935 | 67.7% |
+|  | calls | 2324 | 77 | 1051 | 30.4% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14689 | 566 | 6842 | 31.0% |
+|  | reads | 322 | 30 | 787 | 69.1% |
+|  | calls | 2668 | 90 | 1816 | 39.7% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13130 | 319 | 4437 | 24.8% |
 |  | reads | 2157 | 117 | 691 | 23.3% |
 |  | calls | 2057 | 19 | 1493 | 41.8% |
@@ -135,8 +135,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 186 | 149173 | 7488 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2659 | 29822 | 13058 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2319 | 36575 | 15072 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2659 | 30444 | 12679 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2319 | 48358 | 12691 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2642 | 36337 | 9142 | blocking, may only fall |
 <!-- results:unknown:end -->
 

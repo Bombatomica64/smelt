@@ -662,8 +662,11 @@ fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
         Ok::<_, String>(facts.overload_call(FILE, start, end))
     };
     let spelled = |id: TsTypeId| {
-        let ty = facts.types.get(id);
-        ty.and_then(|ty| ty.display.clone()).unwrap_or_default()
+        facts
+            .types
+            .get(id)
+            .and_then(|ty| ty.display.clone())
+            .unwrap_or_default()
     };
     let declared_at = |nth: usize| {
         let (start, _) = span_of(lib, "pick", nth)?;

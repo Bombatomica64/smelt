@@ -208,26 +208,24 @@ pub(crate) fn collect_overload_calls(
             continue;
         };
         let signature = converter.checker().get_resolved_signature_exported(node);
-        let overload = signature
+        let declared_at = signature
             .declaration()
             .filter(|declaration| {
                 declaration.kind() == Kind::FunctionDeclaration && declaration.body().is_none()
             })
             .and_then(|declaration| crate::convert::location_of(declaration.name()?))
             .and_then(|name| Some(((*inputs.get(&name.file)?).to_owned(), name.start)));
-        if let Some(overload) = overload {
-            let signature = converter.signature_root(signature);
-            let arguments = node.arguments();
-            let spread = arguments
+        if let Some(overload) = declared_at {
+            let passed = node.arguments();
+            let spread = passed
                 .iter()
                 .any(|argument| argument.kind() == Kind::SpreadElement);
-            let arguments = (!spread).then_some(arguments.len());
             calls.insert(
                 key,
                 OverloadCall {
                     overload,
-                    signature,
-                    arguments,
+                    signature: converter.signature_root(signature),
+                    arguments: (!spread).then_some(passed.len()),
                 },
             );
         }

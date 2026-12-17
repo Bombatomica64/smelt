@@ -2,8 +2,8 @@
 //!
 //! Before the frontend lowers a crate, the transpiler type-checks every
 //! TypeScript source of the dependency closure as one program with the
-//! embedded TypeScript 7 checker (`smelt-ts-types`) and hands the resulting span-keyed facts to each module's
-//! lowering through `FrontendOptions::ts_facts`. Each source is analysed
+//! embedded TypeScript 7 checker (`smelt-ts-types`) and hands the resulting
+//! span-keyed facts to each module's lowering through `FrontendOptions::ts_facts`. Each source is analysed
 //! under exactly the path string it is lowered under, so the frontend looks
 //! its own spans up with its own `path`.
 //!
@@ -42,10 +42,9 @@ impl TsCheck {
     /// The checker's verdict over `graph`, for the type gate: its errors and
     /// warnings.
     pub(crate) fn language_check(&self, graph: &ModuleGraph<'_>) -> LanguageCheck {
-        match &self.facts {
-            None => LanguageCheck::Absent,
-            Some(facts) => LanguageCheck::Ran(Self::diagnostics(facts, graph)),
-        }
+        self.facts.as_ref().map_or(LanguageCheck::Absent, |facts| {
+            LanguageCheck::Ran(Self::diagnostics(facts, graph))
+        })
     }
 
     /// The checker's errors and warnings over `graph`'s sources.

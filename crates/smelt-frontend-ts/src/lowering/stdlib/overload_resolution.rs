@@ -78,20 +78,23 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
-        for bound in bindings.values_mut() {
-            *bound = self.inferred_tuple_as_list(*bound, false);
-            if self.type_mentions_void(*bound) {
-                return None;
+        for name in overload.type_params.iter().map(|param| param.name) {
+            if let Some(bound) = bindings.get(&name).copied() {
+                let bound = self.inferred_tuple_as_list(bound, false);
+                if self.type_mentions_void(bound) {
+                    return None;
+                }
+                bindings.insert(name, bound);
             }
         }
         // The declared type keeps the names its source gives it (an alias, an
         // interface), so it is preferred wherever the bindings close it.
         let mut types = Vec::with_capacity(slots.len());
-        for ((declared, _), spelled) in slots.iter().zip(spelled) {
+        for ((declared, _), checker_ty) in slots.iter().zip(spelled) {
             let bound = self.substitute_type_params(*declared, &bindings);
             let closed = !self.type_holds_erased_part(bound)
                 && !self.mentions_type_params(bound, &overload.type_params);
-            types.push(if closed { bound } else { spelled? });
+            types.push(if closed { bound } else { checker_ty? });
         }
         let return_ty = types.pop()?;
         Some(OverloadSignature {
@@ -134,7 +137,7 @@ impl ModuleBuilder<'_> {
         match &self
             .ts_facts?
             .types
-            .get(signature.parameters[last].ty)?
+            .get(signature.parameters.get(last)?.ty)?
             .kind
         {
             TsTypeKind::Array { element, .. } => Some(*element),
@@ -241,8 +244,8 @@ impl ModuleBuilder<'_> {
                 self.collect_instance_bindings(inner, actual, bindings);
             }
             _ if self.same_shape(declared, actual) => {
-                for (declared, actual) in declared_ty.children().zip(actual_ty.children()) {
-                    self.collect_instance_bindings(declared, actual, bindings);
+                for (part, instance) in declared_ty.children().zip(actual_ty.children()) {
+                    self.collect_instance_bindings(part, instance, bindings);
                 }
             }
             _ => {}

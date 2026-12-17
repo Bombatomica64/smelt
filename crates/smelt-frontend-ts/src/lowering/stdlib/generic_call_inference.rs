@@ -219,13 +219,13 @@ impl ModuleBuilder<'_> {
                 && let Some(Type::Function(given)) =
                     self.ctx.krate.types.get(Self::expr_ty(body, *arg)).cloned()
             {
-                for (declared, given) in declared.params.iter().zip(&given.params) {
-                    self.collect_instance_bindings(*declared, *given, &mut named);
+                for (slot, annotated) in declared.params.iter().zip(&given.params) {
+                    self.collect_instance_bindings(*slot, *annotated, &mut named);
                 }
             }
         }
-        for (name, bound) in named {
-            if type_params.iter().any(|param| param.name == name)
+        for name in type_params.iter().map(|param| param.name) {
+            if let Some(bound) = named.get(&name).copied()
                 && !self.type_mentions_unknown(bound)
                 && !self.mentions_type_params(bound, type_params)
             {

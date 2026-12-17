@@ -118,16 +118,13 @@ impl ModuleBuilder<'_> {
         // A generic body's parameters, as the checker instantiated them for this
         // call: the type each argument is lowered at.
         let mut instantiated = None;
-        let callee = match &instance {
-            Some(instance) => {
-                let generic = overload.take().filter(|_| !instance.type_params.is_empty());
-                instantiated = generic
-                    .zip(resolved)
-                    .and_then(|(generic, resolved)| self.overload_at_call(&generic, resolved));
-                instance
-            }
-            None => callee,
-        };
+        let callee = instance.as_ref().map_or(callee, |instance| {
+            let generic = overload.take().filter(|_| !instance.type_params.is_empty());
+            instantiated = generic
+                .zip(resolved)
+                .and_then(|(generic, resolved)| self.overload_at_call(&generic, resolved));
+            instance
+        });
         let mut rest = self.declared_rest_param(call, name, callee);
         if rest.is_none() {
             rest = self.overload_rest_param(call, callee, overload.as_ref());
@@ -246,7 +243,11 @@ impl ModuleBuilder<'_> {
         let mut params = Vec::new();
         let mut passed = Vec::new();
         for (index, arg) in args.iter().enumerate() {
-            match body.exprs.get(arg.0 as usize).map(|expr| &expr.kind) {
+            match body
+                .exprs
+                .get(usize::try_from(arg.0).unwrap_or(usize::MAX))
+                .map(|expr| &expr.kind)
+            {
                 Some(ExprKind::ListLit(items)) if callee.rest == Some(index) => {
                     for (offset, item) in items.iter().enumerate() {
                         if let Some(param) = self.parameter_at(overload, index + offset) {

@@ -121,15 +121,14 @@ impl ModuleBuilder<'_> {
     ) {
         let recursive = self.calls_itself(function, name_text);
         let mut kept = Vec::new();
-        for (index, (signature, answers)) in wanted.into_iter().enumerate() {
+        for (index, (mut signature, answers)) in wanted.into_iter().enumerate() {
             let name = match &answers {
-                Answers::Overload(index) => format!("{name_text}_overload_{index}"),
+                Answers::Overload(overload) => format!("{name_text}_overload_{overload}"),
                 Answers::Calls(_) => format!("{name_text}_at_{index}"),
             };
             let Some(mut lowered) = self.lower_instance(function, &name, &signature) else {
                 continue;
             };
-            let mut signature = signature;
             if let Some(returned) = self.return_it_keeps(&lowered) {
                 signature.return_ty = returned;
                 let Some(widened) = self.lower_instance(function, &name, &signature) else {
@@ -148,7 +147,12 @@ impl ModuleBuilder<'_> {
             for (name, signature, answers, item) in std::mem::take(&mut kept) {
                 let lowered = self.lower_instance(function, &name, &signature);
                 if let Some(lowered) = lowered.filter(|lowered| self.settles(lowered)) {
-                    if let Some(slot) = self.ctx.krate.items.get_mut(item.0 as usize) {
+                    if let Some(slot) = self
+                        .ctx
+                        .krate
+                        .items
+                        .get_mut(usize::try_from(item.0).unwrap_or(usize::MAX))
+                    {
                         *slot = Item::Function(lowered);
                     }
                     kept.push((name, signature, answers, item));
@@ -256,7 +260,13 @@ impl ModuleBuilder<'_> {
                 .into_iter()
                 .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
             && self.type_params_inferable_from_arguments(instance);
-        if !kept && let Some(slot) = self.ctx.krate.bodies.get_mut(id.0 as usize) {
+        if !kept
+            && let Some(slot) = self
+                .ctx
+                .krate
+                .bodies
+                .get_mut(usize::try_from(id.0).unwrap_or(usize::MAX))
+        {
             *slot = smelt_hir::Body::new(None, instance.span);
             slot.id = id;
         }
