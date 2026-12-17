@@ -204,14 +204,15 @@ P(f"""<section id="gates"><h2>6. How quality is gated</h2>
 <thead><tr><th>baseline</th><th>gate</th><th>committed</th><th>files</th><th>avoidable lines</th><th>legitimate lines</th><th>records / avoidable</th></tr></thead><tbody>
 <tr><td>{a("blocker-logs/smelt-unknown-baseline.json", "examples")}</td><td>blocks (avoidable = 0)</td><td>{gitdate("blocker-logs/smelt-unknown-baseline.json")}</td>{ucell("")}</tr>
 <tr><td>{a("blocker-logs/smelt-unknown-baseline-es-toolkit.json", "es-toolkit")}</td><td>blocks (ratchet)</td><td>{gitdate("blocker-logs/smelt-unknown-baseline-es-toolkit.json")}</td>{ucell("-es-toolkit")}</tr>
-<tr><td>{a("blocker-logs/smelt-unknown-baseline-remeda.json", "remeda")}</td><td>advisory</td><td>{gitdate("blocker-logs/smelt-unknown-baseline-remeda.json")}</td>{ucell("-remeda")}</tr>
-<tr><td>{a("blocker-logs/smelt-unknown-baseline-hono.json", "hono")}</td><td>advisory</td><td>{gitdate("blocker-logs/smelt-unknown-baseline-hono.json")}</td>{ucell("-hono")}</tr>
+<tr><td>{a("blocker-logs/smelt-unknown-baseline-remeda.json", "remeda")}</td><td>blocks (ratchet)</td><td>{gitdate("blocker-logs/smelt-unknown-baseline-remeda.json")}</td>{ucell("-remeda")}</tr>
+<tr><td>{a("blocker-logs/smelt-unknown-baseline-hono.json", "hono")}</td><td>blocks (ratchet)</td><td>{gitdate("blocker-logs/smelt-unknown-baseline-hono.json")}</td>{ucell("-hono")}</tr>
 </tbody></table></div>
 <div class="tablewrap"><table class="plain"><caption>Typedness baselines: erased of all counted, per kind</caption>
 <thead><tr><th>baseline</th><th>gate</th><th>committed</th><th>values</th><th>property reads</th><th>calls</th></tr></thead><tbody>
 <tr><td>{a("blocker-logs/typedness-baseline.json", "examples")}</td><td>blocks</td><td>{gitdate("blocker-logs/typedness-baseline.json")}</td>{tcell("")}</tr>
 <tr><td>{a("blocker-logs/typedness-baseline-es-toolkit.json", "es-toolkit")}</td><td>blocks</td><td>{gitdate("blocker-logs/typedness-baseline-es-toolkit.json")}</td>{tcell("-es-toolkit")}</tr>
-<tr><td>{a("blocker-logs/typedness-baseline-remeda.json", "remeda")}</td><td>advisory</td><td>{gitdate("blocker-logs/typedness-baseline-remeda.json")}</td>{tcell("-remeda")}</tr>
+<tr><td>{a("blocker-logs/typedness-baseline-remeda.json", "remeda")}</td><td>blocks</td><td>{gitdate("blocker-logs/typedness-baseline-remeda.json")}</td>{tcell("-remeda")}</tr>
+<tr><td>{a("blocker-logs/typedness-baseline-hono.json", "hono")}</td><td>blocks</td><td>{gitdate("blocker-logs/typedness-baseline-hono.json")}</td>{tcell("-hono")}</tr>
 </tbody></table></div>
 <div class="tablewrap"><table class="plain"><caption>Other committed marks</caption>
 <thead><tr><th>file</th><th>committed</th><th>marks</th></tr></thead><tbody>

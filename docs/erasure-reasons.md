@@ -127,7 +127,9 @@ diagnostics omit `severity` as before.
 `smelt build` writes `<output>/smelt-erasure.json`: every record resolved to
 `file` (manifest-relative), `line`, `column`, `reason`, `class`, `origin`
 (`frontend`/`backend`), `detail`, `severity`, sorted and deduplicated, plus
-per-reason totals; it is rewritten only when its bytes change.
+per-reason totals; it is rewritten only when its bytes change. Its `files` field
+lists every source file the build lowered, library files and test files
+(`[sources] test-globs`) apart, so the report can divide the records by kind.
 `smelt smelt-unknown-report` reads a sidecar beside (or inside) a scanned
 directory, or one passed with `--erasure <path>`, and adds an "Avoidable erasure
 by reason and source line" section (and an `erasure` object in JSON). The

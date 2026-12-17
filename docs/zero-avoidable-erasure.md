@@ -28,7 +28,9 @@ Reclassifying needs the project owner's decision.
 - **Avoidable occurrences** ([`smelt-unknown-report.md`](../blocker-logs/smelt-unknown-report.md)) and **erased
   values, reads and calls** ([`typedness-report.md`](../blocker-logs/typedness-report.md)) are the ratchets.
   They may only fall.
-- Library code and test code are counted separately. Users ship library code, so it comes first.
+- Library code and test code are counted separately: both reports have a row for each, and a test file is one the
+  manifest's `test-globs` select. Users ship library code, so it comes first. `--group NAME=GLOB` separates a part of
+  a library, as CI does for es-toolkit's `compat/`.
 
 ## Milestones
 
@@ -58,9 +60,23 @@ Erased values by kind of file, from the typedness baselines:
 | es-toolkit tests | 3,217 of 12,547 (26%) |
 | remeda library | 1,618 of 3,705 (44%) |
 | remeda tests | 6,872 of 18,440 (37%) |
+| hono library | 653 of 4,212 (16%) |
+| hono tests | 3,784 of 13,674 (28%) |
 
-Hono has no typedness baseline yet. Current counts are in the README's tables; this section is a dated
-snapshot and is not updated.
+The remeda rows come from a baseline that was already stale; `main` measured 1,617 of 3,716 and 7,157 of 18,629
+that day, and the baseline was re-snapshotted when its gate became blocking
+([why](../blocker-logs/typedness-report.md#remeda-re-snapshot-when-its-gate-became-blocking-2026-12-17)).
+
+What a milestone needs at zero, avoidable records other than `explicit-any`, in library files:
+
+| Library files | Records |
+| --- | ---: |
+| es-toolkit without `compat/` | 342 |
+| es-toolkit `compat/` | 952 |
+| remeda | 1,130 |
+| hono | 1,022 |
+
+Current counts are in the README's tables; this section is a dated snapshot and is not updated.
 
 ## Order of work
 
