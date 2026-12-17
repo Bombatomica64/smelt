@@ -1,0 +1,14 @@
+[project]
+name = "typed-app-es-toolkit"
+version = "0.1.0"
+
+[sources]
+entries = ["../stages/es-toolkit.ts"]
+
+[packages.es-toolkit]
+path = "../../../target/compat-repos/es-toolkit"
+
+[output]
+target = "../../../target/bench-typed-app/es-toolkit"
+crate-name = "typed_app"
+build = false

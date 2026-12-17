@@ -1,0 +1,3 @@
+# Declaration stubs `smelt build` writes beside the sources.
+*.d.ts
+*.pyi

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": {
+      "remeda": ["../../target/compat-repos/remeda/packages/remeda/src/index.ts"],
+      "es-toolkit": ["../../target/compat-repos/es-toolkit/src/index.ts"]
+    }
+  },
+  "include": ["stages/*.ts"]
+}

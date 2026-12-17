@@ -1,0 +1,14 @@
+[project]
+name = "typed-app-remeda"
+version = "0.1.0"
+
+[sources]
+entries = ["../stages/remeda.ts"]
+
+[packages.remeda]
+path = "../../../target/compat-repos/remeda/packages/remeda"
+
+[output]
+target = "../../../target/bench-typed-app/remeda"
+crate-name = "typed_app"
+build = false
