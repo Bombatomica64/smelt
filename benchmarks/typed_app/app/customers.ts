@@ -1,6 +1,15 @@
 import { countBy, difference, groupBy, intersection, keyBy, orderBy, partition, sortBy, sumBy, uniqBy } from "es-toolkit";
 import type { Account, Customer, Region, Sale } from "./model.ts";
 
+export interface CustomerReport {
+  best: Account[];
+  activePerRegion: Record<Region, number>;
+  dormant: number;
+  returning: number;
+  lapsedEmails: string[];
+  firstPicks: number[];
+}
+
 /** The CRM export repeats a customer per campaign; the first entry wins. */
 export function uniqueCustomers(customers: Customer[]): Customer[] {
   return uniqBy(customers, customer => customer.email);
@@ -52,4 +61,19 @@ export function lapsedEmails(customers: Customer[], before: number[], now: numbe
 
 export function returningIds(before: number[], now: number[]): number[] {
   return intersection(before, now);
+}
+
+export function reportCustomers(entries: Customer[], sales: Sale[], previousBuyers: number[]): CustomerReport {
+  const customers = uniqueCustomers(entries);
+  const accounts = openAccounts(customers, salesByCustomer(sales));
+  const [active, dormant] = splitActive(accounts);
+  const buyers = active.map(account => account.customerId);
+  return {
+    best: bestCustomers(active).slice(0, 10),
+    activePerRegion: accountsPerRegion(active),
+    dormant: dormant.length,
+    returning: returningIds(previousBuyers, buyers).length,
+    lapsedEmails: lapsedEmails(customers, previousBuyers, buyers),
+    firstPicks: pickingList(sales).slice(0, 25).map(sale => sale.orderId),
+  };
 }

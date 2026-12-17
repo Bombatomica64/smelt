@@ -13,5 +13,5 @@
       "es-toolkit": ["../../target/compat-repos/es-toolkit/src/index.ts"]
     }
   },
-  "files": ["stages.ts"]
+  "include": ["stages/*.ts"]
 }

@@ -1,6 +1,21 @@
 import { difference, entries, groupBy, indexBy, map, partition, pipe, sortBy, sumBy, take, uniqueBy } from "remeda";
 import type { Order, Product, ProductTotal, Region, Sale } from "./model.ts";
 
+export interface RegionTotal {
+  region: string;
+  sales: number;
+  revenueCents: number;
+}
+
+export interface SalesReport {
+  revenueCents: number;
+  openOrders: number;
+  regions: RegionTotal[];
+  largestSales: Sale[];
+  topProducts: ProductTotal[];
+  unsoldSkus: string[];
+}
+
 /** The order feed redelivers; the first copy of an order wins. */
 export function dropRedeliveries(orders: Order[]): Order[] {
   return uniqueBy(orders, order => order.id);
@@ -61,4 +76,23 @@ export function unsoldSkus(products: Product[], sales: Sale[]): string[] {
   const listed = products.map(product => product.sku);
   const sold = sales.map(sale => sale.sku);
   return difference(listed, sold);
+}
+
+/** Every priced sale, for the reports built on them, and the sales report itself. */
+export function reportSales(orders: Order[], products: Product[]): [sales: Sale[], report: SalesReport] {
+  const [paid, open] = splitPaid(dropRedeliveries(orders));
+  const sales = priceOrders(paid, products);
+  const regions = Object.entries(salesByRegion(sales)).map(([region, lines]) => ({
+    region,
+    sales: lines.length,
+    revenueCents: totalRevenue(lines),
+  }));
+  return [sales, {
+    revenueCents: totalRevenue(sales),
+    openOrders: open.length,
+    regions,
+    largestSales: largestFirst(sales).slice(0, 10),
+    topProducts: topProducts(sales, 10),
+    unsoldSkus: unsoldSkus(products, sales),
+  }];
 }

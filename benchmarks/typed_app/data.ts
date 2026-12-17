@@ -1,5 +1,5 @@
-import type { Customer, Order, OrderStatus, Product, Region } from "./app/model.ts";
-import type { Month } from "./app/report.ts";
+import type { Customer, Order, OrderStatus, Product, Region, Sale } from "./app/model.ts";
+import type { Month } from "./app/month.ts";
 
 const REGIONS: Region[] = ["north", "south", "east", "west"];
 const CATEGORIES = ["garden", "kitchen", "office", "outdoor", "toys"];
@@ -69,4 +69,28 @@ export function sampleMonth(): Month {
   for (let id = 1; id <= 2000; id += 1 + random.below(3)) previousBuyers.push(id);
 
   return { orders, products, customers, previousBuyers };
+}
+
+/** The sales `reportSales` finds in `month`, joined without a library. */
+export function sampleSales(month: Month): Sale[] {
+  const products = new Map<string, Product>();
+  for (const product of month.products) products.set(product.sku, product);
+  const seen = new Set<number>();
+  const sales: Sale[] = [];
+  for (const order of month.orders) {
+    if (seen.has(order.id)) continue;
+    seen.add(order.id);
+    const product = products.get(order.sku);
+    if (order.status !== "paid" || product === undefined) continue;
+    sales.push({
+      orderId: order.id,
+      customerId: order.customerId,
+      sku: order.sku,
+      category: product.category,
+      region: order.region,
+      quantity: order.quantity,
+      revenueCents: order.quantity * product.unitCents,
+    });
+  }
+  return sales;
 }
