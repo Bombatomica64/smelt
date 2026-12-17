@@ -568,15 +568,6 @@ impl ModuleBuilder<'_> {
         // the class's type parameters substituted by the explicit type
         // arguments, else their defaults; a hint still naming an unsubstituted
         // type parameter is dropped rather than guessed.
-        let (hints, _) = self.pending_constructor_hints(class_name, new_expr)?;
-        let mut args = new_expr
-            .arguments
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let constructor_params = class
             .constructor
             .and_then(|constructor| match self.item_ref(constructor) {
@@ -590,6 +581,42 @@ impl ModuleBuilder<'_> {
                 _ => None,
             })
             .unwrap_or_default();
+        // Without explicit type arguments, an instance the context fixes
+        // (`option: Some<number | string> | None`) types the arguments too:
+        // `new Some(12)` passes `12` as the `number | string` its parameter is
+        // at that instance (`class_instantiation_args` adopts the same one).
+        let contextual = new_expr
+            .type_arguments
+            .is_none()
+            .then(|| type_hint.and_then(|hint| self.contextual_instance_args(hint, class_name)))
+            .flatten()
+            .filter(|args| args.len() == class.type_params.len());
+        let hints = match contextual {
+            Some(contextual) => {
+                let substitutions = class
+                    .type_params
+                    .iter()
+                    .map(|param| param.name)
+                    .zip(contextual)
+                    .collect::<HashMap<_, _>>();
+                constructor_params
+                    .iter()
+                    .map(|param| {
+                        let hint = self.substitute_type_params(*param, &substitutions);
+                        (!self.type_mentions_type_param(hint)).then_some(hint)
+                    })
+                    .collect()
+            }
+            None => self.pending_constructor_hints(class_name, new_expr)?.0,
+        };
+        let mut args = new_expr
+            .arguments
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                self.argument_with_hint(arg, body, hints.get(index).copied().flatten())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let class_args = self.class_instantiation_args(
             class_name,
             &class.type_params,
@@ -675,13 +702,9 @@ impl ModuleBuilder<'_> {
             // its default, else stays the class's own (uninstantiated)
             // parameter.
             let mut inferred = HashMap::new();
-            if let Some(hint) = type_hint
-                && let Some(Type::Class {
-                    name,
-                    args: hint_args,
-                }) = self.ctx.krate.types.get(hint).cloned()
-                && name == class_name
-                && hint_args.len() == type_params.len()
+            if let Some(hint_args) = type_hint
+                .and_then(|hint| self.contextual_instance_args(hint, class_name))
+                .filter(|hint_args| hint_args.len() == type_params.len())
             {
                 for (param, arg) in type_params.iter().zip(hint_args) {
                     inferred.insert(param.name, arg);
@@ -713,8 +736,10 @@ impl ModuleBuilder<'_> {
                 ),
             }
             // Rust binds the class parameter from a bare `T` argument, so one
-            // that widened to `unknown` takes the argument erased: `new Pair(0, h)`
-            // with `h` returning `unknown` is a `Pair<unknown>`.
+            // that widened takes the argument at the wider type: to `unknown`
+            // erased (`new Pair(0, h)` with `h` returning `unknown` is a
+            // `Pair<unknown>`), to a union as its arm (`new Some(12)` into a
+            // `Some<number | string>` slot).
             for (param_ty, arg) in constructor_params.iter().zip(args.iter_mut()) {
                 let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(*param_ty) else {
                     continue;
@@ -722,9 +747,13 @@ impl ModuleBuilder<'_> {
                 let Some(&bound) = inferred.get(name) else {
                     continue;
                 };
-                if self.ctx.krate.types.get(bound) == Some(&Type::Unknown)
-                    && Self::expr_ty(body, *arg) != bound
-                {
+                let arg_ty = Self::expr_ty(body, *arg);
+                let widened = match self.ctx.krate.types.get(bound) {
+                    Some(Type::Unknown) => true,
+                    Some(Type::Union(arms)) => arms.contains(&arg_ty),
+                    _ => false,
+                };
+                if widened && arg_ty != bound {
                     *arg = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: *arg },
                         ty: bound,
@@ -749,6 +778,32 @@ impl ModuleBuilder<'_> {
                 .collect()
         };
         Ok(class_args)
+    }
+
+    /// The type arguments a contextual type gives an instance of `class_name`:
+    /// those of the hint itself (`this.node = new Node()` into a `Node<T>`
+    /// field), or of the union's only arm that is that class. In
+    /// `option: Some<number | string> | None` the value `new Some(12)` is a
+    /// `Some<number | string>`, as a hand port would construct it. Built as a
+    /// `Some<number>`, it had to be retargeted to the slot's instance, and a
+    /// retargeted instance cannot answer an erased read.
+    fn contextual_instance_args(
+        &self,
+        hint: smelt_hir::TypeId,
+        class_name: smelt_hir::Symbol,
+    ) -> Option<Vec<smelt_hir::TypeId>> {
+        let instance_args = |ty: smelt_hir::TypeId| match self.ctx.krate.types.get(ty) {
+            Some(Type::Class { name, args }) if *name == class_name => Some(args.clone()),
+            _ => None,
+        };
+        match self.ctx.krate.types.get(hint) {
+            Some(Type::Union(arms)) => {
+                let mut instances = arms.iter().filter_map(|arm| instance_args(*arm));
+                let only = instances.next()?;
+                instances.next().is_none().then_some(only)
+            }
+            _ => instance_args(hint),
+        }
     }
 
     /// Argument hints and class type arguments for `new C<..>(..)` while `C` is
