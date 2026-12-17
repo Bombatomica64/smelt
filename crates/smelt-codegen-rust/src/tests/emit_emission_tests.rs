@@ -44,14 +44,14 @@ return _smelt_tmp_6;
 }
 
 #[test]
-fn emits_calls_through_local_export_aliases_as_static_calls() {
+fn an_export_alias_keeps_the_local_call_static() {
     let source = source_for(
         r#"
 export function format(value: string): string {
   return value;
 }
 export { format as formatDate };
-const result = formatDate("ok");
+const result = format("ok");
 "#,
     );
 

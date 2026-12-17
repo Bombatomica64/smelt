@@ -355,28 +355,35 @@ impl PredeclaredLowering {
     /// `path`, so a TypeScript import of them binds through that module.
     fn publish_python_module(&mut self, module: ModuleId, path: &str) {
         let krate = &self.ts.krate;
-        let items = usize::try_from(module.0)
+        let Some(lowered) = usize::try_from(module.0)
             .ok()
             .and_then(|index| krate.modules.get(index))
-            .map(|lowered| lowered.items.as_slice())
-            .unwrap_or_default();
-        let named = items
+        else {
+            return;
+        };
+        let own = lowered.items.iter().filter_map(|id| {
+            let name = match krate.items.get(usize::try_from(id.0).ok()?)? {
+                Item::Function(function) => function.name,
+                Item::Class(class) => class.name,
+                Item::Interface(interface) => interface.name,
+                Item::TypeAlias(alias) => alias.name,
+                Item::Const(constant) => constant.name,
+                Item::MutableGlobal(global) => global.name,
+            };
+            Some((name, *id))
+        });
+        // `from .impl import twice` makes `twice` a name of this module too.
+        let named = lowered
+            .reexports
             .iter()
-            .filter_map(|id| {
-                let item = krate.items.get(usize::try_from(id.0).ok()?)?;
-                let name = match item {
-                    Item::Function(function) => function.name,
-                    Item::Class(class) => class.name,
-                    Item::Interface(interface) => interface.name,
-                    Item::TypeAlias(alias) => alias.name,
-                    Item::Const(constant) => constant.name,
-                    Item::MutableGlobal(global) => global.name,
-                };
+            .copied()
+            .chain(own)
+            .filter_map(|(name, id)| {
                 let spelling = krate
                     .symbols
                     .source(name)
                     .or_else(|| krate.symbols.get(name))?;
-                Some((spelling.to_owned(), *id))
+                Some((spelling.to_owned(), id))
             })
             .collect::<Vec<_>>();
         self.ts.publish_foreign_module(path, named);
