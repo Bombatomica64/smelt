@@ -139,7 +139,10 @@ fn a_reused_slot_keeps_the_dependency_builds() -> TestResult {
         )?;
         let mut slot = BuildSlot::acquire_from(pool.path(), 1, &manifest)?;
         let mut build = Command::new("cargo");
-        build.args(["build", "--manifest-path"]).arg(&manifest);
+        // Colour would put escape codes inside the line looked for below.
+        build
+            .args(["build", "--color", "never", "--manifest-path"])
+            .arg(&manifest);
         slot.apply(&mut build, &manifest);
         let output = build.output()?;
         ensure_eq(&output.status.success(), &true, "the probe crate builds")?;
