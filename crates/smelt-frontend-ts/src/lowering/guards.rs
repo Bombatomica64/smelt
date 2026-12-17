@@ -50,6 +50,25 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = Self::expr_ty(body, value);
+        if let Some(path) = self.namespace_class_path(target) {
+            if !self.instanceof_supported_left_operand(value_ty) {
+                return Err(SmeltError::unsupported(
+                    self.span(value_span.start, value_span.end),
+                    "TypeScript instanceof requires a concrete class-typed left operand",
+                ));
+            }
+            let class = self.resolve_type_reference_symbol(&path);
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::InstanceOf {
+                    value,
+                    class,
+                    rebound: false,
+                },
+                ty,
+                span: self.span(span.start, span.end),
+            }));
+        }
         if let Expression::StaticMemberExpression(member) = target
             && (self
                 .namespace_member_name(member)

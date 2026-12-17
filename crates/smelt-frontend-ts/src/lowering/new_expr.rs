@@ -13,6 +13,7 @@ pub(in crate::lowering) use host_constructors::HostConstructor;
 use super::ModuleBuilder;
 use crate::SmeltError;
 use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan as _;
 use smelt_hir::{
     Body, ClosureExpr, ErasureReason, Expr, ExprKind, FunctionType, Item, LocalDecl, Param, Stmt,
     Type,
@@ -181,6 +182,9 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(expr);
             }
+        }
+        if let Some(path) = self.namespace_class_path(&new_expr.callee) {
+            return self.new_class_expression_named(&path, new_expr, body, type_hint);
         }
         let Expression::Identifier(callee) = &new_expr.callee else {
             if let Some(expr) = self.intl_namespace_constructor_expression(new_expr, body)? {
@@ -370,6 +374,20 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_identifier_constructor_expression(new_expr, body)? {
             return Ok(expr);
         }
+        self.new_class_expression_named(callee.name.as_str(), new_expr, body, type_hint)
+    }
+
+    /// `new C(..)` where the callee spells the module binding `name`: a class of
+    /// this module, an imported one, or one read through a namespace import
+    /// (`ns.C`, see [`Self::namespace_class_path`]).
+    fn new_class_expression_named(
+        &mut self,
+        name: &str,
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let callee_span = new_expr.callee.span();
         // A class name bound in THIS module's lexical scope wins over a
         // crate-wide item of the same spelling.
         //
@@ -385,10 +403,10 @@ impl ModuleBuilder<'_> {
         // members are lowered, so preferring it is what makes a self-reference
         // resolve to the class being declared. It is only ever set when the
         // spelling is ambiguous crate-wide, so nothing else moves.
-        if let Some(scoped_name) = self.classes.scoped_type_name(callee.name.as_str())
+        if let Some(scoped_name) = self.classes.scoped_type_name(name)
             && self
                 .classes
-                .item(callee.name.as_str())
+                .item(name)
                 .and_then(|item| match self.item_ref(item) {
                     Item::Class(class) => Some(class.name),
                     _ => None,
@@ -429,12 +447,10 @@ impl ModuleBuilder<'_> {
                 span: self.span(new_expr.span.start, new_expr.span.end),
             }));
         }
-        let Some(item) = self.classes.item(callee.name.as_str()) else {
-            if self.classes.is_pending(callee.name.as_str()) {
-                let class_name = self.intern_type_name(callee.name.as_str());
-                let declared = self
-                    .module_qualified_type_name(callee.name.as_str())
-                    .unwrap_or(class_name);
+        let Some(item) = self.classes.item(name) else {
+            if self.classes.is_pending(name) {
+                let class_name = self.intern_type_name(name);
+                let declared = self.module_qualified_type_name(name).unwrap_or(class_name);
                 let (hints, class_args) = self.pending_constructor_hints(declared, new_expr)?;
                 let args = new_expr
                     .arguments
@@ -460,9 +476,9 @@ impl ModuleBuilder<'_> {
             // `new DatabaseSync(path)` on a host-module class whose surface is
             // only declared is the same blocker as reading the binding as a
             // value (see `expr::references`): construction is a use.
-            if let Some(blocker) = self.imports.unresolved_value_import(callee.name.as_str()) {
+            if let Some(blocker) = self.imports.unresolved_value_import(name) {
                 return Err(SmeltError::missing_stdlib(
-                    self.span(callee.span.start, callee.span.end),
+                    self.span(callee_span.start, callee_span.end),
                     blocker.to_owned(),
                 ));
             }
@@ -471,20 +487,14 @@ impl ModuleBuilder<'_> {
             // that value at run time: no class of that name exists to build.
             // A binding of a class expression (`const Foo = class { .. }`,
             // lowered later) names that class instead.
-            if self.module_globals.contains_key(callee.name.as_str())
-                && !self.imports.is_value(callee.name.as_str())
-                && !self.classes.is_known(callee.name.as_str())
-                && !self.source_contains_class(callee.name.as_str())
-                && !self
-                    .source_facts
-                    .binds_class_expression(callee.name.as_str())
+            if self.module_globals.contains_key(name)
+                && !self.imports.is_value(name)
+                && !self.classes.is_known(name)
+                && !self.source_contains_class(name)
+                && !self.source_facts.binds_class_expression(name)
             {
-                let callee_expr = self.identifier_expression(
-                    callee.name.as_str(),
-                    callee.span.start,
-                    callee.span.end,
-                    body,
-                )?;
+                let callee_expr =
+                    self.identifier_expression(name, callee_span.start, callee_span.end, body)?;
                 let unknown_ty =
                     self.erase_with(ErasureReason::ByName, "new on dynamic constructor value");
                 let args = new_expr
@@ -501,9 +511,9 @@ impl ModuleBuilder<'_> {
                     span: self.span(new_expr.span.start, new_expr.span.end),
                 }));
             }
-            if self.imports.is_value(callee.name.as_str())
-                || self.module_globals.contains_key(callee.name.as_str())
-                || self.source_contains_class(callee.name.as_str())
+            if self.imports.is_value(name)
+                || self.module_globals.contains_key(name)
+                || self.source_contains_class(name)
             {
                 // The class item is not registered yet (its module lowers
                 // later in an import cycle), but its RUST NAME is already
@@ -514,7 +524,7 @@ impl ModuleBuilder<'_> {
                 // spelling here made Hono's `hono-base.ts` construct the
                 // router's `interface Context` whenever it lowered before
                 // `context.ts`.
-                let class_name = self.resolve_type_reference_symbol(callee.name.as_str());
+                let class_name = self.resolve_type_reference_symbol(name);
                 // Constructor parameter types are known from the prepass even
                 // before the class item exists; see the registered-class path
                 // below for why the arguments need them.
@@ -541,9 +551,9 @@ impl ModuleBuilder<'_> {
                 }));
             }
             return Err(SmeltError::for_unresolved_name(
-                self.span(callee.span.start, callee.span.end),
-                callee.name.as_str(),
-                format!("unresolved class `{}`", callee.name),
+                self.span(callee_span.start, callee_span.end),
+                name,
+                format!("unresolved class `{}`", name),
             ));
         };
         let Item::Class(class) = self.item_ref(item).clone() else {
@@ -555,7 +565,7 @@ impl ModuleBuilder<'_> {
         if matches!(class.kind, smelt_hir::ClassKind::Abstract) {
             return Err(SmeltError::unsupported(
                 self.span(new_expr.span.start, new_expr.span.end),
-                format!("abstract class `{}` cannot be constructed", callee.name),
+                format!("abstract class `{}` cannot be constructed", name),
             ));
         }
         let class_name = class.name;

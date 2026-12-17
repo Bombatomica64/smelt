@@ -228,6 +228,24 @@ impl ModuleBuilder<'_> {
             .then_some((namespace, member.property.name.as_str()))
     }
 
+    /// The path `ns.C` of a class read through a namespace import, which names
+    /// the class as an import of it would. `None` for any other expression.
+    pub(in crate::lowering) fn namespace_class_path(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Option<String> {
+        let Expression::StaticMemberExpression(member) = expression else {
+            return None;
+        };
+        let path = Self::dotted_name(expression)?;
+        let (root, _) = path.split_once('.')?;
+        (!member.optional
+            && !self.scope.is_bound(root)
+            && self.classes.is_known(&path)
+            && self.imported_declaration(&path).is_some())
+        .then_some(path)
+    }
+
     /// The name a chain of static reads off an identifier spells (`a.b.c`).
     fn dotted_name(expression: &Expression<'_>) -> Option<String> {
         match expression {

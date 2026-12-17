@@ -1,0 +1,378 @@
+//! An import or a re-export binds the declaration of the module its specifier
+//! resolved to, and never another module's declaration of the same name.
+//!
+//! Each `fixtures/import-binding/<case>` is a program whose modules declare the
+//! same names. It is built with its imports in both orders, run, and compared
+//! with the committed `stdout` and with Node. The generated Rust is read as
+//! well: a wrong binding can print the right text.
+
+mod common;
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use common::{
+    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
+    node_runs_typescript, output_within, program_run_limit, smelt_in, tool_missing, workspace_root,
+};
+
+/// The order of the import declarations of each module in `src`.
+#[derive(Debug, Clone, Copy)]
+enum ImportOrder {
+    /// As the fixture has them.
+    Written,
+    /// Last first.
+    Reversed,
+}
+
+/// The packages a fixture may hold beside its `src`.
+const PACKAGES: [&str; 2] = ["liba", "libb"];
+
+/// The program `case` in a directory both Smelt and Node can run.
+fn project(case: &str, order: ImportOrder) -> TestResult<TempProject> {
+    let fixture = workspace_root()?
+        .join("crates/smelt-transpiler/tests/fixtures/import-binding")
+        .join(case);
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root)?;
+    copy_tree(&fixture.join("src"), &root.join("src"))?;
+    if matches!(order, ImportOrder::Reversed) {
+        for file in fs::read_dir(root.join("src"))? {
+            let file = file?.path();
+            let text = fs::read_to_string(&file)?;
+            let (mut lines, rest): (Vec<_>, Vec<_>) =
+                text.lines().partition(|line| line.starts_with("import "));
+            lines.reverse();
+            lines.extend(rest);
+            fs::write(&file, lines.join("\n"))?;
+        }
+    }
+    let mut manifest = r#"[project]
+name = "import-binding"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts"]
+
+[output]
+target = "./dist"
+crate-name = "import_binding"
+build = false
+"#
+    .to_owned();
+    fs::write(root.join("package.json"), r#"{"type":"module"}"#)?;
+    for package in PACKAGES {
+        if !fixture.join(package).is_dir() {
+            continue;
+        }
+        copy_tree(&fixture.join(package), &root.join(package))?;
+        fs::write(
+            root.join(package).join("package.json"),
+            format!(
+                r#"{{"name":"{package}","version":"1.0.0","type":"module","main":"src/index.ts","types":"src/index.ts"}}"#
+            ),
+        )?;
+        fs::create_dir_all(root.join("node_modules"))?;
+        // Node strips the types of a linked package, not of an installed one.
+        std::os::unix::fs::symlink(
+            Path::new("..").join(package),
+            root.join("node_modules").join(package),
+        )?;
+        manifest.push_str(&format!("\n[packages.{package}]\npath = \"{package}\"\n"));
+    }
+    fs::write(root.join("Smelt.toml"), manifest)?;
+    Ok(project)
+}
+
+/// Copy the directory `from` to `to`.
+fn copy_tree(from: &Path, to: &Path) -> TestResult {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// What Node prints for the program, or `None` without a usable `node`.
+fn node_stdout(root: &Path, case: &str) -> TestResult<Option<String>> {
+    if !node_runs_typescript() {
+        return tool_missing(case, &[NODE_ORACLE]).map(|_| None);
+    }
+    let mut command = Command::new("node");
+    command.current_dir(root).args([
+        "--experimental-transform-types",
+        "--no-warnings",
+        "src/main.ts",
+    ]);
+    let output = output_within(&mut command, program_run_limit(), case)?;
+    ensure(
+        output.status.success(),
+        format!("{case}: {}", String::from_utf8_lossy(&output.stderr)),
+    )?;
+    Ok(Some(String::from_utf8(output.stdout)?))
+}
+
+/// Build `case` in both import orders, compare its output with the golden and
+/// with Node, and run `check` on the generated sources of each build.
+fn verify(
+    case: &str,
+    arguments: &[&str],
+    check: impl Fn(&GeneratedSources) -> TestResult,
+) -> TestResult {
+    let expected = fs::read_to_string(
+        workspace_root()?
+            .join("crates/smelt-transpiler/tests/fixtures/import-binding")
+            .join(case)
+            .join("stdout"),
+    )?;
+    for order in [ImportOrder::Written, ImportOrder::Reversed] {
+        let project = project(case, order)?;
+        let root = project.path();
+        if let Some(node) = node_stdout(root, case)? {
+            ensure_eq(&node, &expected, format!("{case} {order:?}: Node"))?;
+        }
+        smelt_in(root, arguments)?;
+        check(&GeneratedSources::read(root)?)?;
+        let printed = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
+        ensure_eq(
+            &printed,
+            &expected,
+            format!("{case} {order:?}: generated Rust\n{printed}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// The generated Rust files, each under the source its header names.
+struct GeneratedSources(BTreeMap<String, String>);
+
+impl GeneratedSources {
+    /// Read the crate generated in `root`.
+    fn read(root: &Path) -> TestResult<Self> {
+        let mut sources = BTreeMap::new();
+        for file in rust_files(&root.join("dist/src"))? {
+            let text = fs::read_to_string(&file)?;
+            if let Some(source) = text
+                .lines()
+                .find_map(|line| line.strip_prefix("// source: "))
+            {
+                sources.insert(source.to_owned(), text);
+            }
+        }
+        Ok(Self(sources))
+    }
+
+    /// The text generated for the source file ending in `source`.
+    fn text(&self, source: &str) -> TestResult<&str> {
+        self.0
+            .iter()
+            .find(|(name, _)| name.ends_with(source))
+            .map(|(_, text)| text.as_str())
+            .ok_or_else(|| format!("no generated file for `{source}`").into())
+    }
+
+    /// Check which source files declare the functions named `item` in
+    /// TypeScript that `importer` calls, call by call.
+    fn ensure_calls(&self, importer: &str, item: &str, declared_in: &[&str]) -> TestResult {
+        let text = self.text(importer)?;
+        let mut found = Vec::new();
+        for call in text.split('(').filter_map(|before| {
+            let name = before
+                .rsplit(|letter: char| !is_identifier(letter))
+                .next()?;
+            is_item_name(name, item).then_some(name)
+        }) {
+            let declaration = format!("fn {call}(");
+            let file = self
+                .0
+                .iter()
+                .find(|(_, text)| text.contains(&declaration))
+                .map(|(file, _)| file.as_str())
+                .ok_or_else(|| format!("no generated file declares `{call}`"))?;
+            found.push(file);
+        }
+        ensure(
+            found.len() == declared_in.len()
+                && found
+                    .iter()
+                    .zip(declared_in)
+                    .all(|(file, expected)| file.ends_with(expected)),
+            format!("`{importer}` calls `{item}` of {found:?}, not of {declared_in:?}\n{text}"),
+        )
+    }
+}
+
+/// Whether `name` is the generated name of the TypeScript item `item`:
+/// same-named items are told apart by a suffix.
+fn is_item_name(name: &str, item: &str) -> bool {
+    name.strip_prefix(item).is_some_and(|suffix| {
+        suffix.is_empty()
+            || suffix.starts_with("__module")
+            || suffix
+                .strip_prefix('_')
+                .is_some_and(|number| number.parse::<u32>().is_ok())
+    })
+}
+
+/// Whether `letter` can be part of a Rust identifier.
+fn is_identifier(letter: char) -> bool {
+    letter.is_alphanumeric() || letter == '_'
+}
+
+/// The `.rs` files under `directory`, sorted.
+fn rust_files(directory: &Path) -> TestResult<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            files.extend(rust_files(&entry.path())?);
+        } else if entry
+            .path()
+            .extension()
+            .is_some_and(|suffix| suffix == "rs")
+        {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Two packages export the same names: functions, overloads, a guard, an
+/// arrow, constants, an enum, a class, an interface, an alias and a namespace.
+/// One exports them through `export *`, the other by name.
+#[test]
+fn packages_exporting_the_same_names() -> TestResult {
+    verify("packages", &["build"], |rust| {
+        for (importer, package) in [("src/one.ts", "liba"), ("src/two.ts", "libb")] {
+            let items = format!("{package}/src/items.ts");
+            let ops = format!("{package}/src/ops.ts");
+            rust.ensure_calls(importer, "pick", &[&items, &ops])?;
+            rust.ensure_calls(importer, "conv", &[&items, &items])?;
+            for name in ["sum", "now", "is_one"] {
+                rust.ensure_calls(importer, name, &[&items])?;
+            }
+        }
+        rust.ensure_calls(
+            "src/whole.ts",
+            "pick",
+            &[
+                "liba/src/items.ts",
+                "libb/src/items.ts",
+                "liba/src/ops.ts",
+                "libb/src/ops.ts",
+            ],
+        )
+    })
+}
+
+/// Default exports (a declaration, an arrow exported `as default`, a class, a
+/// value), renames that swap two names, and a renaming chain.
+#[test]
+fn defaults_and_renames() -> TestResult {
+    verify("relative", &["build"], |rust| {
+        let calls = |item, files: &[&str]| rust.ensure_calls("src/uses.ts", item, files);
+        let (plain, renamed) = ("src/plain.ts", "src/renamed.ts");
+        calls(
+            "pick",
+            &["src/default_a.ts", "src/default_b.ts", "src/default_a.ts"],
+        )?;
+        calls("a", &[plain, renamed, renamed, renamed, renamed])?;
+        calls("b", &[plain, renamed, renamed])
+    })
+}
+
+/// `export *`: a local export wins, `default` is not exported, a name two
+/// stars provide from different modules is not exported, and one they provide
+/// from the same module is. TypeScript reports the ambiguous name.
+#[test]
+fn star_exports() -> TestResult {
+    verify("stars", &["build", "--allow-type-errors"], |_| Ok(()))
+}
+
+/// Two modules that import each other, and a third declaring the same names.
+#[test]
+fn import_cycle() -> TestResult {
+    verify("cycles", &["build"], |rust| {
+        // `even(2)` is folded, which leaves the call through the namespace.
+        rust.ensure_calls("src/b.ts", "even", &["src/a.ts"])?;
+        for name in ["twice", "is_text"] {
+            rust.ensure_calls("src/b.ts", name, &["src/a.ts"])?;
+        }
+        Ok(())
+    })
+}
+
+/// Separate processes hash differently, so a binding or a name that depended
+/// on map order would differ between these builds.
+#[test]
+fn builds_are_identical() -> TestResult {
+    for (case, arguments) in [
+        ("packages", ["build"].as_slice()),
+        ("relative", &["build"]),
+        ("stars", &["build", "--allow-type-errors"]),
+        ("cycles", &["build"]),
+    ] {
+        let project = project(case, ImportOrder::Written)?;
+        let root = project.path();
+        let mut first = None;
+        for build in 0..8 {
+            smelt_in(root, arguments)?;
+            let texts = rust_files(&root.join("dist/src"))?
+                .into_iter()
+                .map(|file| Ok((file.clone(), fs::read_to_string(file)?)))
+                .collect::<TestResult<Vec<_>>>()?;
+            let first = first.get_or_insert_with(|| texts.clone());
+            ensure(
+                *first == texts,
+                format!("{case}: build {build} differs from the first"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// An import of a name its module does not export, or that two stars make
+/// ambiguous, is refused by name. It does not bind a same-named declaration of
+/// another module, and neither does Node.
+#[test]
+fn unresolved_imports_are_refused() -> TestResult {
+    for (import, message) in [
+        (
+            r#"import { h } from "./chain.ts";"#,
+            "`h` is imported from `./chain.ts`, where two `export *` provide it from different modules, so it is not exported",
+        ),
+        (
+            r#"import { missing as h } from "./chain.ts";"#,
+            "`./chain.ts` has no export named `missing`",
+        ),
+    ] {
+        let project = project("stars", ImportOrder::Written)?;
+        let root = project.path();
+        fs::write(
+            root.join("src/main.ts"),
+            format!(
+                "import * as decoy from \"./decoy.ts\";\n{import}\nconsole.log(decoy.h(), h());\n"
+            ),
+        )?;
+        let Err(error) = smelt_in(root, &["build", "--allow-type-errors"]) else {
+            return Err(format!("`{import}` was accepted").into());
+        };
+        ensure(
+            error.to_string().contains(message),
+            format!("`{import}`: {error}"),
+        )?;
+    }
+    Ok(())
+}
