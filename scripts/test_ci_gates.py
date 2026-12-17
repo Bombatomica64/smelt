@@ -382,7 +382,13 @@ jobs:
     steps:
       - run: python3 scripts/ci_corpus.py generate hono
       - run: python3 scripts/check_library_gate.py compile-pin
-"""
+  reports:
+    steps:
+@REPORTS@"""
+
+GOOD_CI = GOOD_CI.replace("@REPORTS@", "".join(
+    f"      - run: smelt report --baseline {baseline} --fail-on-regression\n"
+    for baseline in check_ci_gates.ERASURE_BASELINES))
 
 GOOD_COVERAGE = """on: push
 jobs:
@@ -480,6 +486,20 @@ class CiGates(unittest.TestCase):
         found = check_ci_gates.workflow_violations("ci.yml", text)
         self.assertEqual(len(found), 1, found)
         self.assertIn("Quiet", found[0])
+
+    def test_an_erasure_baseline_that_does_not_block_is_refused(self):
+        self.assertIn("blocker-logs/typedness-baseline-hono.json", check_ci_gates.ERASURE_BASELINES)
+        for baseline in check_ci_gates.ERASURE_BASELINES:
+            step = f"      - run: smelt report --baseline {baseline} --fail-on-regression\n"
+            self.assertIn(step, GOOD_CI)
+            for quiet in (step.replace(" --fail-on-regression", ""),
+                          step.replace("\n", " || true\n"),
+                          step.replace("--fail-on-regression", "# --fail-on-regression"),
+                          ""):
+                with self.subTest(baseline=baseline, step=quiet):
+                    found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(step, quiet))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn(baseline, found[0])
 
     def test_the_allowed_continue_on_error_is_exactly_that_step(self):
         steps = ("jobs:\n  compat:\n    steps:\n      - name: Run\n        id: {}\n"

@@ -44,6 +44,13 @@ REGRESSION_JOBS = {
 }
 WORKSPACE_COMPILE = re.compile(r"\bcargo (?:\+\S+ )?(?:build|check|clippy|test|nextest archive)\b")
 
+# The committed erasure baselines, each held by one blocking report step: the
+# ones the README's results tables show, and the Python examples' typedness.
+ERASURE_BASELINE = re.compile(r"blocker-logs/(?:smelt-unknown|typedness)-baseline[\w-]*\.json")
+ERASURE_BASELINES = sorted({row[1] for row in (*readme_results.TYPEDNESS_BASELINES,
+                                               *readme_results.UNKNOWN_BASELINES)}
+                           | {"blocker-logs/typedness-baseline-python.json"})
+
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
 
@@ -181,7 +188,29 @@ def workflow_violations(name, text):
     if "compile-pin" not in jobs.get("hono", ""):
         found.append("ci.yml: job `hono` no longer pins its test build")
     found += corpus_identity_violations(jobs)
+    found += baseline_report_violations(jobs)
     found += compile_violations(jobs)
+    return found
+
+
+def baseline_report_violations(jobs):
+    """Every erasure baseline is compared by a step that blocks on a rise.
+
+    Remeda's two reports ended in `|| true`; its typedness baseline fell 36
+    records behind `main` with every run green.
+    """
+    found = []
+    compared = set()
+    for job, text in jobs.items():
+        for step in re.split(r"(?m)^      - ", text)[1:]:
+            command = "\n".join(line.split("#", 1)[0] for line in step.splitlines())
+            for baseline in ERASURE_BASELINE.findall(command):
+                compared.add(baseline)
+                if "--fail-on-regression" not in command or "|| true" in command:
+                    found.append(f"ci.yml: job `{job}` compares {baseline} without blocking on a rise "
+                                 "(`--fail-on-regression`, no `|| true`)")
+    found += [f"ci.yml: no step compares {baseline}"
+              for baseline in ERASURE_BASELINES if baseline not in compared]
     return found
 
 
