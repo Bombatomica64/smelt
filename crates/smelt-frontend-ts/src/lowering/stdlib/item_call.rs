@@ -88,6 +88,23 @@ impl ModuleBuilder<'_> {
         // which is called like any other; the implementation otherwise, and for
         // a call the overload does not describe.
         let mut overload = self.resolved_overload(name, call.span)?;
+        let resolved = self
+            .ts_facts
+            .filter(|_| overload.is_some())
+            .and_then(|facts| facts.overload_call(&self.path, call.span.start, call.span.end));
+        if let Some((resolved, passed)) =
+            resolved.and_then(|resolved| Some((resolved, resolved.arguments?)))
+            && passed < resolved.signature.min_argument_count
+            && !self.call_suppresses_type_errors(call)
+        {
+            let needed = resolved.signature.min_argument_count;
+            return Err(SmeltError::unsupported(
+                self.span(call.span.start, call.span.end),
+                format!(
+                    "no overload of `{name}` matches this call: it passes {passed} argument(s) and needs {needed}"
+                ),
+            ));
+        }
         let instance = overload
             .as_ref()
             .filter(|_| {
@@ -104,9 +121,6 @@ impl ModuleBuilder<'_> {
         let callee = match &instance {
             Some(instance) => {
                 let generic = overload.take().filter(|_| !instance.type_params.is_empty());
-                let resolved = self
-                    .ts_facts
-                    .and_then(|facts| facts.overload_call(&self.path, call.span.start, call.span.end));
                 instantiated = generic
                     .zip(resolved)
                     .and_then(|(generic, resolved)| self.overload_at_call(&generic, resolved));
@@ -147,7 +161,14 @@ impl ModuleBuilder<'_> {
         let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
             self.spread_closure_call_arguments(&function_ty, rest, call, body)?
         } else {
-            self.positional_item_arguments(call, callee, rest, overload.as_ref(), instantiated.as_ref(), body)?
+            self.positional_item_arguments(
+                call,
+                callee,
+                rest,
+                overload.as_ref(),
+                instantiated.as_ref(),
+                body,
+            )?
         };
         // A single-signature generic function (`function shuffle<T>(arr:
         // readonly T[]): T[]`) has no overload entry, so its declared

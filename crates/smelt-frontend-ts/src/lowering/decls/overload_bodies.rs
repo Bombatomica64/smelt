@@ -79,7 +79,12 @@ impl ModuleBuilder<'_> {
             return;
         };
         let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
-        for overload in self.functions.overloads(name_text).cloned().unwrap_or_default() {
+        for overload in self
+            .functions
+            .overloads(name_text)
+            .cloned()
+            .unwrap_or_default()
+        {
             if overload.body.is_some() {
                 continue;
             }
@@ -124,8 +129,8 @@ impl ModuleBuilder<'_> {
             let Some(lowered) = self.lower_instance(function, &name, &signature) else {
                 continue;
             };
-            let item = self.ctx.krate.push_item(Item::Function(lowered.clone()));
             if self.settles(&lowered) || recursive {
+                let item = self.ctx.krate.push_item(Item::Function(lowered));
                 self.answer(name_text, &answers, Some(item));
                 kept.push((name, signature, answers, item));
             }
@@ -153,7 +158,11 @@ impl ModuleBuilder<'_> {
     fn answer(&mut self, name_text: &str, answers: &Answers, item: Option<ItemId>) {
         match answers {
             Answers::Overload(index) => {
-                let mut overloads = self.functions.overloads(name_text).cloned().unwrap_or_default();
+                let mut overloads = self
+                    .functions
+                    .overloads(name_text)
+                    .cloned()
+                    .unwrap_or_default();
                 if let Some(overload) = overloads.get_mut(*index) {
                     overload.body = item;
                 }
@@ -226,9 +235,7 @@ impl ModuleBuilder<'_> {
                 .into_iter()
                 .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
             && self.type_params_inferable_from_arguments(instance);
-        if !kept
-            && let Some(slot) = self.ctx.krate.bodies.get_mut(id.0 as usize)
-        {
+        if !kept && let Some(slot) = self.ctx.krate.bodies.get_mut(id.0 as usize) {
             *slot = smelt_hir::Body::new(None, instance.span);
             slot.id = id;
         }
@@ -413,4 +420,3 @@ impl ModuleBuilder<'_> {
         }
     }
 }
-

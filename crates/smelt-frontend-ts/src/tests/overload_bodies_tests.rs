@@ -25,7 +25,7 @@ function purry(fn: StrictFunction, args: readonly unknown[]): unknown {
 /// Lower `PURRY` followed by `source`.
 fn lower_with_purry(source: &str) -> Result<HirCtx, String> {
     let mut ctx = HirCtx::new();
-    lower_ok(&format!("{PURRY}\n{source}"), &mut ctx)?;
+    lower_checked_ok(&format!("{PURRY}\n{source}"), &mut ctx)?;
     Ok(ctx)
 }
 

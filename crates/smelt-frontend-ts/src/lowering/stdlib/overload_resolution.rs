@@ -24,7 +24,11 @@ impl ModuleBuilder<'_> {
         name: &str,
         span: oxc::span::Span,
     ) -> Result<Option<OverloadSignature>, SmeltError> {
-        let Some(overloads) = self.functions.overloads(name).filter(|list| !list.is_empty()) else {
+        let Some(overloads) = self
+            .functions
+            .overloads(name)
+            .filter(|list| !list.is_empty())
+        else {
             return Ok(None);
         };
         let Some(facts) = self.ts_facts else {
@@ -127,7 +131,12 @@ impl ModuleBuilder<'_> {
         if !signature.has_rest || index < last {
             return Some(signature.parameters.get(index)?.ty);
         }
-        match &self.ts_facts?.types.get(signature.parameters[last].ty)?.kind {
+        match &self
+            .ts_facts?
+            .types
+            .get(signature.parameters[last].ty)?
+            .kind
+        {
             TsTypeKind::Array { element, .. } => Some(*element),
             TsTypeKind::Tuple { elements, .. } => Some(elements.get(index - last)?.ty),
             _ => None,
@@ -155,7 +164,11 @@ impl ModuleBuilder<'_> {
     /// parameter constrained to an array, where a port writes a list; and the
     /// union of the tuples such an array can be (`[] | [T] | [T, T]`) is a
     /// list too.
-    pub(in crate::lowering) fn inferred_tuple_as_list(&mut self, ty: TypeId, mixed: bool) -> TypeId {
+    pub(in crate::lowering) fn inferred_tuple_as_list(
+        &mut self,
+        ty: TypeId,
+        mixed: bool,
+    ) -> TypeId {
         let mut items = match self.ctx.krate.types.get(ty).cloned() {
             Some(Type::Tuple(items)) => items,
             Some(Type::Union(arms)) => {
@@ -329,11 +342,7 @@ impl ModuleBuilder<'_> {
     /// data-last / purry idiom writes the implementation as
     /// `f(...args: unknown[]): unknown` precisely so the overloads carry the
     /// contract, and there the declaration is the more truthful of the two.
-    fn lowered_return_admits_absence(
-        &self,
-        lowered: TypeId,
-        declared: TypeId,
-    ) -> bool {
+    fn lowered_return_admits_absence(&self, lowered: TypeId, declared: TypeId) -> bool {
         let lowered_ty = self.ctx.krate.types.get(lowered);
         let declared_ty = self.ctx.krate.types.get(declared);
         match (lowered_ty, declared_ty) {

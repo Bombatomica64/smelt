@@ -125,8 +125,14 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let mut substitutions =
-            self.call_type_bindings(type_params, params, args, (return_ty, params), (call, resolved), body);
+        let mut substitutions = self.call_type_bindings(
+            type_params,
+            params,
+            args,
+            (return_ty, params),
+            (call, resolved),
+            body,
+        );
         // A parameter reachable only through a union has no Rust generic to carry
         // it, so the definition yields it erased, and a generator's yield type
         // has no conversion at the call: the result keeps what the definition
@@ -371,15 +377,12 @@ impl ModuleBuilder<'_> {
         let open = type_params
             .iter()
             .filter(|param| {
-                substitutions
-                    .get(&param.name)
-                    .is_none_or(|bound| {
-                        self.type_mentions_unknown(*bound)
-                            || self.mentions_type_params(*bound, type_params)
-                    })
-                    && bindable
-                        .iter()
-                        .any(|ty| self.mentions_type_params(*ty, std::slice::from_ref(*param)))
+                substitutions.get(&param.name).is_none_or(|bound| {
+                    self.type_mentions_unknown(*bound)
+                        || self.mentions_type_params(*bound, type_params)
+                }) && bindable
+                    .iter()
+                    .any(|ty| self.mentions_type_params(*ty, std::slice::from_ref(*param)))
             })
             .map(|param| param.name)
             .collect::<Vec<_>>();
