@@ -277,3 +277,255 @@ fn checker_inferred_any_closure_return_is_explicit_any() -> TestResult {
     )?;
     Ok(())
 }
+
+/// The value at `path`, `null` when absent.
+fn at<'json>(json: &'json serde_json::Value, path: &[&str]) -> &'json serde_json::Value {
+    path.iter()
+        .try_fold(json, |value, key| value.get(*key))
+        .unwrap_or(&serde_json::Value::Null)
+}
+
+/// The number at `path`, zero when absent.
+fn number(json: &serde_json::Value, path: &[&str]) -> u64 {
+    at(json, path).as_u64().unwrap_or(0)
+}
+
+/// Read a JSON file of `project`.
+fn read_json(project: &TempProject, path: &str) -> TestResult<serde_json::Value> {
+    Ok(serde_json::from_str(&fs::read_to_string(
+        project.path().join(path),
+    )?)?)
+}
+
+/// Rewrite a JSON file of `project` without its top-level `key`, as a smelt
+/// that did not record it would have written it.
+fn forget_key(project: &TempProject, path: &str, key: &str) -> TestResult {
+    let mut json = read_json(project, path)?;
+    json.as_object_mut()
+        .and_then(|object| object.remove(key))
+        .ok_or("the key is recorded")?;
+    fs::write(project.path().join(path), json.to_string())?;
+    Ok(())
+}
+
+/// The fixture's test file. Its name is no test name, so only the manifest can
+/// tell it from a library file.
+const TEST_FILE: &str = "src/extra/checks.ts";
+
+/// Two library files and [`TEST_FILE`], which `test-globs` selects, built.
+fn library_and_test_project() -> TestResult<TempProject> {
+    let project = TempProject::new()?;
+    let src = project.path().join("src");
+    fs::create_dir_all(src.join("extra"))?;
+    fs::write(
+        src.join("index.ts"),
+        "export { other } from \"./extra/other\";\nexport function keep(x: any): any {\n  return x;\n}\nexport function size<T extends { size: number }>(x: T): number {\n  return x.size;\n}\n",
+    )?;
+    fs::write(
+        src.join("extra/other.ts"),
+        "export function other(y: any): void {\n  console.log(y);\n}\n",
+    )?;
+    fs::write(
+        project.path().join(TEST_FILE),
+        "import { expect, test } from \"vitest\";\nimport { keep, size } from \"../index\";\ntest(\"keep\", () => {\n  const held: any = keep(1);\n  expect(held).toBe(1);\n  expect(size({ size: 2 })).toBe(2);\n});\n",
+    )?;
+    fs::write(
+        project.path().join("Smelt.toml"),
+        "[project]\nname = \"split-cli\"\nversion = \"0.1.0\"\n\n[sources]\nroots = [\"src\"]\nentries = [\"src/index.ts\"]\ntest-globs = [\"extra/checks.ts\"]\n\n[output]\ntarget = \"out\"\n",
+    )?;
+    let (ok, _, stderr) = run(project.path(), &["build", "--allow-type-errors"])?;
+    ensure(ok, format!("build failed: {stderr}"))?;
+    Ok(project)
+}
+
+/// Avoidable records of the test file (`test`) or of the other files, without
+/// the `explicit-any` ones when `except_any`.
+fn avoidable_records(sidecar: &serde_json::Value, test: bool, except_any: bool) -> usize {
+    at(sidecar, &["records"]).as_array().map_or(0, |records| {
+        records
+            .iter()
+            .filter(|record| (at(record, &["file"]) == TEST_FILE) == test)
+            .filter(|record| at(record, &["class"]) == "avoidable")
+            .filter(|record| !except_any || at(record, &["reason"]) != "explicit-any")
+            .count()
+    })
+}
+
+/// The sidecar records which files `test-globs` selected, and the report
+/// counts every record, reason and occurrence on its own side.
+#[test]
+fn unknown_report_counts_library_and_test_files_apart() -> TestResult {
+    let project = library_and_test_project()?;
+    let sidecar = read_json(&project, "out/smelt-erasure.json")?;
+    ensure(
+        *at(&sidecar, &["files"])
+            == serde_json::json!({
+                "src/extra/checks.ts": "test",
+                "src/extra/other.ts": "library",
+                "src/index.ts": "library",
+            }),
+        at(&sidecar, &["files"]).to_string(),
+    )?;
+    let milestone = avoidable_records(&sidecar, false, true);
+    ensure(
+        avoidable_records(&sidecar, false, false) > milestone
+            && milestone > 0
+            && avoidable_records(&sidecar, true, false) > 0,
+        format!("the fixture erases on both sides, and not only by `any`: {sidecar}"),
+    )?;
+
+    let json = smelt_in(
+        project.path(),
+        &[
+            "smelt-unknown-report",
+            "out/src",
+            "--format",
+            "json",
+            "--group",
+            "extra=src/extra/**",
+        ],
+    )?;
+    let report: serde_json::Value = serde_json::from_str(&json)?;
+    let sections = at(&report, &["erasure", "sections"]);
+    let row = |files: &str| {
+        at(sections, &["rows"])
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| at(row, &["files"]) == files))
+            .unwrap_or(&serde_json::Value::Null)
+    };
+    for (files, test) in [("library", false), ("test", true)] {
+        let counted = row(files);
+        ensure(
+            *at(counted, &["avoidable"]) == avoidable_records(&sidecar, test, false)
+                && *at(counted, &["avoidable_except_explicit_any"])
+                    == avoidable_records(&sidecar, test, true),
+            format!("{files}: {counted}"),
+        )?;
+    }
+    for (files, count) in [
+        ("library", 2_u64),
+        ("library: extra", 1),
+        ("library: ungrouped", 1),
+        ("test: extra", 1),
+        ("test: ungrouped", 0),
+    ] {
+        ensure(
+            *at(row(files), &["source_files"]) == count,
+            format!("{files}: {sections}"),
+        )?;
+    }
+    // Library, test and crate root add up to the total the gate judges.
+    let parts = [
+        number(row("library"), &["avoidable_occurrences"]),
+        number(row("test"), &["avoidable_occurrences"]),
+        number(sections, &["shared_avoidable_occurrences"]),
+    ];
+    ensure(
+        parts.iter().sum::<u64>() == number(&report, &["category_totals", "avoidable-erasure"])
+            && parts.first() > Some(&0),
+        json,
+    )?;
+
+    // A group that selects nothing is a mistyped glob, not a zero.
+    let (ok, _, stderr) = run(
+        project.path(),
+        &["smelt-unknown-report", "out/src", "--group", "x=lib/**"],
+    )?;
+    ensure(!ok && stderr.contains("selects no measured file"), stderr)
+}
+
+/// A sidecar written before builds recorded the files still reads, and the
+/// report says why it does not count library and test files apart.
+#[test]
+fn unknown_report_reads_a_sidecar_without_files() -> TestResult {
+    let project = library_and_test_project()?;
+    forget_key(&project, "out/smelt-erasure.json", "files")?;
+    let markdown = smelt_in(project.path(), &["smelt-unknown-report", "out/src"])?;
+    ensure(
+        markdown.contains("does not say which files are tests")
+            && markdown.contains("## Avoidable erasure by reason"),
+        markdown,
+    )
+}
+
+/// The typedness report counts the same files apart, from the sidecar and from
+/// a manifest lowered in-process alike.
+#[test]
+fn typedness_report_counts_library_and_test_files_apart() -> TestResult {
+    let project = library_and_test_project()?;
+    let measure = |input: &str| {
+        smelt_in(
+            project.path(),
+            &["typedness-report", input, "--format", "json"],
+        )
+    };
+    let json = measure("out")?;
+    ensure(
+        measure("Smelt.toml")? == json,
+        "the manifest measures differently",
+    )?;
+    let report: serde_json::Value = serde_json::from_str(&json)?;
+    ensure(
+        *at(&report, &["test_files"]) == serde_json::json!([TEST_FILE]),
+        json.as_str(),
+    )?;
+    let erased = |file: &str| number(&report, &["programs", file, "values", "erased"]);
+    let (index, other, test) = (
+        erased("src/index.ts"),
+        erased("src/extra/other.ts"),
+        erased(TEST_FILE),
+    );
+    let library = index.saturating_add(other);
+    ensure(index > 0 && other > 0 && test > 0 && library != test, json)?;
+    let markdown = smelt_in(
+        project.path(),
+        &["typedness-report", "out", "--group", "extra=src/extra/**"],
+    )?;
+    for row in [
+        format!("| library | 2 | {library} of "),
+        format!("| library: extra | 1 | {other} of "),
+        format!("| library: ungrouped | 1 | {index} of "),
+        format!("| test | 1 | {test} of "),
+    ] {
+        ensure(markdown.contains(&row), format!("no `{row}` in {markdown}"))?;
+    }
+    Ok(())
+}
+
+/// A typedness baseline written before builds recorded the files still gates:
+/// it passes what it measured and fails a rise of one.
+#[test]
+fn a_typedness_baseline_without_files_still_gates() -> TestResult {
+    let project = library_and_test_project()?;
+    fs::copy(
+        project.path().join("out/smelt-typedness.json"),
+        project.path().join("old.json"),
+    )?;
+    forget_key(&project, "old.json", "test_files")?;
+    let gate = || {
+        run(
+            project.path(),
+            &[
+                "typedness-report",
+                "out",
+                "--baseline",
+                "old.json",
+                "--fail-on-regression",
+            ],
+        )
+    };
+    let (unchanged_passes, _, message) = gate()?;
+    ensure(unchanged_passes, message)?;
+
+    let mut lowered = read_json(&project, "old.json")?;
+    let erased = lowered
+        .pointer_mut("/programs/src~1index.ts/values/erased")
+        .ok_or("an erased count")?;
+    *erased = erased.as_u64().map(|count| count.saturating_sub(1)).into();
+    fs::write(project.path().join("old.json"), lowered.to_string())?;
+    let (rise_passes, _, stderr) = gate()?;
+    ensure(
+        !rise_passes && stderr.contains("src/index.ts: values: erased"),
+        format!("a planted rise passed: {stderr}"),
+    )
+}

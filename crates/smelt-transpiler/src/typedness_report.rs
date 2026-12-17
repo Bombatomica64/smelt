@@ -62,7 +62,9 @@ use serde::{Deserialize, Serialize};
 use smelt_codegen_rust::{KindCounts, TypednessCounts};
 
 use crate::{
-    CliResult, config_parser, lowering,
+    CliResult, config_parser,
+    file_sections::{FileKind, Groups, SourceFiles, display_relative, source_files},
+    lowering,
     report::{self, GatedOutcome, ReportFormat, Schema, SchemaVersion, push_fmt},
     source_files::{exclusion_base, manifest_relative_path},
 };
@@ -80,9 +82,15 @@ pub(crate) type ProgramRecord = TypednessCounts;
 ///
 /// Only [`Self::new`] builds one, and deserializing goes through it, so a
 /// baseline written with another spelling still matches.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(transparent)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(from = "String")]
 pub(crate) struct ProgramKey(String);
+
+impl From<String> for ProgramKey {
+    fn from(path: String) -> Self {
+        Self::new(&path)
+    }
+}
 
 impl ProgramKey {
     /// The key of the program at `path`.
@@ -171,6 +179,11 @@ pub(crate) struct TypednessReport {
     pub(crate) version: SchemaVersion<Self>,
     /// Sum over every measured program.
     pub(crate) total: TypednessCounts,
+    /// The programs that are test files ([`crate::file_sections`]), the rest
+    /// being library files. Absent from a report written before builds recorded
+    /// it; never judged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) test_files: Option<BTreeSet<ProgramKey>>,
     /// Per-program records, by name.
     #[serde(deserialize_with = "unique_programs")]
     pub(crate) programs: Programs,
@@ -182,8 +195,12 @@ impl Schema for TypednessReport {
 }
 
 impl TypednessReport {
-    /// Build a report from program records, computing the total.
-    pub(crate) fn from_programs(programs: Programs) -> Self {
+    /// Build a report from program records, computing the total. `test_files`
+    /// names the test files, or is `None` when the records do not say.
+    pub(crate) fn from_programs(
+        programs: Programs,
+        test_files: Option<BTreeSet<ProgramKey>>,
+    ) -> Self {
         let mut total = TypednessCounts::default();
         for counts in programs.values() {
             total.merge(*counts);
@@ -191,9 +208,30 @@ impl TypednessReport {
         Self {
             version: SchemaVersion::CURRENT,
             total,
+            test_files,
             programs,
         }
     }
+
+    /// The kind of the file `program` is, when the report records it.
+    fn kind_of(&self, program: &ProgramKey) -> Option<FileKind> {
+        self.test_files.as_ref().map(|tests| {
+            if tests.contains(program) {
+                FileKind::Test
+            } else {
+                FileKind::Library
+            }
+        })
+    }
+}
+
+/// The programs of `files` that are test files.
+pub(crate) fn test_programs(files: &SourceFiles) -> BTreeSet<ProgramKey> {
+    files
+        .iter()
+        .filter(|(_, kind)| **kind == FileKind::Test)
+        .map(|(file, _)| ProgramKey::new(file))
+        .collect()
 }
 
 /// Options for one report run.
@@ -210,6 +248,8 @@ pub(crate) struct TypednessReportOptions<'a> {
     pub(crate) update_baseline: bool,
     /// Baseline programs that are gone on purpose.
     pub(crate) retired: &'a [String],
+    /// `--group NAME=GLOB` divisions of the library and test files.
+    pub(crate) groups: &'a [(String, String)],
 }
 
 /// One thing that got less typed.
@@ -224,10 +264,18 @@ pub(crate) struct Worsening {
 /// Run a report: measure, compare, optionally update the baseline, render.
 pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResult<GatedOutcome> {
     let mut programs = Programs::new();
+    let mut test_files = Some(BTreeSet::new());
     for path in options.paths {
-        merge_programs(&mut programs, measure_input(path, options.defines)?)?;
+        let input = measure_input(path, options.defines)?;
+        merge_programs(&mut programs, input.programs)?;
+        // One input that does not say which files are tests leaves it unknown.
+        test_files = test_files.zip(input.test_files).map(|(mut all, added)| {
+            all.extend(added);
+            all
+        });
     }
-    let measured = TypednessReport::from_programs(programs);
+    let measured = TypednessReport::from_programs(programs, test_files);
+    let sections = section_rows(&measured, options.groups)?;
     let baseline = match &options.baseline {
         Some(path) if path.is_file() => Some(report::load_json::<TypednessReport>(path, "")?),
         Some(path) if !options.update_baseline => {
@@ -247,7 +295,9 @@ pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResul
     }
     let rendered = match options.format {
         ReportFormat::Json => render_json(&measured)?,
-        ReportFormat::Markdown => render_markdown(&measured, baseline.as_ref(), &worsened),
+        ReportFormat::Markdown => {
+            render_markdown(&measured, sections.as_deref(), baseline.as_ref(), &worsened)
+        }
     };
     Ok(GatedOutcome {
         rendered,
@@ -255,21 +305,21 @@ pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResul
     })
 }
 
-/// Measure one input path into program records.
-fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<Programs> {
+/// Measure one input path.
+fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<TypednessReport> {
     if path.is_dir() {
         let sidecar = std::iter::once(path.join(SIDECAR_FILE_NAME))
             .chain(path.parent().map(|parent| parent.join(SIDECAR_FILE_NAME)))
             .find(|candidate| candidate.is_file())
             .ok_or_else(|| format!("`{}` holds no `{SIDECAR_FILE_NAME}`", path.display()))?;
-        return Ok(report::load_json::<TypednessReport>(&sidecar, "")?.programs);
+        return Ok(report::load_json(&sidecar, "")?);
     }
     let name = path.to_string_lossy().replace('\\', "/");
     if path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
     {
-        return Ok(report::load_json::<TypednessReport>(path, "")?.programs);
+        return Ok(report::load_json(path, "")?);
     }
     if path
         .extension()
@@ -281,7 +331,11 @@ fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<Program
     // A single source program: the whole lowered crate is its record.
     let record =
         measure_source(&name).map_err(|error| format!("cannot measure `{name}`: {error}"))?;
-    Ok(BTreeMap::from([(ProgramKey::new(&name), record)]))
+    // It has no manifest, so no file of it was selected as a test.
+    Ok(TypednessReport::from_programs(
+        BTreeMap::from([(ProgramKey::new(&name), record)]),
+        Some(BTreeSet::new()),
+    ))
 }
 
 /// Lower one source file in-process with its local imports and measure the
@@ -296,19 +350,22 @@ fn measure_source(name: &str) -> CliResult<TypednessCounts> {
 }
 
 /// Lower a manifest in-process and measure every source file.
-fn measure_manifest(manifest_path: &Path, defines: &[(String, String)]) -> CliResult<Programs> {
+fn measure_manifest(
+    manifest_path: &Path,
+    defines: &[(String, String)],
+) -> CliResult<TypednessReport> {
     let mut config = config_parser::parse_path(manifest_path)?;
     config.extend_defines(defines.iter().cloned());
-    let krate = lowering::ManifestLowering::for_manifest(&config, manifest_path)?
+    let lowered = lowering::ManifestLowering::for_manifest(&config, manifest_path)?
         .check()?
         .into_measured()
-        .lower()?
-        .krate;
-    let mir = lowering::lower_to_optimized_mir(&krate)?;
+        .lower()?;
+    let mir = lowering::lower_to_optimized_mir(&lowered.krate)?;
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
-    Ok(programs_of(
-        &smelt_codegen_rust::measure_typedness(&mir)?,
-        manifest_dir,
+    let files = source_files(&lowered.krate, &lowered.sources, manifest_dir);
+    Ok(TypednessReport::from_programs(
+        programs_of(&smelt_codegen_rust::measure_typedness(&mir)?, manifest_dir),
+        Some(test_programs(&files)),
     ))
 }
 
@@ -321,13 +378,8 @@ pub(crate) fn programs_of(
     let mut programs = Programs::new();
     for (file, counts) in &measurement.files {
         let relative = manifest_relative_path(Path::new(file), &base);
-        let key = relative
-            .components()
-            .map(|component| component.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
         programs
-            .entry(ProgramKey::new(&key))
+            .entry(ProgramKey::new(&display_relative(&relative)))
             .or_default()
             .merge(*counts);
     }
@@ -470,7 +522,94 @@ pub(crate) fn updated_baseline(
             vanished(report, baseline, retired).map(|(program, record)| (program.clone(), *record)),
         );
     }
-    TypednessReport::from_programs(programs)
+    // A kept record keeps its kind; a retired program leaves this list too.
+    let test_files = report.test_files.clone().map(|mut tests| {
+        tests.extend(
+            baseline
+                .and_then(|prior| prior.test_files.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|test| !report.programs.contains_key(test) && programs.contains_key(test)),
+        );
+        tests
+    });
+    TypednessReport::from_programs(programs, test_files)
+}
+
+/// One row of the library/test table: which files, how many, their counts.
+type SectionRow = (String, usize, TypednessCounts);
+
+/// The counts of library files and of test files, whole and by group; `None`
+/// when the report does not say which files are tests.
+///
+/// # Errors
+///
+/// When `flags` cannot be honoured (see [`Groups::new`]).
+fn section_rows(
+    report: &TypednessReport,
+    flags: &[(String, String)],
+) -> Result<Option<Vec<SectionRow>>, String> {
+    if report.test_files.is_none() {
+        if flags.is_empty() {
+            return Ok(None);
+        }
+        return Err(format!(
+            "--group needs a `{SIDECAR_FILE_NAME}` that says which files are tests; rebuild the \
+             crate with this smelt"
+        ));
+    }
+    let groups = Groups::new(
+        flags,
+        report.programs.keys().map(|program| program.0.as_str()),
+    )?;
+    let rows = groups
+        .sections()
+        .iter()
+        .map(|section| {
+            let mut files = 0usize;
+            let mut counts = TypednessCounts::default();
+            for (program, record) in &report.programs {
+                if report
+                    .kind_of(program)
+                    .is_some_and(|kind| section.covers(&program.0, kind))
+                {
+                    files = files.saturating_add(1);
+                    counts.merge(*record);
+                }
+            }
+            (section.label(), files, counts)
+        })
+        .collect();
+    Ok(Some(rows))
+}
+
+/// Render the library/test table: erased counts of each kind's total.
+fn render_sections(out: &mut String, rows: &[SectionRow]) {
+    push_fmt(out, format_args!("## Library and test files\n\n"));
+    push_fmt(
+        out,
+        format_args!(
+            "Test files are the ones the manifest's `test-globs` select. Cells are erased of \
+             total.\n\n| Files | Programs | Values | Reads | Calls |\n\
+             | --- | ---: | ---: | ---: | ---: |\n"
+        ),
+    );
+    for (label, files, counts) in rows {
+        push_fmt(out, format_args!("| {label} | {files} |"));
+        for (_, kind) in kinds(counts) {
+            push_fmt(
+                out,
+                format_args!(
+                    " {} of {} ({}) |",
+                    kind.erased,
+                    kind.total(),
+                    report::truncated_share(kind.erased, kind.total())
+                ),
+            );
+        }
+        out.push('\n');
+    }
+    out.push('\n');
 }
 
 /// Typed share as a percentage with one decimal, `-` for an empty kind.
@@ -481,6 +620,7 @@ fn share(counts: KindCounts) -> String {
 /// Render the Markdown report.
 fn render_markdown(
     report: &TypednessReport,
+    sections: Option<&[SectionRow]>,
     baseline: Option<&TypednessReport>,
     worsened: &[Worsening],
 ) -> String {
@@ -513,6 +653,9 @@ fn render_markdown(
         );
     }
     out.push('\n');
+    if let Some(rows) = sections {
+        render_sections(&mut out, rows);
+    }
     if let Some(baseline) = baseline {
         push_fmt(&mut out, format_args!("## Change vs baseline\n"));
         out.push('\n');
@@ -561,6 +704,11 @@ fn render_markdown(
 #[expect(clippy::expect_used, reason = "a test fails fast on what it set up")]
 mod tests {
     use super::*;
+
+    /// A report that does not say which files are tests.
+    fn report_of(programs: Programs) -> TypednessReport {
+        TypednessReport::from_programs(programs, None)
+    }
 
     /// Counts with the given (concrete, generic, erased) for every kind.
     fn counts(concrete: usize, generic: usize, erased: usize) -> TypednessCounts {
@@ -617,14 +765,8 @@ mod tests {
             Vec::<String>::new()
         );
         // The update takes such a record.
-        let baseline = TypednessReport::from_programs(BTreeMap::from([(
-            ProgramKey::new("p.ts"),
-            counts(5, 0, 2),
-        )]));
-        let report = TypednessReport::from_programs(BTreeMap::from([(
-            ProgramKey::new("p.ts"),
-            counts(1, 0, 2),
-        )]));
+        let baseline = report_of(BTreeMap::from([(ProgramKey::new("p.ts"), counts(5, 0, 2))]));
+        let report = report_of(BTreeMap::from([(ProgramKey::new("p.ts"), counts(1, 0, 2))]));
         assert_eq!(compare(&report, &baseline, &[]), Vec::new());
         assert_eq!(
             updated_baseline(&report, Some(&baseline), &[]).programs["p.ts"],
@@ -636,11 +778,11 @@ mod tests {
     /// its record through `--update-baseline`, until it is retired by name.
     #[test]
     fn a_vanished_program_is_judged_and_never_erased_silently() {
-        let baseline = TypednessReport::from_programs(BTreeMap::from([
+        let baseline = report_of(BTreeMap::from([
             (ProgramKey::new("kept.ts"), counts(5, 0, 1)),
             (ProgramKey::new("gone.ts"), counts(5, 0, 1)),
         ]));
-        let report = TypednessReport::from_programs(BTreeMap::from([(
+        let report = report_of(BTreeMap::from([(
             ProgramKey::new("kept.ts"),
             counts(5, 0, 1),
         )]));
@@ -675,11 +817,11 @@ mod tests {
     /// baseline program no longer measured is judged as vanished.
     #[test]
     fn compare_judges_each_program_and_the_total() {
-        let baseline = TypednessReport::from_programs(BTreeMap::from([
+        let baseline = report_of(BTreeMap::from([
             (ProgramKey::new("a.ts"), counts(5, 0, 1)),
             (ProgramKey::new("b.ts"), counts(5, 0, 1)),
         ]));
-        let report = TypednessReport::from_programs(BTreeMap::from([
+        let report = report_of(BTreeMap::from([
             (ProgramKey::new("a.ts"), counts(5, 0, 2)),
             (ProgramKey::new("new.ts"), counts(0, 0, 9)),
         ]));
@@ -697,12 +839,12 @@ mod tests {
     /// takes the rest.
     #[test]
     fn update_never_snapshots_a_regression() {
-        let baseline = TypednessReport::from_programs(BTreeMap::from([
+        let baseline = report_of(BTreeMap::from([
             (ProgramKey::new("worse.ts"), counts(5, 0, 1)),
             (ProgramKey::new("better.ts"), counts(5, 0, 1)),
             (ProgramKey::new("gone.ts"), counts(1, 0, 0)),
         ]));
-        let report = TypednessReport::from_programs(BTreeMap::from([
+        let report = report_of(BTreeMap::from([
             (ProgramKey::new("worse.ts"), counts(5, 0, 3)),
             (ProgramKey::new("better.ts"), counts(6, 0, 0)),
             (ProgramKey::new("new.ts"), counts(2, 0, 0)),

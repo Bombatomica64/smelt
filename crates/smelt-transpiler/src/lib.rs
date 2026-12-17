@@ -43,6 +43,8 @@ pub mod config;
 pub mod config_parser;
 mod diagnostics;
 mod erasure;
+mod erasure_sections;
+mod file_sections;
 mod list_escape_report;
 mod lowering;
 mod manifest;

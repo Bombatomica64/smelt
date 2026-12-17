@@ -248,6 +248,10 @@ pub enum Command {
         /// `src/` directory is read automatically.
         #[arg(long = "erasure", value_name = "PATH")]
         erasure: Vec<String>,
+
+        /// `--group NAME=GLOB`.
+        #[command(flatten)]
+        group: GroupArgs,
     },
 
     /// Compare Smelt's TypeScript types with the TypeScript 7 checker's
@@ -306,6 +310,10 @@ pub enum Command {
         /// baseline program that is not measured fails the gate.
         #[arg(long, value_name = "PROGRAM", requires = "baseline")]
         retire_program: Vec<String>,
+
+        /// `--group NAME=GLOB`.
+        #[command(flatten)]
+        group: GroupArgs,
     },
 
     /// Classify list-typed MIR locals as escaping, aliased, or frame-local
@@ -455,6 +463,28 @@ fn parse_define(argument: &str) -> Result<(String, String), String> {
         return Err(format!("`--define {argument}` has an empty KEY"));
     }
     Ok((key.to_owned(), value.to_owned()))
+}
+
+/// `--group`, on the reports that count library and test files apart.
+#[derive(ClapArgs, Debug, Clone, Default)]
+pub struct GroupArgs {
+    /// Count the files a glob selects apart, within library files and within
+    /// test files, e.g. `--group 'compat=src/compat/**'`. The glob matches
+    /// manifest-relative paths (`*` within a segment, `**` across segments).
+    /// Repeatable; a name given twice joins its globs, and a file belongs to
+    /// the first group that matches it. Only the report changes, not the gate.
+    #[arg(long = "group", value_name = "NAME=GLOB", value_parser = parse_group)]
+    pub groups: Vec<(String, String)>,
+}
+
+/// Parse one `--group NAME=GLOB` argument, splitting at the first `=`.
+fn parse_group(argument: &str) -> Result<(String, String), String> {
+    match argument.split_once('=') {
+        Some((name, glob)) if !name.is_empty() && !glob.is_empty() => {
+            Ok((name.to_owned(), glob.to_owned()))
+        }
+        _ => Err(format!("`--group {argument}` is not NAME=GLOB")),
+    }
 }
 
 #[cfg(test)]

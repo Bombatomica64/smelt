@@ -43,6 +43,8 @@ use serde::{Deserialize, Serialize};
 use smelt_hir::{ErasureReason, ErasureRecord, ErasureSeverity};
 
 use crate::config::{ErasureLayer, ErasureLevel};
+use crate::erasure_sections::ErasureSections;
+use crate::file_sections::{SourceFiles, display_relative};
 use crate::lowering::LoweredSources;
 use crate::report::{Schema, SchemaVersion, push_fmt};
 use crate::source_files::{exclusion_base, manifest_relative_path, path_matches_glob};
@@ -229,6 +231,10 @@ impl ResolvedErasure {
 pub(crate) struct ErasureSidecar {
     /// Format version; reading another is an error.
     pub(crate) version: SchemaVersion<Self>,
+    /// Every source of the crate and whether it is a library or a test file.
+    /// Absent from a sidecar written before builds recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) files: Option<SourceFiles>,
     /// Record counts per reason name.
     pub(crate) totals: BTreeMap<String, usize>,
     /// Every record, sorted by file, line, column, reason.
@@ -319,14 +325,6 @@ pub(crate) fn resolve(
     resolved
 }
 
-/// Render a relative path with `/` separators.
-fn display_relative(path: &Path) -> String {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 /// The one-line message of a record.
 pub(crate) fn message(record: &ResolvedErasure) -> String {
     let help = ErasureReason::named(&record.reason).map_or("", |reason| reason.info().help);
@@ -374,8 +372,8 @@ pub(crate) fn denied_error(denied: usize) -> Box<dyn std::error::Error> {
     .into()
 }
 
-/// Build the deterministic sidecar from resolved records.
-pub(crate) fn sidecar(records: &[ResolvedErasure]) -> ErasureSidecar {
+/// Build the deterministic sidecar from resolved records and the crate's files.
+pub(crate) fn sidecar(records: &[ResolvedErasure], files: SourceFiles) -> ErasureSidecar {
     let mut totals = BTreeMap::new();
     for record in records {
         let count: &mut usize = totals.entry(record.reason.clone()).or_default();
@@ -383,6 +381,7 @@ pub(crate) fn sidecar(records: &[ResolvedErasure]) -> ErasureSidecar {
     }
     ErasureSidecar {
         version: SchemaVersion::CURRENT,
+        files: Some(files),
         totals,
         records: records.to_vec(),
     }
@@ -393,8 +392,9 @@ pub(crate) fn sidecar(records: &[ResolvedErasure]) -> ErasureSidecar {
 pub(crate) fn write_sidecar(
     output_dir: &Path,
     records: &[ResolvedErasure],
+    files: SourceFiles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut text = serde_json::to_string_pretty(&sidecar(records))?;
+    let mut text = serde_json::to_string_pretty(&sidecar(records, files))?;
     text.push('\n');
     let path = output_dir.join(SIDECAR_FILE_NAME);
     if std::fs::read_to_string(&path).is_ok_and(|existing| existing == text) {
@@ -427,6 +427,10 @@ pub(crate) struct ErasureBreakdown {
     /// The avoidable groups with the most records, capped at
     /// [`REPORT_LINE_LIMIT`]; the sidecar keeps every record.
     pub(crate) avoidable_lines: Vec<LineRow>,
+    /// The counts of library files and of test files, when every sidecar says
+    /// which is which. Optional so older baselines keep parsing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sections: Option<ErasureSections>,
 }
 
 /// Records of one reason.
@@ -478,20 +482,6 @@ pub(crate) fn breakdown(sidecars: &[ErasureSidecar]) -> ErasureBreakdown {
             .or_insert_with(|| (0, record.detail.clone()));
         entry.0 = entry.0.saturating_add(1);
     }
-    let mut by_reason = reasons
-        .into_iter()
-        .map(|(reason, count)| ReasonRow {
-            class: class_of(&reason).to_owned(),
-            reason,
-            count,
-        })
-        .collect::<Vec<_>>();
-    by_reason.sort_by(|left, right| {
-        right
-            .count
-            .cmp(&left.count)
-            .then(left.reason.cmp(&right.reason))
-    });
     let avoidable_lines_total = lines.len();
     let mut avoidable_lines = lines
         .into_iter()
@@ -515,20 +505,52 @@ pub(crate) fn breakdown(sidecars: &[ErasureSidecar]) -> ErasureBreakdown {
     ErasureBreakdown {
         records,
         avoidable,
-        by_reason,
+        by_reason: reason_rows(reasons),
         avoidable_lines_total,
         avoidable_lines,
+        sections: None,
     }
+}
+
+/// One row per reason, most records first.
+pub(crate) fn reason_rows(reasons: BTreeMap<String, usize>) -> Vec<ReasonRow> {
+    let mut rows = reasons
+        .into_iter()
+        .map(|(reason, count)| ReasonRow {
+            class: class_of(&reason).to_owned(),
+            reason,
+            count,
+        })
+        .collect::<Vec<_>>();
+    rows.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then(left.reason.cmp(&right.reason))
+    });
+    rows
 }
 
 /// The class of a reason name: `legitimate`, `avoidable`, or `avoidable` for a
 /// name this build does not know (conservative: never hide erasure).
-fn class_of(reason: &str) -> &'static str {
+pub(crate) fn class_of(reason: &str) -> &'static str {
     ErasureReason::named(reason).map_or("avoidable", |reason| reason.class().as_str())
 }
 
 /// Render the breakdown as the report's Markdown section.
 pub(crate) fn render_breakdown_markdown(out: &mut String, breakdown: &ErasureBreakdown) {
+    match &breakdown.sections {
+        Some(sections) => {
+            crate::erasure_sections::render_markdown(out, sections, &breakdown.by_reason);
+        }
+        None => push_fmt(
+            out,
+            format_args!(
+                "The `{SIDECAR_FILE_NAME}` sidecar does not say which files are tests, so library \
+                 and test files are not counted apart; rebuild the crate with this smelt.\n\n"
+            ),
+        ),
+    }
     push_fmt(
         out,
         format_args!("## Avoidable erasure by reason and source line\n"),
@@ -589,7 +611,7 @@ pub(crate) fn render_breakdown_markdown(out: &mut String, breakdown: &ErasureBre
 #[cfg(test)]
 fn summary(records: &[ResolvedErasure]) -> String {
     let mut out = String::new();
-    for (reason, count) in sidecar(records).totals {
+    for (reason, count) in sidecar(records, SourceFiles::new()).totals {
         push_fmt(&mut out, format_args!("{reason}: {count}\n"));
     }
     out
