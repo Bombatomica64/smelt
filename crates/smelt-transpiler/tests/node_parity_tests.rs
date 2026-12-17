@@ -4481,6 +4481,11 @@ fn missing_record_key_unions() -> TestResult {
         ensure(
             body.contains("v: Option<SmeltUnion") || body.contains("v: Option<Option<SmeltUnion"),
             format!("`{function}..)` must bind an optional union:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A `catch` block is written once per `try`, whatever reaches it: calls,
 /// awaits, `throw` statements and panics, in functions, closures, loops
 /// (`break`, `continue`, labelled jumps), nested `try`s and `finally`, with a
