@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use smelt_ts_model::{OverloadCall, TsTypeKind};
 use tsrs_ast::{self as ast, Kind, Node, SourceFile, Symbol};
-use tsrs_checker::Type;
+use tsrs_checker::{SignatureKind, Type};
 use tsrs_core::P;
 
 use crate::convert::Converter;
@@ -35,6 +35,9 @@ pub(crate) struct CollectedTypes {
     /// The evolved type of each evolving-array variable, keyed by its
     /// declaration name; see [`EvolvingArrays`].
     pub(crate) evolved_arrays: FileTypes,
+    /// The consumed instantiation of each call whose value is a generic
+    /// function; see [`consumed_instance`].
+    pub(crate) consumed_instances: FileTypes,
 }
 
 /// The evolved types of one evolving array's reads, in source order.
@@ -167,6 +170,7 @@ pub(crate) fn collect_file_types(
         values: HashMap::new(),
         type_nodes: HashMap::new(),
         evolved_arrays: HashMap::new(),
+        consumed_instances: HashMap::new(),
     };
     let text = file.text();
     let mut evolving = EvolvingArrays::new(text);
@@ -179,6 +183,9 @@ pub(crate) fn collect_file_types(
                 let id = converter.convert_root(ty);
                 collected.values.insert(key, id);
                 evolving.observe_value(converter, node, id, ty);
+                if let Some(instance) = consumed_instance(converter, node, ty) {
+                    collected.consumed_instances.insert(key, instance);
+                }
             } else if is_annotation_type_node(node) && !collected.type_nodes.contains_key(&key) {
                 let ty = converter.checker().get_type_from_type_node_exported(node);
                 collected.type_nodes.insert(key, converter.convert_root(ty));
@@ -231,6 +238,70 @@ pub(crate) fn collect_overload_calls(
         }
     }
     calls
+}
+
+/// The instantiation the generic function value of `call` takes where it is
+/// consumed (`TsTypeFacts::consumed_instance_type_id_at`), or `None`.
+///
+/// Only a call whose own type has a generic call signature asks. Its consumer
+/// is the call it is the callee or an argument of (through parentheses):
+///
+/// - as the callee, the signature that call resolved to IS the instance (the
+///   checker instantiated the generic value at the arguments); a signature
+///   still generic there is not one;
+/// - as an argument, the parameter type the consuming call resolved at that
+///   position (`getTypeAtPosition`, which reads through a rest parameter),
+///   when it is a function type with exactly one non-generic call
+///   signature: the checker instantiated the value in the context of the
+///   consumer's inference (`pipe(xs, take(2))` resolves `funcA` to
+///   `(input: number[]) => number[]`). A slot that is not a function type, or
+///   still generic, says nothing about the value's instance.
+fn consumed_instance(
+    converter: &mut Converter<'_>,
+    call: P<Node>,
+    ty: P<Type>,
+) -> Option<crate::TsTypeId> {
+    if call.kind() != Kind::CallExpression {
+        return None;
+    }
+    let generic = converter
+        .checker()
+        .get_signatures_of_type_exported(ty, SignatureKind::Call)
+        .iter()
+        .any(|signature| !signature.type_parameters().is_empty());
+    if !generic {
+        return None;
+    }
+    let mut child = call;
+    let mut parent = call.parent()?;
+    while parent.kind() == Kind::ParenthesizedExpression {
+        child = parent;
+        parent = parent.parent()?;
+    }
+    if parent.kind() != Kind::CallExpression {
+        return None;
+    }
+    let resolved = converter.checker().get_resolved_signature_exported(parent);
+    if parent.expression() == Some(child) {
+        return resolved
+            .type_parameters()
+            .is_empty()
+            .then(|| converter.function_of(resolved));
+    }
+    let index = parent
+        .arguments()
+        .iter()
+        .position(|argument| *argument == child)?;
+    let slot = converter
+        .checker()
+        .get_type_at_position_exported(resolved, index);
+    let signatures = converter
+        .checker()
+        .get_signatures_of_type_exported(slot, SignatureKind::Call);
+    match signatures {
+        [only] if only.type_parameters().is_empty() => Some(converter.convert_root(slot)),
+        _ => None,
+    }
 }
 
 /// The array type holding every element type of `reads`, the evolved types of
