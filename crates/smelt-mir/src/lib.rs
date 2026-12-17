@@ -799,11 +799,11 @@ export function groupBy<T, K extends PropertyKey>(
         // `key` is defined by the call directly: `LetTempElision` removed the
         // `%9 = closure_call ..; %5 = move %9` temporary.
         assert!(
-            output.contains("%5 = closure_call copy %1(copy %4, move %16)\n    goto bb5\n"),
+            output.contains("%5 = closure_call copy %1(copy %4, move %17)\n    goto bb5\n"),
             "the guard block ends in a goto at the join: {output}"
         );
         assert!(
-            output.contains("%14 = dict_entry_push copy %2[copy %5], move %4"),
+            output.contains("%15 = dict_entry_push copy %2[copy %5], move %4\n"),
             "the entry mutation still inserts the key: {output}"
         );
         // The seeding block is gone. Old requirement: it survived as an

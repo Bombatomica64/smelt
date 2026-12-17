@@ -2,7 +2,6 @@
 //! narrowing, param-pattern binding and inference, arrow closure bodies,
 //! throw analysis, and capture-name collection over expressions/statements.
 
-use oxc::span::GetSpan;
 use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
@@ -15,6 +14,7 @@ use crate::lowering::{
     ForStatementLeft, FunctionType, HashMap, HashSet, LocalDecl, ModuleBuilder, ObjectPropertyKind,
     Param, SimpleAssignmentTarget, SmeltError, Span, Statement, Stmt, Type,
 };
+use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 /// The body form of a callback lowered through a real HIR closure body.
 ///

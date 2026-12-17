@@ -324,11 +324,12 @@ fn join_creates_entry(function: &MirFunction, shape: &GuardShape<'_>) -> bool {
         return false;
     };
     let Some(Statement::Assign {
-        value: Rvalue::DictEntryPush {
-            entry: pushed,
-            absent,
-            ..
-        },
+        value:
+            Rvalue::DictEntryPush {
+                entry: pushed,
+                absent,
+                ..
+            },
         ..
     }) = block.statements.first()
     else {

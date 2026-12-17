@@ -8,8 +8,8 @@ use crate::SmeltError;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
-use oxc::span::GetSpan;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
+use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
     Param, Pattern, Span, Stmt, Type,

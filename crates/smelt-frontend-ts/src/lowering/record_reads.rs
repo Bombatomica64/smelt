@@ -44,9 +44,18 @@ pub(crate) struct RecordReadFacts {
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
     absent_locals: HashSet<SourceSpan>,
-    /// The expressions used where JavaScript needs an object, each with the
-    /// message of the `TypeError` an absent one throws there.
-    object_positions: HashMap<SourceSpan, String>,
+    /// The expressions used where JavaScript needs an object.
+    object_positions: HashMap<SourceSpan, ObjectPosition>,
+}
+
+/// A use of an expression that needs an object.
+#[derive(Clone, Debug)]
+struct ObjectPosition {
+    /// The message of the `TypeError` an absent value throws there.
+    message: String,
+    /// The name the use is a function of (`Object` in `Object.keys(x)`), when
+    /// it only needs an object if that name is the host's.
+    host: Option<String>,
 }
 
 /// What a receiver's source type says about one key.
@@ -81,7 +90,7 @@ impl ModuleBuilder<'_> {
             collector
                 .positions
                 .into_iter()
-                .map(|(span, message)| ((file, span.start, span.end), message)),
+                .map(|(span, position)| ((file, span.start, span.end), position)),
         );
     }
 
@@ -105,7 +114,10 @@ impl ModuleBuilder<'_> {
                         .absent_locals
                         .contains(&source_span(decl.span))
                 }),
-            ExprKind::Index { receiver, index } | ExprKind::OptionalIndex { receiver, index, .. } => {
+            ExprKind::Index { receiver, index }
+            | ExprKind::OptionalIndex {
+                receiver, index, ..
+            } => {
                 let key = match body.expr_at(*index).map(|index| &index.kind) {
                     Some(ExprKind::Literal(Literal::String(text))) => Some(text.as_str()),
                     _ => None,
@@ -119,10 +131,7 @@ impl ModuleBuilder<'_> {
             }
             // A conversion that keeps the absent case.
             ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value }
-                if matches!(
-                    self.ctx.krate.types.get(expr.ty),
-                    Some(Type::Optional(..))
-                ) =>
+                if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) =>
             {
                 self.record_read_may_miss(body, *value)
             }
@@ -380,6 +389,28 @@ impl ModuleBuilder<'_> {
         read
     }
 
+    /// `read` as the operand of `read ?? default`: a lookup whose missing key
+    /// takes the default is the record's entry, seeded with it (the backend
+    /// renders it as one probe, `get(key).unwrap_or(default)`).
+    pub(in crate::lowering) fn record_entry_with_default(
+        &self,
+        read: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let defaulted = self.record_value_type(read, body).is_some_and(|value_ty| {
+            !self.is_nullishable_type(value_ty)
+                && !matches!(
+                    self.ctx.krate.types.get(value_ty),
+                    Some(Type::Class { .. } | Type::Tuple(_))
+                )
+        });
+        if defaulted {
+            self.record_entry_place(read, body)
+        } else {
+            read
+        }
+    }
+
     /// The current value of the assignment target `target`, which an operator
     /// combines with its other operand: for a record entry, the lookup of it
     /// ([`Self::record_lookup`]); otherwise `target` itself.
@@ -388,8 +419,10 @@ impl ModuleBuilder<'_> {
         target: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if matches!(body.expr_at(target).map(|expr| &expr.kind), Some(ExprKind::Local(_)))
-            || !self.record_read_may_miss(body, target)
+        if matches!(
+            body.expr_at(target).map(|expr| &expr.kind),
+            Some(ExprKind::Local(_))
+        ) || !self.record_read_may_miss(body, target)
         {
             return target;
         }
@@ -439,15 +472,22 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let Some(message) = self
+        let Some(position) = self
             .ctx
             .record_reads
             .object_positions
             .get(&source_span(span))
-            .cloned()
         else {
             return value;
         };
+        if position
+            .host
+            .as_deref()
+            .is_some_and(|host| !self.names_host(host, "Object"))
+        {
+            return value;
+        }
+        let message = position.message.clone();
         self.present_value(value, message, body)
     }
 
@@ -486,8 +526,8 @@ impl ModuleBuilder<'_> {
 /// AST visitor collecting the expressions used where JavaScript needs an object.
 #[derive(Default)]
 struct ObjectPositions {
-    /// Each such expression's span, with the `TypeError` message for it.
-    positions: Vec<(oxc::span::Span, String)>,
+    /// Each such expression's span, with what needs it.
+    positions: Vec<(oxc::span::Span, ObjectPosition)>,
 }
 
 impl ObjectPositions {
@@ -495,7 +535,11 @@ impl ObjectPositions {
     /// optional chain: there an absent link short-circuits the whole chain.
     fn record(&mut self, expression: &Expression<'_>, message: String) {
         if !continues_optional_chain(expression) {
-            self.positions.push((expression.span(), message));
+            let position = ObjectPosition {
+                message,
+                host: None,
+            };
+            self.positions.push((expression.span(), position));
         }
     }
 
@@ -514,29 +558,26 @@ fn continues_optional_chain(expression: &Expression<'_>) -> bool {
         Expression::ComputedMemberExpression(member) => {
             member.optional || continues_optional_chain(&member.object)
         }
-        Expression::CallExpression(call) => {
-            call.optional || continues_optional_chain(&call.callee)
-        }
-        Expression::TSNonNullExpression(non_null) => {
-            continues_optional_chain(&non_null.expression)
-        }
+        Expression::CallExpression(call) => call.optional || continues_optional_chain(&call.callee),
+        Expression::TSNonNullExpression(non_null) => continues_optional_chain(&non_null.expression),
         _ => false,
     }
 }
 
-/// Whether `callee` is one of the `Object` functions that convert their first
-/// argument to an object, which throws for `undefined`.
-fn reads_argument_members(callee: &Expression<'_>) -> bool {
+/// The namespace name of a `callee` spelled like one of the `Object` functions
+/// that convert their first argument to an object, which throws for `undefined`.
+fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
+    let Expression::StaticMemberExpression(member) = callee else {
+        return None;
+    };
+    let Expression::Identifier(namespace) = &member.object else {
+        return None;
+    };
     matches!(
-        callee,
-        Expression::StaticMemberExpression(member)
-            if matches!(&member.object, Expression::Identifier(object) if object.name == "Object")
-                && matches!(
-                    member.property.name.as_str(),
-                    "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys"
-                        | "values"
-                )
+        member.property.name.as_str(),
+        "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
     )
+    .then(|| namespace.name.as_str())
 }
 
 impl<'a> Visit<'a> for ObjectPositions {
@@ -569,10 +610,14 @@ impl<'a> Visit<'a> for ObjectPositions {
         if !call.optional {
             self.record(&call.callee, "undefined is not a function".to_owned());
         }
-        if reads_argument_members(&call.callee)
+        if let Some(host) = argument_member_reader(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
-            self.record(source, "Cannot convert undefined or null to object".to_owned());
+            let position = ObjectPosition {
+                message: "Cannot convert undefined or null to object".to_owned(),
+                host: Some(host.to_owned()),
+            };
+            self.positions.push((source.span(), position));
         }
         for argument in &call.arguments {
             if let Argument::SpreadElement(spread) = argument {

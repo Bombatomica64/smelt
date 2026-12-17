@@ -172,9 +172,7 @@ impl LoweringCtx<'_> {
             }
             ExprKind::TypeAssert { value }
             | ExprKind::UnknownCast { value, .. }
-            | ExprKind::PresentValue { value, .. } => {
-                self.lower_place(*value)
-            }
+            | ExprKind::PresentValue { value, .. } => self.lower_place(*value),
             // The whole binding of a module-level mutable global as a write
             // root: an in-place operation on it (`(erased as number[]).push(3)`)
             // runs on a copy read out of the cell, which is stored back after,

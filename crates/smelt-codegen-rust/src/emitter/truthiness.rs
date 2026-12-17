@@ -24,6 +24,10 @@ impl FunctionEmitter<'_> {
             Some(Type::Symbol) => Ok(operand_expr.postfix(".is_some()")),
             // A key is truthy unless it is the empty string.
             Some(Type::PropKey) => Ok(operand_expr.postfix(".as_ref().is_some_and(|value| value.as_string().is_none_or(|text| !text.is_empty()))")),
+            // Every present value is an object, so only absence is falsy.
+            Some(Type::Union(_)) if self.union_is_constantly_truthy(inner_ty) => {
+                Ok(operand_expr.inspected().postfix(".is_some()"))
+            }
             Some(Type::Union(_)) => {
                 // A concrete generated union (`SmeltUnionNNNN`) is not a
                 // `SmeltUnknown`, so its inner value cannot be matched against

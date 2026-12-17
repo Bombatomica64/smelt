@@ -1745,6 +1745,9 @@ console.log(store.total());
     // (`emitter::map`'s `records_may_hold_markers`). Old requirement: the
     // marker filter. It was emitted because every TypeScript program demanded
     // the erased carrier; the demand now follows the types a program spells.
+    //
+    // `sum += this.entries[key]` adds `undefined` for a missing key, which is
+    // `NaN`. Old requirement: the `0.0` default, which no JavaScript run gives.
     assert_eq!(
         rust_items(
             &source,
@@ -1758,7 +1761,8 @@ fn total(&self) -> f64 {
 let mut key: JsString;
 let mut _smelt_tmp_5: usize;
 let mut _smelt_tmp_6: bool;
-let mut _smelt_tmp_7: SmeltRecord<JsString, f64>;
+let mut _smelt_tmp_7: Option<f64>;
+let mut _smelt_tmp_8: f64;
 let mut sum: f64 = 0.0;
 let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into(self.0.borrow().entries.clone().keys().collect::<Vec<_>>());
 let mut _smelt_tmp_4: usize = 0;
@@ -1767,8 +1771,9 @@ _smelt_tmp_5 = _smelt_tmp_3.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
 key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
-_smelt_tmp_7 = self.0.borrow().entries.clone();
-sum = sum + _smelt_tmp_7.get(&key.clone()).unwrap_or(0.0);
+_smelt_tmp_7 = self.0.borrow().entries.clone().get(&key);
+_smelt_tmp_8 = _smelt_tmp_7.unwrap_or(f64::NAN);
+sum = sum + _smelt_tmp_8;
 _smelt_tmp_4 = _smelt_tmp_4 + 1;
 }
 return sum;

@@ -1626,9 +1626,7 @@ impl LoweringCtx<'_> {
         Ok(match &expr.kind {
             ExprKind::TypeAssert { value }
             | ExprKind::UnknownCast { value, .. }
-            | ExprKind::PresentValue { value, .. } => {
-                self.asserted_place_root(*value)?
-            }
+            | ExprKind::PresentValue { value, .. } => self.asserted_place_root(*value)?,
             ExprKind::Local(_)
             | ExprKind::Field { .. }
             | ExprKind::Index { .. }
