@@ -1554,11 +1554,7 @@ impl LoweringCtx<'_> {
             return Ok((Operand::Copy(place), None));
         }
 
-        let local = self.push_temp(expr.ty, expr.span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: local,
-            value: Rvalue::Use(Operand::Copy(place.clone())),
-        });
+        let local = self.mutated_place_copy(&expr, &place)?;
         // The receiver's OWN base may itself have been a projection copied into
         // a temporary (`a.b.list.push(x)`); those inner levels commit first, so
         // this receiver's writeback lands in a base that is still live. The
@@ -1577,6 +1573,39 @@ impl LoweringCtx<'_> {
             Operand::Copy(Place::Local(local)),
             Some((place, local, place_ty)),
         ))
+    }
+
+    /// A temporary holding the value at `place`, which the mutation receiver
+    /// `receiver` names, at the receiver's type. A receiver that must be present
+    /// (`record[key].push(x)`) throws here when the place holds nothing.
+    fn mutated_place_copy(
+        &mut self,
+        receiver: &smelt_hir::Expr,
+        place: &Place,
+    ) -> Result<crate::LocalId, LowerError> {
+        let ExprKind::PresentValue { value, message } = &receiver.kind else {
+            let local = self.push_temp(receiver.ty, receiver.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: local,
+                value: Rvalue::Use(Operand::Copy(place.clone())),
+            });
+            return Ok(local);
+        };
+        let held_ty = self.hir_expr(*value)?.ty;
+        let held = self.push_temp(held_ty, receiver.span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: held,
+            value: Rvalue::Use(Operand::Copy(place.clone())),
+        });
+        let present = self.place_source_call_op(
+            receiver.ty,
+            receiver.span,
+            Rvalue::PresentValue {
+                value: Operand::Copy(Place::Local(held)),
+                message: message.clone(),
+            },
+        )?;
+        self.materialize_operand_local(present, receiver.ty, receiver.span)
     }
 
     /// Whether `expr_id`, seen through the transparent `TypeAssert` /

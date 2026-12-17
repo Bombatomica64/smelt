@@ -232,7 +232,7 @@ fn elision_at(function: &MirFunction, types: &TypeInterner, guard: usize) -> Opt
         return None;
     }
     // Condition 8: the join immediately mutates the same entry.
-    if !join_creates_entry(function, shape.join, shape.entry) {
+    if !join_creates_entry(function, &shape) {
         return None;
     }
     Some(Elision {
@@ -316,19 +316,33 @@ fn dict_value_is_default_type(
     matches!(types.get(base_decl.ty), Some(Type::Dict(_, value)) if *value == default_decl.ty)
 }
 
-/// Whether `join` opens with a list push through `dict[key]`, which inserts the
-/// key when it is absent.
-fn join_creates_entry(function: &MirFunction, join: BlockId, entry: Entry<'_>) -> bool {
-    let Some(block) = block_at(function, join) else {
+/// Whether the join opens with a list push through `dict[key]`, which inserts
+/// the key when it is absent, or may be made to.
+fn join_creates_entry(function: &MirFunction, shape: &GuardShape<'_>) -> bool {
+    let entry = shape.entry;
+    let Some(block) = block_at(function, shape.join) else {
         return false;
     };
     let Some(Statement::Assign {
-        value: Rvalue::DictEntryPush { entry: pushed, .. },
+        value: Rvalue::DictEntryPush {
+            entry: pushed,
+            absent,
+            ..
+        },
         ..
     }) = block.statements.first()
     else {
         return false;
     };
+    // A push that throws for a missing key becomes the inserting one, which is
+    // only right when every path into it came through this guard.
+    if absent.is_some()
+        && !predecessors(function, shape.join)
+            .iter()
+            .all(|from| *from == shape.guard || usize::try_from(shape.then_block.0) == Ok(*from))
+    {
+        return false;
+    }
     let Some(Place::Index { base, index, .. }) = pushed.place() else {
         return false;
     };
@@ -385,4 +399,15 @@ fn apply_elision(function: &mut MirFunction, elision: &Elision) {
     block.terminator = Some(Terminator::Goto(elision.join));
     block.statements.remove(not_index);
     block.statements.remove(contains_index);
+    // The push now does the inserting the guard did.
+    if let Some(join) = usize::try_from(elision.join.0)
+        .ok()
+        .and_then(|join| function.blocks.get_mut(join))
+        && let Some(Statement::Assign {
+            value: Rvalue::DictEntryPush { absent, .. },
+            ..
+        }) = join.statements.first_mut()
+    {
+        *absent = None;
+    }
 }

@@ -349,6 +349,22 @@ impl ModuleBuilder<'_> {
         read
     }
 
+    /// The declared value type of the record `read` looks a key up in, when it
+    /// is such a read.
+    pub(in crate::lowering) fn record_value_type(
+        &self,
+        read: smelt_hir::ExprId,
+        body: &Body,
+    ) -> Option<TypeId> {
+        let ExprKind::Index { receiver, .. } = body.expr_at(read)?.kind else {
+            return None;
+        };
+        match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
+            Some(&Type::Dict(_, value_ty)) => Some(value_ty),
+            _ => None,
+        }
+    }
+
     /// The entry `read` names, as the target of a write: a record stores its
     /// value type, whatever a read of a missing key answers.
     pub(in crate::lowering) fn record_entry_place(
@@ -356,12 +372,7 @@ impl ModuleBuilder<'_> {
         read: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let Some(ExprKind::Index { receiver, .. }) = body.expr_at(read).map(|expr| &expr.kind)
-        else {
-            return read;
-        };
-        let receiver_ty = Self::expr_ty(body, *receiver);
-        if let Some(&Type::Dict(_, value_ty)) = self.ctx.krate.types.get(receiver_ty)
+        if let Some(value_ty) = self.record_value_type(read, body)
             && let Some(place) = body.expr_at_mut(read)
         {
             place.ty = value_ty;

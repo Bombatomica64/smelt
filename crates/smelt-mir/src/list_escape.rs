@@ -1461,7 +1461,7 @@ macro_rules! define_list_facts {
             match value {
                 // Plain propagation: the destination names the source's buffer.
                 Rvalue::Use(operand) => vec![(operand, ALIAS)],
-                Rvalue::DictEntryPush { entry, item } => {
+                Rvalue::DictEntryPush { entry, item, .. } => {
                     vec![(entry, RECV_MUT), (item, STORED)]
                 }
                 // Scalar-producing inspections of arbitrary values.

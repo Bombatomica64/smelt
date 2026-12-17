@@ -767,8 +767,12 @@ impl FunctionEmitter<'_> {
             } => self.list_with_expr(list, index, replacement, dest_ty),
             Rvalue::ListFlat { list, depth } => self.list_flat_expr(list, depth.as_ref(), dest_ty),
             Rvalue::ListProjection { op, list } => self.list_projection_expr(*op, list, dest_ty),
-            Rvalue::DictEntryPush { entry, item } => {
-                self.dict_entry_push_expr(entry, item, dest_ty)
+            Rvalue::DictEntryPush {
+                entry,
+                item,
+                absent,
+            } => {
+                self.dict_entry_push_expr(entry, item, absent.as_deref(), dest_ty)
             }
             Rvalue::ListPush { list, item } => self.list_push_expr(list, item, dest_ty),
             Rvalue::ListExtend { list, other } => self.list_extend_expr(list, other, dest_ty),

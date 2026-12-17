@@ -91,7 +91,7 @@ macro_rules! walk_rvalue_operands {
     )*) => {
     match $rvalue {
         Self::Use(operand) => $visit(operand),
-        Self::DictEntryPush { entry, item } => {
+        Self::DictEntryPush { entry, item, .. } => {
             $visit(entry);
             $visit(item);
         }
@@ -1130,6 +1130,7 @@ mod tests {
         let push = Rvalue::DictEntryPush {
             entry: entry.clone(),
             item: copy(C),
+            absent: None,
         };
         assert_eq!(push.mutated_receiver(), Some(&entry));
         let mut read = Vec::new();
