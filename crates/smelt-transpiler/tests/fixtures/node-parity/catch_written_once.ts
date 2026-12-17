@@ -346,6 +346,70 @@ function branches(kind: string, fail: string): string {
   return out;
 }
 
+// One throwing call: its two failure channels (a thrown error and a Rust
+// panic) share one arm of a plain `match`.
+function single(fail: string): string {
+  let total = 1;
+  let length: number;
+  try {
+    length = step("only", fail);
+    total += length;
+  } catch (error) {
+    total = -1;
+    length = error instanceof AppError ? error.code * 100 : 0;
+    console.log("single handler", error instanceof Error ? error.message : "?");
+  }
+  return `${total}/${length}`;
+}
+
+function singleInLoop(names: string[], fail: string): string {
+  let out = "";
+  for (const name of names) {
+    try {
+      out += step(name, fail);
+    } catch {
+      out += "!";
+      if (name.length > 2) {
+        break;
+      }
+      continue;
+    }
+    out += ",";
+  }
+  return out;
+}
+
+function singleInClosure(names: string[], fail: string): string {
+  return names
+    .map((name) => {
+      try {
+        return `${step(name, fail)}`;
+      } catch (error) {
+        return error instanceof Error ? `<${error.message}>` : "?";
+      }
+    })
+    .join(" ");
+}
+
+function singlePanics(text: string): string {
+  let shown = "";
+  try {
+    shown = decodeURIComponent(text);
+  } catch (error) {
+    shown = error instanceof URIError ? "URIError" : "other";
+  }
+  return shown;
+}
+
+async function singleAwait(fail: string): Promise<string> {
+  try {
+    const value = await later("x", fail);
+    return `${value}.`;
+  } catch (error) {
+    return error instanceof Error ? `[${error.message}]` : "?";
+  }
+}
+
 async function main(): Promise<void> {
   for (const fail of ["", "a", "bb", "ccc"]) {
     console.log("fallsThrough", fallsThrough(fail));
@@ -383,6 +447,15 @@ async function main(): Promise<void> {
   for (const fail of ["", "x", "yy", "zzz"]) {
     console.log("awaits", await awaits(fail));
   }
+  for (const fail of ["", "only"]) {
+    console.log("single", single(fail));
+  }
+  for (const fail of ["", "a", "ccc"]) {
+    console.log("singleInLoop", singleInLoop(["a", "bb", "ccc", "d"], fail));
+    console.log("singleInClosure", singleInClosure(["a", "bb", "ccc"], fail));
+  }
+  console.log(singlePanics("a%20b"), singlePanics("%"));
+  console.log(await singleAwait(""), await singleAwait("x"));
   console.log(viaCallback([1, 2, 3], 0), viaCallback([1, 2, 3], 2), viaCallback([1], 99));
   for (const kind of ["one", "two", "three", "four", "five"]) {
     console.log("branches", branches(kind, ""), branches(kind, "two!"), branches(kind, "tail"));

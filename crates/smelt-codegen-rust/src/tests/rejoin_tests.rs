@@ -553,19 +553,30 @@ fn a_catch_block_three_calls_reach_is_written_once() {
     }
 }
 
-/// One failing arm is a plain `match`: an infallible call (only its panic arm
-/// fails) and an `await` have one, so nothing would be written twice.
+/// One throwing call is a plain `match` with one failing arm: a fallible call,
+/// whose thrown error and panic are settled into one `Err` first, and an
+/// `await`, which has one failure channel.
 #[test]
-fn a_catch_block_one_arm_reaches_needs_no_label() {
-    let source = source_for(
-        r"
-async function risky(value: number): Promise<number> {
+fn a_catch_block_one_call_reaches_needs_no_label() {
+    let call = r"
+function risky(value: number): number {
   if (value > 3) {
     throw new Error('too big');
   }
   return value + 1;
 }
 
+export function run(seed: number): number {
+  let total = 0;
+  try {
+    total = risky(seed);
+  } catch (error) {
+    total = 31337;
+  }
+  return total;
+}
+";
+    let awaited = r"
 export async function run(pending: Promise<number>): Promise<number> {
   try {
     return await pending;
@@ -573,9 +584,11 @@ export async function run(pending: Promise<number>): Promise<number> {
     return 31337;
   }
 }
-",
-    );
-    let emitted = program_body(&source);
-    assert!(!emitted.contains("'smelt_try_"), "{emitted}");
-    assert_eq!(emitted.matches("31337").count(), 1, "{emitted}");
+";
+    for (shape, program) in [("call", call), ("await", awaited)] {
+        let source = source_for(program);
+        let emitted = program_body(&source);
+        assert!(!emitted.contains("'smelt_try_"), "{shape}: {emitted}");
+        assert_eq!(emitted.matches("31337").count(), 1, "{shape}: {emitted}");
+    }
 }

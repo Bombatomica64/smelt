@@ -29,7 +29,7 @@ async fn smelt_test_body_test_rejects() -> Result<(), Box<dyn std::error::Error>
         }
     };
     let _smelt_tmp_3: () = match _smelt_tmp_2.await {
-        Ok(_) => (),
+        Ok(__smelt_value) => { let _ = __smelt_value; },
         Err(__smelt_error) => {
             error = JsString::from(__smelt_error.to_string());
             break 'smelt_try_3;

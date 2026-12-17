@@ -25,10 +25,10 @@
 //! allocation and no clone: both labels are plain jumps.
 //!
 //! **Criterion.** A `catch` block is labelled when two or more edges enter it
-//! (throwing calls, `await`s, `throw` statements of the `try` body), or when
-//! one fallible call does and the block has text, since that call has two
-//! failing arms. Otherwise there is one failing arm, or nothing to write
-//! twice, and the plain `match` of `control_flow::calls` reads better.
+//! (throwing calls, `await`s, `throw` statements of the `try` body). With one
+//! edge there is nothing to write twice, and the plain `match` of
+//! `control_flow::calls` reads better: its two failure channels are settled
+//! into one `Err` arm, which holds the block.
 //!
 //! **Where it opens.** The labelled block must enclose every edge into `H`,
 //! so it opens at the immediate dominator `B` of `H`: before `B`'s terminator
@@ -414,7 +414,7 @@ impl FunctionEmitter<'_> {
                     && self
                         .enumeration()
                         .is_some_and(|plan| plan.header == block.id))
-                || !self.catch_is_written_twice(entry, block)?
+                || entry.edges < 2
             {
                 continue;
             }
@@ -423,32 +423,6 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(false)
-    }
-
-    /// The module docs' criterion: whether the per-arm form would write the
-    /// `catch` block of `entry` more than once.
-    fn catch_is_written_twice(
-        &self,
-        entry: CatchEntry,
-        root: &BasicBlock,
-    ) -> Result<bool, EmitError> {
-        if entry.edges >= 2 {
-            return Ok(true);
-        }
-        let handler = self.block(entry.handler)?;
-        if handler.statements.is_empty() && matches!(handler.terminator, Some(Terminator::Goto(_)))
-        {
-            return Ok(false);
-        }
-        // With a single edge its block is the immediate dominator itself.
-        let Some(Terminator::Call {
-            callee, args, dest, ..
-        }) = &root.terminator
-        else {
-            return Ok(false);
-        };
-        let ty = self.local_decl(*dest)?.ty;
-        Ok(self.rendered_call(callee, args, Some(ty))?.propagates())
     }
 
     /// The blocks that end the walk of a region opened at `root` under

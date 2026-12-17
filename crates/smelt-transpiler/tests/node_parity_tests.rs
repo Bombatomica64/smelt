@@ -4357,6 +4357,7 @@ fn catch_written_once() -> TestResult {
         ("results_escape(", "escape handler"),
         ("retries(", "\"retry\""),
         ("with_finally(", "\"handler\""),
+        ("single(", "single handler"),
     ] {
         let body = generated_fn_body(&program, function)?;
         ensure(

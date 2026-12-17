@@ -77,6 +77,17 @@ awaits X2ZZZ.
 awaits [7:rejected x].
 awaits X[2:failed at yy].
 awaits X2[7:rejected zzz].
+single 5/4
+single handler failed at only
+single -1/400
+singleInLoop 1,2,3,1,
+singleInClosure 1 2 3
+singleInLoop !2,3,1,
+singleInClosure <failed at a> 2 3
+singleInLoop 1,2,!
+singleInClosure 1 2 <failed at ccc>
+a b URIError
+X. [rejected x]
 12 1 TypeError bad 2 AppError failed at w
 branches 3+4 3+4 3+<4>
 branches 4+4 <4> 4+<4>
