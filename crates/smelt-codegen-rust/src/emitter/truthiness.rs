@@ -88,48 +88,51 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(ty) else {
             return false;
         };
-        members.iter().all(|member| {
-            matches!(
-                self.mir.types.get(*member),
-                Some(
-                    Type::Class { .. }
-                        | Type::Function(_)
-                        | Type::List(_)
-                        | Type::Tuple(_)
-                        | Type::Dict(_, _)
-                        | Type::JsMap(_, _)
-                        | Type::Set(_)
-                        | Type::Future(_)
-                )
+        members.iter().all(|member| self.is_object_surface(*member))
+    }
+
+    /// Whether every value of `ty` is an object, which is never falsy.
+    fn is_object_surface(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(
+                Type::Class { .. }
+                    | Type::Function(_)
+                    | Type::List(_)
+                    | Type::Tuple(_)
+                    | Type::Dict(_, _)
+                    | Type::JsMap(_, _)
+                    | Type::Set(_)
+                    | Type::Future(_)
             )
-        })
+        )
     }
 
     /// The truthiness of the concrete generated union `reference` borrows, as a
     /// `match` over its arms: each arm is tested by its own type's rule, so the
     /// value is never erased just to be tested. `None` for a union kept on the
     /// dynamic carrier, or with an arm only the runtime tag can answer for.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: an arm with no typed test of its own leaves the union to the runtime tag"
+    )]
     fn concrete_union_truthy_text(&self, reference: &RustExpr, union_ty: TypeId) -> Option<String> {
         let members = self.concrete_union_members(union_ty)?;
         let name = union_name(union_ty);
         let mut always = Vec::new();
         let mut tested = Vec::new();
         for (index, member) in members.iter().enumerate() {
+            if self.is_object_surface(*member) {
+                always.push(format!("{name}::M{index}(_)"));
+                continue;
+            }
             let test = match self.mir.types.get(*member)? {
                 Type::Bool => "*smelt_arm",
                 Type::Float => "*smelt_arm != 0.0 && !smelt_arm.is_nan()",
                 Type::Int | Type::FixedInt(_) => "*smelt_arm != 0",
                 Type::BigInt => "!::num_traits::Zero::is_zero(smelt_arm)",
                 Type::String | Type::PyStr => "!smelt_arm.is_empty()",
-                Type::Symbol
-                | Type::Class { .. }
-                | Type::Function(_)
-                | Type::List(_)
-                | Type::Tuple(_)
-                | Type::Dict(_, _)
-                | Type::JsMap(_, _)
-                | Type::Set(_)
-                | Type::Future(_) => {
+                Type::Symbol => {
                     always.push(format!("{name}::M{index}(_)"));
                     continue;
                 }

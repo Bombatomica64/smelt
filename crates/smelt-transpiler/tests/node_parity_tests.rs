@@ -4454,6 +4454,9 @@ fn missing_record_key_flow() -> TestResult {
 /// A record read whose key may be missing, where the value itself may be
 /// `null`: the missing key is `undefined` and not `null`, and a loose
 /// comparison with either holds for both.
+///
+/// Planted defect (Dec 17): a loose comparison of an object with `null` made
+/// strict again in `loose_equality_op` prints `zz false` for `p == null`.
 #[test]
 fn missing_record_key_nullable() -> TestResult {
     let name = "missing_record_key_nullable";

@@ -738,7 +738,7 @@ impl FunctionEmitter<'_> {
         index: &Operand,
         result_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
+        let key = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
             let index_ty = self.operand_ty(index)?;
             if index_ty == key_ty {
                 self.value_at_type(index, key_ty)?
@@ -748,7 +748,7 @@ impl FunctionEmitter<'_> {
         } else {
             self.value_at_type(index, key_ty)?
         };
-        let key_text = RustExpr::loose(format!("&{}", key_text.tight()));
+        let key_text = RustExpr::loose(format!("&{}", key.tight()));
         self.dict_entry_option_expr(store_text, &key_text, (key_ty, value_ty), result_ty)
     }
 
