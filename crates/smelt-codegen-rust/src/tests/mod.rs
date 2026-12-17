@@ -5,8 +5,12 @@ use smelt_frontend_py as py_frontend;
 use smelt_frontend_ts::HirCtx;
 
 #[path = "../../tests/harness/checked_lowering.rs"]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the integration-test binaries share the module, which reach it through `crate::harness`"
+)]
 mod checked_lowering;
-pub(crate) use checked_lowering::to_hir;
+use checked_lowering::to_hir;
 use smelt_hir::FileId;
 use smelt_mir::HirOrigin;
 use smelt_stdlib::BackendDependency;

@@ -1,8 +1,8 @@
 //! Codegen tests for host-global override-slot prelude emission.
 
+use super::to_hir;
 use super::*;
 use smelt_frontend_ts::HirCtx;
-use super::to_hir;
 use smelt_hir::FileId;
 
 /// Lower TypeScript to Rust with the crate-level written-host-global set seeded,

@@ -327,9 +327,12 @@ impl ModuleBuilder<'_> {
                 &passed,
                 (
                     declared,
-                    Some(&|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
-                        builder.mentions_type_param_named(declared, name)
-                    }),
+                    (
+                        &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                            builder.mentions_type_param_named(declared, name)
+                        },
+                        &|_: &ModuleBuilder<'_>, _: smelt_hir::Symbol| true,
+                    ),
                 ),
                 (call, resolved),
                 body,
@@ -568,7 +571,8 @@ impl ModuleBuilder<'_> {
             lowered[index] = Some(self.lower_call_arg(*arg, hint, body)?);
         }
         if !deferred.is_empty() {
-            let substitutions = self.deferred_callback_bindings(call, (callee, checked), &lowered, body);
+            let substitutions =
+                self.deferred_callback_bindings(call, (callee, checked), &lowered, body);
             for index in deferred {
                 let arg = fixed_arguments[index];
                 // Only a `Source` entry is ever deferred (the loop above
@@ -633,21 +637,27 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        // As for the call's result (`instantiated_call_return_at`): only a body
-        // typed at the checker's signature takes the checker's bindings.
-        if checked {
-            self.bind_from_checker_result(
-                callee_type_params,
-                &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
-                    params
-                        .iter()
-                        .any(|param| builder.mentions_type_param_named(*param, name))
-                },
-                callee.return_ty,
-                call,
-                &mut substitutions,
-            );
-        }
+        // As for the call's result (`instantiated_call_return_at`): a body typed
+        // at the checker's signature, or one that keeps its type parameters,
+        // takes the checker's bindings for what its parameters name; another
+        // only for what a passed argument holds.
+        let keeps = checked || self.signature_keeps_its_type_params(params, callee.return_ty);
+        let passed = call.arguments.len();
+        self.bind_from_checker_result(
+            callee_type_params,
+            &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                params.iter().enumerate().any(|(index, param)| {
+                    if keeps {
+                        builder.mentions_type_param_named(*param, name)
+                    } else {
+                        index < passed && builder.type_param_in_value_position(*param, name)
+                    }
+                })
+            },
+            callee.return_ty,
+            call,
+            &mut substitutions,
+        );
         // A callback's `key: K` with `K extends keyof T` is a string, whatever
         // the value arguments left unbound. A parameter only a callback's
         // RETURN spells is the callback's to answer instead: `groupBy(xs, n =>

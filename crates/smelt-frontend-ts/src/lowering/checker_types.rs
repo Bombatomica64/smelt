@@ -207,7 +207,10 @@ impl ModuleBuilder<'_> {
         self.ts_facts
             .and_then(|facts| {
                 let id = facts.type_id_at(&self.path, start, end)?;
-                facts.types.get(id).map(|ty| matches!(ty.kind, TsTypeKind::Unknown))
+                facts
+                    .types
+                    .get(id)
+                    .map(|ty| matches!(ty.kind, TsTypeKind::Unknown))
             })
             .unwrap_or(false)
     }

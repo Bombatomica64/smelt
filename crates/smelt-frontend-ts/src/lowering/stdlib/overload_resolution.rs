@@ -249,7 +249,8 @@ impl ModuleBuilder<'_> {
             Type::Function(function)
                 if let Some(index) = function.rest
                     && let Some(&list) = function.params.get(index)
-                    && let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(list).cloned()
+                    && let Some(Type::TypeParam { name }) =
+                        self.ctx.krate.types.get(list).cloned()
                     && let Type::Function(given) = &actual_ty
                     && given.rest.is_none()
                     && given.params.len() >= index =>

@@ -378,7 +378,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `ty` holds the type parameter `name` outside any function type.
-    fn type_param_in_value_position(&self, ty: TypeId, name: Symbol) -> bool {
+    pub(in crate::lowering) fn type_param_in_value_position(
+        &self,
+        ty: TypeId,
+        name: Symbol,
+    ) -> bool {
         self.any_part(ty, &|part| match part {
             Type::TypeParam { name: found } => Some(*found == name),
             Type::Function(_) => Some(false),

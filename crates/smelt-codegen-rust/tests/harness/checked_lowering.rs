@@ -7,30 +7,30 @@
 
 use smelt_frontend_ts::{FrontendOptions, HirCtx, SmeltError, to_hir_with_options};
 use smelt_hir::{FileId, ModuleId};
-use smelt_ts_types::{SourceInput, analyze};
+use smelt_ts_types::{SourceInput, TsTypeFacts, analyze};
 
 /// Lower `source`, the program's only file, with the checker's facts when its
 /// overloaded calls need them.
-///
-/// # Panics
-///
-/// When the checker cannot analyse `source`: a broken fixture, not a finding.
 pub(crate) fn to_hir(
     source: &str,
     file: FileId,
     ctx: &mut HirCtx,
 ) -> Result<ModuleId, Vec<SmeltError>> {
+    const PATH: &str = "src/main.ts";
     let mut trial = HirCtx::new();
-    match to_hir_with_options(source, file, "<memory>", &mut trial, FrontendOptions::default()) {
+    match to_hir_with_options(
+        source,
+        file,
+        "<memory>",
+        &mut trial,
+        FrontendOptions::default(),
+    ) {
         Err(errors)
             if errors
                 .iter()
                 .any(|error| error.code == SmeltError::CHECKER_FACTS_REQUIRED) =>
         {
-            const PATH: &str = "src/main.ts";
-            let facts = analyze(vec![SourceInput::new(PATH, source)]).unwrap_or_else(|error| {
-                panic!("the checker could not analyse the fixture: {error}")
-            });
+            let facts = checker_facts(PATH, source);
             let options = FrontendOptions {
                 ts_facts: Some(&facts),
                 ..FrontendOptions::default()
@@ -39,4 +39,14 @@ pub(crate) fn to_hir(
         }
         _ => to_hir_with_options(source, file, "<memory>", ctx, FrontendOptions::default()),
     }
+}
+
+/// The checker's facts for `source`, the program's only file, at `path`.
+///
+/// # Panics
+///
+/// When the checker cannot analyse `source`: a broken fixture, not a finding.
+fn checker_facts(path: &str, source: &str) -> TsTypeFacts {
+    analyze(vec![SourceInput::new(path, source)])
+        .unwrap_or_else(|error| panic!("the checker could not analyse the fixture: {error}"))
 }

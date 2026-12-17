@@ -8,7 +8,8 @@ use std::collections::HashMap;
 
 /// Whether the checker's result of a call may bind a callee's type parameter
 /// (by name) the arguments left open.
-pub(in crate::lowering) type Bindable<'a> = &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol) -> bool;
+pub(in crate::lowering) type Bindable<'a> =
+    &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol) -> bool;
 
 impl ModuleBuilder<'_> {
     /// Instantiate a generic METHOD's declared result type for one call.
@@ -127,11 +128,14 @@ impl ModuleBuilder<'_> {
 
     /// [`Self::instantiated_call_return`]; with `checked`, the callee is an
     /// overload's body, typed at the checker's signature for its calls, and
-    /// the checker's result and a callback's annotations bind a parameter the
-    /// arguments leave open. A definition emitted once otherwise (generic over
-    /// what Rust infers from its arguments) may erase such a parameter
-    /// (`orDefault<T>(value: any, ..): T` answers the `undefined` it is given),
-    /// so only the arguments bind it.
+    /// the checker's result and a callback's annotations bind a parameter its
+    /// parameters name that the arguments leave open; so for a definition whose
+    /// signature has no erased part, which keeps its parameters. One with an
+    /// erased part may erase a parameter no argument holds: only one a passed
+    /// argument holds outside a function type is bound so.
+    /// `orDefault<T>(value: any, fallback?: T): T` called without `fallback`
+    /// answers the `undefined` it is given, and a `T` only a callback's
+    /// parameters spell is the erased `T` of a demoted definition.
     pub(in crate::lowering) fn instantiated_call_return_at(
         &mut self,
         type_params: &[TypeParamDef],
@@ -148,16 +152,29 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
             params
                 .iter()
                 .any(|param| builder.mentions_type_param_named(*param, name))
         };
+        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+            params
+                .iter()
+                .take(args.len())
+                .any(|param| builder.type_param_in_value_position(*param, name))
+        };
+        let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol| true;
+        let bindable: (Bindable<'_>, Bindable<'_>) =
+            if checked || self.signature_keeps_its_type_params(params, return_ty) {
+                (&named, &any)
+            } else {
+                (&held, &held)
+            };
         let mut substitutions = self.call_type_bindings(
             type_params,
             params,
             args,
-            (return_ty, checked.then_some(&held)),
+            (return_ty, bindable),
             (call, resolved),
             body,
         );
@@ -185,19 +202,33 @@ impl ModuleBuilder<'_> {
         self.call_result_shaped_by_checker(result, call, span)
     }
 
+    /// Whether a generic definition declared as `params` returning `return_ty`
+    /// keeps its type parameters as Rust generics: no part of its signature is
+    /// erased (an erased part may erase the parameters with it).
+    pub(in crate::lowering) fn signature_keeps_its_type_params(
+        &self,
+        params: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+    ) -> bool {
+        !params
+            .iter()
+            .chain([&return_ty])
+            .any(|ty| self.type_holds_erased_part(*ty))
+    }
+
     /// What each type parameter of a callee declared as `params` returning
     /// `return_ty` stands for in `call`, whose checker type is `resolved`: from
     /// the lowered arguments, an explicit type argument, the checker's result,
     /// a callback's own annotations and an assertion around the call. A
     /// parameter none of them names has no entry. The checker's result binds
-    /// only one `bindable` accepts, and with no `bindable` (a callee whose
-    /// definition is not instantiated per call) neither it nor a callback does.
+    /// only one the first of `bindable` accepts, a callback's annotations only
+    /// one the second does.
     pub(in crate::lowering) fn call_type_bindings(
         &mut self,
         type_params: &[TypeParamDef],
         params: &[smelt_hir::TypeId],
         args: &[smelt_hir::ExprId],
-        (return_ty, bindable): (smelt_hir::TypeId, Option<Bindable<'_>>),
+        (return_ty, (by_result, by_callbacks)): (smelt_hir::TypeId, (Bindable<'_>, Bindable<'_>)),
         (call, resolved): (
             &oxc::ast::ast::CallExpression<'_>,
             Option<smelt_hir::TypeId>,
@@ -225,10 +256,14 @@ impl ModuleBuilder<'_> {
                 substitutions.insert(name, explicit);
             }
         }
-        if let Some(bindable) = bindable {
-            self.bind_from_checker_result(type_params, bindable, return_ty, call, &mut substitutions);
-            self.bind_from_callback_params(type_params, params, args, body, &mut substitutions);
-        }
+        self.bind_from_checker_result(type_params, by_result, return_ty, call, &mut substitutions);
+        self.bind_from_callback_params(
+            type_params,
+            (params, by_callbacks),
+            args,
+            body,
+            &mut substitutions,
+        );
         self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
         substitutions
     }
@@ -239,7 +274,7 @@ impl ModuleBuilder<'_> {
     fn bind_from_callback_params(
         &mut self,
         type_params: &[TypeParamDef],
-        params: &[smelt_hir::TypeId],
+        (params, bindable): (&[smelt_hir::TypeId], Bindable<'_>),
         args: &[smelt_hir::ExprId],
         body: &Body,
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
@@ -257,6 +292,7 @@ impl ModuleBuilder<'_> {
         }
         for name in type_params.iter().map(|param| param.name) {
             if let Some(bound) = named.get(&name).copied()
+                && bindable(self, name)
                 && !self.type_mentions_unknown(bound)
                 && !self.mentions_type_params(bound, type_params)
             {

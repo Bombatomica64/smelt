@@ -67,8 +67,13 @@ impl SmeltError {
             code: Self::CHECKER_FACTS_REQUIRED,
             category: DiagnosticCategory::UnsupportedLowering,
             span,
-            message: format!("a call of the overloaded `{name}` needs the TypeScript checker's facts"),
-            note: Some("Lower the module with the checker's facts (`FrontendOptions::ts_facts`).".to_owned()),
+            message: format!(
+                "a call of the overloaded `{name}` needs the TypeScript checker's facts"
+            ),
+            note: Some(
+                "Lower the module with the checker's facts (`FrontendOptions::ts_facts`)."
+                    .to_owned(),
+            ),
         }
     }
 
