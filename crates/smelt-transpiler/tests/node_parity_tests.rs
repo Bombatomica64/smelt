@@ -4432,3 +4432,53 @@ fn missing_record_key_text() -> TestResult {
         format!("a declared field is always present:\n{declared}"),
     )
 }
+
+/// The value of a record read whose key may be missing keeps its absence
+/// through `||`, `??`, a ternary and a callback's result, and a missing
+/// function or object throws JavaScript's `TypeError` where it is used.
+#[test]
+fn missing_record_key_flow() -> TestResult {
+    let name = "missing_record_key_flow";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for function in ["or_p(", "or_pt(", "nc_p(", "tern("] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.contains("p: Option<P>"),
+            format!("`{function}..)` must bind `Option<P>`:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A record read whose key may be missing, where the value itself may be
+/// `null`: the missing key is `undefined` and not `null`, and a loose
+/// comparison with either holds for both.
+#[test]
+fn missing_record_key_nullable() -> TestResult {
+    let name = "missing_record_key_nullable";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let loose = generated_fn_body(&program, "loose(")?;
+    ensure(
+        loose.contains("p: Option<Option<P>>"),
+        format!("a missing key and a `null` value are two absences:\n{loose}"),
+    )
+}
+
+/// A record read whose key may be missing, where the value is a union: a
+/// `typeof` test picks an arm of the typed union, and its truth is the arm's.
+#[test]
+fn missing_record_key_unions() -> TestResult {
+    let name = "missing_record_key_unions";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for function in ["f1(", "f2(", "f3(", "f4(", "kinds("] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.contains("v: Option<SmeltUnion") || body.contains("v: Option<Option<SmeltUnion"),
+            format!("`{function}..)` must bind an optional union:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

@@ -848,12 +848,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         let (_, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
-        smelt_hir::type_normalize::rebuild_optional(
-            &mut self.ctx.krate.types,
-            ty,
-            undefined,
-            null,
-        )
+        smelt_hir::type_normalize::rebuild_optional(&mut self.ctx.krate.types, ty, undefined, null)
     }
 
     /// Lower numeric JavaScript `left || right` value fallback expressions.

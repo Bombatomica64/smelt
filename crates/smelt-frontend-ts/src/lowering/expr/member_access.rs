@@ -159,7 +159,7 @@ impl ModuleBuilder<'_> {
             && !call
                 .arguments
                 .iter()
-                .any(|arg| matches!(arg, oxc::ast::ast::Argument::SpreadElement(_)))
+                .any(|arg| matches!(arg, Argument::SpreadElement(_)))
             && args.len() >= rest_index
         {
             let rest_items = args.split_off(rest_index);

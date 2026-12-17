@@ -1,7 +1,7 @@
 //! JavaScript truthiness of a value, per type.
 
-use super::*;
 use super::union::union_name;
+use super::*;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {

@@ -500,12 +500,7 @@ impl ModuleBuilder<'_> {
             if matches!(
                 self.ctx.krate.types.get(value_ty),
                 Some(Type::Optional(..) | Type::None)
-            ) && self.checker_absent_is_null(
-                body,
-                value,
-                argument_span.start,
-                argument_span.end,
-            )
+            ) && self.checker_absent_is_null(body, value, argument_span.start, argument_span.end)
             {
                 let check = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(false)),

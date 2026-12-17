@@ -178,8 +178,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         // `null` is an object to `typeof`: a `T | null` that is absent passes
         // an object test.
-        let absent_passes = absence == smelt_hir::Absence::Null
-            && smelt_hir::UnknownKind::Null.satisfies(kind);
+        let absent_passes =
+            absence == smelt_hir::Absence::Null && smelt_hir::UnknownKind::Null.satisfies(kind);
         // The payload's own type may already decide the test, in which case
         // only PRESENCE is left to check at run time: `Array.isArray(xs)`
         // for `xs: string[] | undefined` is exactly `xs.is_some()`, and for

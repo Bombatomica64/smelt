@@ -718,9 +718,10 @@ impl FunctionEmitter<'_> {
 
     /// Coerce a replacer callback's answer to the `JsString` it substitutes.
     ///
-    /// A callback returning a string is used as is; any other answer is erased
-    /// and converted with JavaScript's ToString (`undefined` is the text
-    /// `undefined`, which a string extraction would read as empty).
+    /// A callback returning a string is used as is, and one that may return none
+    /// answers the text of its absence; any other answer is erased and converted
+    /// with JavaScript's ToString (`undefined` is the text `undefined`, which a
+    /// string extraction would read as empty).
     fn regex_replacement_as_js_string(
         &self,
         call_expr: String,
@@ -730,8 +731,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Function(function)) => function.return_ty,
             _ => return Ok(call_expr),
         };
-        if matches!(self.mir.types.get(return_ty), Some(Type::String)) {
-            return Ok(call_expr);
+        match self.mir.types.get(return_ty) {
+            Some(Type::String) => return Ok(call_expr),
+            Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
+                if matches!(self.mir.types.get(*inner), Some(Type::String)) =>
+            {
+                return Ok(format!(
+                    "({call_expr}).unwrap_or_else(|| JsString::from(\"undefined\"))"
+                ));
+            }
+            _ => {}
         }
         let erased = self.erase_rendered(&RustExpr::opaque(call_expr), return_ty)?;
         Ok(format!(

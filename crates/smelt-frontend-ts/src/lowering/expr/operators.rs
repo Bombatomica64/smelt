@@ -1081,7 +1081,12 @@ impl ModuleBuilder<'_> {
         if kinds.any || kinds.count() > 1 {
             return crossing;
         }
-        if kinds.object {
+        // `null` and `undefined` are loosely equal, so a test against either one
+        // stays the presence test: a strict one tells them apart.
+        let against_nullish = [lhs, rhs]
+            .map(|ty| self.ctx.krate.types.get(ty))
+            .contains(&Some(&Type::None));
+        if kinds.object && !against_nullish {
             return objects;
         }
         same_kind

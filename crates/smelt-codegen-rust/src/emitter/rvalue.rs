@@ -532,9 +532,7 @@ impl FunctionEmitter<'_> {
             Rvalue::PresentValue {
                 value: held,
                 message,
-            } => {
-                self.present_value_expr(held, message, dest_ty)
-            }
+            } => self.present_value_expr(held, message, dest_ty),
             // `SmeltSymbol::description` answers the `Option<JsString>` an
             // optional string is.
             Rvalue::SymbolUnique { base } => {

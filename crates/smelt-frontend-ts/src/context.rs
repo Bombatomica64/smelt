@@ -70,7 +70,7 @@ impl ObjectConstEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IdentitySlotKey {
     /// A folded object constant, by its declaring binding's span.
-    Site(smelt_hir::FileId, u32, u32),
+    Site(FileId, u32, u32),
     /// A const item.
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
@@ -391,7 +391,7 @@ pub struct HirCtx {
     /// Exported consts, by declaring file and name, whose source annotation
     /// is itself erased (`export const falsey: unknown[]`); see
     /// `lowering::module_init::identity_slots`.
-    pub source_erased_consts: HashSet<(smelt_hir::FileId, String)>,
+    pub source_erased_consts: HashSet<(FileId, String)>,
     /// Module-level `let`/`var` bindings lifted to a mutable global: the
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).

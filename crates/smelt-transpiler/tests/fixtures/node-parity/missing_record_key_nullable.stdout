@@ -1,0 +1,55 @@
+P [object Object]|[object Object]|object|false|true|false|true|false|false
+S x|x|string|false|true|false|true|false|false|x|x
+F 0|0|number|false|true|false|true|false|true|0|9
+O x|x|string|false|false|true|false|false|x|true
+dir false|false|false|number|x
+n 1
+g 1
+c 1
+orN 1
+ncN 1
+log { n: 1 } x 0 x
+P null|null|object|false|true|false|false|true|true
+S null|null|object|false|false|false|false|true|true|d|d
+F null|null|object|false|false|false|false|true|true|9|9
+O undefined|undefined|undefined|true|true|false|true|true|d|true
+dir false|true|false|object|null
+n threw true
+g n
+c d
+orN 1
+ncN u
+log null null null undefined
+P undefined|undefined|undefined|true|false|true|true|true|true
+S ||string|false|true|false|true|false|true||d
+F undefined|undefined|undefined|true|false|true|true|true|true|9|9
+O undefined|undefined|undefined|true|true|false|true|true|d|false
+dir true|false|false|undefined|
+n threw true
+g u
+c d
+orN 1
+ncN u
+log undefined  undefined undefined
+P undefined|undefined|undefined|true|false|true|true|true|true
+S undefined|undefined|undefined|true|false|true|true|true|true|d|d
+F undefined|undefined|undefined|true|false|true|true|true|true|9|9
+O undefined|undefined|undefined|true|true|false|true|true|d|false
+dir true|false|true|undefined|undefined
+n threw true
+g u
+c d
+orN 1
+ncN u
+log undefined undefined undefined undefined
+p n u
+true 1 4
+1 true true
+1 n u
+p none none
+1 true true
+1 true false
+a false,true,false,false
+b true,false,true,true
+zz true,false,true,true
+true false true,true,true,false true,true,false,true false,false,false,false
