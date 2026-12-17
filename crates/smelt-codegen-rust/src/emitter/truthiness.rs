@@ -31,11 +31,11 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(_))
                 if let Some(test) =
-                    self.concrete_union_truthy_text(&RustExpr::path("value"), inner_ty) =>
+                    self.concrete_union_truthy_text(&RustExpr::path("smelt_value"), inner_ty) =>
             {
                 Ok(operand_expr
                     .inspected()
-                    .postfix(format!(".as_ref().is_some_and(|value| {test})")))
+                    .postfix(format!(".as_ref().is_some_and(|smelt_value| {test})")))
             }
             Some(Type::Union(_)) => {
                 // A union with an arm whose own value is erased is not a

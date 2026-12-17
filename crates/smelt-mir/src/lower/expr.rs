@@ -24,6 +24,9 @@ use super::{
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
 
+/// A lookup in a record: the record read and the key.
+type RecordLookup = (ExprId, ExprId);
+
 impl LoweringCtx<'_> {
     /// Lowers a HIR expression to an operand, allocating temporaries as needed.
     pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> Result<Operand, LowerError> {
@@ -1642,7 +1645,7 @@ impl LoweringCtx<'_> {
     pub(super) fn record_entry_lookup(
         &self,
         value: ExprId,
-    ) -> Result<Option<(ExprId, ExprId)>, LowerError> {
+    ) -> Result<Option<RecordLookup>, LowerError> {
         let ExprKind::Index { receiver, index } = self.hir_expr(value)?.kind else {
             return Ok(None);
         };
