@@ -4336,3 +4336,99 @@ fn telemetry_batch() -> TestResult {
         format!("read primitive fields through the tagged record:\n{tally}"),
     )
 }
+
+/// Reading a record by a key nothing proves present gives `undefined` when the
+/// key is missing, whatever the checker's type says. Every form of the read
+/// prints what Node prints, for a record that is typed in Rust and for one a
+/// library-shaped overload erases, with the key present and missing.
+///
+/// Type preservation, on the same source: the binding is `Option<Product>` in
+/// both, never the erased value, and its test is a presence test, not a
+/// constant.
+///
+/// Planted defect (Dec 17): casting the erased read to the checker's `Product`
+/// again in `checker_typed_erased_binding` makes `erased constGuard missing`
+/// throw instead of printing `-1`; `missing_record_key_text` fails with it too.
+#[test]
+fn missing_record_key() -> TestResult {
+    let name = "missing_record_key";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for record in ["typed", "erased"] {
+        for form in [
+            "const_guard",
+            "const_loose",
+            "plain",
+            "destr",
+            "destr_plain",
+            "param",
+            "let",
+            "reassign",
+            "reassign_b",
+            "chain_bound",
+            "truthy",
+            "not_truthy",
+            "bang_guard",
+            "typeof",
+            "pass_bound",
+            "dotted_bound",
+            "closure",
+        ] {
+            let body = generated_fn_body(&program, &format!("{record}_{form}("))?;
+            ensure(
+                body.contains("p: Option<Product>"),
+                format!("`{record}_{form}` must bind `Option<Product>`:\n{body}"),
+            )?;
+        }
+        let guard = generated_fn_body(&program, &format!("{record}_const_guard("))?;
+        ensure(
+            guard.contains("= p.is_none();"),
+            format!("the comparison with `undefined` must test presence:\n{guard}"),
+        )?;
+        let plain = generated_fn_body(&program, &format!("{record}_plain("))?;
+        ensure(
+            plain.contains("smelt_throw_absent(\"Cannot read properties of undefined"),
+            format!("a member of an absent value throws JavaScript's error:\n{plain}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Writes, arithmetic, calls, iteration, spreads, class fields and `try` over
+/// record reads whose key may be missing match Node.
+///
+/// Reads that are not such lookups keep their type: an element of an array or
+/// a string (in range here; an out-of-range one is an open decision) and a key
+/// the record's type lists.
+#[test]
+fn missing_record_key_uses() -> TestResult {
+    let name = "missing_record_key_uses";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let element = generated_fn_body(&program, "arr(")?;
+    ensure(
+        element.contains("let x: f64 = xs.get("),
+        format!("an array element keeps its type:\n{element}"),
+    )?;
+    let listed = generated_fn_body(&program, "fixed_key(")?;
+    ensure(
+        listed.contains("let v: f64"),
+        format!("a key the record's type lists keeps its type:\n{listed}"),
+    )
+}
+
+/// The text of a record read whose key may be missing matches Node for every
+/// kind of value, and so do the same reads made by nested, defaulted and
+/// parameter patterns. A field a type declares as required keeps its type when
+/// a pattern takes it.
+#[test]
+fn missing_record_key_text() -> TestResult {
+    let name = "missing_record_key_text";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let declared = generated_fn_body(&program, "declared(")?;
+    ensure(
+        !declared.contains("Option<") && !declared.contains("smelt_throw_absent"),
+        format!("a declared field is always present:\n{declared}"),
+    )
+}
