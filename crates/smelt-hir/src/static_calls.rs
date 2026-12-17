@@ -48,7 +48,9 @@
 //! TypeScript module with a short straight-line body (no loops, no statements
 //! for effect, no `throw` on the path taken); every argument is a value that
 //! can be read any number of times without effect (a literal, an immutable
-//! local, a function item, a list literal of such); and every direct call the
+//! local, a read of a module slot that holds one value for the whole program
+//! (see `Evaluator::is_constant_slot`), a function item, a list literal of
+//! such); and every direct call the
 //! result makes passes each argument at exactly its parameter's type (or to a
 //! parameter declared `unknown`). The result is built only from the call's own
 //! arguments, so no argument is evaluated at a different time than before
@@ -76,7 +78,7 @@ use std::collections::HashMap;
 use crate::{
     BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
     ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
-    Param, Pattern, Span, Stmt, Symbol, Type, TypeId,
+    MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeId,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -446,6 +448,10 @@ enum Value {
     Const(Literal, TypeId),
     /// An immutable local of the caller.
     CallerLocal(LocalId, TypeId),
+    /// A read in the caller of a module slot that is never reassigned. Opaque
+    /// like a caller local: what its list holds may have been changed through
+    /// it, so nothing is folded from its initializer.
+    CallerSlot(ItemId, TypeId),
     /// A module function item, as a value; `length` is its JavaScript
     /// `Function.length`.
     Function {
@@ -490,6 +496,7 @@ impl Value {
         match self {
             Self::Const(_, ty)
             | Self::CallerLocal(_, ty)
+            | Self::CallerSlot(_, ty)
             | Self::Function { ty, .. }
             | Self::List(_, ty)
             | Self::TupleField(_, _, ty)
@@ -505,6 +512,8 @@ impl Value {
     fn materializable(&self, in_closure: bool) -> bool {
         match self {
             Self::Const(..) | Self::CallerLocal(..) => true,
+            // Read where the call reads it, not when a closure runs later.
+            Self::CallerSlot(..) => !in_closure,
             Self::Param(..) => in_closure,
             Self::TupleField(base, ..) => base.materializable(in_closure),
             Self::Call { args, .. } => args.iter().all(|arg| arg.materializable(in_closure)),
@@ -544,6 +553,9 @@ impl Evaluator<'_> {
                 let decl = self.caller.locals.get(local.0 as usize)?;
                 (!decl.mutable).then_some(Value::CallerLocal(*local, decl.ty))
             }
+            ExprKind::GlobalGet { item } => self
+                .is_constant_slot(*item)
+                .then_some(Value::CallerSlot(*item, node.ty)),
             ExprKind::Item(item) => self.function_value(*item, None, node.ty),
             ExprKind::Closure(closure) if closure.captures.is_empty() => {
                 let item = closure.function_item?;
@@ -558,6 +570,95 @@ impl Evaluator<'_> {
             )),
             _ => None,
         }
+    }
+
+    /// Whether every read of the module slot `slot`, at any time, gives the one
+    /// value its initializer makes. Three things prove it:
+    ///
+    /// - The whole program is lowered. While a module still is
+    ///   ([`specialize_calls_in`]), a write may be yet to come, and no slot
+    ///   counts.
+    /// - No body writes it. Every source form of a write (`=`, a compound
+    ///   assignment, `++`, a destructuring target, a Python
+    ///   `global` or `module.name` store) lowers to [`ExprKind::GlobalSet`] or
+    ///   to a [`Stmt::Assign`] of the slot's own read, in the body that runs
+    ///   it; a closure's is a body of the crate as well.
+    /// - Its initializer has no effect and reads no slot. A slot is initialized
+    ///   at its first read and nothing records whether a call can run before
+    ///   the declaration does, so only a value that does not depend on when it
+    ///   is made counts.
+    fn is_constant_slot(&self, slot: ItemId) -> bool {
+        let Some(Item::MutableGlobal(global)) = self.krate.items.get(slot.0 as usize) else {
+            return false;
+        };
+        let timeless = match global.init {
+            MutableGlobalInit::Literal(_) => true,
+            MutableGlobalInit::Initializer(item) => self.makes_timeless_value(item),
+            MutableGlobalInit::Pending => false,
+        };
+        let is_lowered = |file: &FileId| {
+            self.krate
+                .modules
+                .iter()
+                .any(|module| module.source.file == *file)
+        };
+        let reads_slot = |body: &Body, mut expr: ExprId| loop {
+            match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+                // A type assertion does not change the place it is written at.
+                Some(ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) => {
+                    expr = *value;
+                }
+                Some(ExprKind::GlobalGet { item }) => return *item == slot,
+                _ => return false,
+            }
+        };
+        let writes_slot = |body: &Body| {
+            body.exprs
+                .iter()
+                .any(|node| matches!(node.kind, ExprKind::GlobalSet { item, .. } if item == slot))
+                || body.stmts.iter().any(
+                    |stmt| matches!(stmt, Stmt::Assign { target, .. } if reads_slot(body, *target)),
+                )
+        };
+        timeless
+            && self.typescript_files.iter().all(is_lowered)
+            // The caller is out of the crate while its calls are evaluated.
+            && !writes_slot(self.caller)
+            && !self.krate.bodies.iter().any(writes_slot)
+    }
+
+    /// Whether the initializer function `item` only returns literals, function
+    /// items, closures that capture nothing, and lists and tuples of those.
+    fn makes_timeless_value(&self, item: ItemId) -> bool {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return false;
+        };
+        let Some(body) = function
+            .body
+            .and_then(|body| self.krate.bodies.get(body.0 as usize))
+        else {
+            return false;
+        };
+        let [Stmt::Return(Some(value))] = body.stmts.as_slice() else {
+            return false;
+        };
+        let mut pending = vec![*value];
+        while let Some(expr) = pending.pop() {
+            match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+                Some(ExprKind::Literal(_)) => {}
+                Some(ExprKind::Item(item))
+                    if matches!(
+                        self.krate.items.get(item.0 as usize),
+                        Some(Item::Function(_))
+                    ) => {}
+                Some(ExprKind::Closure(closure)) if closure.captures.is_empty() => {}
+                Some(ExprKind::ListLit(items) | ExprKind::TupleLit(items)) => {
+                    pending.extend(items);
+                }
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// A function item as a value, its `length` read off the wrapper closure
@@ -1229,6 +1330,12 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
             ExprKind::Local(read_caller_local(target, *local, *ty)?),
             *ty,
         ),
+        Value::CallerSlot(item, ty) => {
+            if target.closure.is_some() {
+                return None;
+            }
+            (ExprKind::GlobalGet { item: *item }, *ty)
+        }
         Value::Param(index, ty) => {
             let params = &target.closure.as_ref()?.params;
             (ExprKind::Local(*params.get(*index)?), *ty)

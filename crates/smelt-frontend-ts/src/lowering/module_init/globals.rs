@@ -4,7 +4,9 @@
 use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::lowering::state::const_registry::ConstRegexp;
-use oxc::ast::ast::{BindingIdentifier, BindingPattern, Declaration, Expression, Program, Statement};
+use oxc::ast::ast::{
+    BindingIdentifier, BindingPattern, Declaration, Expression, Program, Statement,
+};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Item, Type};
 use std::collections::{HashMap, HashSet};
