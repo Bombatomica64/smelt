@@ -1105,6 +1105,24 @@ impl ModuleBuilder<'_> {
                 Ok(value)
             }
             Some(Type::List(item_ty)) => {
+                // An unannotated generator method (`*[Symbol.iterator]() {
+                // yield 0 }`) is lowered erased, so its items are drained
+                // through the erased iteration protocol.
+                if self
+                    .symbol_iterator_method(value, body)
+                    .is_some_and(|(_, returned)| self.type_mentions_unknown(returned))
+                {
+                    let erased = body.push_expr(Expr {
+                        kind: ExprKind::TypeAssert { value },
+                        ty: self.unknown_type(NotNewErasure::ErasedUpstream),
+                        span,
+                    });
+                    return Ok(body.push_expr(Expr {
+                        kind: ExprKind::TypeAssert { value: erased },
+                        ty: hint,
+                        span,
+                    }));
+                }
                 let generator = match self.ctx.krate.types.get(value_ty) {
                     Some(Type::Generator {
                         is_async: false, ..

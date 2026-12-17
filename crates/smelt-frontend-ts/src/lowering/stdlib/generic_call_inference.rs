@@ -125,29 +125,8 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let mut substitutions = self.infer_call_type_bindings(type_params, params, args, body);
-        // An `unknown` among the lowered arguments may be what Smelt lost and
-        // not what the source says, so only without the checker's answer does
-        // it stand for a candidate.
-        if resolved.is_none() {
-            self.widen_call_bindings(type_params, params, args, body, &mut substitutions);
-        }
-        let mut explicit_bindings: Vec<_> = self
-            .explicit_call_type_bindings(type_params, call)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        explicit_bindings.sort_unstable_by_key(|(name, _)| name.0);
-        for (name, explicit) in explicit_bindings {
-            if substitutions
-                .get(&name)
-                .is_some_and(|bound| self.type_accepts_all_of(explicit, *bound))
-            {
-                substitutions.insert(name, explicit);
-            }
-        }
-        self.bind_from_checker_result(type_params, params, return_ty, call, &mut substitutions);
-        self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
+        let mut substitutions =
+            self.call_type_bindings(type_params, params, args, return_ty, (call, resolved), body);
         // A parameter reachable only through a union has no Rust generic to carry
         // it, so the definition yields it erased, and a generator's yield type
         // has no conversion at the call: the result keeps what the definition
@@ -170,6 +149,82 @@ impl ModuleBuilder<'_> {
         let result = self.widened_call_type(resolved, substituted);
         let span = self.span(call.span.start, call.span.end);
         self.call_result_shaped_by_checker(result, call, span)
+    }
+
+    /// What each type parameter of a callee declared as `params` returning
+    /// `return_ty` stands for in `call`, whose checker type is `resolved`: from
+    /// the lowered arguments, an explicit type argument, the checker's result,
+    /// a callback's own annotations and an assertion around the call. A
+    /// parameter none of them names has no entry.
+    pub(in crate::lowering) fn call_type_bindings(
+        &mut self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        args: &[smelt_hir::ExprId],
+        return_ty: smelt_hir::TypeId,
+        (call, resolved): (
+            &oxc::ast::ast::CallExpression<'_>,
+            Option<smelt_hir::TypeId>,
+        ),
+        body: &Body,
+    ) -> HashMap<smelt_hir::Symbol, smelt_hir::TypeId> {
+        let mut substitutions = self.infer_call_type_bindings(type_params, params, args, body);
+        // An `unknown` among the lowered arguments may be what Smelt lost and
+        // not what the source says, so only without the checker's answer does
+        // it stand for a candidate.
+        if resolved.is_none() {
+            self.widen_call_bindings(type_params, params, args, body, &mut substitutions);
+        }
+        let mut explicit_bindings: Vec<_> = self
+            .explicit_call_type_bindings(type_params, call)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        explicit_bindings.sort_unstable_by_key(|(name, _)| name.0);
+        for (name, explicit) in explicit_bindings {
+            if substitutions
+                .get(&name)
+                .is_some_and(|bound| self.type_accepts_all_of(explicit, *bound))
+            {
+                substitutions.insert(name, explicit);
+            }
+        }
+        self.bind_from_checker_result(type_params, params, return_ty, call, &mut substitutions);
+        self.bind_from_callback_params(type_params, params, args, body, &mut substitutions);
+        self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
+        substitutions
+    }
+
+    /// Bind each parameter still open that a callback's own parameters name:
+    /// `reduce((sum, x: number) => sum + x, 0)` annotates the `T` TypeScript
+    /// leaves `unknown` when the data comes last.
+    fn bind_from_callback_params(
+        &self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        args: &[smelt_hir::ExprId],
+        body: &Body,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let mut named = HashMap::new();
+        for (param, arg) in params.iter().zip(args) {
+            if let Some(Type::Function(declared)) = self.ctx.krate.types.get(*param)
+                && let Some(Type::Function(given)) =
+                    self.ctx.krate.types.get(Self::expr_ty(body, *arg))
+            {
+                for (declared, given) in declared.params.iter().zip(&given.params) {
+                    self.collect_instance_bindings(*declared, *given, &mut named);
+                }
+            }
+        }
+        for (name, bound) in named {
+            if type_params.iter().any(|param| param.name == name)
+                && !self.type_mentions_unknown(bound)
+                && !self.mentions_type_params(bound, type_params)
+            {
+                substitutions.entry(name).or_insert(bound);
+            }
+        }
     }
 
     /// The result of one call of a function item whose declared return
@@ -325,10 +380,11 @@ impl ModuleBuilder<'_> {
         if open.is_empty() {
             return;
         }
-        let records = self.ctx.krate.erasures.len();
-        let resolved = self.checker_call_type(call.span.start, call.span.end);
-        // Evidence, not a type the program keeps.
-        self.ctx.krate.erasures.truncate(records);
+        let (start, end) = (call.span.start, call.span.end);
+        let resolved = self
+            .ts_facts
+            .and_then(|facts| facts.type_id_at(&self.path, start, end))
+            .and_then(|id| self.checker_type_spelled(id));
         let mut found = HashMap::new();
         if let Some(resolved) = resolved
             && self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
@@ -337,6 +393,7 @@ impl ModuleBuilder<'_> {
                 if let Some(bound) = found.get(&name)
                     && !self.type_mentions_unknown(*bound)
                     && !self.mentions_type_params(*bound, type_params)
+                    && !self.type_mentions_void(*bound)
                 {
                     let bound = self.inferred_tuple_as_list(*bound, false);
                     substitutions.insert(name, bound);

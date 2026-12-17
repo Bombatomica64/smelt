@@ -2,6 +2,7 @@
 //! types and predeclared function items, so a body can call a function declared
 //! further down.
 
+use super::super::checker_types::iterator_shape::returned_expression_spans;
 use super::super::support::is_implemented_overload_signature;
 use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
@@ -387,7 +388,7 @@ impl ModuleBuilder<'_> {
                 let span = self.span(return_type.span.start, return_type.span.end);
                 return Ok(Some(self.erased_element_type(declared, span)));
             }
-            return Ok(Some(declared));
+            return Ok(Some(self.unrelated_return(function, declared)));
         }
         if let Some(signature) = self.functions.last_overload(name_text) {
             let last_return = signature.return_ty;
@@ -407,6 +408,64 @@ impl ModuleBuilder<'_> {
             ));
         }
         Ok(None)
+    }
+
+    /// What `function` returns when it is declared to return its own type
+    /// parameter and no `return` in it has anything to do with that parameter:
+    /// the union of the types they return; `declared` otherwise.
+    ///
+    /// ```ts
+    /// function sumOf<T extends bigint[] | number[]>(data: T): T[number] {
+    ///   let out = typeof data[0] === "bigint" ? 0n : 0;
+    ///   for (const value of data) out += value; // @ts-expect-error
+    ///   return out;
+    /// }
+    /// ```
+    ///
+    /// returns the number `0` for an empty `bigint[]`. No concrete type is
+    /// assignable to a type parameter, so TypeScript let the `return` through
+    /// unchecked and the declaration says nothing about the value.
+    fn unrelated_return(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        declared: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if function.r#async
+            || function.generator
+            || !matches!(
+                self.ctx.krate.types.get(declared),
+                Some(Type::TypeParam { .. })
+            )
+        {
+            return declared;
+        }
+        let mut arms = Vec::new();
+        for (start, end) in returned_expression_spans(function) {
+            let ty = self
+                .ts_facts
+                .and_then(|facts| facts.type_id_at(&self.path, start, end))
+                .and_then(|id| self.checker_type_spelled(id));
+            match ty {
+                Some(ty)
+                    if !self.type_mentions_unknown(ty)
+                        && !self.type_mentions_type_param(ty)
+                        && !self.type_mentions_void(ty) =>
+                {
+                    match self.ctx.krate.types.get(ty).cloned() {
+                        Some(Type::Union(items)) => arms.extend(items),
+                        _ => arms.push(ty),
+                    }
+                }
+                _ => return declared,
+            }
+        }
+        arms.sort_unstable_by_key(|arm| arm.0);
+        arms.dedup();
+        match arms.as_slice() {
+            [] => declared,
+            [only] => *only,
+            _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        }
     }
 
     /// Reserve HIR item slots for hoisted top-level function declarations.

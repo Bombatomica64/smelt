@@ -56,6 +56,13 @@ impl ModuleBuilder<'_> {
         if let Some(value) = self.iterator_protocol_literal(object, type_hint, body)? {
             return Ok(value);
         }
+        // An iterable for an array slot (`Iterable<T> | ArrayLike<T>`) is no
+        // list: it is built as what it is, then drained into the slot
+        // (`iterator_value_at_slot`).
+        let type_hint = type_hint.filter(|hint| {
+            !matches!(self.ctx.krate.types.get(*hint), Some(Type::List(_)))
+                || !self.declares_well_known_symbol_member(object)
+        });
         // A member keyed by a well-known symbol (`[Symbol.iterator]() {..}`)
         // is no entry of a string-keyed map: a `Dict` would store it under a
         // string, and a `for...of` would iterate the map's entries instead of

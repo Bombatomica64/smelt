@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
 
     /// Record the type each type parameter of `declared` stands for in
     /// `actual`, the same type with its parameters substituted.
-    fn collect_instance_bindings(
+    pub(in crate::lowering) fn collect_instance_bindings(
         &self,
         declared: TypeId,
         actual: TypeId,

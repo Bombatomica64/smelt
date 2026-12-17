@@ -98,9 +98,18 @@ impl ModuleBuilder<'_> {
                 let own = self.ctx.call_instances.get(&site).copied();
                 self.item_callee(own.or(overload.body)?)
             });
+        // A generic body's parameters, as the checker instantiated them for this
+        // call: the type each argument is lowered at.
+        let mut instantiated = None;
         let callee = match &instance {
             Some(instance) => {
-                overload = None;
+                let generic = overload.take().filter(|_| !instance.type_params.is_empty());
+                let resolved = self
+                    .ts_facts
+                    .and_then(|facts| facts.overload_call(&self.path, call.span.start, call.span.end));
+                instantiated = generic
+                    .zip(resolved)
+                    .and_then(|(generic, resolved)| self.overload_at_call(&generic, resolved));
                 instance
             }
             None => callee,
@@ -138,7 +147,7 @@ impl ModuleBuilder<'_> {
         let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
             self.spread_closure_call_arguments(&function_ty, rest, call, body)?
         } else {
-            self.positional_item_arguments(call, callee, rest, overload.as_ref(), body)?
+            self.positional_item_arguments(call, callee, rest, overload.as_ref(), instantiated.as_ref(), body)?
         };
         // A single-signature generic function (`function shuffle<T>(arr:
         // readonly T[]): T[]`) has no overload entry, so its declared
@@ -153,7 +162,7 @@ impl ModuleBuilder<'_> {
                 "generic return fed by an erased value",
             )
         } else if let Some(overload) = &overload {
-            self.overload_call_return(overload, callee, &args, call, body)?
+            self.overload_call_return(overload, callee, &args, call, body)
         } else {
             // A declared return that indexes a type parameter (`T[K]`) is
             // evaluated for this call from the return the item's callers read
@@ -210,7 +219,7 @@ impl ModuleBuilder<'_> {
         args: &[smelt_hir::ExprId],
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &Body,
-    ) -> Result<smelt_hir::TypeId, SmeltError> {
+    ) -> smelt_hir::TypeId {
         // The overload's parameters by argument, however the implementation
         // packs them.
         let mut passed = Vec::new();
@@ -234,19 +243,24 @@ impl ModuleBuilder<'_> {
         if evaluated.is_none() && overload.deferred_return.is_some() {
             self.note_unevaluated_deferred_return(call.span);
         }
-        let return_ty = match evaluated {
-            Some(evaluated) => evaluated,
-            None => self.instantiated_call_return(
+        let return_ty = evaluated.unwrap_or_else(|| {
+            let declared = overload.return_ty;
+            let resolved = self.checker_call_type(call.span.start, call.span.end);
+            let mut bindings = self.call_type_bindings(
                 type_params,
                 &params,
                 &passed,
-                overload.return_ty,
-                call,
+                declared,
+                (call, resolved),
                 body,
-            )?,
-        };
+            );
+            self.bind_unbound_argument_lists(type_params, &mut bindings);
+            // A parameter still open stays so: the function a data-last call
+            // returns takes it from where it is used.
+            self.substitute_type_params(declared, &bindings)
+        });
         let return_ty = self.representable_overload_return_ty(callee.return_ty, return_ty);
-        Ok(self.unbound_overload_return_ty(callee, return_ty, args, call.span, body))
+        self.unbound_overload_return_ty(callee, return_ty, args, call.span, body)
     }
 
     /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of
@@ -372,6 +386,7 @@ impl ModuleBuilder<'_> {
         callee: &ItemCallee,
         rest: Option<RestParam>,
         selected_overload: Option<&OverloadSignature>,
+        instantiated: Option<&OverloadSignature>,
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let params = &callee.params;
@@ -401,6 +416,9 @@ impl ModuleBuilder<'_> {
             .iter()
             .any(|param| self.overload_constraint_contains_unresolved_type_param(*param));
         let hint_at = |builder: &mut Self, index: usize, arg: &Argument<'_>| {
+            if let Some(param) = instantiated.and_then(|signature| signature.params.get(index)) {
+                return Some(*param);
+            }
             let implementation_hint = params.get(index).copied();
             if let Some(bound) = implementation_hint
                 .and_then(|hint| builder.object_literal_bound_hint(hint, callee_type_params, arg))

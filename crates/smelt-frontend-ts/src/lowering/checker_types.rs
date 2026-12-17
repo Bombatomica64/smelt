@@ -54,7 +54,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 
-mod iterator_shape;
+pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
 
 /// Nesting depth beyond which a re-spelling gives up.
