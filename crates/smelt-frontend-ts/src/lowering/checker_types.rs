@@ -50,7 +50,7 @@ use oxc::parser::Parser;
 use oxc::span::SourceType;
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
 use smelt_ts_model::model::{
-    TsDeferredKind, TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+    TsDeferredKind, TsIndexSignature, TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind,
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
@@ -1388,8 +1388,6 @@ impl ModuleBuilder<'_> {
             TsTypeKind::Any
                 | TsTypeKind::Unknown
                 | TsTypeKind::NonPrimitive
-                | TsTypeKind::Symbol
-                | TsTypeKind::UniqueSymbol
                 | TsTypeKind::Truncated
         ) || (matches!(top.kind, TsTypeKind::Deferred(_)) && string_valued(&top.kind).is_none())
         {
@@ -1707,17 +1705,23 @@ impl Respeller<'_, '_> {
     /// exactly as the same type literal written in source does: a shared
     /// value type keeps the `Dict` lowering, differing ones the synthesized
     /// struct `decls::anonymous_record` names by structure, the same struct
-    /// for the same shape wherever it is spelled. A type with call, construct
-    /// or index signatures, with no property, or with a property name that
-    /// cannot be written as a key is declined.
+    /// for the same shape wherever it is spelled. Index signatures are spelled
+    /// with it (`{ [key: string]: number }`, the dictionary the same literal
+    /// lowers to in source). A type with call or construct signatures, with
+    /// neither a property nor an index signature, or with a property name
+    /// that cannot be written as a key is declined.
     fn plain_record(&self, object: &TsObjectType, depth: usize) -> Option<String> {
-        if object.properties.is_empty()
+        if (object.properties.is_empty() && object.index_signatures.is_empty())
             || !object.call_signatures.is_empty()
             || !object.construct_signatures.is_empty()
-            || !object.index_signatures.is_empty()
         {
             return None;
         }
+        let indexes = object
+            .index_signatures
+            .iter()
+            .map(|index| self.index_signature(index, depth))
+            .collect::<Option<Vec<_>>>()?;
         let members = object
             .properties
             .iter()
@@ -1750,7 +1754,26 @@ impl Respeller<'_, '_> {
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(format!("{{ {} }}", members.join(" ")))
+        Some(format!("{{ {} }}", [indexes, members].concat().join(" ")))
+    }
+
+    /// An index signature as written, `[key: string]: V;`.
+    ///
+    /// The key is `string`, `number` or `symbol` as the checker has it. A
+    /// template-literal key (`[key: `id_${number}`]: V`) only narrows WHICH
+    /// strings index the object, which `tsc` already enforced on the source;
+    /// the storage is the same string-keyed dictionary, so it is spelled
+    /// `string`. Any other key kind is declined.
+    fn index_signature(&self, index: &TsIndexSignature, depth: usize) -> Option<String> {
+        let key = match &self.facts.types.get(index.key)?.kind {
+            TsTypeKind::String => "string",
+            TsTypeKind::Number => "number",
+            TsTypeKind::Symbol => "symbol",
+            other => string_valued(other)?,
+        };
+        let value = self.respell(index.value, depth)?;
+        let readonly = if index.readonly { "readonly " } else { "" };
+        Some(format!("{readonly}[key: {key}]: {value};"))
     }
 
     /// A structural type that is exactly one call signature, as a function type.
