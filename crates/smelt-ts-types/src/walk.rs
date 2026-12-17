@@ -222,7 +222,14 @@ pub(crate) fn collect_overload_calls(
                 .iter()
                 .any(|argument| argument.kind() == Kind::SpreadElement);
             let arguments = (!spread).then_some(arguments.len());
-            calls.insert(key, OverloadCall { overload, signature, arguments });
+            calls.insert(
+                key,
+                OverloadCall {
+                    overload,
+                    signature,
+                    arguments,
+                },
+            );
         }
     }
     calls

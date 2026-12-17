@@ -1290,6 +1290,12 @@ impl ModuleBuilder<'_> {
                 self.type_accepts_all_of(*wide_key, *narrow_key)
                     && self.type_accepts_all_of(*wide_value, *narrow_value)
             }
+            (Type::Function(wide), Type::Function(narrow)) => {
+                wide.params == narrow.params
+                    && wide.rest == narrow.rest
+                    && wide.is_async == narrow.is_async
+                    && self.type_accepts_all_of(wide.return_ty, narrow.return_ty)
+            }
             (Type::Tuple(wide_items), Type::Tuple(narrow_items)) => {
                 wide_items.len() == narrow_items.len()
                     && wide_items

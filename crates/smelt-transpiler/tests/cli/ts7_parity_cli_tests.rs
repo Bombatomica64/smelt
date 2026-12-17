@@ -7,7 +7,6 @@
 //! the report exists to measure), and a source `unknown` is TypeScript's own
 //! dynamic boundary, never counted against Smelt.
 
-
 use crate::common;
 
 use std::fs;

@@ -226,10 +226,9 @@ impl ModuleBuilder<'_> {
             return false;
         };
         let slots = instance.params.iter().map(|param| param.ty);
-        let erased = slots
-            .chain([instance.return_ty])
-            .any(|ty| self.type_holds_erased_part(ty))
-            || static_calls::body_mentions_erased(&self.ctx.krate, id);
+        let erased = slots.chain([instance.return_ty]).any(|ty| {
+            self.type_holds_erased_part(ty) || self.names_foreign_type_param(ty, instance)
+        }) || static_calls::body_mentions_erased(&self.ctx.krate, id);
         let kept = !erased
             && static_calls::returned_types(&self.ctx.krate, id)
                 .into_iter()
@@ -240,6 +239,21 @@ impl ModuleBuilder<'_> {
             slot.id = id;
         }
         kept
+    }
+
+    /// Whether `ty` mentions a type parameter `instance` does not declare: the
+    /// `A` of a returned `<A>(first: A) => [A, B]`. A Rust closure is not
+    /// generic, so that part renders erased.
+    fn names_foreign_type_param(&self, ty: TypeId, instance: &Function) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::TypeParam { name }) => {
+                instance.type_params.iter().all(|own| own.name != *name)
+            }
+            Some(other) => other
+                .children()
+                .any(|child| self.names_foreign_type_param(child, instance)),
+            None => false,
+        }
     }
 
     /// Whether `ty` is or holds a part that renders erased: `unknown`, or a

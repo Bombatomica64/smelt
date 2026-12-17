@@ -49,7 +49,7 @@ impl TsCheck {
     }
 
     /// The checker's errors and warnings over `graph`'s sources.
-        fn diagnostics(facts: &TsTypeFacts, graph: &ModuleGraph<'_>) -> Vec<ManifestDiagnostic> {
+    fn diagnostics(facts: &TsTypeFacts, graph: &ModuleGraph<'_>) -> Vec<ManifestDiagnostic> {
         let located = graph
             .sources()
             .iter()

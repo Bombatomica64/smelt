@@ -137,7 +137,11 @@ impl TsTypeFacts {
         let mut calls = self
             .overload_calls
             .iter()
-            .flat_map(|(file, calls)| calls.iter().map(|(span, call)| (file.as_str(), *span, call)))
+            .flat_map(|(file, calls)| {
+                calls
+                    .iter()
+                    .map(|(span, call)| (file.as_str(), *span, call))
+            })
             .filter(|(_, _, call)| call.overload == *overload)
             .collect::<Vec<_>>();
         calls.sort_unstable_by_key(|(file, span, _)| (*file, *span));

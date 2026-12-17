@@ -3305,6 +3305,55 @@ fn ensure_settled_overload(program: &str, overload: &str, signature: &str) -> Te
     Ok(())
 }
 
+/// Overloaded calls typed as the checker instantiated them
+/// (`docs/design/variadic-callable-generics.md`, "Overload bodies").
+///
+/// Behaviour, against Node: an overload that promises more than the body
+/// returns (`sum` of an empty `bigint[]` is the NUMBER `0`); recursion through
+/// the function's own overloads; generic calls nested in one another's
+/// arguments, each at its own types; an item type only a callback's annotation
+/// names; a `void` callback whose value is kept; an iterable object literal
+/// where a list or an iterable is taken; two literals of one `T` whose shapes
+/// differ; a returned function passing extra arguments on.
+///
+/// Type preservation, on the same source: the recursive body reaches itself
+/// and holds no erased value, the generic ones keep their type parameters, and
+/// the bodies of `sum` are typed as what it returns: no body claims a `bigint`
+/// (or a number) for a value that may be the other.
+#[test]
+fn overload_instances() -> TestResult {
+    let program = verified_program("overload_instances", &["purry.ts", "calls.ts"])?;
+    let body_of = |name: &str| -> TestResult<&str> {
+        let start = program
+            .find(&format!("fn {name}"))
+            .ok_or_else(|| format!("missing `{name}`"))?;
+        Ok(program[start..].split("\n}\n").next().unwrap_or_default())
+    };
+    let total = body_of("total_overload_1(values: SmeltList<f64>, from: f64) -> f64")?;
+    ensure(
+        total.contains("= total_overload_1(") && !total.contains("SmeltUnknown"),
+        format!("the recursive body is not its own typed function:\n{total}"),
+    )?;
+    for generic in [
+        "pair_of_overload_0<A",
+        "map_to_overload_0<T",
+        "fold_overload_0<T",
+        "fold_overload_1<T",
+    ] {
+        ensure(
+            !body_of(generic)?.contains("SmeltUnknown::"),
+            format!("`{generic}` holds an erased value"),
+        )?;
+    }
+    for line in program.lines().filter(|line| line.contains("fn sum_at_")) {
+        ensure(
+            line.contains("-> SmeltUnion"),
+            format!("a body of `sum` claims what it may not return: {line}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Overload bodies whose type parameters Rust infers from a callback or from a
 /// value the body hands on (`docs/design/variadic-callable-generics.md`,
 /// "Overload bodies").
