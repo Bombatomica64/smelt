@@ -57,7 +57,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .filter_map(|statement| match statement {
                 Statement::ExportDeclaration(export) => Some(&export.declaration),
-                statement => statement.as_declaration(),
+                other => other.as_declaration(),
             })
             .collect::<Vec<_>>();
         let variables = declarations
@@ -273,8 +273,8 @@ impl ModuleBuilder<'_> {
                     FunctionSignature::of_arrow(arrow),
                     |this, type_params| this.predeclared_arrow(name, arrow, hint, type_params),
                 );
-                if let Ok(function) = declared {
-                    self.reserve(name, Item::Function(function));
+                if let Ok(item) = declared {
+                    self.reserve(name, Item::Function(item));
                 }
             }
             Expression::FunctionExpression(function) if function.body.is_some() => {
@@ -283,8 +283,8 @@ impl ModuleBuilder<'_> {
                     FunctionSignature::of_function(function),
                     |this, type_params| this.predeclared_function(function, name, type_params),
                 );
-                if let Ok(function) = declared {
-                    self.reserve(name, Item::Function(function));
+                if let Ok(item) = declared {
+                    self.reserve(name, Item::Function(item));
                 }
             }
             // A class expression names a class, not a value of one.

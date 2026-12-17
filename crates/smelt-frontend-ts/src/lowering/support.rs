@@ -90,7 +90,11 @@ pub(super) fn is_static_property_key(key: &PropertyKey<'_>) -> bool {
 }
 
 /// Extract the source text represented by a module export name.
-pub fn module_export_name(name: &ModuleExportName<'_>) -> String {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph reads it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn module_export_name(name: &ModuleExportName<'_>) -> String {
     match name {
         ModuleExportName::IdentifierName(ident) => ident.name.as_str().to_owned(),
         ModuleExportName::IdentifierReference(ident) => ident.name.as_str().to_owned(),

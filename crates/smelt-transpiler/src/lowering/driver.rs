@@ -358,7 +358,7 @@ impl PredeclaredLowering {
         let items = usize::try_from(module.0)
             .ok()
             .and_then(|index| krate.modules.get(index))
-            .map(|module| module.items.as_slice())
+            .map(|lowered| lowered.items.as_slice())
             .unwrap_or_default();
         let named = items
             .iter()

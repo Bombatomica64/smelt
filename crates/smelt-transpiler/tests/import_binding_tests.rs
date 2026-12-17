@@ -43,13 +43,13 @@ fn project(case: &str, order: ImportOrder) -> TestResult<TempProject> {
     copy_tree(&fixture.join("src"), &root.join("src"))?;
     if matches!(order, ImportOrder::Reversed) {
         for file in fs::read_dir(root.join("src"))? {
-            let file = file?.path();
-            let text = fs::read_to_string(&file)?;
+            let path = file?.path();
+            let text = fs::read_to_string(&path)?;
             let (mut lines, rest): (Vec<_>, Vec<_>) =
                 text.lines().partition(|line| line.starts_with("import "));
             lines.reverse();
             lines.extend(rest);
-            fs::write(&file, lines.join("\n"))?;
+            fs::write(&path, lines.join("\n"))?;
         }
     }
     let mut manifest = r#"[project]
@@ -92,8 +92,8 @@ build = false
 /// Copy the directory `from` to `to`.
 fn copy_tree(from: &Path, to: &Path) -> TestResult {
     fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
+    for found in fs::read_dir(from)? {
+        let entry = found?;
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             copy_tree(&entry.path(), &target)?;
@@ -197,7 +197,7 @@ impl GeneratedSources {
             let file = self
                 .0
                 .iter()
-                .find(|(_, text)| text.contains(&declaration))
+                .find(|(_, generated)| generated.contains(&declaration))
                 .map(|(file, _)| file.as_str())
                 .ok_or_else(|| format!("no generated file declares `{call}`"))?;
             found.push(file);
@@ -233,8 +233,8 @@ fn is_identifier(letter: char) -> bool {
 /// The `.rs` files under `directory`, sorted.
 fn rust_files(directory: &Path) -> TestResult<Vec<PathBuf>> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
+    for found in fs::read_dir(directory)? {
+        let entry = found?;
         if entry.file_type()?.is_dir() {
             files.extend(rust_files(&entry.path())?);
         } else if entry
@@ -333,9 +333,9 @@ fn builds_are_identical() -> TestResult {
                 .into_iter()
                 .map(|file| Ok((file.clone(), fs::read_to_string(file)?)))
                 .collect::<TestResult<Vec<_>>>()?;
-            let first = first.get_or_insert_with(|| texts.clone());
+            let expected = first.get_or_insert_with(|| texts.clone());
             ensure(
-                *first == texts,
+                *expected == texts,
                 format!("{case}: build {build} differs from the first"),
             )?;
         }

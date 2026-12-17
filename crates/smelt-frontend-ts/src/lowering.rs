@@ -53,8 +53,11 @@ use std::{
 };
 use support::unknown_kind_from_typeof;
 
-pub use crate::lowering::js_text::js_str_text;
-pub use support::module_export_name;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph reads them; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use self::{js_text::js_str_text, support::module_export_name};
 
 use crate::context::ModuleKey;
 use crate::module_graph::{self, ModuleRecord};
