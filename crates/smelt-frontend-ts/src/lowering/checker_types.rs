@@ -1319,10 +1319,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// Checker type `id`, plain-data object types included, in this module's
-    /// terms; `None` when it is dynamic or cannot be spelled here. Leaves no
-    /// erasure record.
+    /// terms; `None` when it is dynamic, cannot be spelled here or is a union
+    /// of object literals no value tells apart. Leaves no erasure record.
     pub(in crate::lowering) fn checker_type_spelled(&mut self, id: TsTypeId) -> Option<TypeId> {
         let facts = self.ts_facts?;
+        if checker_type_has_placeholder_property(facts, id, 0) {
+            return None;
+        }
         if matches!(
             facts.types.get(id)?.kind,
             TsTypeKind::Void | TsTypeKind::Undefined
@@ -1982,6 +1985,35 @@ fn checker_type_has_present_undefined_property(
     checker_type_children(facts, id)
         .into_iter()
         .any(|child| checker_type_has_present_undefined_property(facts, child, depth + 1))
+}
+
+/// Whether checker type `id` holds an object with an optional property that is
+/// never anything but `undefined` (`b?: undefined`).
+///
+/// TypeScript adds those to the arms of a union of object literals (`[{ a: 1 },
+/// { b: 2 }]`) so either name may be read. They describe no property of the
+/// value, and records holding them all convert from the same erased value.
+fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let placeholder = |id| {
+        matches!(
+            facts.types.get(id).map(|ty| &ty.kind),
+            Some(TsTypeKind::Never | TsTypeKind::Undefined)
+        )
+    };
+    if let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind)
+        && object
+            .properties
+            .iter()
+            .any(|property| property.optional && placeholder(property.ty))
+    {
+        return true;
+    }
+    checker_type_children(facts, id)
+        .into_iter()
+        .any(|child| checker_type_has_placeholder_property(facts, child, depth + 1))
 }
 
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.
