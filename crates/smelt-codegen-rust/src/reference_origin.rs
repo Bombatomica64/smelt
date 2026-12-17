@@ -129,7 +129,8 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
 /// spec over `Person[]`).
 ///
 /// Fields are rebuilt under the same whitelist as the value-record recovery
-/// (`type_supports_from_unknown`); anything else keeps its `Default`.
+/// (`field_recovers_from_unknown`), and callbacks are restored by their origin;
+/// anything else keeps its `Default`.
 ///
 /// `subclass_origins` pairs each subclass handle type a polymorphic handle can
 /// recover (`Sub`) with the upcast of the recovered `smelt_subclass_origin` into `Self`.
@@ -161,6 +162,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         &std::collections::HashMap<smelt_hir::Symbol, crate::structural_views::AccessorNames>,
     >,
     class: smelt_hir::Symbol,
+    scoped_type_params: &std::collections::HashSet<smelt_hir::Symbol>,
 ) {
     let mut assigns = Vec::new();
     // A live record adopts the plain object it is rebuilt from (see
@@ -170,13 +172,18 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     let adopts = live
         && fields.iter().all(|field| {
             !field.visibility.is_own_property()
-                || crate::emitter::record_coercion::type_supports_from_unknown(
+                || crate::emitter::record_coercion::field_recovers_from_unknown(
                     mir, context, field.ty,
                 )
         });
     for field in fields {
+        let presence = crate::presence_storage::is_presence_field(mir, class, field.name);
+        let is_callback = crate::emitter::record_coercion::is_callback_field(mir, field.ty);
         if !field.visibility.is_own_property()
-            || !crate::emitter::record_coercion::type_supports_from_unknown(mir, context, field.ty)
+            || !(is_callback
+                || crate::emitter::record_coercion::field_recovers_from_unknown(
+                    mir, context, field.ty,
+                ))
         {
             continue;
         }
@@ -208,9 +215,34 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 true,
             ),
         };
+        // A callback comes back as the typed function its erasure stamped, as
+        // in the value-record recovery.
+        if is_callback {
+            let mut restore = crate::rust::CodeWriter::new();
+            crate::emitter::record_coercion::emit_function_field_origin_restore(
+                &mut restore,
+                mir,
+                context,
+                scoped_type_params,
+                "smelt_object",
+                &place,
+                key,
+                field.ty,
+                presence,
+            );
+            assigns.extend(restore.finish().lines().map(str::to_owned));
+            if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(
+                mir, name, key, field.ty,
+            ) {
+                assigns.push(format!(
+                    "if smelt_erased_member(&smelt_object, {key:?}).is_none() {{ {throw}; }}"
+                ));
+            }
+            continue;
+        }
         // A presence field keeps a present `undefined`, which the member read
         // answers as missing; its storage converts to `Present`.
-        let read = if crate::presence_storage::is_presence_field(mir, class, field.name) {
+        let read = if presence {
             format!("smelt_object.get({key:?})")
         } else {
             format!("smelt_erased_member(&smelt_object, {key:?})")

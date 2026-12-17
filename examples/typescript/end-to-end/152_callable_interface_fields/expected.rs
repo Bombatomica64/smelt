@@ -5084,7 +5084,7 @@ impl SmeltFromUnknown for Get {
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("__smelt_call") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> f64>>(&smelt_function)) { result.__smelt_call = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.__smelt_call = smelt_origin; }
             }
         }
         else {
@@ -5125,7 +5125,7 @@ impl SmeltFromUnknown for Set {
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("__smelt_call") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, SmeltUnion3) -> ()>>(&smelt_function)) { result.__smelt_call = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.__smelt_call = smelt_origin; }
             }
         }
         else {
@@ -5194,7 +5194,7 @@ impl SmeltFromUnknown for SetHeader {
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("__smelt_call") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, Option<JsString>, Option<SetHeaderOptions>) -> ()>>(&smelt_function)) { result.__smelt_call = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.__smelt_call = smelt_origin; }
             }
         }
         else {
@@ -5235,7 +5235,7 @@ impl SmeltFromUnknown for Echo {
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("__smelt_call") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> JsString>>(&smelt_function)) { result.__smelt_call = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.__smelt_call = smelt_origin; }
             }
         }
         else {

@@ -24,6 +24,12 @@ fn verify_node_parity(name: &str) -> TestResult {
 /// [`verify_node_parity`] for a program that imports `modules`, the sibling
 /// files of `fixtures/node-parity/<name>/`.
 fn verify_node_parity_with(name: &str, modules: &[&str]) -> TestResult {
+    verified_program(name, modules).map(drop)
+}
+
+/// [`verify_node_parity_with`], returning the generated sources for a check of
+/// the emitted types.
+fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
     let (files, project) = build_fixture(name, modules)?;
@@ -37,7 +43,11 @@ fn verify_node_parity_with(name: &str, modules: &[&str]) -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
-    )
+    )?;
+    Ok(fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n"))
 }
 
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for
@@ -3209,7 +3219,7 @@ fn overload_bodies() -> TestResult {
             .ok_or_else(|| format!("missing `{settled}`"))?;
         let end = program[start..]
             .find("\n}\n")
-            .map_or(program.len(), |end| start + end);
+            .map_or(program.len(), |end| start.saturating_add(end));
         let body = &program[start..end];
         ensure(
             !body.contains("SmeltUnknown") && !body.contains("purry"),
@@ -3273,7 +3283,7 @@ fn ensure_settled_overload(program: &str, overload: &str, signature: &str) -> Te
         .ok_or_else(|| format!("missing typed overload body `{overload}`"))?;
     let end = program[start..]
         .find("\n}\n")
-        .map_or(program.len(), |end| start + end);
+        .map_or(program.len(), |end| start.saturating_add(end));
     let (head, body) = program[start..end]
         .split_once('\n')
         .ok_or_else(|| format!("`{overload}` has no body"))?;
@@ -3314,25 +3324,7 @@ fn ensure_settled_overload(program: &str, overload: &str, signature: &str) -> Te
 /// computation with no Rust type, so its bodies would hold an erased value.
 #[test]
 fn overload_generics() -> TestResult {
-    let name = "overload_generics";
-    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
-    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
-    let (files, project) = build_fixture(name, &["purry.ts", "generics.ts"])?;
-    let borrowed: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(file, text)| (file.as_str(), text.as_str()))
-        .collect();
-    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
-    run_in_zone(
-        &project,
-        name,
-        smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        &expected,
-    )?;
-    let program = fs::read_dir(project.path().join("dist/src"))?
-        .map(|entry| fs::read_to_string(entry?.path()))
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n");
+    let program = verified_program("overload_generics", &["purry.ts", "generics.ts"])?;
     for (overload, signature) in OVERLOAD_GENERICS {
         ensure_settled_overload(&program, overload, signature)?;
     }
@@ -3340,6 +3332,47 @@ fn overload_generics() -> TestResult {
         !program.contains("fn label_of_overload_"),
         "a type-level return has no typed body".to_owned(),
     )?;
+    Ok(())
+}
+
+/// What a generic's `T` may be, and what a value keeps when it crosses the
+/// erased seam inside one.
+///
+/// Behaviour, against Node: a class instance and an interface record copied by
+/// erased code and recovered as `T` keep their callbacks (by identity),
+/// `Error`, `Date`, `RegExp`, `bigint` and symbol fields, their nested
+/// instances (the same objects, so a write through the copy shows in the
+/// original), lists and maps of them, and their absent optional fields; a
+/// function passes through a generic as the same function; an inner function
+/// returning `any` answers the `V` of the signature it is returned at.
+///
+/// Type preservation, on the same source: a body that only hands its `T` on is
+/// generic, its callers forwarding their own `T` included; one that takes a
+/// `T` apart as a function or a list, calls it (inside a `try` too), or fills
+/// a `T` slot with a concrete list keeps the carrier.
+#[test]
+fn generic_record_recovery() -> TestResult {
+    let program = verified_program("generic_record_recovery", &[])?;
+    for generic in ["copy_of", "forward", "wrap_with", "value_of", "same"] {
+        ensure(
+            program.contains(&format!("fn {generic}<T: ")),
+            format!("`{generic}` should stay generic over T"),
+        )?;
+    }
+    for erased in [
+        "detach(value: SmeltUnknown)",
+        "outcome(input: SmeltUnknown",
+        "name_of(value: SmeltUnknown)",
+        "call_it(value: SmeltUnknown)",
+        "apply_it(value: SmeltUnknown)",
+        "map_it(value: SmeltUnknown)",
+        "try_it(value: SmeltUnknown)",
+    ] {
+        ensure(
+            program.contains(&format!("fn {erased}")),
+            format!("`{erased}` inspects its T and must not lift"),
+        )?;
+    }
     Ok(())
 }
 

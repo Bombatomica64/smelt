@@ -5089,7 +5089,7 @@ impl SmeltFromUnknown for Job {
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("run") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>>>(&smelt_function)) { result.run = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.run = smelt_origin; }
             }
             if smelt_erased_member(&object, "run").is_none() {
                 smelt_throw_missing_record_field("value", "Job", "run");

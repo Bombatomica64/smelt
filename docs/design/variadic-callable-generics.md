@@ -249,6 +249,20 @@ library or a dispatcher.
    only declared properties and every required one
    (`stdlib/overload_object_literals.rs`): `range(1, { end: 20, step: 5 })`.
 
+A caller forwarding its own `T` keeps its callee generic (rule 2), so generic
+bodies the old gate always erased now lift. Two rules keep that sound
+(`generic_record_recovery` parity fixture):
+
+- A body that operates ON a bare `T` value (calls it, binds it, reads its
+  `length` or `name`, iterates it), or builds a list straight into a `T` slot,
+  does not lift (`generic_lifting::operation_subject`), and neither does a
+  function called with a function value: an `Rc<dyn Fn>` has none of the traits
+  a lifted parameter is bounded by.
+- A record recovered as `T` from erased code keeps every field: host values
+  (`Date`, `RegExp`, ..), `Error`, nested instances, and callbacks by identity
+  (`record_coercion::field_recovers_from_unknown`). Before, the generated
+  `SmeltFromUnknown` left those at their `Default`, silently.
+
 Requirements: the body is the implementation's own source run on the same
 arguments in the same positions (the overload fixes the count, so
 `args.length` is the overload's arity); folding reads only what is constant

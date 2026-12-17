@@ -5646,14 +5646,14 @@ impl SmeltFromUnknown for Router {
             }
             if let Some(smelt_field) = object.get("add") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()>>(&smelt_function)) { result.add = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.add = smelt_origin; }
             }
             if smelt_erased_member(&object, "add").is_none() {
                 smelt_throw_missing_record_field("value", "Router", "add");
             }
             if let Some(smelt_field) = object.get("match") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>>>(&smelt_function)) { result.match_ = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.match_ = smelt_origin; }
             }
             if smelt_erased_member(&object, "match").is_none() {
                 smelt_throw_missing_record_field("value", "Router", "match");
@@ -5721,7 +5721,7 @@ impl IntoSmeltUnknown for TableRouter {
         let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([
         ("name".to_owned(), SmeltUnknown::String((__smelt_inner.name.clone()).into())),
         ("table".to_owned(), SmeltUnknown::Object(SmeltObject::new(__smelt_inner.table.clone().into_iter().map(|(smelt_key, smelt_value)| (smelt_key, SmeltUnknown::Array(smelt_value.into_iter().map(|smelt_value| SmeltUnknown::String(smelt_value.into())).collect()))).collect()))),
-        ("match".to_owned(), SmeltUnknown::Null),
+        ("match".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = __smelt_inner.match_.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)), SmeltFromUnknown::smelt_from_unknown(smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
         ]);
         __smelt_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("TableRouter".into())));
         __smelt_entries.extend(__smelt_proto);
@@ -5739,6 +5739,11 @@ impl SmeltFromUnknown for TableRouter {
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "TableRouter", "name"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "table") { result.0.borrow_mut().table = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, string[]>", "TableRouter", "table"); }
+        if let Some(smelt_field) = smelt_object.get("match") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().match_ = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "match").is_none() { smelt_throw_missing_record_field("value", "TableRouter", "match"); }
         result
     }
 }
@@ -5798,7 +5803,7 @@ impl IntoSmeltUnknown for SmartRouter {
         let __smelt_inner = self.0.borrow();
         let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([
         ("name".to_owned(), SmeltUnknown::String((__smelt_inner.name.clone()).into())),
-        ("match".to_owned(), SmeltUnknown::Null),
+        ("match".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = __smelt_inner.match_.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)), SmeltFromUnknown::smelt_from_unknown(smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
         ]);
         __smelt_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("SmartRouter".into())));
         __smelt_entries.extend(__smelt_proto);
@@ -5815,6 +5820,11 @@ impl SmeltFromUnknown for SmartRouter {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmartRouter", "name"); }
+        if let Some(smelt_field) = smelt_object.get("match") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().match_ = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "match").is_none() { smelt_throw_missing_record_field("value", "SmartRouter", "match"); }
         result
     }
 }
@@ -5873,8 +5883,8 @@ impl IntoSmeltUnknown for App {
         smelt_begin_reference_view(__smelt_id, &__smelt_view);
         let __smelt_inner = self.0.borrow();
         let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([
-        ("get".to_owned(), SmeltUnknown::Null),
-        ("post".to_owned(), SmeltUnknown::Null),
+        ("get".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString) -> f64> = __smelt_inner.get.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
+        ("post".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString) -> f64> = __smelt_inner.post.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
         ]);
         __smelt_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("App".into())));
         __smelt_entries.extend(__smelt_proto);
@@ -5890,6 +5900,16 @@ impl SmeltFromUnknown for App {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("App", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
+        if let Some(smelt_field) = smelt_object.get("get") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().get = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "get").is_none() { smelt_throw_missing_record_field("value", "App", "get"); }
+        if let Some(smelt_field) = smelt_object.get("post") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().post = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "post").is_none() { smelt_throw_missing_record_field("value", "App", "post"); }
         result
     }
 }

@@ -5409,6 +5409,9 @@ impl SmeltFromUnknown for globalThis_ResponseInit {
             if let Some(smelt_field) = smelt_erased_member(&object, "statusText") {
                 result.status_text = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
+            if let Some(smelt_field) = smelt_erased_member(&object, "headers") {
+                result.headers = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
         }
         else {
             smelt_throw_not_a_record("globalThis_ResponseInit", &value);

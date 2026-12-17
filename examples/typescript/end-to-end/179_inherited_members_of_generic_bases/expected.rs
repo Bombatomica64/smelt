@@ -5441,6 +5441,11 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Parser", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
+        if let Some(smelt_field) = smelt_object.get("parse") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().parse = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "parse").is_none() { smelt_throw_missing_record_field("value", "Parser", "parse"); }
         result
     }
 }
@@ -5509,6 +5514,11 @@ impl SmeltFromUnknown for YearParser {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("YearParser", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
+        if let Some(smelt_field) = smelt_object.get("parse") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().parse = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "parse").is_none() { smelt_throw_missing_record_field("value", "YearParser", "parse"); }
         result
     }
 }

@@ -374,6 +374,13 @@ fn body_only_moves(
             if crate::generic_inspection::reinterprets_type_param(mir, locals, value, name) {
                 return false;
             }
+            // A `T` narrowed to a function and taken into a callable slot is
+            // taken apart, not moved.
+            if let Statement::Assign { dest, .. } = statement
+                && crate::generic_inspection::recovers_callable(mir, locals, *dest, value, name)
+            {
+                return false;
+            }
             // A question answered from an erased copy of one bare `T` value
             // (`x == null`, `typeof x`, `!x`): the copy is only read, so `T`
             // itself stays opaque (`crate::generic_inspection`).
@@ -386,13 +393,23 @@ fn body_only_moves(
             ) {
                 continue;
             }
-            // `.length` of a bare `T` value (`u.length` once `typeof u ===
-            // "string"` narrowed it) reads into the `T`: only the erased
-            // carrier answers it. The whitelist's `Len` is a container query
-            // (`items.length` of a `T[]`), which leaves `T` opaque.
-            let reads_length_of_bare = matches!(value, Rvalue::Len { operand }
-                if crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name));
-            if (rvalue_preserves_opacity(value) && !reads_length_of_bare)
+            // An operation ON a bare `T` value reads into the `T`: `u.length`
+            // once `typeof u === "string"` narrowed it, `f.bind({})` once
+            // `typeof f === "function"` did. Only the erased carrier answers
+            // it; the whitelist's entries leave `T` opaque because their
+            // subject is a container or a callback holding `T`.
+            let operates_on_bare = operation_subject(value).is_some_and(|subject| {
+                crate::generic_inspection::operand_is_bare_type_param(mir, locals, subject, name)
+            });
+            // A literal built straight into a bare `T` slot (the `value: T` a
+            // union arm's `{ value: ["none"] }` was lowered against) is a
+            // concrete value claimed to be a `T`, not a container of `T`.
+            let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
+                && statement_destination_is_bare(mir, locals, statement, name);
+            if operates_on_bare || builds_bare {
+                return false;
+            }
+            if rvalue_preserves_opacity(value)
                 || is_absence_test(value, &absent_locals, &payload_never_nullish)
                 || matches!(
                     value,
@@ -477,6 +494,23 @@ fn body_only_moves(
             && !crate::generic_inspection::operand_is_bare_type_param(mir, locals, probe, name)
         {
             return false;
+        }
+        // Calling a bare `T` value (`value()` once `typeof value ===
+        // "function"` narrowed it) takes the function out of it, and an
+        // operation on one inside a `try` is a call of its own.
+        if let Some(Terminator::Call { callee, .. }) = &block.terminator {
+            let subject = match callee {
+                smelt_mir::Callee::Indirect(operand) => Some(operand),
+                smelt_mir::Callee::Op(op, _) => operation_subject(op),
+                smelt_mir::Callee::Static(_)
+                | smelt_mir::Callee::Builtin(_)
+                | smelt_mir::Callee::BaseInit(_) => None,
+            };
+            if subject.is_some_and(|operand| {
+                crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name)
+            }) {
+                return false;
+            }
         }
         // A call binds its result into `dest`. If that slot is `T`-typed, the
         // callee has to be producing a `T`, and the only evidence available here
@@ -660,6 +694,44 @@ fn statement_destination_mentions(
         Statement::StorageLive(_) => return false,
     };
     local_mentions(local)
+}
+
+/// Whether a statement assigns a whole local typed as the bare type parameter
+/// `name`, or as an optional of it.
+fn statement_destination_is_bare(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    statement: &Statement,
+    name: Symbol,
+) -> bool {
+    let place = match statement {
+        Statement::Assign { dest, .. } => Place::Local(*dest),
+        Statement::AssignPlace { place, .. } => place.clone(),
+        Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return false,
+    };
+    crate::generic_inspection::operand_is_bare_type_param(mir, locals, &Operand::Copy(place), name)
+}
+
+/// The value a whitelisted operation ([`rvalue_preserves_opacity`]) acts ON,
+/// as opposed to the values it moves: the container it queries or grows, the
+/// callable it invokes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the operations rvalue_preserves_opacity lists have a subject"
+)]
+const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
+    match rvalue {
+        Rvalue::Len { operand } | Rvalue::FunctionName { operand } => Some(operand),
+        Rvalue::GeneratorDone { result } => Some(result),
+        Rvalue::ListPush { list, .. }
+        | Rvalue::ListExtend { list, .. }
+        | Rvalue::ListCallback { list, .. } => Some(list),
+        Rvalue::ClosureCall { callee, .. }
+        | Rvalue::ClosureCallSpread { callee, .. }
+        | Rvalue::ClosureCallRest { callee, .. } => Some(callee),
+        Rvalue::ErasedFunctionMethodCall { receiver, .. } => Some(receiver),
+        _ => None,
+    }
 }
 
 /// Whether an rvalue only relocates its operands, leaving their types opaque.
@@ -1769,6 +1841,16 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                     })
                 {
                     continue;
+                }
+                // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
+                // which has none of the traits a lifted parameter is bounded
+                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`): no
+                // `T` exists for it, so it crosses as the erased carrier.
+                if generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
+                    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+                    matches!(mir.types.get(payload), Some(Type::Function(_)))
+                }) {
+                    return true;
                 }
                 // A calling free function forwarding its OWN type parameter,
                 // bounded by the same class or interface as this position's,
