@@ -7,7 +7,7 @@
 
 use crate::lowering::ModuleBuilder;
 use crate::{OverloadSignature, SmeltError};
-use smelt_hir::{FunctionType, Type, TypeId};
+use smelt_hir::{Type, TypeId};
 use smelt_ts_model::{OverloadCall, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
@@ -268,112 +268,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Keep an implementation's dynamic-arity function return over an overload's
-    /// fixed-arity claim about it.
-    ///
-    /// TypeScript overloads are a *caller-side* argument-checking device: the
-    /// value a call produces is whatever the single implementation body
-    /// returns. When that body returns a variadic callable (`(...args) => R`)
-    /// while the matched overload declares a fixed-arity result
-    /// (`(t2: T2, t3: T3) => R`), adopting the overload's type forces codegen to
-    /// materialize a fixed-arity Rust closure around a dynamic-arity runtime
-    /// value. That adapter is lossy in two ways no later pass can undo: calls
-    /// carrying more arguments than the declared arity silently drop the
-    /// surplus, and `Function.length` answers the declared parameter count
-    /// instead of the callable's own (0 for a rest-only function).
-    ///
-    /// So when the implementation's return type is a variadic function and the
-    /// overload's fixed-arity replacement carries *no static information beyond
-    /// its arity* — every parameter and the return type erased to `unknown` —
-    /// the implementation's representation wins: the trade is a real runtime
-    /// arity for an unenforceable claim about one. An overload that genuinely
-    /// refines the shape (concrete parameter or return types, a curried
-    /// interface, a non-function return) still wins, so this never costs
-    /// precision that the declaration actually supplied.
-    pub(in crate::lowering) fn representable_overload_return_ty(
-        &mut self,
-        implementation_return_ty: TypeId,
-        overload_return_ty: TypeId,
-    ) -> TypeId {
-        if implementation_return_ty == overload_return_ty {
-            return overload_return_ty;
-        }
-        // The callee's LOWERED return is what its Rust body actually produces.
-        // When that can be absent -- an `Option<T>`, or an erased value that may
-        // carry `undefined` -- and the declared overload return cannot, the
-        // declaration is a lie about a value the call site will observe. Keeping
-        // the declared type there makes the emitter insert a coercion that
-        // MANUFACTURES a value for absence (`map_or(Default::default(), ..)` for
-        // an `Option`, a JS `ToNumber` whose nullish arm is `f64::NAN` for an
-        // erased one) and then const-folds `result === undefined` to `false`.
-        // The presence information wins, exactly as it already does below for a
-        // callee that lowers to the fully-erased function shape.
-        if self.lowered_return_admits_absence(implementation_return_ty, overload_return_ty) {
-            // The lowered return is the implementation's own GENERIC return
-            // (`T | undefined` for remeda/es-toolkit `maxBy<T>`), so it is
-            // instantiated at the call site's evidence, which the selected
-            // overload's instantiated return carries (`T = number`): matching
-            // the two binds the implementation's parameters. Returning it
-            // unsubstituted typed the call `Optional<T>`, which erased the
-            // result the backend had just monomorphized (`Option<f64>` read
-            // back as `Option<SmeltUnknown>`).
-            let mut bindings = HashMap::new();
-            if self.bind_return_through_absence(
-                implementation_return_ty,
-                overload_return_ty,
-                &mut bindings,
-            ) && !bindings.is_empty()
-            {
-                return self.substitute_type_params(implementation_return_ty, &bindings);
-            }
-            return implementation_return_ty;
-        }
-        let (
-            Some(Type::Function(implementation_function)),
-            Some(Type::Function(overload_function)),
-        ) = (
-            self.ctx.krate.types.get(implementation_return_ty),
-            self.ctx.krate.types.get(overload_return_ty),
-        )
-        else {
-            return overload_return_ty;
-        };
-        if implementation_function.rest.is_some()
-            && overload_function.rest.is_none()
-            && self.function_type_is_bare_erased_shape(overload_function)
-        {
-            return implementation_return_ty;
-        }
-        overload_return_ty
-    }
-
-    /// Bind the implementation's return type parameters from the overload's
-    /// instantiated return, looking through the absence the implementation
-    /// adds (`T | undefined` against `number` binds `T = number`) and through
-    /// the wrappers `lowered_return_admits_absence` walks.
-    fn bind_return_through_absence(
-        &mut self,
-        lowered: TypeId,
-        declared: TypeId,
-        bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
-    ) -> bool {
-        match (
-            self.ctx.krate.types.get(lowered).cloned(),
-            self.ctx.krate.types.get(declared).cloned(),
-        ) {
-            (Some(Type::Future(lowered_inner)), Some(Type::Future(declared_inner)))
-            | (Some(Type::List(lowered_inner)), Some(Type::List(declared_inner))) => {
-                self.bind_return_through_absence(lowered_inner, declared_inner, bindings)
-            }
-            (Some(Type::Optional(lowered_inner, _)), Some(declared_kind))
-                if !matches!(declared_kind, Type::Optional(..)) =>
-            {
-                self.infer_overload_type(lowered_inner, declared, bindings)
-            }
-            _ => self.infer_overload_type(lowered, declared, bindings),
-        }
-    }
-
     /// Whether the lowered return type can be absent where the declared
     /// overload return type cannot.
     ///
@@ -393,7 +287,11 @@ impl ModuleBuilder<'_> {
     /// data-last / purry idiom writes the implementation as
     /// `f(...args: unknown[]): unknown` precisely so the overloads carry the
     /// contract, and there the declaration is the more truthful of the two.
-    fn lowered_return_admits_absence(&self, lowered: TypeId, declared: TypeId) -> bool {
+    pub(in crate::lowering) fn lowered_return_admits_absence(
+        &self,
+        lowered: TypeId,
+        declared: TypeId,
+    ) -> bool {
         let lowered_ty = self.ctx.krate.types.get(lowered);
         let declared_ty = self.ctx.krate.types.get(declared);
         match (lowered_ty, declared_ty) {
@@ -409,22 +307,42 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether a function type says nothing about its values beyond its arity.
-    ///
-    /// Every parameter and the return type is either `unknown` or a type
-    /// parameter that overload instantiation left unbound — a slot the call
-    /// site supplied no evidence for, which codegen renders as `SmeltUnknown`
-    /// exactly like `unknown` itself. Such a signature constrains no argument
-    /// and promises no result: it is a bare callable shape carrying only an
-    /// arity.
-    fn function_type_is_bare_erased_shape(&self, function: &FunctionType) -> bool {
-        let carries_no_type = |ty: &TypeId| {
-            matches!(
-                self.ctx.krate.types.get(*ty),
-                Some(Type::Unknown | Type::TypeParam { .. })
-            )
+    /// Whether `claim` gives a callable that takes any arguments (`returned`)
+    /// a fixed number of them, all erased, and an erased result.
+    pub(in crate::lowering) fn claims_only_an_arity(
+        &self,
+        returned: TypeId,
+        claim: TypeId,
+    ) -> bool {
+        let (Some(Type::Function(returned)), Some(Type::Function(claim))) = (
+            self.ctx.krate.types.get(returned),
+            self.ctx.krate.types.get(claim),
+        ) else {
+            return false;
         };
-        function.params.iter().all(carries_no_type) && carries_no_type(&function.return_ty)
+        returned.rest.is_some()
+            && claim.rest.is_none()
+            && claim.params.iter().chain([&claim.return_ty]).all(|ty| {
+                matches!(
+                    self.ctx.krate.types.get(*ty),
+                    Some(Type::Unknown | Type::TypeParam { .. })
+                )
+            })
+    }
+
+    /// Peel the wrappers that do not decide a return's identity, then report
+    /// the type parameter the leaf names, if it is one.
+    pub(in crate::lowering) fn return_leaf_type_param(
+        &self,
+        ty: TypeId,
+    ) -> Option<smelt_hir::Symbol> {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::TypeParam { name }) => Some(*name),
+            Some(Type::Future(inner) | Type::Optional(inner, _)) => {
+                self.return_leaf_type_param(*inner)
+            }
+            _ => None,
+        }
     }
 
     /// Return whether a generic bound still depends on contextual type inference.

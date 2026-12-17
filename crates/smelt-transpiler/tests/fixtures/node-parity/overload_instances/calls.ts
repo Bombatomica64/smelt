@@ -137,3 +137,33 @@ export function isBlank(data: unknown): boolean {
   }
   return typeof data === "object" && data !== null && Object.keys(data).length === 0;
 }
+
+// An implementation that can answer `undefined` behind an overload that does not say so.
+export function largest(values: readonly number[]): number;
+export function largest<T>(values: readonly T[], score: (value: T) => number): T;
+export function largest<T>(values: readonly T[], score?: (value: T) => number): T | undefined {
+  let best: T | undefined;
+  let top = -Infinity;
+  for (const value of values) {
+    const now = score ? score(value) : Number(value);
+    if (now > top) {
+      top = now;
+      best = value;
+    }
+  }
+  return best;
+}
+
+// The same with the missing value behind a type parameter no argument names.
+export async function foldAsync<T>(values: readonly T[], step: (a: T, b: T) => Promise<T>): Promise<T>;
+export async function foldAsync<T, U>(values: readonly T[], step: (a: U, b: T) => Promise<U>, initial: U): Promise<U>;
+export async function foldAsync<T, U>(values: readonly T[], step: (a: U, b: T) => Promise<U>, initial?: U): Promise<U> {
+  let start = 0;
+  let acc = initial as U;
+  if (arguments.length < 3) {
+    acc = values[0] as unknown as U;
+    start = 1;
+  }
+  for (let i = start; i < values.length; i++) acc = await step(acc, values[i]!);
+  return acc;
+}

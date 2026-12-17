@@ -638,3 +638,68 @@ export function probe<T extends Point>(point: T, items: readonly (string | numbe
     }
     Ok(())
 }
+
+/// Each call of an overloaded function carries the overload it resolved to, the
+/// signature instantiated for it and its argument count, across modules; a call
+/// of a function without overloads carries nothing.
+#[test]
+fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
+    let lib = "export function pick<T>(xs: readonly T[], at: number): T;\n\
+               export function pick<A extends unknown[]>(...all: A): A;\n\
+               export function pick(...args: unknown[]): unknown { return args; }\n\
+               export function plain(n: number): number { return n; }\n";
+    let main = "import { pick, plain } from \"./lib.ts\";\n\
+                export const word = pick([\"a\"], 0);\n\
+                export const pair = pick(\"b\", true);\n\
+                export const all = pick(...[plain(1)]);\n";
+    let facts = analyze(vec![
+        SourceInput::new("src/lib.ts", lib),
+        SourceInput::new(FILE, main),
+    ])
+    .map_err(|error| error.to_string())?;
+    let call = |needle: &str| {
+        let (start, end) = span_of(main, needle, 0)?;
+        Ok::<_, String>(facts.overload_call(FILE, start, end))
+    };
+    let spelled = |id: TsTypeId| {
+        let ty = facts.types.get(id);
+        ty.and_then(|ty| ty.display.clone()).unwrap_or_default()
+    };
+    let declared_at = |nth: usize| {
+        let (start, _) = span_of(lib, "pick", nth)?;
+        Ok::<_, String>(("src/lib.ts".to_owned(), start))
+    };
+
+    let word = call("pick([\"a\"], 0)")?.ok_or("no overload for the first call")?;
+    assert_eq!(word.overload, declared_at(0)?, "the first overload");
+    assert_eq!(word.arguments, Some(2), "two arguments");
+    assert_eq!(
+        spelled(word.signature.return_type),
+        "string",
+        "`T` is the element of the list passed"
+    );
+    assert_eq!(
+        facts.calls_of_overload(&declared_at(0)?).len(),
+        1,
+        "one call reaches the first overload"
+    );
+
+    let pair = call("pick(\"b\", true)")?.ok_or("no overload for the second call")?;
+    assert_eq!(pair.overload, declared_at(1)?, "the second overload");
+    let params: Vec<String> = pair
+        .signature
+        .parameters
+        .iter()
+        .map(|param| spelled(param.ty))
+        .collect();
+    assert_eq!(
+        params,
+        ["string", "boolean"],
+        "a rest parameter bound to a tuple is one parameter per element"
+    );
+
+    let all = call("pick(...[plain(1)])")?.ok_or("no overload for the spread call")?;
+    assert_eq!(all.arguments, None, "a spread hides the argument count");
+    assert!(call("plain(1)")?.is_none(), "`plain` has no overloads");
+    Ok(())
+}

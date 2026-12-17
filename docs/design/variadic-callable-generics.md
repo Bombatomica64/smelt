@@ -190,20 +190,34 @@ behind typed overloads (`add(value: number, addend: number): number`,
 `add(addend: number): (value: number) => number`) is the same "argument list"
 problem one level up: the implementation's own rest parameter is an untyped
 list, and `purry` dispatches on its length at run time. A hand port writes one
-function per overload. Five general rules produce that; none of them names a
+function per overload. The rules below produce that; none of them names a
 library or a dispatcher.
 
-1. **One body per overload** (`smelt-frontend-ts`, `decls/overload_bodies.rs`).
-   An implementation that is wider than its overloads (an erased parameter or
-   return) and has plain identifier parameters, no type parameters of its own
-   and no `arguments` read is lowered once more per overload that fixes its
-   argument count: each fixed parameter at the overload's type, the rest
-   parameter at the TUPLE of the remaining overload parameters (Rule A's tuple
-   binding, the elements named after the overload's parameters), the overload's
-   own type parameters. A call that selects the overload calls its body
-   (`stdlib/item_call.rs`), unless TypeScript rejected the call (a
+Which overload a call reaches, and at which types, is never worked out by
+Smelt: the TypeScript checker has resolved every call already
+(`TsTypeFacts::overload_calls`: the overload's declaration and its instantiated
+signature). That is why the checker is not optional.
+
+1. **One body per signature** (`smelt-frontend-ts`, `decls/overload_bodies.rs`),
+   as C++ instantiates a template. An implementation that is wider than its
+   overloads (an erased parameter or return) and has plain identifier
+   parameters, no type parameters of its own and no `arguments` read is lowered
+   again
+   - at each overload that fixes its argument count, with the overload's own
+     type parameters (`add_overload_0`); this is also what a caller outside the
+     program reaches;
+   - for an overload that has no such body, at each distinct signature the
+     checker instantiated it to at the program's calls (`sort_at_3`). The calls
+     of other modules count: the declaring module is lowered with the facts of
+     the whole program.
+
+   Each fixed parameter takes the signature's type, the rest parameter the TUPLE
+   of the remaining ones (Rule A's tuple binding). The call calls its body like
+   any function (`stdlib/item_call.rs`), unless TypeScript rejected it (a
    `@ts-expect-error` on it or on an argument): the implementation still takes
-   those.
+   those, and is what the function read as a value is. A body that calls its own
+   function is lowered a second time, once every signature has an item, so the
+   recursion stays typed.
 2. **Static calls** (`smelt-hir`, `static_calls.rs`). A partial evaluator over
    HIR, run on each overload body before it is kept (and over every TypeScript
    module body after lowering): a call whose arguments are constants, immutable
@@ -221,33 +235,31 @@ library or a dispatcher.
    callee's generics. The caller's own type parameter pins an unbounded `T`: it
    renders as the Rust type `U` where the caller lifts and as the carrier where
    it does not.
-3. **The overload's return.** The body returns the overload's declared return;
-   a value the body produces wider than it is converted at the `return` by the
-   adapter a call of the implementation used. A body is kept only when nothing
-   in it is erased (its signature neither: a type-level name with no
-   declaration, `Merge<T, Source>`, renders erased) and Rust can infer its type
-   parameters from its arguments; otherwise it is dropped, and its calls keep
-   calling the implementation. An argument supplies a type parameter as a value
-   of a parameter (`data: T[]`), or through a callback parameter's own
-   parameters or return (`predicate: Rc<dyn Fn(&T) -> bool>`), and not through a
-   callback nested in a container nor as an arm of a union (`flatMap`'s `U |
-   U[]`); one the signature no longer mentions (`T
-   extends string` lowered as a string) needs none.
-   A body still holding an erased value is the implementation's
-   erased computation over again: a genuinely dynamic implementation
-   (`(data: Record<string, unknown>, key) => data[key]`) keeps its one body.
-4. **Data-last calls.** The call is typed at the instantiation the source
-   picked: what overload selection leaves open is bound from the checker's type
-   of the call, then from the lowered callback's own parameter types
-   (`reduce((sum, item: number) => .., 0)`), never to a type with an erased part
-   (`overload_instance_at_checker`, `overload_instance_at_arguments`). The
-   returned callable is declared over `T` (`Rc<dyn Fn(&T) -> bool>`) and held
-   instantiated (`Rc<dyn Fn(f64) -> bool>`), so the call site adapts it
-   (`call::returned_callable_bridge`).
-5. **Object literals.** When no overload takes the probed argument types, an
-   object literal is read as the interface a parameter declares, if it spells
-   only declared properties and every required one
-   (`stdlib/overload_object_literals.rs`): `range(1, { end: 20, step: 5 })`.
+   A branch or a `?:` on a condition that folds is pruned with it, so an
+   implementation testing its own `args.length` keeps one arm.
+3. **What is kept.** An overload is a claim its implementation is not checked
+   against. A body is kept only when
+   - nothing in it is erased, its signature included (a type-level name with no
+     declaration, `Merge<T, Source>`, renders erased, and so does the parameter
+     of a returned generic closure);
+   - every value it can return is one of the claimed return
+     (`type_accepts_all_of`): `sum` of an empty `bigint[]` returns the number
+     `0`, so no body says `bigint`;
+   - Rust can infer its type parameters from its arguments: as a value of a
+     parameter (`data: T[]`), or through a callback parameter's own parameters
+     or return (`predicate: Rc<dyn Fn(&T) -> bool>`), not through a callback
+     nested in a container nor as an arm of a union (`flatMap`'s `U | U[]`).
+
+   Otherwise it is dropped and its calls call the implementation: a genuinely
+   dynamic implementation (`(data: Record<string, unknown>, key) => data[key]`)
+   keeps its one body.
+4. **The type of a call.** A call of a body has the body's return. A call of the
+   implementation has the checker's instantiated return, then what its arguments
+   bind; where the implementation is known to return something else (it can be
+   absent and the claim cannot) its own return stands
+   (`claim_the_body_keeps`). A returned callable is declared over `T`
+   (`Rc<dyn Fn(&T) -> bool>`) and held instantiated (`Rc<dyn Fn(f64) -> bool>`),
+   so the call site adapts it (`call::returned_callable_bridge`).
 
 A caller forwarding its own `T` keeps its callee generic (rule 2), so generic
 bodies the old gate always erased now lift. Two rules keep that sound
@@ -264,10 +276,10 @@ bodies the old gate always erased now lift. Two rules keep that sound
   `SmeltFromUnknown` left those at their `Default`, silently.
 
 Requirements: the body is the implementation's own source run on the same
-arguments in the same positions (the overload fixes the count, so
-`args.length` is the overload's arity); folding reads only what is constant
-for that overload; each kept function's parameters and return are the
-overload's. `"length" in xs` on an array is folded to `true` in the frontend
+arguments in the same positions (the signature fixes the count, so
+`args.length` is its arity); folding reads only what is constant
+for that signature; each kept function's parameters and return are the
+signature's. `"length" in xs` on an array is folded to `true` in the frontend
 (every array owns `length`), so a generic list stays generic.
 
 ## Status

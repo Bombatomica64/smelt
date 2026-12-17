@@ -11,3 +11,7 @@ a true 3
 false true true
 3 undefined 27
 false false false false true false
+9 true undefined
+bcd true
+true undefined 6
+x12

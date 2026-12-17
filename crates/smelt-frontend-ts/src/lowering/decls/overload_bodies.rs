@@ -37,7 +37,7 @@
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::BindingPattern;
-use smelt_hir::{Function, Item, ItemId, TypeId, static_calls};
+use smelt_hir::{Function, Item, ItemId, Symbol, Type, TypeId, static_calls};
 use smelt_ts_model::SpanKey;
 
 /// What an instantiated body answers.
@@ -245,15 +245,12 @@ impl ModuleBuilder<'_> {
     /// `A` of a returned `<A>(first: A) => [A, B]`. A Rust closure is not
     /// generic, so that part renders erased.
     fn names_foreign_type_param(&self, ty: TypeId, instance: &Function) -> bool {
-        match self.krate_type(ty) {
-            Some(smelt_hir::Type::TypeParam { name }) => {
-                instance.type_params.iter().all(|own| own.name != *name)
+        self.any_part(ty, &|part| match part {
+            Type::TypeParam { name } => {
+                Some(instance.type_params.iter().all(|own| own.name != *name))
             }
-            Some(other) => other
-                .children()
-                .any(|child| self.names_foreign_type_param(child, instance)),
-            None => false,
-        }
+            _ => None,
+        })
     }
 
     /// Whether `ty` is or holds a part that renders erased: `unknown`, or a
@@ -261,8 +258,8 @@ impl ModuleBuilder<'_> {
     /// as `Merge<T, Source>`, which keeps its name and has no Rust type).
     pub(in crate::lowering) fn type_holds_erased_part(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(smelt_hir::Type::Unknown | smelt_hir::Type::Never) | None => true,
-            Some(smelt_hir::Type::Class { .. })
+            Some(Type::Unknown | Type::Never) | None => true,
+            Some(Type::Class { .. })
                 if self.stdlib_class_of_type(ty).is_none()
                     && self.class_type_erases_to_unknown(ty) =>
             {
@@ -302,12 +299,9 @@ impl ModuleBuilder<'_> {
                     self.type_param_in_value_position(param.ty, name)
                         || self.type_param_inferable_from_callback(param.ty, name)
                 }) && !function.params.iter().any(|param| {
-                    self.krate_type(param.ty).is_some_and(|ty| {
-                        !matches!(ty, smelt_hir::Type::Function(_))
-                            && ty
-                                .children()
-                                .any(|child| self.type_param_in_nested_callback(child, name))
-                    })
+                    let is_callback = |part: &Type| matches!(part, Type::Function(_));
+                    !self.ctx.krate.types.get(param.ty).is_some_and(is_callback)
+                        && self.type_param_below(param.ty, name, is_callback)
                 })
         })
     }
@@ -318,12 +312,8 @@ impl ModuleBuilder<'_> {
     /// Not inside a union (`flatMap`'s `(item: T) => U | readonly U[]`): what
     /// a closure returns there is one arm or the other, which names no `U`
     /// for Rust, so the emitter erases it.
-    fn type_param_inferable_from_callback(
-        &self,
-        ty: smelt_hir::TypeId,
-        name: smelt_hir::Symbol,
-    ) -> bool {
-        let Some(smelt_hir::Type::Function(callback)) = self.krate_type(ty) else {
+    fn type_param_inferable_from_callback(&self, ty: TypeId, name: Symbol) -> bool {
+        let Some(Type::Function(callback)) = self.ctx.krate.types.get(ty) else {
             return false;
         };
         callback
@@ -335,62 +325,43 @@ impl ModuleBuilder<'_> {
             .chain(std::iter::once(callback.return_ty))
             .any(|part| {
                 self.type_param_in_value_position(part, name)
-                    && !self.type_param_in_union(part, name)
+                    && !self.type_param_below(part, name, |part| matches!(part, Type::Union(_)))
             })
     }
 
-    /// Whether `ty` holds a union that mentions the type parameter `name`.
-    fn type_param_in_union(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
-        match self.krate_type(ty) {
-            Some(smelt_hir::Type::Union(_)) => self.mentions_type_param_named(ty, name),
-            Some(other) => other
-                .children()
-                .any(|child| self.type_param_in_union(child, name)),
-            None => false,
-        }
-    }
-
-    /// The type behind `ty`.
-    fn krate_type(&self, ty: smelt_hir::TypeId) -> Option<&smelt_hir::Type> {
-        self.ctx.krate.types.get(ty)
-    }
-
-    /// Whether `ty` holds a function type that mentions the type parameter
-    /// `name`: below a container, a callback Rust cannot name generically.
-    fn type_param_in_nested_callback(
-        &self,
-        ty: smelt_hir::TypeId,
-        name: smelt_hir::Symbol,
-    ) -> bool {
-        match self.krate_type(ty) {
-            Some(smelt_hir::Type::Function(_)) => self.mentions_type_param_named(ty, name),
-            Some(other) => other
-                .children()
-                .any(|child| self.type_param_in_nested_callback(child, name)),
-            None => false,
-        }
+    /// Whether a part of `ty` settles as `true` under `settles`, which answers
+    /// `None` for a part to look inside.
+    fn any_part(&self, ty: TypeId, settles: &dyn Fn(&Type) -> Option<bool>) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|part| {
+            settles(part)
+                .unwrap_or_else(|| part.children().any(|child| self.any_part(child, settles)))
+        })
     }
 
     /// Whether `ty` mentions the type parameter `name` anywhere.
-    fn mentions_type_param_named(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
-        match self.krate_type(ty) {
-            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_type_param_named(child, name)),
-            None => false,
-        }
+    fn mentions_type_param_named(&self, ty: TypeId, name: Symbol) -> bool {
+        self.any_part(ty, &|part| {
+            matches!(part, Type::TypeParam { name: found } if *found == name).then_some(true)
+        })
     }
 
     /// Whether `ty` holds the type parameter `name` outside any function type.
-    fn type_param_in_value_position(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(smelt_hir::Type::TypeParam { name: found }) => *found == name,
-            Some(smelt_hir::Type::Function(_)) | None => false,
-            Some(other) => other
-                .children()
-                .any(|child| self.type_param_in_value_position(child, name)),
-        }
+    fn type_param_in_value_position(&self, ty: TypeId, name: Symbol) -> bool {
+        self.any_part(ty, &|part| match part {
+            Type::TypeParam { name: found } => Some(*found == name),
+            Type::Function(_) => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Whether `ty` holds a part `below` picks that mentions `name`.
+    fn type_param_below(&self, ty: TypeId, name: Symbol, below: fn(&Type) -> bool) -> bool {
+        self.any_part(ty, &|part| {
+            below(part).then(|| {
+                part.children()
+                    .any(|child| self.mentions_type_param_named(child, name))
+            })
+        })
     }
 
     /// Whether `function`, lowered as `implementation`, takes one body per
@@ -427,9 +398,9 @@ impl ModuleBuilder<'_> {
     /// Whether an implementation parameter or return of type `ty` erases what
     /// an overload may state: `unknown` (`any`) itself, or a list of it (the
     /// `...args: unknown[]` rest list), possibly optional or in a union.
-    fn erases_an_overload_type(&self, ty: smelt_hir::TypeId) -> bool {
+    fn erases_an_overload_type(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(smelt_hir::Type::List(item)) => self.type_contains_unknown(*item),
+            Some(Type::List(item)) => self.type_contains_unknown(*item),
             _ => self.type_contains_unknown(ty),
         }
     }

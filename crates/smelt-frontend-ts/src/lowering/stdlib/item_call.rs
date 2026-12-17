@@ -298,8 +298,7 @@ impl ModuleBuilder<'_> {
             // returns takes it from where it is used.
             self.substitute_type_params(declared, &bindings)
         });
-        let return_ty = self.representable_overload_return_ty(callee.return_ty, return_ty);
-        return_ty
+        self.claim_the_body_keeps(callee, return_ty, args, call.span, body)
     }
 
     /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of
@@ -640,6 +639,50 @@ impl ModuleBuilder<'_> {
         }
         returned.retain(|name| !supplied.contains(name));
         returned
+    }
+
+    /// The type of a call of the implementation `callee` whose overload claims
+    /// `claim`: the claim, unless the body is known to return something else.
+    /// An overload is never checked against the body it is written over, and a
+    /// value converted to a claim it breaks is invented (`undefined` read as
+    /// the number `0`). The implementation's own return, at this call's
+    /// arguments, stands where
+    ///
+    /// - it can be absent and the claim cannot (`T | undefined` behind `T`);
+    /// - no argument binds the type parameter it returns (the `U` of
+    ///   `reduce<T, U>(xs: T[], f, initial?: U): U` without `initial`);
+    /// - it is a callable taking any arguments, and the claim fixes their
+    ///   number and says nothing else about them.
+    fn claim_the_body_keeps(
+        &mut self,
+        callee: &ItemCallee,
+        claim: smelt_hir::TypeId,
+        args: &[smelt_hir::ExprId],
+        span: oxc::span::Span,
+        body: &Body,
+    ) -> smelt_hir::TypeId {
+        let returned = callee.return_ty;
+        if returned == claim {
+            return claim;
+        }
+        let mut bindings = HashMap::new();
+        for (param, arg) in callee.params.iter().zip(args) {
+            let arg_ty = Self::expr_ty(body, *arg);
+            let _ =
+                self.infer_callee_type_bindings(&callee.type_params, *param, arg_ty, &mut bindings);
+        }
+        self.bind_from_asserted_return(&callee.type_params, returned, span, &mut bindings);
+        if self.lowered_return_admits_absence(returned, claim) {
+            let _ = self.infer_overload_type(returned, claim, &mut bindings);
+        } else if !self.claims_only_an_arity(returned, claim)
+            && self
+                .return_leaf_type_param(returned)
+                .is_none_or(|name| bindings.contains_key(&name))
+        {
+            return claim;
+        }
+        self.complete_callee_type_substitution(&callee.type_params, &mut bindings);
+        self.substitute_type_params(returned, &bindings)
     }
 
     /// Call a name that is not a function item: an import, or a const holding a

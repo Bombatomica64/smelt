@@ -1,4 +1,17 @@
-import { count, fold, guarded, isBlank, isSame, mapTo, pairOf, sum, total, without } from "./calls.ts";
+import {
+  count,
+  fold,
+  foldAsync,
+  guarded,
+  isBlank,
+  isSame,
+  largest,
+  mapTo,
+  pairOf,
+  sum,
+  total,
+  without,
+} from "./calls.ts";
 
 // An overload that promises more than the body returns: an empty bigint list
 // sums to the NUMBER 0, through the overload and through the data-last form.
@@ -57,3 +70,12 @@ console.log(tail(5, 2), tail(1, 2), guarded(9, (n, k: number) => n > k, (n, k) =
 
 // One body per argument type, some comparing two types that are never equal.
 console.log(isBlank(5n), isBlank(5), isBlank(true), isBlank("x"), isBlank(""), isBlank({ a: 1 }));
+
+// Overloads that do not say the answer may be missing.
+const numbers: number[] = [];
+const words: string[] = [];
+console.log(largest([3, 9, 4]), largest(numbers) === undefined, largest(numbers));
+console.log(largest(["a", "bcd"], (w) => w.length), largest(words, (w) => w.length) === undefined);
+const folded = await foldAsync(numbers, async (a, b) => a + b);
+console.log(folded === undefined, folded, await foldAsync([1, 2, 3], async (a, b) => a + b));
+console.log(await foldAsync([1, 2], async (a, b) => a + b, "x"));
