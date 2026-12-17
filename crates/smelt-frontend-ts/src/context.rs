@@ -318,7 +318,7 @@ pub struct HirCtx {
     pub absent_static_storage: HashSet<ItemId>,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
-    pub(crate) record_reads: crate::lowering::record_reads::RecordReadFacts,
+    pub record_reads: crate::lowering::RecordReadFacts,
     /// The arrow-valued class fields of the crate that lower as methods
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
@@ -586,7 +586,7 @@ impl HirCtx {
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
-            record_reads: crate::lowering::record_reads::RecordReadFacts::default(),
+            record_reads: crate::lowering::RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),

@@ -1066,7 +1066,7 @@ impl ModuleBuilder<'_> {
     /// `0`/`""`, matches no use at all. Any other value, or slot, is
     /// returned unchanged.
     pub(in crate::lowering) fn absent_static_at_slot(
-        &mut self,
+        &self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,

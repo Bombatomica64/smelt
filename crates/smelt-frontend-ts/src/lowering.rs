@@ -25,7 +25,7 @@ mod peel;
 mod postfix_deferral;
 mod presence_tested_locals;
 mod promise_resolution;
-pub(crate) mod record_reads;
+mod record_reads;
 mod resolve;
 mod scoped_references;
 mod source_facts;
@@ -48,6 +48,7 @@ mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
 use crate::lowering::js_text::js_str_text;
+pub use record_reads::RecordReadFacts;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},

@@ -39,7 +39,7 @@ type SourceSpan = (FileId, u32, u32);
 
 /// What lowering knows about reads that may miss; see the module docs.
 #[derive(Debug, Default)]
-pub(crate) struct RecordReadFacts {
+pub struct RecordReadFacts {
     /// The declarations of the locals bound to a read that may miss. A closure
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
@@ -130,10 +130,10 @@ impl ModuleBuilder<'_> {
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
             }
             // A conversion that keeps the absent case.
-            ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value }
+            ExprKind::UnknownCast { value: inner, .. } | ExprKind::TypeAssert { value: inner }
                 if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) =>
             {
-                self.record_read_may_miss(body, *value)
+                self.record_read_may_miss(body, *inner)
             }
             ExprKind::OptionalCoalesce { optional, fallback }
                 if matches!(
@@ -198,12 +198,11 @@ impl ModuleBuilder<'_> {
         let Some(receiver) = facts.type_id_at(&self.path, receiver.start, receiver.end) else {
             return KeyPresence::Undetermined;
         };
-        let keys = match key {
-            Some(key) => Some(vec![key.to_owned()]),
-            None => key_span
+        let keys = key.map(|name| vec![name.to_owned()]).or_else(|| {
+            key_span
                 .and_then(|span| facts.type_id_at(&self.path, span.start, span.end))
-                .and_then(|id| self.literal_keys(id)),
-        };
+                .and_then(|id| self.literal_keys(id))
+        });
         self.type_key_presence(receiver, keys.as_deref())
     }
 
@@ -467,7 +466,7 @@ impl ModuleBuilder<'_> {
     /// that expression as an object, a value that may be absent is asserted
     /// present, throwing JavaScript's `TypeError` otherwise.
     pub(in crate::lowering) fn present_at_object_position(
-        &mut self,
+        &self,
         value: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
@@ -494,7 +493,7 @@ impl ModuleBuilder<'_> {
     /// `value`, asserted present when it may be absent: the `TypeError`
     /// `message` is thrown otherwise.
     pub(in crate::lowering) fn present_value(
-        &mut self,
+        &self,
         value: smelt_hir::ExprId,
         message: String,
         body: &mut Body,
