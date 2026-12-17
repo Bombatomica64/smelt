@@ -223,6 +223,22 @@ impl LoweringCtx<'_> {
         span: smelt_hir::Span,
     ) -> Result<LoweredPlaceBase, LowerError> {
         let receiver_expr = self.hir_expr(receiver)?.clone();
+        // `record[key].field = v` writes into the entry, or throws when there is
+        // none: root at the entry's place and commit the written value to it.
+        if let ExprKind::PresentValue { value, message } = &receiver_expr.kind {
+            let (base, mut writebacks) = self.place_base_local(*value, span)?;
+            let present = self.place_source_call_op(
+                receiver_expr.ty,
+                span,
+                crate::Rvalue::PresentValue {
+                    value: Operand::Copy(Place::Local(base)),
+                    message: message.clone(),
+                },
+            )?;
+            let local = self.materialize_operand_local(present, receiver_expr.ty, span)?;
+            writebacks.push((WritebackTarget::Place(Place::Local(base)), local));
+            return Ok((local, writebacks));
+        }
         // The transparent wrappers (`TypeAssert`, `UnknownCast`) are deliberately
         // NOT here. `bucket![0] = 9` roots at the local `bucket`, whose declared
         // type is still `T[] | undefined`, and an optional-typed place base has

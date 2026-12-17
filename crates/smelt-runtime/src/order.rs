@@ -52,7 +52,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("JsString"),
     Entry::Item("SmeltHostText"),
     Entry::Item("SmeltPanic"),
-    Entry::Item("smelt_throw_absent_read"),
+    Entry::Item("smelt_throw_absent"),
     Entry::Item("SMELT_DATE_NOW"),
     Entry::Item("SMELT_DATE_TIMEZONE_OFFSET"),
     Entry::Item("SMELT_VIRTUAL_MS"),

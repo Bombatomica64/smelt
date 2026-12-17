@@ -1057,6 +1057,24 @@ impl ModuleBuilder<'_> {
                 span: self.span(binary.span.start, binary.span.end),
             })));
         }
+        // A missing record entry is `undefined`, which is never `=== null`; the
+        // storage's one absent case cannot tell the two apart.
+        if is_strict
+            && !is_undefined_comparison
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+            )
+            && self.record_read_may_miss(body, value)
+        {
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Bool(
+                    binary.operator == BinaryOperator::StrictInequality,
+                )),
+                ty: bool_ty,
+                span: self.span(binary.span.start, binary.span.end),
+            })));
+        }
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::Unknown) {
             let none = body.push_expr(Expr {
                 kind: ExprKind::Literal(if is_undefined_comparison {
@@ -1337,7 +1355,8 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
         ) && !self.is_nullishable_type(target)
-            && self.type_is_always_truthy_object_surface(target)
+            && (self.type_is_always_truthy_object_surface(target)
+                || self.record_read_may_miss(body, value))
         {
             let (_, undefined, null) =
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);

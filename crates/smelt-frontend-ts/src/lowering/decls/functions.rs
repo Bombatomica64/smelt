@@ -8,6 +8,7 @@ use crate::SmeltError;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
+use oxc::span::GetSpan;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
@@ -508,7 +509,7 @@ impl ModuleBuilder<'_> {
                     let value = body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty,
-                        span: this.span(function.span.start, function.span.end),
+                        span: this.span(pattern.span().start, pattern.span().end),
                     });
                     if let Err(error) =
                         this.binding_declaration(pattern, Some(value), Some(ty), false, &mut body, root)

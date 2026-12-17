@@ -1025,7 +1025,7 @@ impl ModuleBuilder<'_> {
         value: Option<smelt_hir::ExprId>,
         body: &Body,
     ) -> Option<smelt_hir::TypeId> {
-        let Some(value) = value.filter(|value| self.reads_absent_static(body, *value)) else {
+        let Some(value) = value.filter(|value| self.reads_absent_value(body, *value)) else {
             return annotated_ty;
         };
         let value_ty = Self::expr_ty(body, value);
@@ -1066,7 +1066,7 @@ impl ModuleBuilder<'_> {
     /// `0`/`""`, matches no use at all. Any other value, or slot, is
     /// returned unchanged.
     pub(in crate::lowering) fn absent_static_at_slot(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
@@ -1074,7 +1074,7 @@ impl ModuleBuilder<'_> {
         let Some(slot) = slot else {
             return value;
         };
-        if !self.reads_absent_static(body, value) {
+        if !self.reads_absent_value(body, value) {
             return value;
         }
         let Some(Type::Optional(present, _)) = self
@@ -1093,7 +1093,14 @@ impl ModuleBuilder<'_> {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
-            _ => return value,
+            // No use of an absent object does anything but throw.
+            _ => {
+                return self.present_value(
+                    value,
+                    "Cannot read properties of undefined".to_owned(),
+                    body,
+                );
+            }
         };
         let span = body
             .expr_at(value)
@@ -1111,6 +1118,12 @@ impl ModuleBuilder<'_> {
             ty: slot,
             span,
         })
+    }
+
+    /// Whether `value` may be `undefined` although its source type hides it: a
+    /// static nothing assigned yet, or a missing record entry.
+    fn reads_absent_value(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        self.reads_absent_static(body, value) || self.record_read_may_miss(body, value)
     }
 
     /// Whether `value` reads a static whose declared type hides that it is

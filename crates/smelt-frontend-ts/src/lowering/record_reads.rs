@@ -1,0 +1,589 @@
+//! Reads of a record by a key nothing proves present.
+//!
+//! Without `noUncheckedIndexedAccess`, TypeScript types `record[key]` as the
+//! record's value type, although a missing key reads `undefined`. A hand port
+//! looks the key up and holds an `Option<V>`. This module is the one place that
+//! decides which reads those are, and what becomes of the absent case:
+//!
+//! - the read is typed `V | undefined`, whether the record is typed in Rust (a
+//!   lookup) or erased (a conversion that keeps `undefined`);
+//! - a local bound to it keeps that type, and is remembered
+//!   ([`RecordReadFacts::absent_locals`]), so each later use sees the absent case
+//!   through the ordinary optional rules;
+//! - where JavaScript needs an object (`x.name`, `x()`, `[...x]`,
+//!   `const { name } = x`), an absent value throws JavaScript's `TypeError`
+//!   (`ExprKind::PresentValue`). It is never a default value.
+//!
+//! What is not such a read: a property the receiver's type declares as required
+//! (`Record<"a" | "b", V>` read at `"a"`), and an element of an array, a tuple
+//! or a string.
+
+use std::collections::{HashMap, HashSet};
+
+use oxc::ast::ast::{
+    Argument, ArrayExpression, ArrayExpressionElement, CallExpression, ComputedMemberExpression,
+    Expression, ForOfStatement, Program, StaticMemberExpression,
+};
+use oxc::ast_visit::{Visit, walk};
+use oxc::span::GetSpan;
+use smelt_hir::{Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
+use smelt_ts_model::model::TsObjectType;
+use smelt_ts_model::{TsTypeId, TsTypeKind};
+
+use super::ModuleBuilder;
+use super::body_arena::BodyArena;
+use super::js_text::js_str_text;
+
+/// A source position, as a set or map key.
+type SourceSpan = (FileId, u32, u32);
+
+/// What lowering knows about reads that may miss; see the module docs.
+#[derive(Debug, Default)]
+pub(crate) struct RecordReadFacts {
+    /// The declarations of the locals bound to a read that may miss. A closure
+    /// captures a local under a new id with the same declaration span, so the
+    /// span is what identifies the binding everywhere.
+    absent_locals: HashSet<SourceSpan>,
+    /// The expressions used where JavaScript needs an object, each with the
+    /// message of the `TypeError` an absent one throws there.
+    object_positions: HashMap<SourceSpan, String>,
+}
+
+/// What a receiver's source type says about one key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum KeyPresence {
+    /// The type declares the property as required.
+    Declared,
+    /// The type admits the key without promising its presence.
+    MayMiss,
+    /// The receiver is not a record, or its type does not say.
+    Undetermined,
+}
+
+/// Map-key form of `span`.
+const fn source_span(span: Span) -> SourceSpan {
+    (span.file, span.start, span.end)
+}
+
+/// The message of the `TypeError` for a read of `member` off `undefined`.
+fn absent_member_message(member: &str) -> String {
+    format!("Cannot read properties of undefined (reading '{member}')")
+}
+
+impl ModuleBuilder<'_> {
+    /// Record every expression of `program` used where JavaScript needs an
+    /// object, before any body is lowered.
+    pub(in crate::lowering) fn collect_object_positions(&mut self, program: &Program<'_>) {
+        let mut collector = ObjectPositions::default();
+        collector.visit_program(program);
+        let file = self.file_id;
+        self.ctx.record_reads.object_positions.extend(
+            collector
+                .positions
+                .into_iter()
+                .map(|(span, message)| ((file, span.start, span.end), message)),
+        );
+    }
+
+    /// Whether `value` reads a record by a key nothing proves present, or a
+    /// local bound to such a read.
+    pub(in crate::lowering) fn record_read_may_miss(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
+        let Some(expr) = body.expr_at(value) else {
+            return false;
+        };
+        match &expr.kind {
+            ExprKind::Local(local) => usize::try_from(local.0)
+                .ok()
+                .and_then(|index| body.locals.get(index))
+                .is_some_and(|decl| {
+                    self.ctx
+                        .record_reads
+                        .absent_locals
+                        .contains(&source_span(decl.span))
+                }),
+            ExprKind::Index { receiver, index } | ExprKind::OptionalIndex { receiver, index, .. } => {
+                let key = match body.expr_at(*index).map(|index| &index.kind) {
+                    Some(ExprKind::Literal(Literal::String(text))) => Some(text.as_str()),
+                    _ => None,
+                };
+                let key_span = body.expr_at(*index).map(|index| index.span);
+                self.record_lookup_may_miss(body, *receiver, key, key_span)
+            }
+            ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
+                let key = self.ctx.krate.symbols.get(*field);
+                key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
+            }
+            // A conversion that keeps the absent case.
+            ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value }
+                if matches!(
+                    self.ctx.krate.types.get(expr.ty),
+                    Some(Type::Optional(..))
+                ) =>
+            {
+                self.record_read_may_miss(body, *value)
+            }
+            ExprKind::OptionalCoalesce { optional, fallback }
+                if matches!(
+                    body.expr_at(*fallback).map(|fallback| &fallback.kind),
+                    Some(ExprKind::Literal(Literal::None | Literal::Undefined))
+                ) =>
+            {
+                self.record_read_may_miss(body, *optional)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a lookup of `key` (`None` when computed; its expression spans
+    /// `key_span`) in `receiver` may find nothing although the source's type
+    /// does not say so.
+    fn record_lookup_may_miss(
+        &self,
+        body: &Body,
+        receiver: smelt_hir::ExprId,
+        key: Option<&str>,
+        key_span: Option<Span>,
+    ) -> bool {
+        let Some(receiver) = body.expr_at(receiver) else {
+            return false;
+        };
+        let present = match self.ctx.krate.types.get(receiver.ty) {
+            Some(Type::Optional(inner, _)) => self.ctx.krate.types.get(*inner),
+            other => other,
+        };
+        let presence = || self.source_key_presence(receiver.span, key, key_span);
+        match present {
+            // A typed record is a lookup. An erased value type already holds
+            // `undefined` itself.
+            Some(Type::Dict(_, value)) => {
+                !matches!(self.ctx.krate.types.get(*value), Some(Type::Unknown))
+                    && match presence() {
+                        KeyPresence::Declared => false,
+                        KeyPresence::MayMiss => true,
+                        KeyPresence::Undetermined => key_span.is_some(),
+                    }
+            }
+            Some(Type::Class { name, .. }) => {
+                key_span.is_some() && self.classes.has_index_value(*name)
+            }
+            // Only the checker can tell a record from an array here.
+            Some(Type::Unknown) => presence() == KeyPresence::MayMiss,
+            _ => false,
+        }
+    }
+
+    /// What the checker's type of the receiver at `receiver` says about `key`.
+    fn source_key_presence(
+        &self,
+        receiver: Span,
+        key: Option<&str>,
+        key_span: Option<Span>,
+    ) -> KeyPresence {
+        let Some(facts) = self.ts_facts else {
+            return KeyPresence::Undetermined;
+        };
+        let Some(receiver) = facts.type_id_at(&self.path, receiver.start, receiver.end) else {
+            return KeyPresence::Undetermined;
+        };
+        let keys = match key {
+            Some(key) => Some(vec![key.to_owned()]),
+            None => key_span
+                .and_then(|span| facts.type_id_at(&self.path, span.start, span.end))
+                .and_then(|id| self.literal_keys(id)),
+        };
+        self.type_key_presence(receiver, keys.as_deref())
+    }
+
+    /// The keys a key expression of type `id` can be, when they are literals.
+    fn literal_keys(&self, id: TsTypeId) -> Option<Vec<String>> {
+        let types = &self.ts_facts?.types;
+        match &types.get(id)?.kind {
+            TsTypeKind::StringLiteral(text) => Some(vec![text.clone()]),
+            TsTypeKind::NumberLiteral(number) => Some(vec![number.to_string()]),
+            TsTypeKind::EnumMember { value, .. } => self.literal_keys(*value),
+            TsTypeKind::Union { members, .. } => {
+                let mut keys = Vec::new();
+                for member in members {
+                    keys.extend(self.literal_keys(*member)?);
+                }
+                Some(keys)
+            }
+            _ => None,
+        }
+    }
+
+    /// What the checker type `id` says about `keys` (`None` when not literal).
+    fn type_key_presence(&self, id: TsTypeId, keys: Option<&[String]>) -> KeyPresence {
+        let Some(facts) = self.ts_facts else {
+            return KeyPresence::Undetermined;
+        };
+        match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object)) => self.object_key_presence(object, keys),
+            Some(TsTypeKind::Intersection(members)) => {
+                let parts = || {
+                    members
+                        .iter()
+                        .map(|member| self.type_key_presence(*member, keys))
+                };
+                if parts().any(|part| part == KeyPresence::Declared) {
+                    KeyPresence::Declared
+                } else if parts().any(|part| part == KeyPresence::MayMiss) {
+                    KeyPresence::MayMiss
+                } else {
+                    KeyPresence::Undetermined
+                }
+            }
+            Some(TsTypeKind::Union { members, .. }) => {
+                // Every arm that holds a value must agree it is a record.
+                let mut presence = KeyPresence::Undetermined;
+                for member in members {
+                    if matches!(
+                        facts.types.get(*member).map(|ty| &ty.kind),
+                        Some(TsTypeKind::Undefined | TsTypeKind::Null | TsTypeKind::Void)
+                    ) {
+                        continue;
+                    }
+                    match self.type_key_presence(*member, keys) {
+                        KeyPresence::Undetermined => return KeyPresence::Undetermined,
+                        KeyPresence::MayMiss => presence = KeyPresence::MayMiss,
+                        KeyPresence::Declared if presence == KeyPresence::Undetermined => {
+                            presence = KeyPresence::Declared;
+                        }
+                        KeyPresence::Declared => {}
+                    }
+                }
+                presence
+            }
+            _ => KeyPresence::Undetermined,
+        }
+    }
+
+    /// What the expanded object type `object` says about `keys`.
+    fn object_key_presence(&self, object: &TsObjectType, keys: Option<&[String]>) -> KeyPresence {
+        let types = self.ts_facts.map(|facts| &facts.types);
+        // `any` and `unknown` values already hold `undefined`.
+        let indexed = object.index_signatures.iter().any(|signature| {
+            !matches!(
+                types
+                    .and_then(|types| types.get(signature.value))
+                    .map(|ty| &ty.kind),
+                Some(TsTypeKind::Any | TsTypeKind::Unknown)
+            )
+        });
+        let Some(keys) = keys else {
+            return if indexed {
+                KeyPresence::MayMiss
+            } else {
+                KeyPresence::Undetermined
+            };
+        };
+        let required = |key: &String| {
+            object
+                .properties
+                .iter()
+                .any(|property| property.name == *key && !property.optional)
+        };
+        if !keys.is_empty() && keys.iter().all(required) {
+            KeyPresence::Declared
+        } else if indexed {
+            KeyPresence::MayMiss
+        } else {
+            KeyPresence::Undetermined
+        }
+    }
+
+    /// `read`, a read of a typed record, typed as the lookup it is: `V |
+    /// undefined` for a key that may be missing. A key spelled as a property
+    /// name (`record.key`) is looked up like a computed one, since a record has
+    /// no field to read. Any other read is returned unchanged.
+    pub(in crate::lowering) fn record_lookup(
+        &mut self,
+        read: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(expr) = body.expr_at(read).cloned() else {
+            return read;
+        };
+        let (ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. }) = expr.kind
+        else {
+            return read;
+        };
+        let Some(Type::Dict(key_ty, _)) = self
+            .ctx
+            .krate
+            .types
+            .get(Self::expr_ty(body, receiver))
+            .cloned()
+        else {
+            return read;
+        };
+        if !self.record_read_may_miss(body, read) {
+            return read;
+        }
+        let kind = match expr.kind {
+            ExprKind::Field { field, .. } => {
+                let Some(key) = self.ctx.krate.symbols.get(field).map(str::to_owned) else {
+                    return read;
+                };
+                if self.ctx.krate.types.get(key_ty) != Some(&Type::String) {
+                    return read;
+                }
+                let index = body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::String(key)),
+                    ty: key_ty,
+                    span: expr.span,
+                });
+                ExprKind::Index { receiver, index }
+            }
+            kind => kind,
+        };
+        let ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, expr.ty);
+        if let Some(slot) = body.expr_at_mut(read) {
+            slot.kind = kind;
+            slot.ty = ty;
+        }
+        read
+    }
+
+    /// The entry `read` names, as the target of a write: a record stores its
+    /// value type, whatever a read of a missing key answers.
+    pub(in crate::lowering) fn record_entry_place(
+        &self,
+        read: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(ExprKind::Index { receiver, .. }) = body.expr_at(read).map(|expr| &expr.kind)
+        else {
+            return read;
+        };
+        let receiver_ty = Self::expr_ty(body, *receiver);
+        if let Some(&Type::Dict(_, value_ty)) = self.ctx.krate.types.get(receiver_ty)
+            && let Some(place) = body.expr_at_mut(read)
+        {
+            place.ty = value_ty;
+        }
+        read
+    }
+
+    /// The current value of the assignment target `target`, which an operator
+    /// combines with its other operand: for a record entry, the lookup of it
+    /// ([`Self::record_lookup`]); otherwise `target` itself.
+    pub(in crate::lowering) fn record_current_value(
+        &mut self,
+        target: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if matches!(body.expr_at(target).map(|expr| &expr.kind), Some(ExprKind::Local(_)))
+            || !self.record_read_may_miss(body, target)
+        {
+            return target;
+        }
+        let Some(read) = body.expr_at(target).cloned() else {
+            return target;
+        };
+        let read = body.push_expr(read);
+        self.record_lookup(read, body)
+    }
+
+    /// [`Self::record_current_value`] as a number: `ToNumber(undefined)` is
+    /// `NaN`.
+    pub(in crate::lowering) fn current_number_value(
+        &mut self,
+        target: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let current = self.record_current_value(target, body);
+        if current == target {
+            return target;
+        }
+        self.optional_number_operand(current, body)
+    }
+
+    /// Remember that the local declared at `declaration` holds `value`, when
+    /// `value` may be absent.
+    pub(in crate::lowering) fn record_absent_local(
+        &mut self,
+        declaration: Span,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) {
+        if self.record_read_may_miss(body, value) {
+            self.ctx
+                .record_reads
+                .absent_locals
+                .insert(source_span(declaration));
+        }
+    }
+
+    /// `value`, the lowering of the expression at `span`: where the source uses
+    /// that expression as an object, a value that may be absent is asserted
+    /// present, throwing JavaScript's `TypeError` otherwise.
+    pub(in crate::lowering) fn present_at_object_position(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(message) = self
+            .ctx
+            .record_reads
+            .object_positions
+            .get(&source_span(span))
+            .cloned()
+        else {
+            return value;
+        };
+        self.present_value(value, message, body)
+    }
+
+    /// `value`, asserted present when it may be absent: the `TypeError`
+    /// `message` is thrown otherwise.
+    pub(in crate::lowering) fn present_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        message: String,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(ty) = self.present_type(Self::expr_ty(body, value)) else {
+            return value;
+        };
+        if !self.record_read_may_miss(body, value) {
+            return value;
+        }
+        let span = Self::body_expr_span(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::PresentValue { value, message },
+            ty,
+            span,
+        })
+    }
+
+    /// The type of a present value of `ty`, when `ty` can hold an absent one.
+    fn present_type(&self, ty: TypeId) -> Option<TypeId> {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Optional(inner, _)) => Some(*inner),
+            Some(Type::Unknown) => Some(ty),
+            _ => None,
+        }
+    }
+}
+
+/// AST visitor collecting the expressions used where JavaScript needs an object.
+#[derive(Default)]
+struct ObjectPositions {
+    /// Each such expression's span, with the `TypeError` message for it.
+    positions: Vec<(oxc::span::Span, String)>,
+}
+
+impl ObjectPositions {
+    /// Record `expression` as needing an object, unless it is part of an
+    /// optional chain: there an absent link short-circuits the whole chain.
+    fn record(&mut self, expression: &Expression<'_>, message: String) {
+        if !continues_optional_chain(expression) {
+            self.positions.push((expression.span(), message));
+        }
+    }
+
+    /// Record `expression` as iterated.
+    fn record_iterated(&mut self, expression: &Expression<'_>) {
+        self.record(expression, "undefined is not iterable".to_owned());
+    }
+}
+
+/// Whether `expression` is a link of a chain with a `?.` before it.
+fn continues_optional_chain(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::StaticMemberExpression(member) => {
+            member.optional || continues_optional_chain(&member.object)
+        }
+        Expression::ComputedMemberExpression(member) => {
+            member.optional || continues_optional_chain(&member.object)
+        }
+        Expression::CallExpression(call) => {
+            call.optional || continues_optional_chain(&call.callee)
+        }
+        Expression::TSNonNullExpression(non_null) => {
+            continues_optional_chain(&non_null.expression)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `callee` is one of the `Object` functions that convert their first
+/// argument to an object, which throws for `undefined`.
+fn reads_argument_members(callee: &Expression<'_>) -> bool {
+    matches!(
+        callee,
+        Expression::StaticMemberExpression(member)
+            if matches!(&member.object, Expression::Identifier(object) if object.name == "Object")
+                && matches!(
+                    member.property.name.as_str(),
+                    "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys"
+                        | "values"
+                )
+    )
+}
+
+impl<'a> Visit<'a> for ObjectPositions {
+    /// The object of `object.name`.
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if !member.optional {
+            self.record(
+                &member.object,
+                absent_member_message(member.property.name.as_str()),
+            );
+        }
+        walk::walk_static_member_expression(self, member);
+    }
+
+    /// The object of `object[key]`.
+    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+        if !member.optional {
+            let message = match &member.expression {
+                Expression::StringLiteral(key) => absent_member_message(&js_str_text(key.value)),
+                Expression::NumericLiteral(key) => absent_member_message(&key.value.to_string()),
+                _ => "Cannot read properties of undefined".to_owned(),
+            };
+            self.record(&member.object, message);
+        }
+        walk::walk_computed_member_expression(self, member);
+    }
+
+    /// The callee of `callee()`, and the source of `f(...source)`.
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if !call.optional {
+            self.record(&call.callee, "undefined is not a function".to_owned());
+        }
+        if reads_argument_members(&call.callee)
+            && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
+        {
+            self.record(source, "Cannot convert undefined or null to object".to_owned());
+        }
+        for argument in &call.arguments {
+            if let Argument::SpreadElement(spread) = argument {
+                self.record_iterated(&spread.argument);
+            }
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    /// The source of `[...source]`. (An object spread ignores an absent one.)
+    fn visit_array_expression(&mut self, array: &ArrayExpression<'a>) {
+        for element in &array.elements {
+            if let ArrayExpressionElement::SpreadElement(spread) = element {
+                self.record_iterated(&spread.argument);
+            }
+        }
+        walk::walk_array_expression(self, array);
+    }
+
+    /// The source of `for (const item of source)`.
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
+        self.record_iterated(&statement.right);
+        walk::walk_for_of_statement(self, statement);
+    }
+}

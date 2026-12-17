@@ -2,6 +2,7 @@
 //! narrowing, param-pattern binding and inference, arrow closure bodies,
 //! throw analysis, and capture-name collection over expressions/statements.
 
+use oxc::span::GetSpan;
 use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
@@ -712,7 +713,7 @@ impl ModuleBuilder<'_> {
                     let value = closure_body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty,
-                        span: param_span,
+                        span: self.span(pattern.span().start, pattern.span().end),
                     });
                     let root = closure_body.root;
                     self.binding_declaration(

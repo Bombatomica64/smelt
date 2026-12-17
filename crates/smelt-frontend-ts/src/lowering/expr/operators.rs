@@ -310,7 +310,9 @@ impl ModuleBuilder<'_> {
         let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
             return value;
         };
-        if non_null_ty == value_ty {
+        // `record[key]!` evaluates to `undefined` for a missing key: `!` is
+        // type-only, and the later use decides (`lowering::record_reads`).
+        if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
         body.push_expr(Expr {
