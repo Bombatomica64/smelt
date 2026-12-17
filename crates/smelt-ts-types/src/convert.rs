@@ -182,6 +182,26 @@ impl<'checker> Converter<'checker> {
         id
     }
 
+    /// A synthesized function type with exactly `signature` as its call
+    /// signature, `(..) => R`, the shape the checker gives a function value.
+    pub(crate) fn function_of(&mut self, signature: P<Signature>) -> TsTypeId {
+        self.budget = STRUCTURAL_EXPANSION_BUDGET;
+        let converted = self.signature(signature);
+        let id = self.table.reserve();
+        self.table.fill(
+            id,
+            TsType {
+                kind: TsTypeKind::Object(TsObjectType {
+                    call_signatures: vec![converted],
+                    ..TsObjectType::default()
+                }),
+                display: None,
+                alias: None,
+            },
+        );
+        id
+    }
+
     /// Converts `ty` as a root the span walk asked about, with a fresh budget.
     pub(crate) fn convert_root(&mut self, ty: P<Type>) -> TsTypeId {
         self.budget = STRUCTURAL_EXPANSION_BUDGET;
