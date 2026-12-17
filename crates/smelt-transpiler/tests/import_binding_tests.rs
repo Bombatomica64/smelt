@@ -83,7 +83,7 @@ build = false
             Path::new("..").join(package),
             root.join("node_modules").join(package),
         )?;
-        manifest.push_str(&format!("\n[packages.{package}]\npath = \"{package}\"\n"));
+        manifest.extend(["\n[packages.", package, "]\npath = \"", package, "\"\n"]);
     }
     fs::write(root.join("Smelt.toml"), manifest)?;
     Ok(project)
@@ -327,7 +327,7 @@ fn builds_are_identical() -> TestResult {
         let project = project(case, ImportOrder::Written)?;
         let root = project.path();
         let mut first = None;
-        for build in 0..8 {
+        for build in 0..8_u8 {
             smelt_in(root, arguments)?;
             let texts = rust_files(&root.join("dist/src"))?
                 .into_iter()
