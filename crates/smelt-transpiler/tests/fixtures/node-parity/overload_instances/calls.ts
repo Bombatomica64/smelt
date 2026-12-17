@@ -127,3 +127,13 @@ export function guarded(...args: readonly unknown[]): unknown {
   ];
   return when(data, ...extra) ? then(data, ...extra) : undefined;
 }
+
+// Checks of an `unknown` that the types of a call already settle.
+export function isBlank<T>(data: T | ""): data is "";
+export function isBlank(data: unknown): boolean;
+export function isBlank(data: unknown): boolean {
+  if (data === undefined || data === "") {
+    return true;
+  }
+  return typeof data === "object" && data !== null && Object.keys(data).length === 0;
+}

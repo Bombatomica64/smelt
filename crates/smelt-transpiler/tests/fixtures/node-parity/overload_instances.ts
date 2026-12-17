@@ -1,4 +1,4 @@
-import { count, fold, guarded, isSame, mapTo, pairOf, sum, total, without } from "./calls.ts";
+import { count, fold, guarded, isBlank, isSame, mapTo, pairOf, sum, total, without } from "./calls.ts";
 
 // An overload that promises more than the body returns: an empty bigint list
 // sums to the NUMBER 0, through the overload and through the data-last form.
@@ -54,3 +54,6 @@ const tail = guarded(
   (n: number, limit: number) => n - limit,
 );
 console.log(tail(5, 2), tail(1, 2), guarded(9, (n, k: number) => n > k, (n, k) => n * k, 3));
+
+// One body per argument type, some comparing two types that are never equal.
+console.log(isBlank(5n), isBlank(5), isBlank(true), isBlank("x"), isBlank(""), isBlank({ a: 1 }));

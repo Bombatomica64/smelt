@@ -195,25 +195,76 @@ impl ModuleBuilder<'_> {
     }
 
     /// Record the type each type parameter of `declared` stands for in
-    /// `actual`, the same type with its parameters substituted.
+    /// `actual`, the same type with its parameters substituted. A part whose
+    /// shape the substitution changed (`T | string` at `T = string`) says
+    /// nothing.
     pub(in crate::lowering) fn collect_instance_bindings(
-        &self,
+        &mut self,
         declared: TypeId,
         actual: TypeId,
         bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
     ) {
         let (Some(declared_ty), Some(actual_ty)) = (
-            self.ctx.krate.types.get(declared),
-            self.ctx.krate.types.get(actual),
+            self.ctx.krate.types.get(declared).cloned(),
+            self.ctx.krate.types.get(actual).cloned(),
         ) else {
             return;
         };
-        if let Type::TypeParam { name } = declared_ty {
-            bindings.entry(*name).or_insert(actual);
-            return;
+        match declared_ty {
+            Type::TypeParam { name } => {
+                bindings.entry(name).or_insert(actual);
+            }
+            Type::Union(arms) => {
+                let mut left = match actual_ty {
+                    Type::Union(items) => items,
+                    _ => vec![actual],
+                };
+                left.retain(|item| !arms.contains(item));
+                let (bare, shaped): (Vec<_>, Vec<_>) = arms.into_iter().partition(|arm| {
+                    matches!(self.ctx.krate.types.get(*arm), Some(Type::TypeParam { .. }))
+                });
+                for arm in shaped {
+                    if let Some(index) = left.iter().position(|item| self.same_shape(arm, *item)) {
+                        self.collect_instance_bindings(arm, left.remove(index), bindings);
+                    }
+                }
+                let rest = match left.as_slice() {
+                    [] => return,
+                    [only] => *only,
+                    _ => self.ctx.krate.types.intern(Type::Union(left)),
+                };
+                if let [param] = bare.as_slice() {
+                    self.collect_instance_bindings(*param, rest, bindings);
+                }
+            }
+            Type::Optional(inner, _) if !matches!(actual_ty, Type::Optional(..)) => {
+                self.collect_instance_bindings(inner, actual, bindings);
+            }
+            _ if self.same_shape(declared, actual) => {
+                for (declared, actual) in declared_ty.children().zip(actual_ty.children()) {
+                    self.collect_instance_bindings(declared, actual, bindings);
+                }
+            }
+            _ => {}
         }
-        for (declared_part, actual_part) in declared_ty.children().zip(actual_ty.children()) {
-            self.collect_instance_bindings(declared_part, actual_part, bindings);
+    }
+
+    /// Whether two types are one constructor over as many parts.
+    fn same_shape(&self, left: TypeId, right: TypeId) -> bool {
+        match (
+            self.ctx.krate.types.get(left),
+            self.ctx.krate.types.get(right),
+        ) {
+            (Some(Type::Class { name, .. }), Some(Type::Class { name: other, .. }))
+                if name != other =>
+            {
+                false
+            }
+            (Some(left), Some(right)) => {
+                std::mem::discriminant(left) == std::mem::discriminant(right)
+                    && left.children().count() == right.children().count()
+            }
+            _ => false,
         }
     }
 

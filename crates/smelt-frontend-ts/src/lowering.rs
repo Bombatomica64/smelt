@@ -268,14 +268,14 @@ pub struct FrontendOptions<'manifest> {
     /// transpiler resolves the mapping (it already resolved every import edge)
     /// and passes the specifiers as written so the message can quote them.
     pub excluded_modules: &'manifest [String],
-    /// TypeScript 7 checker facts for the whole program, when the transpiler
-    /// embeds the checker (`smelt-ts-types`).
+    /// TypeScript 7 checker facts for the whole program (`smelt-ts-types`).
+    /// The transpiler always passes them; `None` is for a unit test of
+    /// annotation lowering alone.
     ///
     /// Keyed by the same `path` this module is lowered under. Lowering asks it
     /// for the type the checker resolved at a node's span before re-deriving
-    /// a type from annotations, so narrowing, inference and evaluated type
-    /// operators come from TypeScript itself. `None` keeps the
-    /// annotation-only behaviour.
+    /// a type from annotations, so narrowing, inference, evaluated type
+    /// operators and the overload a call reaches come from TypeScript itself.
     pub ts_facts: Option<&'manifest smelt_ts_model::TsTypeFacts>,
     /// Whether the TypeScript checker accepted this source; see [`SourceTrust`].
     pub trust: SourceTrust,

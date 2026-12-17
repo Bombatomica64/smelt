@@ -130,7 +130,7 @@ share = lambda c: 100 * member_lines[c][0] / total_src
 P(f"""<section id="crates"><h2>2. Crate dependency graph</h2>
 {fig(s2, "hoverable")}
 <p>Edges are the normal dependencies in each <code>Cargo.toml</code> (via <code>cargo metadata</code>); a pale edge is a direct dependency that is also reachable through another crate. Hover a crate to highlight its edges. The bar is lines of Rust under <code>src/</code>; {total_src:,} lines in the twelve members, of which smelt-frontend-ts holds {share("smelt-frontend-ts"):.0f}% and smelt-codegen-rust {share("smelt-codegen-rust"):.0f}%, against {share("smelt-mir"):.0f}% for smelt-mir.
-Features cut the graph at three dashed edges: smelt-transpiler's defaults are <code>ty</code> and <code>ts7</code>, so <code>--no-default-features</code> drops smelt-frontend-py, smelt-py-types and smelt-ts-types (tsrs) from the CLI, and TypeScript then lowers from annotations alone ({a("crates/smelt-transpiler/src/ts_facts.rs", "ts_facts.rs")}). smelt-codegen-rust takes smelt-runtime with <code>default-features = false</code>: the text, not the compiled runtime. <code>default-members</code> leaves out smelt-ts-types, smelt-ts-model and smelt-py-types.</p>
+Features cut the graph at two dashed edges: smelt-transpiler's default is <code>ty</code>, so <code>--no-default-features</code> drops smelt-frontend-py and smelt-py-types from the CLI. smelt-ts-types (tsrs) is always in: overloaded calls are lowered at the signature the checker resolved ({a("crates/smelt-transpiler/src/ts_facts.rs", "ts_facts.rs")}). smelt-codegen-rust takes smelt-runtime with <code>default-features = false</code>: the text, not the compiled runtime. <code>default-members</code> leaves out smelt-ts-types, smelt-ts-model and smelt-py-types.</p>
 <details><summary>Dependency matrix (rows depend on columns), dev-dependencies and smelt-gui</summary>
 <div class="tablewrap"><table class="matrix"><thead><tr><th></th><th>src lines</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
 <p>Dev-only edges (not drawn): {", ".join(f"{esc(x)} → {esc(y)}" for x, y in dev)}. {esc(gui_note)}</p>
@@ -289,10 +289,6 @@ P(f"""<section id="notes"><h2>Notes</h2>
 <ul>
 <li>Line counts are <code>wc -l</code> over git-tracked <code>.rs</code> files and include inline tests and comments.</li>
 <li>Left out because it could not be verified without running the compiler: per-pass timings, how often each MIR pass fires, op counts of the op table, and erasure counts for programs outside the committed baselines.</li>
-<li>Text docs that disagree with the code at this commit:
-<ul>
-<li>{a("crates/smelt-transpiler/Cargo.toml")} describes feature <code>ts7</code> as being "for smelt ts7-parity-report"; it also decides whether the type gate has checker facts at all ({a("crates/smelt-transpiler/src/ts_facts.rs", "ts_facts.rs")}).</li>
-</ul></li>
 </ul>
 </section>
 </main>

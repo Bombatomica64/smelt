@@ -82,7 +82,7 @@ def build():
 
     # side column
     t7 = g.node(RX, 16, RW, 116, [
-        H("smelt-ts-types  (feature ts7)"),
+        H("smelt-ts-types"),
         L("analyze_program(CheckProgram, ..)"),
         L("embeds tsrs, a Rust port of the"),
         L("TypeScript 7.1 checker (git dep)"),

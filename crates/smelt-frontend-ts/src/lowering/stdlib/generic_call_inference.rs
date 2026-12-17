@@ -206,7 +206,7 @@ impl ModuleBuilder<'_> {
     /// `reduce((sum, x: number) => sum + x, 0)` annotates the `T` TypeScript
     /// leaves `unknown` when the data comes last.
     fn bind_from_callback_params(
-        &self,
+        &mut self,
         type_params: &[TypeParamDef],
         params: &[smelt_hir::TypeId],
         args: &[smelt_hir::ExprId],
@@ -215,9 +215,9 @@ impl ModuleBuilder<'_> {
     ) {
         let mut named = HashMap::new();
         for (param, arg) in params.iter().zip(args) {
-            if let Some(Type::Function(declared)) = self.ctx.krate.types.get(*param)
+            if let Some(Type::Function(declared)) = self.ctx.krate.types.get(*param).cloned()
                 && let Some(Type::Function(given)) =
-                    self.ctx.krate.types.get(Self::expr_ty(body, *arg))
+                    self.ctx.krate.types.get(Self::expr_ty(body, *arg)).cloned()
             {
                 for (declared, given) in declared.params.iter().zip(&given.params) {
                     self.collect_instance_bindings(*declared, *given, &mut named);
