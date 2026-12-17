@@ -290,14 +290,26 @@ impl ModuleBuilder<'_> {
                 type_params,
                 &params,
                 &passed,
-                (declared, &[declared]),
+                (
+                    declared,
+                    Some(&|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                        builder.mentions_type_param_named(declared, name)
+                    }),
+                ),
                 (call, resolved),
                 body,
             );
             self.bind_unbound_argument_lists(type_params, &mut bindings);
             // A parameter still open stays so: the function a data-last call
-            // returns takes it from where it is used.
-            self.substitute_type_params(declared, &bindings)
+            // returns takes it from where it is used. A call the checker types
+            // as the source's `unknown` is one (`T` is `unknown` for
+            // `ov(f: (v: unknown) => unknown, 0)`, whatever `0` alone says).
+            let substituted = self.substitute_type_params(declared, &bindings);
+            if self.checker_types_as_unknown(call.span.start, call.span.end) {
+                resolved.unwrap_or(substituted)
+            } else {
+                substituted
+            }
         });
         self.claim_the_body_keeps(callee, return_ty, args, call.span, body)
     }
@@ -588,7 +600,11 @@ impl ModuleBuilder<'_> {
         }
         self.bind_from_checker_result(
             callee_type_params,
-            params,
+            &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                params
+                    .iter()
+                    .any(|param| builder.mentions_type_param_named(*param, name))
+            },
             callee.return_ty,
             call,
             &mut substitutions,

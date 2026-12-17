@@ -371,7 +371,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `ty` mentions the type parameter `name` anywhere.
-    fn mentions_type_param_named(&self, ty: TypeId, name: Symbol) -> bool {
+    pub(in crate::lowering) fn mentions_type_param_named(&self, ty: TypeId, name: Symbol) -> bool {
         self.any_part(ty, &|part| {
             matches!(part, Type::TypeParam { name: found } if *found == name).then_some(true)
         })

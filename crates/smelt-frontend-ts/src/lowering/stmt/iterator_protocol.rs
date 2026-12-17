@@ -974,6 +974,27 @@ impl ModuleBuilder<'_> {
         ))
     }
 
+    /// `value` erased, when it is an object whose `[Symbol.iterator]()` is an
+    /// unannotated generator method (`*[Symbol.iterator]() { yield 0 }`),
+    /// which is lowered erased: its items are then drained through the erased
+    /// iteration protocol. `None` for any other value.
+    pub(in crate::lowering) fn erased_protocol_object(
+        &mut self,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let (_, returned) = self.symbol_iterator_method(value, body)?;
+        if !self.type_mentions_unknown(returned) {
+            return None;
+        }
+        Some(body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: self.unknown_type(NotNewErasure::ErasedUpstream),
+            span,
+        }))
+    }
+
     /// `value`, or the generator [`Self::iteration_generator`] drives it as.
     ///
     /// # Errors
@@ -1105,18 +1126,7 @@ impl ModuleBuilder<'_> {
                 Ok(value)
             }
             Some(Type::List(item_ty)) => {
-                // An unannotated generator method (`*[Symbol.iterator]() {
-                // yield 0 }`) is lowered erased, so its items are drained
-                // through the erased iteration protocol.
-                if self
-                    .symbol_iterator_method(value, body)
-                    .is_some_and(|(_, returned)| self.type_mentions_unknown(returned))
-                {
-                    let erased = body.push_expr(Expr {
-                        kind: ExprKind::TypeAssert { value },
-                        ty: self.unknown_type(NotNewErasure::ErasedUpstream),
-                        span,
-                    });
+                if let Some(erased) = self.erased_protocol_object(value, span, body) {
                     return Ok(body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: erased },
                         ty: hint,

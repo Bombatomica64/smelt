@@ -201,6 +201,17 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
+    /// Whether the checker types the expression at `start..end` as the
+    /// source's `unknown` (a dynamic boundary, see [`Self::checker_call_type`]).
+    pub(in crate::lowering) fn checker_types_as_unknown(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| {
+                let id = facts.type_id_at(&self.path, start, end)?;
+                facts.types.get(id).map(|ty| matches!(ty.kind, TsTypeKind::Unknown))
+            })
+            .unwrap_or(false)
+    }
+
     /// The return type of the function the checker types the expression at
     /// `start..end` as (an unannotated arrow or function expression), lowered.
     ///

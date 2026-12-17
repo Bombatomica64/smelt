@@ -6,6 +6,10 @@ use crate::lowering::ModuleBuilder;
 use smelt_hir::{Body, FunctionType, Type, TypeParamDef};
 use std::collections::HashMap;
 
+/// Whether the checker's result of a call may bind a callee's type parameter
+/// (by name) the arguments left open.
+pub(in crate::lowering) type Bindable<'a> = &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol) -> bool;
+
 impl ModuleBuilder<'_> {
     /// Instantiate a generic METHOD's declared result type for one call.
     ///
@@ -125,11 +129,26 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
+        // The definition is emitted once, generic over what Rust infers. One
+        // whose signature has an erased part may erase its parameters too
+        // (`orDefault<T>(value: any, ..): T` answers the `undefined` it is
+        // given), so only the arguments bind them; a typed one keeps them, and
+        // the checker's result and a callback's annotations bind one the
+        // arguments leave open.
+        let typed = !params
+            .iter()
+            .chain([&return_ty])
+            .any(|ty| self.type_holds_erased_part(*ty));
+        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+            params
+                .iter()
+                .any(|param| builder.mentions_type_param_named(*param, name))
+        };
         let mut substitutions = self.call_type_bindings(
             type_params,
             params,
             args,
-            (return_ty, params),
+            (return_ty, typed.then_some(&held)),
             (call, resolved),
             body,
         );
@@ -161,14 +180,15 @@ impl ModuleBuilder<'_> {
     /// `return_ty` stands for in `call`, whose checker type is `resolved`: from
     /// the lowered arguments, an explicit type argument, the checker's result,
     /// a callback's own annotations and an assertion around the call. A
-    /// parameter none of them names has no entry; the checker's result binds
-    /// only one that a type of `bindable` mentions.
+    /// parameter none of them names has no entry. The checker's result binds
+    /// only one `bindable` accepts, and with no `bindable` (a callee whose
+    /// definition is not instantiated per call) neither it nor a callback does.
     pub(in crate::lowering) fn call_type_bindings(
         &mut self,
         type_params: &[TypeParamDef],
         params: &[smelt_hir::TypeId],
         args: &[smelt_hir::ExprId],
-        (return_ty, bindable): (smelt_hir::TypeId, &[smelt_hir::TypeId]),
+        (return_ty, bindable): (smelt_hir::TypeId, Option<Bindable<'_>>),
         (call, resolved): (
             &oxc::ast::ast::CallExpression<'_>,
             Option<smelt_hir::TypeId>,
@@ -196,8 +216,10 @@ impl ModuleBuilder<'_> {
                 substitutions.insert(name, explicit);
             }
         }
-        self.bind_from_checker_result(type_params, bindable, return_ty, call, &mut substitutions);
-        self.bind_from_callback_params(type_params, params, args, body, &mut substitutions);
+        if let Some(bindable) = bindable {
+            self.bind_from_checker_result(type_params, bindable, return_ty, call, &mut substitutions);
+            self.bind_from_callback_params(type_params, params, args, body, &mut substitutions);
+        }
         self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
         substitutions
     }
@@ -369,7 +391,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn bind_from_checker_result(
         &mut self,
         type_params: &[TypeParamDef],
-        bindable: &[smelt_hir::TypeId],
+        bindable: Bindable<'_>,
         return_ty: smelt_hir::TypeId,
         call: &oxc::ast::ast::CallExpression<'_>,
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
@@ -380,9 +402,7 @@ impl ModuleBuilder<'_> {
                 substitutions.get(&param.name).is_none_or(|bound| {
                     self.type_mentions_unknown(*bound)
                         || self.mentions_type_params(*bound, type_params)
-                }) && bindable
-                    .iter()
-                    .any(|ty| self.mentions_type_params(*ty, std::slice::from_ref(*param)))
+                }) && bindable(self, param.name)
             })
             .map(|param| param.name)
             .collect::<Vec<_>>();
