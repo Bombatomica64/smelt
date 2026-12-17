@@ -286,6 +286,31 @@ impl LoweringCtx<'_> {
                     bounds: crate::IndexBounds::Total,
                 })
             }
+            // A record lookup asserted present is one read of the entry, not a
+            // lookup held in a temporary and then checked.
+            ExprKind::PresentValue { value, message }
+                if let Some((receiver, index)) = self.record_entry_lookup(*value)? =>
+            {
+                let receiver_operand = self.lower_expr(receiver)?;
+                let index_operand = self.lower_expr(index)?;
+                let receiver_ty = self.hir_expr(receiver)?.ty;
+                let base =
+                    self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
+                let entry = Operand::Copy(Place::Index {
+                    base,
+                    index: Box::new(index_operand),
+                    negative: self.negative_index_policy(expr.span),
+                    bounds: crate::IndexBounds::Total,
+                });
+                self.place_callback_op(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PresentValue {
+                        value: entry,
+                        message: message.clone(),
+                    },
+                )?
+            }
             ExprKind::OptionalMethod {
                 receiver,
                 method,
@@ -1591,21 +1616,46 @@ impl LoweringCtx<'_> {
             });
             return Ok(local);
         };
-        let held_ty = self.hir_expr(*value)?.ty;
-        let held = self.push_temp(held_ty, receiver.span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: held,
-            value: Rvalue::Use(Operand::Copy(place.clone())),
-        });
+        let held = if self.is_record_entry(place) {
+            place.clone()
+        } else {
+            let held_ty = self.hir_expr(*value)?.ty;
+            let held = self.push_temp(held_ty, receiver.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: held,
+                value: Rvalue::Use(Operand::Copy(place.clone())),
+            });
+            Place::Local(held)
+        };
         let present = self.place_source_call_op(
             receiver.ty,
             receiver.span,
             Rvalue::PresentValue {
-                value: Operand::Copy(Place::Local(held)),
+                value: Operand::Copy(held),
                 message: message.clone(),
             },
         )?;
         self.materialize_operand_local(present, receiver.ty, receiver.span)
+    }
+
+    /// The record and the key of `value`, when it is a lookup in a record.
+    fn record_entry_lookup(&self, value: ExprId) -> Result<Option<(ExprId, ExprId)>, LowerError> {
+        let ExprKind::Index { receiver, index } = self.hir_expr(value)?.kind else {
+            return Ok(None);
+        };
+        let record = self.krate.types.get(self.hir_expr(receiver)?.ty);
+        Ok(matches!(record, Some(Type::Dict(..))).then_some((receiver, index)))
+    }
+
+    /// Whether `place` is an entry of a record.
+    fn is_record_entry(&self, place: &Place) -> bool {
+        let Place::Index { base, .. } = place else {
+            return false;
+        };
+        usize::try_from(base.0)
+            .ok()
+            .and_then(|index| self.function.locals.get(index))
+            .is_some_and(|decl| matches!(self.krate.types.get(decl.ty), Some(Type::Dict(..))))
     }
 
     /// Whether `expr_id`, seen through the transparent `TypeAssert` /

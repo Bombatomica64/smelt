@@ -18,6 +18,20 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let mut present_ty = self.operand_ty(value)?;
+        // A record's entry: the lookup answers whether there is one.
+        if let Some(entry) = self.optional_element_read_expr(value, present_ty)? {
+            let mut present = present_or_throw(&entry, message);
+            while let Some(Type::Optional(inner, _)) = self.mir.types.get(present_ty)
+                && present_ty != dest_ty
+            {
+                present_ty = *inner;
+                present = present_or_throw(&present, message);
+            }
+            if present_ty == dest_ty {
+                return Ok(present);
+            }
+            return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
+        }
         if self.mir.types.get(present_ty) == Some(&Type::Unknown) {
             let present = self.carrier_expr(
                 self.carrier()?,
@@ -31,13 +45,18 @@ impl FunctionEmitter<'_> {
         let mut present = self.operand_expr(value)?;
         while let Some(Type::Optional(inner, _)) = self.mir.types.get(present_ty) {
             present_ty = *inner;
-            present = present.postfix(format!(
-                ".unwrap_or_else(|| smelt_throw_absent({message:?}))"
-            ));
+            present = present_or_throw(&present, message);
         }
         if present_ty == dest_ty {
             return Ok(present);
         }
         self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope())
     }
+}
+
+/// The value of the optional `value`, or a throw of the `TypeError` `message`.
+fn present_or_throw(value: &RustExpr, message: &str) -> RustExpr {
+    value.postfix(format!(
+        ".unwrap_or_else(|| smelt_throw_absent({message:?}))"
+    ))
 }

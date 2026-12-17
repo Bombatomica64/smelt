@@ -27,11 +27,10 @@
 //! the container's entry accessor.
 //!
 //! A receiver asserted present (`Rvalue::PresentValue`, JavaScript's `TypeError`
-//! for a missing key) has that check between the copy-out and the mutation:
+//! for a missing key) copies the entry out with that check:
 //!
 //! ```text
-//! %entry = copy %dict[copy %key]   // `V | undefined`
-//! %tmp = present copy %entry else "..."
+//! %tmp = present copy %dict[copy %key] else "..."
 //! ```
 //!
 //! It fuses the same way, and the mutation carries the message
@@ -89,8 +88,6 @@ struct Fusion {
     block: usize,
     /// Index of the copy-out statement inside that block.
     start: usize,
-    /// Whether a presence check sits between the copy-out and the mutation.
-    checked: bool,
 }
 
 /// Fuse every eligible triple in one function. Returns true if it was modified.
@@ -121,54 +118,11 @@ fn collect_fusions(function: &MirFunction, types: &TypeInterner) -> Vec<Fusion> 
                 fusions.push(Fusion {
                     block: block_index,
                     start,
-                    checked: false,
-                });
-            }
-        }
-        for (start, window) in block.statements.windows(4).enumerate() {
-            if checked_mutation_is_fusable(function, types, window) {
-                fusions.push(Fusion {
-                    block: block_index,
-                    start,
-                    checked: true,
                 });
             }
         }
     }
-    fusions.sort_by_key(|fusion| (fusion.block, fusion.start));
     fusions
-}
-
-/// Whether four consecutive statements are a mutation triple whose copy-out is
-/// asserted present before the mutation.
-fn checked_mutation_is_fusable(
-    function: &MirFunction,
-    types: &TypeInterner,
-    statements: &[Statement],
-) -> bool {
-    let [
-        Statement::Assign {
-            dest: looked_up,
-            value: Rvalue::Use(read_source),
-        },
-        Statement::Assign {
-            dest: alias,
-            value: Rvalue::PresentValue { value: checked, .. },
-        },
-        mutation,
-        write_back,
-    ] = statements
-    else {
-        return false;
-    };
-    checked.local() == Some(*looked_up)
-        && function.is_single_use_temp(*looked_up)
-        && mutation_is_fusable(
-            function,
-            types,
-            (*alias, read_source),
-            [mutation, write_back],
-        )
 }
 
 /// Whether three consecutive statements are a fusable dict-entry mutation triple.
@@ -180,7 +134,11 @@ fn triple_is_fusable(
     let [
         Statement::Assign {
             dest: alias,
-            value: Rvalue::Use(read_source),
+            value:
+                Rvalue::Use(read_source)
+                | Rvalue::PresentValue {
+                    value: read_source, ..
+                },
         },
         mutation,
         write_back,
@@ -279,23 +237,18 @@ fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
     let Some(block) = function.blocks.get_mut(fusion.block) else {
         return;
     };
-    let check_index = fusion.start.saturating_add(1);
-    let push_index = check_index.saturating_add(usize::from(fusion.checked));
+    let push_index = fusion.start.saturating_add(1);
     let write_back_index = push_index.saturating_add(1);
-    let Some(Statement::Assign {
-        value: Rvalue::Use(source),
-        ..
-    }) = block.statements.get(fusion.start)
-    else {
-        return;
-    };
-    let entry = source.clone();
-    let absent = match block.statements.get(check_index) {
+    let (entry, absent) = match block.statements.get(fusion.start) {
         Some(Statement::Assign {
-            value: Rvalue::PresentValue { message, .. },
+            value: Rvalue::Use(source),
             ..
-        }) if fusion.checked => Some(message.clone()),
-        _ => None,
+        }) => (source.clone(), None),
+        Some(Statement::Assign {
+            value: Rvalue::PresentValue { value, message },
+            ..
+        }) => (value.clone(), Some(message.clone())),
+        _ => return,
     };
     let Some(Statement::Assign { value, .. }) = block.statements.get_mut(push_index) else {
         return;
@@ -310,5 +263,5 @@ fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
         absent,
     };
     block.statements.remove(write_back_index);
-    block.statements.drain(fusion.start..push_index);
+    block.statements.remove(fusion.start);
 }
