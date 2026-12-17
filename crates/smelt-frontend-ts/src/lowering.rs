@@ -61,6 +61,7 @@ pub(crate) use self::{js_text::js_str_text, support::module_export_name};
 
 use crate::context::ModuleKey;
 use crate::module_graph::{self, ModuleRecord};
+use crate::module_shapes::{self, ModuleShapes};
 use crate::{HirCtx, SmeltError};
 use indexmap::IndexMap;
 use oxc::allocator::Allocator;
@@ -502,8 +503,8 @@ pub fn to_hir_with_options(
         )));
     }
     let allocator = Allocator::default();
-    let mut program = parse_module(&allocator, source, file_id, path)?;
-    link_module(&mut program, &allocator, path, ctx);
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
 
@@ -629,8 +630,8 @@ pub fn predeclare_type_declarations_with_facts(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let mut program = parse_module(&allocator, source, file_id, path)?;
-    link_module(&mut program, &allocator, path, ctx);
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
@@ -669,23 +670,25 @@ pub fn predeclare_type_declarations_with_facts(
     Ok(())
 }
 
-/// Parse the TypeScript module `source` at `path`.
+/// Parse the TypeScript module `source` at `path`, its declarations in one shape
+/// ([`module_shapes`]).
 fn parse_module<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     file_id: FileId,
     path: &str,
-) -> Result<Program<'a>, Vec<SmeltError>> {
+) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let source_type = if is_typescript_declaration_path(path) {
         SourceType::d_ts()
     } else {
         SourceType::default().with_typescript(true)
     };
-    let parsed = Parser::new(allocator, source, source_type)
+    let mut parsed = Parser::new(allocator, source, source_type)
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
-        return Ok(parsed.program);
+        let shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        return Ok((parsed.program, shapes));
     }
     Err(parsed
         .diagnostics
@@ -729,8 +732,8 @@ pub fn declare_early_bindings(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let mut program = parse_module(&allocator, source, file_id, path)?;
-    link_module(&mut program, &allocator, path, ctx);
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, shapes, &allocator, path, ctx);
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     let mut builder = module_builder(source, file_id, path, ctx, options);
     builder.read_program_facts(&program);
@@ -764,11 +767,12 @@ fn module_builder<'ctx>(
 /// ([`module_graph::export_declarations`]).
 fn link_module<'a>(
     program: &mut Program<'a>,
+    shapes: ModuleShapes,
     allocator: &'a Allocator,
     path: &str,
     ctx: &mut HirCtx,
 ) {
-    let record = ModuleRecord::collect(program, is_typescript_declaration_path(path));
+    let record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
     module_graph::export_declarations(program, &record, allocator);
     ctx.module_graph.record(ModuleKey::of_path(path), record);
 }
@@ -789,23 +793,15 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     }
     let declaration_file = is_typescript_declaration_path(path);
     let allocator = Allocator::default();
-    let source_type = if declaration_file {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-    if !parsed.diagnostics.is_empty() {
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
         return;
-    }
+    };
     ctx.module_graph.record(
         ModuleKey::of_path(path),
-        ModuleRecord::collect(&parsed.program, declaration_file),
+        ModuleRecord::collect(&program, declaration_file, shapes),
     );
     if !declaration_file {
-        symbol_consts::record_unique_symbol_consts(&parsed.program, file_id, path, ctx);
+        symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
     }
 }
 
@@ -956,18 +952,11 @@ pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
         return names;
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-    if !parsed.diagnostics.is_empty() {
+    // The spans name no file: only the names are read.
+    let Ok((program, _)) = parse_module(&allocator, source, FileId(0), path) else {
         return names;
-    }
-    for statement in &parsed.program.body {
+    };
+    for statement in &program.body {
         match statement {
             Statement::ExportDeclaration(export) => {
                 if let Some(name) = declared_type_name(&export.declaration) {

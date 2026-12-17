@@ -92,6 +92,11 @@ impl ModuleBuilder<'_> {
             self.adopt_declaration_facts(&key, &format!("{local}{member}"));
         }
         self.adopt_declaration_facts(declared, local);
+        // What a namespace of the same name adds to a class or function.
+        let added = declared.module.namespace(&declared.name);
+        if self.ctx.module_graph.contains(&added) {
+            self.bind_namespace(&added, local);
+        }
     }
 
     /// Bind `local` to the item `item` in every table a name of its kind is

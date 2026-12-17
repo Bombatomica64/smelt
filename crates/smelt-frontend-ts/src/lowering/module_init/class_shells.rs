@@ -56,7 +56,37 @@ impl ModuleBuilder<'_> {
         for (name, class) in classes {
             if wanted.contains(name)
                 && !self.classes.contains(name)
-                && let Err(error) = self.declare_class_shell(name, class)
+                && let Err(error) = self.declare_class_shell(name, |this| {
+                    this.class_declaration_named(class, Some(name))
+                })
+            {
+                errors.push(error);
+            }
+        }
+    }
+
+    /// [`Self::declare_class_shells`] of the functions of this module that it
+    /// uses as constructors.
+    pub(super) fn declare_constructor_function_shells(
+        &mut self,
+        program: &Program<'_>,
+        names: &BTreeSet<String>,
+        errors: &mut Vec<SmeltError>,
+    ) {
+        let constructors = Self::module_constructor_function_names(program);
+        for function in Self::module_function_declarations(program) {
+            let Some(name) = function.id.as_ref().map(|id| id.name.as_str()) else {
+                continue;
+            };
+            if names.contains(name)
+                && constructors.contains(name)
+                && let Err(error) = self.declare_class_shell(name, |this| {
+                    this.synthesize_constructor_function_class(function, &program.body)?;
+                    this.classes.item(name).ok_or_else(|| {
+                        let span = this.span(function.span.start, function.span.end);
+                        SmeltError::unsupported(span, "the constructor function has no class")
+                    })
+                })
             {
                 errors.push(error);
             }
@@ -92,12 +122,17 @@ impl ModuleBuilder<'_> {
         read
     }
 
-    /// Declare the shell of `class`, declared as `name`, and reserve its items.
-    fn declare_class_shell(&mut self, name: &str, class: &Class<'_>) -> Result<(), SmeltError> {
+    /// Declare the shell of the class `lower` lowers, declared as `name`, and
+    /// reserve its items.
+    fn declare_class_shell(
+        &mut self,
+        name: &str,
+        lower: impl FnOnce(&mut Self) -> Result<ItemId, SmeltError>,
+    ) -> Result<(), SmeltError> {
         // The class's own lowering logs the erasure of its types again.
         let erasures = self.ctx.krate.erasures.len();
         self.declaring_class = true;
-        let declared = self.class_declaration_named(class, Some(name));
+        let declared = lower(self);
         self.declaring_class = false;
         self.ctx.krate.erasures.truncate(erasures);
         let item = declared?;
@@ -187,8 +222,7 @@ impl ModuleBuilder<'_> {
     }
 }
 
-/// The class a module statement declares, with its name: a class declaration, or
-/// `export const C = class { .. }`.
+/// The class a module statement declares, with its name.
 fn module_class<'a>(statement: &'a Statement<'a>) -> Option<(&'a str, &'a Class<'a>)> {
     let declaration = match statement {
         Statement::ExportDeclaration(export) => &export.declaration,
@@ -198,10 +232,6 @@ fn module_class<'a>(statement: &'a Statement<'a>) -> Option<(&'a str, &'a Class<
         Declaration::ClassDeclaration(class) if !class.declare => {
             Some((class.id.as_ref()?.name.as_str(), class))
         }
-        Declaration::VariableDeclaration(variable) => match variable.declarations.as_slice() {
-            [declarator] => ModuleBuilder::const_class_expression(declarator),
-            _ => None,
-        },
         _ => None,
     }
 }

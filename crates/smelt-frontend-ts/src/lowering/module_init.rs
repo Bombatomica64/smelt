@@ -62,6 +62,13 @@ impl ModuleBuilder<'_> {
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
         self.function_names = super::function_names::function_names(program);
+        if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
+            for name in self.function_names.values_mut() {
+                if let Some(js_name) = record.js_names().get(name) {
+                    name.clone_from(js_name);
+                }
+            }
+        }
     }
 
     /// Lower a TypeScript program to HIR module.
@@ -515,6 +522,7 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        self.record_js_names();
         if errors.is_empty() {
             self.report_unfilled_reservations(&mut errors);
         }

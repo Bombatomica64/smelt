@@ -56,6 +56,7 @@ mod error;
 mod ident;
 mod lowering;
 mod module_graph;
+mod module_shapes;
 mod program_facts;
 #[doc(hidden)]
 pub mod test_support;

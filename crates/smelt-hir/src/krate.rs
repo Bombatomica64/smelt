@@ -69,6 +69,11 @@ pub struct Crate {
     /// a crate-unique `f__module_<id>` item reports `"f"`).
     #[serde(default)]
     pub function_js_names: Vec<(ItemId, Symbol)>,
+    /// The JavaScript name of each class declared by another one: the class
+    /// `class Inner {}` bound by `const Outer = class Inner {}` reports
+    /// `"Inner"`. Keyed by the class's symbol.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub class_js_names: Vec<(Symbol, String)>,
     /// How each test module's tests run; see [`TestPlan`].
     #[serde(default)]
     pub test_plans: Vec<TestPlan>,

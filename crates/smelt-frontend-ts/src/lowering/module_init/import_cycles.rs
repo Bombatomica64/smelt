@@ -83,13 +83,7 @@ impl ModuleBuilder<'_> {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        // `export const alias = f` is the function `f` under a second name.
-        let aliased = variables
-            .iter()
-            .filter_map(|(_, _, declarator)| {
-                Self::bare_identifier_initializer(declarator.init.as_ref()?)
-            })
-            .collect::<BTreeSet<_>>();
+        let constructors = Self::module_constructor_function_names(program);
         for declaration in declarations {
             match declaration {
                 Declaration::VariableDeclaration(variable) => {
@@ -104,8 +98,9 @@ impl ModuleBuilder<'_> {
                     if !function.declare
                         && !is_implemented_overload_signature(function, &implemented_functions) =>
                 {
+                    // An early initializer calls a function no importer names.
                     if let Some(id) = &function.id
-                        && (early.contains(id.name.as_str()) || aliased.contains(id.name.as_str()))
+                        && !constructors.contains(id.name.as_str())
                     {
                         self.reserve_function(id.name.as_str(), function);
                     }
@@ -115,6 +110,8 @@ impl ModuleBuilder<'_> {
         }
         let mut errors = Vec::new();
         self.declare_class_shells(program, early, &mut errors);
+        self.declare_constructor_function_shells(program, early, &mut errors);
+        self.reserve_function_statics(program);
         for (kind, name, declarator) in variables {
             self.reserve_variable(kind, name, declarator);
         }
@@ -236,6 +233,21 @@ impl ModuleBuilder<'_> {
     pub(super) fn reserve_item(&mut self, name: &str, id: ItemId) {
         if let Some(span) = reservable_span(self.item_ref(id)) {
             self.ctx.reserved_items.insert((span, name.to_owned()), id);
+        }
+    }
+
+    /// Reserve the properties the module assigns to its functions
+    /// (`f.placeholder = ..`, `function_statics`).
+    fn reserve_function_statics(&mut self, program: &Program<'_>) {
+        // The module's own lowering reports an error an assignment has.
+        self.collect_function_static_properties(program, &mut Vec::new());
+        for statement in &program.body {
+            if let Statement::ExpressionStatement(statement) = statement
+                && let Some(key) = self.function_static_property_key(&statement.expression)
+                && let Some(item) = self.items.get(&key).copied()
+            {
+                self.reserve_item(&key, item);
+            }
         }
     }
 
@@ -439,6 +451,7 @@ pub(super) const fn reservable_span(item: &Item) -> Option<smelt_hir::Span> {
         Item::Function(function) => Some(function.span),
         Item::MutableGlobal(global) => Some(global.span),
         Item::Class(class) => Some(class.span),
-        Item::Const(_) | Item::Interface(_) | Item::TypeAlias(_) => None,
+        Item::Const(constant) => Some(constant.span),
+        Item::Interface(_) | Item::TypeAlias(_) => None,
     }
 }

@@ -89,18 +89,12 @@ impl ModuleBuilder<'_> {
             } else {
                 let item_ty = self.item_expr_type(item, span)?;
                 if let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() {
-                    let Item::Const(const_item) = self.item_ref(item).clone() else {
+                    let Some(callee) = self.namespace_member_expression(member, body)? else {
                         return Err(SmeltError::unsupported(
                             span,
                             format!("namespace member `{member_name}` is not a callable value"),
                         ));
                     };
-                    let callee = self.const_item_expression(
-                        &const_item,
-                        member.span.start,
-                        member.span.end,
-                        body,
-                    )?;
                     let args = call
                         .arguments
                         .iter()
@@ -210,7 +204,7 @@ impl ModuleBuilder<'_> {
         }
         let namespace = object.name.as_str();
         let name = member.property.name.as_str();
-        if self.imports.is_namespace(namespace) {
+        if self.imports.is_namespace(namespace) || self.names_merged_member(namespace, name) {
             return self.items.get(&format!("{namespace}.{name}")).copied();
         }
         self.object_namespaces.get(namespace)?.get(name).copied()
@@ -224,8 +218,21 @@ impl ModuleBuilder<'_> {
         member: &'a oxc::ast::ast::StaticMemberExpression<'_>,
     ) -> Option<(String, &'a str)> {
         let namespace = Self::dotted_name(&member.object)?;
-        (self.imports.is_namespace(&namespace) || self.object_namespaces.contains_key(&namespace))
-            .then_some((namespace, member.property.name.as_str()))
+        (self.imports.is_namespace(&namespace)
+            || self.object_namespaces.contains_key(&namespace)
+            || self.names_merged_member(&namespace, member.property.name.as_str()))
+        .then_some((namespace, member.property.name.as_str()))
+    }
+
+    /// Whether `member` is what a namespace adds to the class, function or enum
+    /// of the same name that `owner` imports. In its own module such a member is
+    /// an identifier already ([`crate::module_shapes`]).
+    fn names_merged_member(&self, owner: &str, member: &str) -> bool {
+        let root = owner.split_once('.').map_or(owner, |(root, _)| root);
+        !self.scope.is_bound(root)
+            && self
+                .imported_declaration(&format!("{owner}.{member}"))
+                .is_some()
     }
 
     /// The module binding a receiver spells: a bare name, or the path `ns.C`
@@ -294,6 +301,7 @@ impl ModuleBuilder<'_> {
                 args: Vec::new(),
             })),
             Item::Const(const_item) => Ok(const_item.ty),
+            Item::MutableGlobal(global) => Ok(global.ty),
             _ => Err(SmeltError::unsupported(
                 span,
                 "namespace member item is not usable as an expression yet",

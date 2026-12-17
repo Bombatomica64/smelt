@@ -231,6 +231,11 @@ impl ModuleKey {
         candidates
     }
 
+    /// The key of the namespace `path` this module declares.
+    pub(crate) fn namespace(&self, path: &str) -> Self {
+        Self(format!("{}#{path}", self.0))
+    }
+
     /// The path this key spells.
     pub(crate) fn as_str(&self) -> &str {
         &self.0
@@ -416,7 +421,7 @@ pub struct HirCtx {
     pub const_collections: ExportTable<ConstCollection>,
     /// What each exported `enum` folds to, so a module that imports it reads the
     /// same members, reverse names and object as the declaring one.
-    pub enums: ExportTable<std::rc::Rc<EnumFacts>>,
+    pub enums: ExportTable<Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
     /// Rest-parameter metadata visible to later TypeScript modules.

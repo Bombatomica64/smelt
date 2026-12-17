@@ -77,7 +77,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Iterate module top-level function declarations, including exported ones.
-    fn module_function_declarations<'a>(
+    pub(in crate::lowering) fn module_function_declarations<'a>(
         program: &'a Program<'a>,
     ) -> impl Iterator<Item = &'a oxc::ast::ast::Function<'a>> {
         program.body.iter().filter_map(|statement| match statement {
@@ -549,7 +549,10 @@ impl ModuleBuilder<'_> {
         let span = self.span(function.span.start, function.span.end);
         // The same constructor function lowered again (inherited test setup)
         // keeps the class it already has.
-        if let Some((item, existing)) = self.class_item_lowered_at(span) {
+        let shell = self.class_shell(class_text.as_str(), span).cloned();
+        if shell.is_none()
+            && let Some((item, existing)) = self.class_item_lowered_at(span)
+        {
             if self.intern_type_name(class_text.as_str()) != existing {
                 self.classes.open_shadow(class_text.as_str());
                 self.classes
@@ -559,7 +562,10 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let source_symbol = self.intern_type_name(class_text.as_str());
-        let class_name = self.unclaimed_type_symbol(source_symbol, class_text.as_str());
+        let class_name = match &shell {
+            Some(shell) => shell.name,
+            None => self.unclaimed_type_symbol(source_symbol, class_text.as_str()),
+        };
         if source_symbol != class_name {
             self.ctx.krate.names.record(class_name, class_text.as_str());
             self.classes.open_shadow(class_text.as_str());
@@ -602,7 +608,8 @@ impl ModuleBuilder<'_> {
         let mut field_order = field_names.into_iter().collect::<Vec<_>>();
         field_order.sort_by_key(|symbol| symbol.0);
         for field in field_order {
-            let field_ty = self.constructor_function_field_type(field, &writes, span);
+            let field_ty = Self::shell_field_type(shell.as_ref(), field)
+                .unwrap_or_else(|| self.constructor_function_field_type(field, &writes, span));
             fields.push(Field {
                 name: field,
                 ty: field_ty,
@@ -640,26 +647,29 @@ impl ModuleBuilder<'_> {
         }
         self.classes.set_methods(class_text.clone(), method_sigs);
 
-        let item = self.ctx.krate.push_item(Item::Class(Class {
-            name: class_name,
-            span,
-            kind: smelt_hir::ClassKind::Plain,
-            type_params: Vec::new(),
-            base: None,
-            base_args: Vec::new(),
-            fields,
-            constructor: Some(constructor),
-            methods,
-            static_methods: Vec::new(),
-            abstract_methods: Vec::new(),
-            implements: Vec::new(),
-            protocols: Vec::new(),
-            static_fields: Vec::new(),
-            extra_bases: Vec::new(),
-            statics_of: None,
-            own_methods: Vec::new(),
-            descriptors: Vec::new(),
-        }));
+        let item = self.declare_item(
+            &class_text,
+            Item::Class(Class {
+                name: class_name,
+                span,
+                kind: smelt_hir::ClassKind::Plain,
+                type_params: Vec::new(),
+                base: None,
+                base_args: Vec::new(),
+                fields,
+                constructor: Some(constructor),
+                methods,
+                static_methods: Vec::new(),
+                abstract_methods: Vec::new(),
+                implements: Vec::new(),
+                protocols: Vec::new(),
+                static_fields: Vec::new(),
+                extra_bases: Vec::new(),
+                statics_of: None,
+                own_methods: Vec::new(),
+                descriptors: Vec::new(),
+            }),
+        );
         self.classes.register(class_text, item);
         Ok(())
     }
@@ -817,6 +827,9 @@ impl ModuleBuilder<'_> {
                 });
             }
 
+            if this.declaring_class {
+                return (body, params, errors);
+            }
             if let Err(error) =
                 this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
             {
@@ -841,9 +854,9 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let body_id = self.ctx.krate.push_body(body);
+        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
         let name = self.ctx.krate.symbols.intern("new");
-        Ok(self.ctx.krate.push_item(Item::Function(Function {
+        Ok(self.declare_class_member(Item::Function(Function {
             name,
             span,
             // Class constructors take their generics from the owning class, so
@@ -855,7 +868,7 @@ impl ModuleBuilder<'_> {
             return_ty: class_ty,
             is_async: false,
             is_test: false,
-            body: Some(body_id),
+            body: body_id,
             owner: FunctionOwner::Constructor { class: class_name },
         })))
     }
@@ -886,6 +899,12 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
             .transpose()?
+            .or_else(|| self.reserved_return_type(method_name, span))
+            .or_else(|| {
+                self.declaring_class
+                    .then(|| self.checker_function_return_type(span.start, span.end))
+                    .flatten()
+            })
             .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation));
 
         let saved_class = self.current_class.replace(class_text.to_owned());
@@ -955,6 +974,9 @@ impl ModuleBuilder<'_> {
                 });
             }
 
+            if this.declaring_class {
+                return (body, params, param_sigs, errors);
+            }
             if let Err(error) =
                 this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
             {
@@ -979,9 +1001,12 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let resolved_return_ty = self.last_return_type(&body).unwrap_or(return_ty);
-        let body_id = self.ctx.krate.push_body(body);
-        let item = self.ctx.krate.push_item(Item::Function(Function {
+        let resolved_return_ty = self
+            .reserved_return_type(method_name, span)
+            .or_else(|| self.last_return_type(&body))
+            .unwrap_or(return_ty);
+        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
+        let item = self.declare_class_member(Item::Function(Function {
             name: method_symbol,
             span,
             // Method generics come from the owning class; the function item
@@ -993,7 +1018,7 @@ impl ModuleBuilder<'_> {
             return_ty: resolved_return_ty,
             is_async: false,
             is_test: false,
-            body: Some(body_id),
+            body: body_id,
             owner: FunctionOwner::ClassMethod {
                 class: class_name,
                 method: method_symbol,

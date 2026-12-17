@@ -272,11 +272,12 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             .collect());
     }
 
-    let mut mir = Mir::new(
-        krate.types.clone(),
-        krate.symbols.clone(),
-        krate.names.clone(),
-    );
+    // From here on a name is what JavaScript reports, no longer a key.
+    let mut names = krate.names.clone();
+    for (class, name) in &krate.class_js_names {
+        names.record(*class, name.as_str());
+    }
+    let mut mir = Mir::new(krate.types.clone(), krate.symbols.clone(), names);
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);

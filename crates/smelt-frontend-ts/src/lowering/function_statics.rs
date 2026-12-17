@@ -179,13 +179,16 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(&const_body, value);
         let body = self.ctx.krate.push_body(const_body);
         let name = self.intern_exact_source_name(&key);
-        let item = self.ctx.krate.push_item(Item::Const(ConstItem {
-            name,
-            ty,
-            value,
-            body,
-            span,
-        }));
+        let item = self.declare_item(
+            &key,
+            Item::Const(ConstItem {
+                name,
+                ty,
+                value,
+                body,
+                span,
+            }),
+        );
         self.items.insert(key, item);
         Ok(true)
     }

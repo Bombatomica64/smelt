@@ -25,6 +25,7 @@ use smelt_hir::Module;
 use super::super::support::implemented_function_names;
 use super::ModuleBuilder;
 use crate::SmeltError;
+use crate::module_graph::ModuleRecord;
 
 /// Every import declaration has been read; host imports are still pending.
 pub(in crate::lowering) struct ImportsRead {
@@ -113,6 +114,18 @@ impl ModuleBuilder<'_> {
                 );
                 self.import_declaration(import, module);
             }
+        }
+        // A namespace the module declares is read as an imported one is.
+        let namespaces = self
+            .ctx
+            .module_graph
+            .module(&self.module_key)
+            .into_iter()
+            .flat_map(ModuleRecord::own_namespaces)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for path in namespaces {
+            self.imports.mark_namespace(path);
         }
         ImportsRead { _sealed: () }
     }
