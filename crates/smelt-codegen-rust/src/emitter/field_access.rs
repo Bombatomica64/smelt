@@ -729,22 +729,14 @@ impl FunctionEmitter<'_> {
     /// `property_key_to_string_expr`; a `SmeltRecord`/`SmeltJsMap` store already
     /// returns an owned `Option`, while a plain `HashMap` needs `.cloned()`.
     ///
-    /// When the store's VALUE type is itself optional the result is flattened,
-    /// because TypeScript does not distinguish a missing key from a key holding
-    /// `undefined` — both read as `undefined` — so HIR collapses
-    /// `Optional(Optional(T))` to `Optional(T)` and the emitted read must
-    /// collapse with it. Without the flatten this helper answered
-    /// `Option<Option<T>>` into a destination declared `Option<T>`: hono's
-    /// `MatcherMap<T> = Record<string, Matcher<T>>` read as `matchers[method]`
-    /// (`src/matcher.rs:37`, `:69`) is that shape. The place-read path in
-    /// `place.rs` has always flattened here, so passing the value type is what
-    /// stops the two spellings of one read from disagreeing.
+    /// `result_ty` is the type inside the answered `Option`; see
+    /// [`Self::dict_entry_option_expr`] for how the store's value type meets it.
     pub(super) fn dict_index_optional_read_expr(
         &self,
         store_text: &RustExpr,
-        key_ty: TypeId,
-        value_ty: TypeId,
+        (key_ty, value_ty): (TypeId, TypeId),
         index: &Operand,
+        result_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
             let index_ty = self.operand_ty(index)?;
@@ -756,24 +748,42 @@ impl FunctionEmitter<'_> {
         } else {
             self.value_at_type(index, key_ty)?
         };
-        let flatten = if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
-            ".flatten()"
-        } else {
-            ""
-        };
-        if self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty) {
-            Ok(RustExpr::opaque(format!(
-                "{store_text}.get(&{key_text}){flatten}",
-                store_text = store_text.tight(),
-                key_text = key_text.tight()
-            )))
-        } else {
-            Ok(RustExpr::opaque(format!(
-                "{store_text}.get(&{key_text}).cloned(){flatten}",
-                store_text = store_text.tight(),
-                key_text = key_text.tight()
-            )))
+        let key_text = RustExpr::loose(format!("&{}", key_text.tight()));
+        self.dict_entry_option_expr(store_text, &key_text, (key_ty, value_ty), result_ty)
+    }
+
+    /// The entry of a keyed store under `key_text` (a `&K`), as an `Option` of
+    /// `result_ty`: `None` is the key the store does not hold.
+    ///
+    /// The store's value type and `result_ty` are two questions. Equal types
+    /// need nothing, which includes a value type that has its own absence: a
+    /// `Record<string, T | null>` read at `(T | null) | undefined` keeps both
+    /// layers, so a missing key and a stored `null` stay different. A store of
+    /// `Option<result_ty>` collapses the two, as JavaScript does for a stored
+    /// `undefined`. Anything else (a store an erased use widened to
+    /// `SmeltUnknown`, read at the type its source declares) converts the
+    /// value that is there.
+    pub(super) fn dict_entry_option_expr(
+        &self,
+        store_text: &RustExpr,
+        key_text: &RustExpr,
+        (key_ty, value_ty): (TypeId, TypeId),
+        result_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let owned = self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty);
+        let cloned = if owned { "" } else { ".cloned()" };
+        let read = store_text.postfix(format!(
+            ".get({key_text}){cloned}",
+            key_text = key_text.delimited()
+        ));
+        if value_ty == result_ty {
+            return Ok(read);
         }
+        if matches!(self.mir.types.get(value_ty), Some(Type::Optional(inner, _)) if *inner == result_ty)
+        {
+            return Ok(read.postfix(".flatten()"));
+        }
+        self.optional_value_map_expr(&read, value_ty, result_ty, &self.render_scope())
     }
 }
 

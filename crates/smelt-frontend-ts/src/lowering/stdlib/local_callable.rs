@@ -85,6 +85,8 @@ impl ModuleBuilder<'_> {
             callee_ident.span.end,
             body,
         )?;
+        let callee_span = self.span(callee_ident.span.start, callee_ident.span.end);
+        let callee = self.present_at_object_position(callee, callee_span, body);
         let callee_ty = Self::expr_ty(body, callee);
         // A `typeof callee === "function"` guard narrows the *expression* type to
         // a concrete function, but the backing local keeps its declared type. When

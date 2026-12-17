@@ -698,7 +698,7 @@ impl FunctionEmitter<'_> {
                     receiver_text = receiver_text.tight()
                 ),
             );
-            return self.dict_index_optional_read_expr(&store_text, key_ty, value_ty, index);
+            return self.dict_index_optional_read_expr(&store_text, (key_ty, value_ty), index, result_ty);
         }
         match self.mir.types.get(receiver_ty) {
             Some(Type::List(item_ty)) => {
@@ -729,7 +729,7 @@ impl FunctionEmitter<'_> {
                 }
             }
             Some(Type::Dict(key_ty, value_ty)) => {
-                self.dict_index_optional_read_expr(receiver_text, *key_ty, *value_ty, index)
+                self.dict_index_optional_read_expr(receiver_text, (*key_ty, *value_ty), index, result_ty)
             }
             Some(Type::String | Type::PyStr) => {
                 let index_text = self.optional_normalized_index_expr(

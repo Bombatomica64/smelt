@@ -65,7 +65,7 @@ impl ModuleBuilder<'_> {
         // `undefined` -- TypeScript's `string` return type does not say so.
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let ty = if self.json_stringify_may_answer_undefined(value_ty, 0)
-            && !self.json_stringify_absent_is_null(value_ty, argument)
+            && !self.json_stringify_absent_is_null(body, value, argument)
         {
             self.ctx
                 .krate
@@ -101,9 +101,11 @@ impl ModuleBuilder<'_> {
     /// admits `null` and not `undefined`/`void`.
     fn json_stringify_absent_is_null(
         &self,
-        ty: smelt_hir::TypeId,
+        body: &Body,
+        value: smelt_hir::ExprId,
         argument: &Argument<'_>,
     ) -> bool {
+        let ty = Self::expr_ty(body, value);
         let present_answers_text = match self.ctx.krate.types.get(ty) {
             Some(Type::None) => true,
             Some(Type::Optional(inner, _)) => !self.json_stringify_may_answer_undefined(*inner, 1),
@@ -120,7 +122,9 @@ impl ModuleBuilder<'_> {
         );
         let span = argument.span();
         present_answers_text
-            && (literal_null || tagged_null || self.checker_absent_is_null(span.start, span.end))
+            && (literal_null
+                || tagged_null
+                || self.checker_absent_is_null(body, value, span.start, span.end))
     }
 
     /// Whether a value of `ty` may be one whose `JSON.stringify` is

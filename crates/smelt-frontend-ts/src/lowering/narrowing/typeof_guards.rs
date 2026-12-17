@@ -272,6 +272,22 @@ impl ModuleBuilder<'_> {
         let local_ty = self
             .narrowed_type(name)
             .unwrap_or_else(|| Self::local_ty(body, local));
+        // A record lookup (`lowering::record_reads`) holds an `undefined` its
+        // source type does not mention. `typeof v !== "string"` excludes an arm
+        // of the value, and leaves that absence.
+        if kind != "undefined"
+            && self.holds_record_lookup(body, local)
+            && let Some(Type::Optional(value_ty, absence)) =
+                self.ctx.krate.types.get(local_ty).cloned()
+        {
+            let remaining = self.remove_typeof_member(value_ty, kind)?;
+            let narrowed = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Optional(remaining, absence));
+            return Some((name.to_owned(), narrowed));
+        }
         let remaining = self.remove_typeof_member(local_ty, kind)?;
         Some((name.to_owned(), remaining))
     }

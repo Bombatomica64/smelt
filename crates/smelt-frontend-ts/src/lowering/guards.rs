@@ -492,17 +492,20 @@ impl ModuleBuilder<'_> {
         // An operand whose absent case is `null` (`lowering::null_absent`):
         // `typeof null` is `"object"`, never `"undefined"`.
         let argument_span = unary.argument.span();
-        let absent_is_null = self.checker_absent_is_null(argument_span.start, argument_span.end);
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
             self.keyed_read_as_lookup(value, body);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-            if absent_is_null
-                && matches!(
-                    self.ctx.krate.types.get(value_ty),
-                    Some(Type::Optional(..) | Type::None)
-                )
+            if matches!(
+                self.ctx.krate.types.get(value_ty),
+                Some(Type::Optional(..) | Type::None)
+            ) && self.checker_absent_is_null(
+                body,
+                value,
+                argument_span.start,
+                argument_span.end,
+            )
             {
                 let check = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(false)),
@@ -586,7 +589,9 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // A `null` (or a `T | null` holding it) is an `"object"`: the absent
         // case matches exactly that kind.
-        if absent_is_null && expected == "object" {
+        if expected == "object"
+            && self.checker_absent_is_null(body, value, argument_span.start, argument_span.end)
+        {
             let span = self.span(binary.span.start, binary.span.end);
             let check = match self.ctx.krate.types.get(value_ty).cloned() {
                 Some(Type::None) => Some(body.push_expr(Expr {
@@ -1047,7 +1052,12 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(Self::expr_ty(body, value)),
                 Some(Type::Optional(..))
             )
-            && self.checker_absent_is_null(value_expr.span().start, value_expr.span().end)
+            && self.checker_absent_is_null(
+                body,
+                value,
+                value_expr.span().start,
+                value_expr.span().end,
+            )
         {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(
@@ -1057,13 +1067,17 @@ impl ModuleBuilder<'_> {
                 span: self.span(binary.span.start, binary.span.end),
             })));
         }
-        // A missing record entry is `undefined`, which is never `=== null`; the
-        // storage's one absent case cannot tell the two apart.
+        // A missing entry of a record whose values are never `null` is
+        // `undefined`, which is never `=== null`; the storage's one absent case
+        // cannot tell the two apart. (A `T | null` value has two.)
         if is_strict
             && !is_undefined_comparison
             && matches!(
-                self.ctx.krate.types.get(Self::expr_ty(body, value)),
-                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+                smelt_hir::type_normalize::peel_optional(
+                    &self.ctx.krate.types,
+                    Self::expr_ty(body, value)
+                ),
+                (_, true, false)
             )
             && self.record_read_may_miss(body, value)
         {

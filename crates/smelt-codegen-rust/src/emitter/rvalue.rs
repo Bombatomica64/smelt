@@ -529,8 +529,11 @@ impl FunctionEmitter<'_> {
                 self.string_locale_compare_expr(left, right)
             }
             Rvalue::ObjectToStringTag { operand } => self.object_to_string_tag_expr(operand),
-            Rvalue::PresentValue { value, message } => {
-                self.present_value_expr(value, message, dest_ty)
+            Rvalue::PresentValue {
+                value: held,
+                message,
+            } => {
+                self.present_value_expr(held, message, dest_ty)
             }
             // `SmeltSymbol::description` answers the `Option<JsString>` an
             // optional string is.

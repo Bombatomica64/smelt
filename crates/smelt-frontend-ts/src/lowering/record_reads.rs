@@ -69,6 +69,24 @@ impl ModuleBuilder<'_> {
         );
     }
 
+    /// Whether `local` is bound to a read of a record by a key nothing proves
+    /// present.
+    pub(in crate::lowering) fn holds_record_lookup(
+        &self,
+        body: &Body,
+        local: smelt_hir::LocalId,
+    ) -> bool {
+        usize::try_from(local.0)
+            .ok()
+            .and_then(|index| body.locals.get(index))
+            .is_some_and(|decl| {
+                self.ctx
+                    .record_reads
+                    .absent_locals
+                    .contains(&source_span(decl.span))
+            })
+    }
+
     /// Whether `value` reads a record by a key nothing proves present, or a
     /// local bound to such a read.
     pub(in crate::lowering) fn record_read_may_miss(
@@ -80,15 +98,7 @@ impl ModuleBuilder<'_> {
             return false;
         };
         match &expr.kind {
-            ExprKind::Local(local) => usize::try_from(local.0)
-                .ok()
-                .and_then(|index| body.locals.get(index))
-                .is_some_and(|decl| {
-                    self.ctx
-                        .record_reads
-                        .absent_locals
-                        .contains(&source_span(decl.span))
-                }),
+            ExprKind::Local(local) => self.holds_record_lookup(body, *local),
             ExprKind::Index { receiver, index }
             | ExprKind::OptionalIndex {
                 receiver, index, ..
@@ -110,13 +120,27 @@ impl ModuleBuilder<'_> {
             {
                 self.record_read_may_miss(body, *inner)
             }
+            // `a ?? b` is absent when its last operand is.
             ExprKind::OptionalCoalesce { optional, fallback }
+                if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) =>
+            {
                 if matches!(
                     body.expr_at(*fallback).map(|fallback| &fallback.kind),
                     Some(ExprKind::Literal(Literal::None | Literal::Undefined))
-                ) =>
-            {
-                self.record_read_may_miss(body, *optional)
+                ) {
+                    self.record_read_may_miss(body, *optional)
+                } else {
+                    self.record_read_may_miss(body, *fallback)
+                }
+            }
+            // `c ? a : b`, and `a || b` selected by the truthiness of `a`.
+            ExprKind::Conditional {
+                then_expr,
+                else_expr,
+                ..
+            } if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) => {
+                self.record_read_may_miss(body, *then_expr)
+                    || self.record_read_may_miss(body, *else_expr)
             }
             _ => false,
         }
@@ -490,7 +514,9 @@ impl ModuleBuilder<'_> {
     /// The type of a present value of `ty`, when `ty` can hold an absent one.
     fn present_type(&self, ty: TypeId) -> Option<TypeId> {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(inner, _)) => Some(*inner),
+            Some(Type::Optional(..)) => {
+                Some(smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0)
+            }
             Some(Type::Unknown) => Some(ty),
             _ => None,
         }

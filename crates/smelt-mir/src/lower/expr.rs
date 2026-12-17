@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -913,7 +913,7 @@ impl LoweringCtx<'_> {
     fn local_read(
         &mut self,
         local: smelt_hir::LocalId,
-        expr: &smelt_hir::Expr,
+        expr: &Expr,
     ) -> Result<Operand, LowerError> {
         let local_id = self.locals.get(&local).copied().ok_or_else(|| {
             self.error(
@@ -1580,9 +1580,9 @@ impl LoweringCtx<'_> {
     /// (`record[key].push(x)`) throws here when the place holds nothing.
     fn mutated_place_copy(
         &mut self,
-        receiver: &smelt_hir::Expr,
+        receiver: &Expr,
         place: &Place,
-    ) -> Result<crate::LocalId, LowerError> {
+    ) -> Result<LocalId, LowerError> {
         let ExprKind::PresentValue { value, message } = &receiver.kind else {
             let local = self.push_temp(receiver.ty, receiver.span);
             self.block_mut()?.statements.push(Statement::Assign {

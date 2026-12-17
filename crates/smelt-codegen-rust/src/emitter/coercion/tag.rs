@@ -155,36 +155,7 @@ impl FunctionEmitter<'_> {
                 }
                 return Ok(format!("{text}.is_none()", text = text.tight()));
             }
-            // The payload's own type may already decide the test, in which case
-            // only PRESENCE is left to check at run time: `Array.isArray(xs)`
-            // for `xs: string[] | undefined` is exactly `xs.is_some()`, and for
-            // `xs: string | undefined` it is `false` whether or not `xs` is
-            // there. See `static_tag_check` for why a concrete payload cannot
-            // take the erased path below.
-            if let Some(decided) = self.static_tag_check(inner, kind) {
-                // `null` is an object to `typeof`: a `T | null` that is
-                // absent passes an object test.
-                let absent_passes = self.optional_absence(value_ty) == smelt_hir::Absence::Null
-                    && smelt_hir::UnknownKind::Null.satisfies(kind);
-                return Ok(match (decided, absent_passes) {
-                    (true, true) => "true".to_owned(),
-                    (true, false) => format!("{text}.is_some()", text = text.tight()),
-                    (false, true) => format!("{text}.is_none()", text = text.tight()),
-                    (false, false) => "false".to_owned(),
-                });
-            }
-            // A concrete-union `Option` payload is a tagged enum, so the present
-            // value is narrowed against its `SmeltUnion…` variants rather than
-            // erased `SmeltUnknown` tags.
-            let check =
-                match self.concrete_union_tag_check(&RustExpr::path("smelt_value"), inner, kind) {
-                    Some(check) => check,
-                    None => self.tag_check_raw(&RustExpr::path("smelt_value"), kind)?,
-                };
-            return Ok(format!(
-                "{text}.as_ref().is_some_and(|smelt_value| {check})",
-                text = text.tight()
-            ));
+            return self.optional_tag_check(&text, inner, self.optional_absence(value_ty), kind);
         }
         // Same rule without the `Option` wrapper: a value whose static type
         // answers the test needs no runtime match, and cannot be given one.
@@ -192,6 +163,57 @@ impl FunctionEmitter<'_> {
             return Ok(decided.to_string());
         }
         self.tag_check_raw(&text, kind)
+    }
+
+    /// [`Self::tag_check`] of the optional `text`, whose payload is of type
+    /// `inner`, against a `kind` other than the nullish ones. A payload that is
+    /// itself optional (the `T | null` of `T | null | undefined`) is asked by
+    /// the same rule.
+    fn optional_tag_check(
+        &self,
+        text: &RustExpr,
+        inner: TypeId,
+        absence: smelt_hir::Absence,
+        kind: smelt_hir::UnknownKind,
+    ) -> Result<String, EmitError> {
+        // `null` is an object to `typeof`: a `T | null` that is absent passes
+        // an object test.
+        let absent_passes = absence == smelt_hir::Absence::Null
+            && smelt_hir::UnknownKind::Null.satisfies(kind);
+        // The payload's own type may already decide the test, in which case
+        // only PRESENCE is left to check at run time: `Array.isArray(xs)`
+        // for `xs: string[] | undefined` is exactly `xs.is_some()`, and for
+        // `xs: string | undefined` it is `false` whether or not `xs` is
+        // there. See `static_tag_check` for why a concrete payload cannot
+        // take the erased path below.
+        if let Some(decided) = self.static_tag_check(inner, kind) {
+            return Ok(match (decided, absent_passes) {
+                (true, true) => "true".to_owned(),
+                (true, false) => format!("{text}.is_some()", text = text.tight()),
+                (false, true) => format!("{text}.is_none()", text = text.tight()),
+                (false, false) => "false".to_owned(),
+            });
+        }
+        let payload = RustExpr::path("smelt_value");
+        let check = if let Some(&Type::Optional(nested, _)) = self.mir.types.get(inner) {
+            self.optional_tag_check(&payload, nested, self.optional_absence(inner), kind)?
+        } else if let Some(check) = self.concrete_union_tag_check(&payload, inner, kind) {
+            // A concrete-union payload is a tagged enum, so the present value
+            // is narrowed against its `SmeltUnion…` variants rather than
+            // erased `SmeltUnknown` tags.
+            check
+        } else {
+            self.tag_check_raw(&payload, kind)?
+        };
+        let presence = if absent_passes {
+            "is_none_or"
+        } else {
+            "is_some_and"
+        };
+        Ok(format!(
+            "{text}.as_ref().{presence}(|smelt_value| {check})",
+            text = text.tight()
+        ))
     }
 
     /// Emits the JavaScript `typeof` string for a value.

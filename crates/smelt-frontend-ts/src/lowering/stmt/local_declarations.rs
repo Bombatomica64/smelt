@@ -1033,6 +1033,17 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let declared = annotated_ty.unwrap_or(present);
+        // `const p: P | null = record[key]`: the missing key is `undefined`,
+        // which is neither a `P` nor `null`.
+        if matches!(
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared),
+            (_, false, true)
+        ) {
+            return Some(smelt_hir::type_normalize::admit_undefined(
+                &mut self.ctx.krate.types,
+                declared,
+            ));
+        }
         if self.is_nullishable_type(declared)
             || matches!(
                 self.ctx.krate.types.get(declared),
@@ -1093,6 +1104,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
+            // A slot that can hold an absent value keeps it: a `T | null` as
+            // its absent case, an erased value or `T` as `undefined`.
+            Some(Type::Optional(..) | Type::TypeParam { .. } | Type::Unknown) => return value,
             // No use of an absent object does anything but throw.
             _ => {
                 return self.present_value(
