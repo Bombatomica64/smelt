@@ -399,10 +399,22 @@ impl FunctionEmitter<'_> {
                 })
                 .count()
         });
-        let heads_loop = self
+        let cycles: Vec<smelt_mir::BlockId> = self
             .successors_of(block.id)
             .into_iter()
-            .any(|successor| reaches(successor, block.id));
+            .filter(|&successor| reaches(successor, block.id))
+            .collect();
+        let heads_loop = cycles
+            .iter()
+            .any(|&successor| self.is_back_edge_target(successor, block.id));
+        // A block inside a cycle no generated loop is open for (the walker
+        // peels a loop's first iteration when it cannot open the loop at its
+        // header) cannot root a labelled block: the region would enclose the
+        // cycle's back edge with no loop to `continue`. The handler is then
+        // written in each arm, as a plain `match`.
+        if !cycles.is_empty() && !heads_loop {
+            return Ok(false);
+        }
         for entry in ordered {
             let opens_at = if heads_loop && !reaches(entry.handler, block.id) {
                 RegionStart::Block
