@@ -58,6 +58,23 @@ impl SmeltError {
         }
     }
 
+    /// Create a diagnostic for an overloaded call lowered without the
+    /// TypeScript checker's facts, which alone say which overload it resolves
+    /// to. The transpiler always has them; a caller that lowers without them
+    /// tells this apart from an unsupported construct by its code.
+    pub(crate) fn checker_facts_required(span: Span, name: &str) -> Self {
+        Self {
+            code: Self::CHECKER_FACTS_REQUIRED,
+            category: DiagnosticCategory::UnsupportedLowering,
+            span,
+            message: format!("a call of the overloaded `{name}` needs the TypeScript checker's facts"),
+            note: Some("Lower the module with the checker's facts (`FrontendOptions::ts_facts`).".to_owned()),
+        }
+    }
+
+    /// The code of [`Self::checker_facts_required`].
+    pub const CHECKER_FACTS_REQUIRED: &'static str = "smelt::checker-facts-required";
+
     /// Create an unsupported TypeScript feature error (an unimplemented
     /// lowering). This is the default for constructs Smelt cannot yet emit.
     pub(crate) fn unsupported(span: Span, message: impl Into<String>) -> Self {

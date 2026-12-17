@@ -3087,6 +3087,7 @@ dependencies = [
  "smelt-runtime",
  "smelt-specialize",
  "smelt-stdlib",
+ "smelt-ts-types",
  "stacker",
  "tempfile",
  "toml",

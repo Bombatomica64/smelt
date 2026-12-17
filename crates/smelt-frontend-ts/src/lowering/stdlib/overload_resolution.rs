@@ -32,9 +32,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let Some(facts) = self.ts_facts else {
-            return Err(SmeltError::unsupported(
+            return Err(SmeltError::checker_facts_required(
                 self.span(span.start, span.end),
-                format!("a call of the overloaded `{name}` needs the TypeScript checker's facts"),
+                name,
             ));
         };
         let call = facts.overload_call(&self.path, span.start, span.end);
