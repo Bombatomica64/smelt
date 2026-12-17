@@ -211,11 +211,10 @@ mod tests {
     /// Build an overload signature identified by its return type.
     fn signature(return_ty: u32) -> OverloadSignature {
         OverloadSignature {
+            declared_at: (String::new(), 0),
             type_params: Vec::new(),
             params: Vec::new(),
-            param_lengths: Vec::new(),
             rest: None,
-            min_rest: 0,
             required_params: None,
             return_ty: TypeId(return_ty),
             deferred_return: None,

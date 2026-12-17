@@ -156,6 +156,11 @@ fn analyze_on_checker_thread(
     let mut by_span = HashMap::new();
     let mut type_nodes = HashMap::new();
     let mut evolved_arrays = HashMap::new();
+    let mut overload_calls = HashMap::new();
+    let input_paths = inputs
+        .iter()
+        .map(|input| (input.program_path(), input.path.as_str()))
+        .collect::<HashMap<_, _>>();
     for input in inputs {
         let program_path = input.program_path();
         let file = program
@@ -165,11 +170,14 @@ fn analyze_on_checker_thread(
         by_span.insert(input.path.clone(), collected.values);
         type_nodes.insert(input.path.clone(), collected.type_nodes);
         evolved_arrays.insert(input.path.clone(), collected.evolved_arrays);
+        let calls = walk::collect_overload_calls(&mut converter, file, &input_paths);
+        overload_calls.insert(input.path.clone(), calls);
     }
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
-        .with_evolved_arrays(evolved_arrays))
+        .with_evolved_arrays(evolved_arrays)
+        .with_overload_calls(overload_calls))
 }
 
 /// Best-effort text of a thread panic payload.

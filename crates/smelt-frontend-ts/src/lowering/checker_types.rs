@@ -57,22 +57,6 @@ use super::ModuleBuilder;
 mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
 
-/// The outermost kind of a value, as far as overload selection compares kinds
-/// (see [`ModuleBuilder::checker_call_value_kind`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::lowering) enum CheckerValueKind {
-    /// A callable value (a function type, or an object with only call signatures).
-    Function,
-    /// An array or tuple.
-    List,
-    /// A string.
-    String,
-    /// A number.
-    Number,
-    /// A boolean.
-    Boolean,
-}
-
 /// Nesting depth beyond which a re-spelling gives up.
 const MAX_DEPTH: usize = 12;
 
@@ -1253,32 +1237,6 @@ impl ModuleBuilder<'_> {
         lowered
     }
 
-    /// The outermost kind of the type the checker resolved the call at
-    /// `start..end` to, read straight off the checker's type: no re-spelling,
-    /// so it answers for types Smelt cannot spell in this scope too. `None`
-    /// when the checker has no answer or the kind is none of
-    /// [`CheckerValueKind`]'s.
-    pub(in crate::lowering) fn checker_call_value_kind(
-        &self,
-        start: u32,
-        end: u32,
-    ) -> Option<CheckerValueKind> {
-        let facts = self.ts_facts?;
-        let id = facts.type_id_at(&self.path, start, end)?;
-        match &facts.types.get(id)?.kind {
-            TsTypeKind::Object(object)
-                if !object.call_signatures.is_empty() && object.properties.is_empty() =>
-            {
-                Some(CheckerValueKind::Function)
-            }
-            TsTypeKind::Array { .. } | TsTypeKind::Tuple { .. } => Some(CheckerValueKind::List),
-            TsTypeKind::String | TsTypeKind::StringLiteral(_) => Some(CheckerValueKind::String),
-            TsTypeKind::Number | TsTypeKind::NumberLiteral(_) => Some(CheckerValueKind::Number),
-            TsTypeKind::Boolean | TsTypeKind::BooleanLiteral(_) => Some(CheckerValueKind::Boolean),
-            _ => None,
-        }
-    }
-
     /// `resolved` where it widens `inferred`, else `inferred`.
     ///
     /// `inferred` must not promise more than the checker does. Only a widening
@@ -1358,6 +1316,23 @@ impl ModuleBuilder<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Checker type `id`, plain-data object types included, in this module's
+    /// terms; `None` when it is dynamic or cannot be spelled here. Leaves no
+    /// erasure record.
+    pub(in crate::lowering) fn checker_type_spelled(&mut self, id: TsTypeId) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        if matches!(
+            facts.types.get(id)?.kind,
+            TsTypeKind::Void | TsTypeKind::Undefined
+        ) {
+            return Some(self.ctx.krate.types.intern(Type::None));
+        }
+        let records = self.ctx.krate.erasures.len();
+        let lowered = self.respell_and_lower_spelling(facts, id, 0, 0, true);
+        self.ctx.krate.erasures.truncate(records);
+        lowered
     }
 
     /// Re-spells checker type `id` in this scope and lowers it; `None` for a

@@ -448,6 +448,12 @@ impl<'checker> Converter<'checker> {
     }
 
     /// Converts one signature.
+    pub(crate) fn signature_root(&mut self, signature: P<Signature>) -> TsSignature {
+        self.budget = STRUCTURAL_EXPANSION_BUDGET;
+        self.signature(signature)
+    }
+
+    /// Converts `signature`.
     pub(crate) fn signature(&mut self, signature: P<Signature>) -> TsSignature {
         let type_parameters = signature
             .type_parameters()

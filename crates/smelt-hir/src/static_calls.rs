@@ -439,6 +439,18 @@ fn returned_exprs(body: &Body) -> Vec<ExprId> {
         .collect()
 }
 
+/// The types of the values `body` returns; none for an unknown body.
+#[must_use]
+pub fn returned_types(krate: &Crate, body: BodyId) -> Vec<TypeId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    returned_exprs(body)
+        .into_iter()
+        .filter_map(|expr| Some(body.exprs.get(expr.0 as usize)?.ty))
+        .collect()
+}
+
 /// A value the evaluator knows: built only from the call's arguments.
 #[derive(Debug, Clone)]
 enum Value {

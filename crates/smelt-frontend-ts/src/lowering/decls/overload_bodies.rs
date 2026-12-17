@@ -1,5 +1,5 @@
-//! One body per overload: an overloaded function's implementation lowered at
-//! each of its overload signatures (`docs/design/variadic-callable-generics.md`,
+//! The bodies of an overloaded function: its implementation instantiated at each
+//! signature it is called at (`docs/design/variadic-callable-generics.md`,
 //! "Overload bodies").
 //!
 //! TypeScript checks callers against the overload signatures and the body
@@ -11,162 +11,236 @@
 //! function add(...args: readonly unknown[]): unknown { return purry(addImplementation, args); }
 //! ```
 //!
-//! Lowered once, the implementation is what every call reaches, so its erased
-//! argument list and erased return are every caller's. A team porting it by
-//! hand writes one Rust function per overload instead, each typed as its
-//! overload says. That is this rule: for each overload the implementation can
-//! be lowered at, the frontend lowers the implementation's body a second time
-//! into its own function item, with
+//! A team porting it by hand writes one Rust function per signature. So does
+//! this: the implementation is lowered again, as C++ instantiates a template,
 //!
-//! - each fixed parameter at the overload's type at the same position;
-//! - a rest parameter at the TUPLE of the overload's remaining parameters,
-//!   bound through `lowering::tuple_rest` (so `args.length` is the overload's
-//!   arity and `args[1]` its second parameter), the fixed parameters named
-//!   after the overload's own;
-//! - the return at the overload's declared return. A body that produces a
-//!   wider value (`unknown`) is converted at its `return` by the same adapter
-//!   a call of the implementation converts its result with today.
+//! - at each overload's own signature, kept generic, which is what a caller
+//!   outside the program reaches;
+//! - where that has no body, at the signature the checker resolved each call
+//!   of the overload to, once per distinct signature.
 //!
-//! A call that selects the overload calls its body (`stdlib::item_call`). The
-//! implementation item stays: a reference to the function as a VALUE has no
-//! overload to select.
+//! Each fixed parameter takes the signature's type at its position, a rest
+//! parameter the TUPLE of the remaining ones (`lowering::tuple_rest`), so
+//! `args.length` is the number of arguments and `smelt_hir::static_calls`
+//! folds the dispatch on it. The implementation item stays: the function read
+//! as a VALUE resolves to no signature, and a signature without a body calls it.
 //!
 //! # Requirements
 //!
-//! - **Behaviour.** The body is the implementation's own source; a call runs
-//!   it on the same arguments. The parameters keep their positions, and the
-//!   rest tuple holds exactly the arguments the call passed, because an
-//!   overload with an optional or rest parameter is not lowered (its argument
-//!   count is not fixed by the overload, so `args.length` would not be).
-//! - **Types.** Each parameter and the return are the overload's, so nothing
-//!   about them is erased that the overload states.
-//!
-//! An implementation qualifies when it is a plain synchronous function whose
-//! parameters are identifiers without defaults (a default or a destructuring
-//! pattern runs per call against the implementation's own types), that has no
-//! type parameters of its own and does not read `arguments`, and whose
-//! signature is WIDER than its overloads: some parameter or the return
-//! contains an erased type. An implementation already typed as narrowly as its
-//! overloads gains nothing from a second body.
+//! - **Behaviour.** The body is the implementation's own source, run on the
+//!   same arguments. An overload is only a claim about it: a body whose
+//!   returned values are not all values of the claimed return (`sum` of an
+//!   empty `bigint[]` returns the number `0`) is dropped.
+//! - **Types.** Nothing in a kept body is erased. One that still holds an erased
+//!   value is the implementation over again, and is dropped.
 
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::BindingPattern;
-use smelt_hir::{Function, Item};
+use smelt_hir::{Function, Item, ItemId, TypeId, static_calls};
+use smelt_ts_model::SpanKey;
+
+/// What an instantiated body answers.
+enum Answers {
+    /// Every call of overload number `0`, at the overload's own signature.
+    Overload(usize),
+    /// These calls (path and span), at the signature the checker gave them.
+    Calls(Vec<(String, SpanKey)>),
+}
 
 impl ModuleBuilder<'_> {
-    /// Lower the implementation `function` (`name_text`) once per overload it
-    /// can be lowered at, and record each body on its overload signature (see
-    /// the module docs).
+    /// Instantiate the implementation `function` (`name_text`) at its overloads
+    /// and its calls (see the module docs).
     pub(in crate::lowering) fn lower_overload_bodies(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
         implementation: &Function,
     ) {
+        let overloads = self.functions.overloads(name_text).cloned();
+        let Some(overloads) = overloads.filter(|list| !list.is_empty()) else {
+            return;
+        };
         if !self.implementation_takes_overload_bodies(function, implementation) {
             return;
         }
-        let Some(overloads) = self.functions.overloads(name_text).cloned() else {
+        let own = overloads
+            .iter()
+            .enumerate()
+            .filter(|(_, overload)| {
+                overload.rest.is_none()
+                    && overload.required_params == Some(overload.params.len())
+                    && overload.deferred_return.is_none()
+            })
+            .map(|(index, overload)| (overload.clone(), Answers::Overload(index)))
+            .collect();
+        self.lower_instances(function, name_text, own);
+        let Some(facts) = self.ts_facts else {
             return;
         };
-        let mut bodies = Vec::with_capacity(overloads.len());
-        for (index, overload) in overloads.iter().enumerate() {
-            let body = if overload_fits_implementation(overload, function) {
-                self.lower_overload_body(function, name_text, overload, index)
-            } else {
-                None
-            };
-            bodies.push(body);
+        let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
+        for overload in self.functions.overloads(name_text).cloned().unwrap_or_default() {
+            if overload.body.is_some() {
+                continue;
+            }
+            for (path, span, call) in facts.calls_of_overload(&overload.declared_at) {
+                let Some(signature) = self.overload_at_call(&overload, call) else {
+                    continue;
+                };
+                let site = (path.to_owned(), span);
+                match wanted.iter_mut().find(|(known, _)| {
+                    known.params == signature.params && known.return_ty == signature.return_ty
+                }) {
+                    Some((_, sites)) => sites.push(site),
+                    None => wanted.push((signature, vec![site])),
+                }
+            }
         }
-        if bodies.iter().all(Option::is_none) {
-            return;
-        }
-        let with_bodies = overloads
+        let wanted = wanted
             .into_iter()
-            .zip(&bodies)
-            .map(|(mut overload, body)| {
-                overload.body = *body;
-                overload
-            })
-            .collect::<Vec<_>>();
-        self.functions
-            .set_overloads(name_text.to_owned(), with_bodies.clone());
-        let key = self.export_key(name_text);
-        self.ctx.overloads.write().insert(key, with_bodies);
+            .map(|(signature, sites)| (signature, Answers::Calls(sites)))
+            .collect();
+        self.lower_instances(function, name_text, wanted);
     }
 
-    /// Lower the body of overload number `index` into a new function item.
+    /// Lower one body per signature of `wanted` and have it answer its calls.
     ///
-    /// `None` when the implementation does not lower at this overload's types:
-    /// the overload's calls keep calling the implementation.
-    fn lower_overload_body(
+    /// A function that calls itself is lowered again once every body has an
+    /// item, so a recursive call reaches the body of its own signature; and
+    /// again whenever one is dropped, because the others may have called it.
+    fn lower_instances(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
-        overload: &OverloadSignature,
-        index: usize,
-    ) -> Option<smelt_hir::ItemId> {
-        let erasures = self.ctx.krate.erasures.len();
-        let lowered = self.lower_function_declaration(function, name_text, Some(overload));
-        let kept = lowered
-            .ok()
-            .and_then(|lowered| self.settled_overload_body(lowered.function));
-        // The body either holds no erased value (below) or is dropped, so
-        // what lowering it recorded erased is not in the program.
-        self.ctx.krate.erasures.truncate(erasures);
-        let mut kept = kept?;
-        kept.name = self.intern_source_name(&format!("{name_text}_overload_{index}"));
-        let item = self.ctx.krate.push_item(Item::Function(kept));
-        self.overload_body_items.push(item);
-        Some(item)
+        wanted: Vec<(OverloadSignature, Answers)>,
+    ) {
+        let recursive = self.calls_itself(function, name_text);
+        let mut kept = Vec::new();
+        for (index, (signature, answers)) in wanted.into_iter().enumerate() {
+            let name = match &answers {
+                Answers::Overload(index) => format!("{name_text}_overload_{index}"),
+                Answers::Calls(_) => format!("{name_text}_at_{index}"),
+            };
+            let Some(lowered) = self.lower_instance(function, &name, &signature) else {
+                continue;
+            };
+            let item = self.ctx.krate.push_item(Item::Function(lowered.clone()));
+            if self.settles(&lowered) || recursive {
+                self.answer(name_text, &answers, Some(item));
+                kept.push((name, signature, answers, item));
+            }
+        }
+        let mut again = recursive;
+        while std::mem::take(&mut again) {
+            for (name, signature, answers, item) in std::mem::take(&mut kept) {
+                let lowered = self.lower_instance(function, &name, &signature);
+                if let Some(lowered) = lowered.filter(|lowered| self.settles(lowered)) {
+                    if let Some(slot) = self.ctx.krate.items.get_mut(item.0 as usize) {
+                        *slot = Item::Function(lowered);
+                    }
+                    kept.push((name, signature, answers, item));
+                } else {
+                    self.answer(name_text, &answers, None);
+                    again = true;
+                }
+            }
+        }
+        self.overload_body_items
+            .extend(kept.into_iter().map(|(_, _, _, item)| item));
     }
 
-    /// `lowered`, an overload body, with its statically settling calls
-    /// rewritten (`smelt_hir::static_calls`), when nothing in it is erased;
-    /// otherwise `None`, and its body is emptied.
-    ///
-    /// An overload body that still holds an erased value is the
-    /// implementation's erased computation over again: its calls would trade
-    /// the erasure at each call site for the same erasure in a second copy of
-    /// the implementation, and the module declaring it would be the less
-    /// typed for it. A body that settles completely is what a hand port
-    /// writes for the overload.
-    fn settled_overload_body(&mut self, lowered: Function) -> Option<Function> {
-        let body = lowered.body?;
-        smelt_hir::static_calls::specialize_calls_in(
+    /// Have the calls of `answers` reach `item`, or the implementation.
+    fn answer(&mut self, name_text: &str, answers: &Answers, item: Option<ItemId>) {
+        match answers {
+            Answers::Overload(index) => {
+                let mut overloads = self.functions.overloads(name_text).cloned().unwrap_or_default();
+                if let Some(overload) = overloads.get_mut(*index) {
+                    overload.body = item;
+                }
+                self.functions
+                    .set_overloads(name_text.to_owned(), overloads.clone());
+                let key = self.export_key(name_text);
+                self.ctx.overloads.write().insert(key, overloads);
+            }
+            Answers::Calls(sites) => {
+                for site in sites {
+                    match item {
+                        Some(item) => self.ctx.call_instances.insert(site.clone(), item),
+                        None => self.ctx.call_instances.remove(site),
+                    };
+                }
+            }
+        }
+    }
+
+    /// Whether the body of `function` calls one of its own overloads.
+    fn calls_itself(&self, function: &oxc::ast::ast::Function<'_>, name_text: &str) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let overloads = self.functions.overloads(name_text).into_iter().flatten();
+        overloads
+            .flat_map(|overload| facts.calls_of_overload(&overload.declared_at))
+            .any(|(path, (start, end), _)| {
+                path == self.path && function.span.start <= start && end <= function.span.end
+            })
+    }
+
+    /// The implementation lowered at `signature` under `name`, with its
+    /// statically settling calls rewritten (`smelt_hir::static_calls`); `None`
+    /// when it does not lower there.
+    fn lower_instance(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name: &str,
+        signature: &OverloadSignature,
+    ) -> Option<Function> {
+        let erasures = self.ctx.krate.erasures.len();
+        let lowered = self.lower_function_declaration(function, name, Some(signature));
+        // A kept body holds no erased value, so what lowering it recorded
+        // erased is not in the program.
+        self.ctx.krate.erasures.truncate(erasures);
+        let lowered = lowered.ok()?.function;
+        static_calls::specialize_calls_in(
             &mut self.ctx.krate,
-            body,
+            lowered.body?,
             lowered.return_ty,
             Some(self.file_id),
         );
-        let erased = smelt_hir::static_calls::body_mentions_erased(&self.ctx.krate, body)
-            || lowered
-                .params
-                .iter()
-                .any(|param| self.type_holds_erased_part(param.ty))
-            || self.type_holds_erased_part(lowered.return_ty)
-            || !self.type_params_inferable_from_arguments(&lowered);
-        if erased {
-            if let Some(slot) = usize::try_from(body.0)
-                .ok()
-                .and_then(|index| self.ctx.krate.bodies.get_mut(index))
-            {
-                let span = slot.blocks.first().map_or(lowered.span, |block| block.span);
-                *slot = smelt_hir::Body::new(None, span);
-                slot.id = body;
-            }
-            return None;
-        }
         Some(lowered)
+    }
+
+    /// Whether `instance` is kept: it holds no erased value, and it returns
+    /// what its signature says. The body of one that is not is emptied.
+    fn settles(&mut self, instance: &Function) -> bool {
+        let Some(id) = instance.body else {
+            return false;
+        };
+        let slots = instance.params.iter().map(|param| param.ty);
+        let erased = slots
+            .chain([instance.return_ty])
+            .any(|ty| self.type_holds_erased_part(ty))
+            || static_calls::body_mentions_erased(&self.ctx.krate, id);
+        let kept = !erased
+            && static_calls::returned_types(&self.ctx.krate, id)
+                .into_iter()
+                .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
+            && self.type_params_inferable_from_arguments(instance);
+        if !kept
+            && let Some(slot) = self.ctx.krate.bodies.get_mut(id.0 as usize)
+        {
+            *slot = smelt_hir::Body::new(None, instance.span);
+            slot.id = id;
+        }
+        kept
     }
 
     /// Whether `ty` is or holds a part that renders erased: `unknown`, or a
     /// type name nothing in the program declares (a type-level computation such
     /// as `Merge<T, Source>`, which keeps its name and has no Rust type).
-    fn type_holds_erased_part(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.krate_type(ty) {
-            Some(smelt_hir::Type::Unknown) | None => true,
+    fn type_holds_erased_part(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(smelt_hir::Type::Unknown | smelt_hir::Type::Never) | None => true,
             Some(smelt_hir::Type::Class { .. })
                 if self.stdlib_class_of_type(ty).is_none()
                     && self.class_type_erases_to_unknown(ty) =>
@@ -340,24 +414,3 @@ impl ModuleBuilder<'_> {
     }
 }
 
-/// Whether `overload` fixes every argument the implementation `function`
-/// receives: no optional or rest parameter of its own, one parameter per fixed
-/// implementation parameter, and any further ones only for an implementation
-/// rest parameter to take.
-fn overload_fits_implementation(
-    overload: &OverloadSignature,
-    function: &oxc::ast::ast::Function<'_>,
-) -> bool {
-    let fixed = function.params.items.len();
-    overload.rest.is_none()
-        && overload
-            .required_params
-            .is_none_or(|required| required == overload.params.len())
-        && overload.deferred_return.is_none()
-        && !overload.is_async
-        && if function.params.rest.is_some() {
-            overload.params.len() >= fixed
-        } else {
-            overload.params.len() == fixed
-        }
-}

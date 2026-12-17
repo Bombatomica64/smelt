@@ -146,6 +146,7 @@ impl ModuleBuilder<'_> {
                 substitutions.insert(name, explicit);
             }
         }
+        self.bind_from_checker_result(type_params, params, return_ty, call, &mut substitutions);
         self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
         // A parameter reachable only through a union has no Rust generic to carry
         // it, so the definition yields it erased, and a generator's yield type
@@ -292,6 +293,56 @@ impl ModuleBuilder<'_> {
                 self.infer_callee_type_bindings(type_params, *param, arg_ty, &mut substitutions);
         }
         substitutions
+    }
+
+    /// Bind each parameter the arguments left open, or bound to a type with an
+    /// erased part, as the checker's result of the call does.
+    ///
+    /// A data-last call (`dropWhile((x: number) => x < 2)`) passes no value of
+    /// `T`; TypeScript reads the callback and the call's context. Only a
+    /// parameter some argument's type mentions is bound: Rust infers the
+    /// generic from that argument, where one only the return names is erased.
+    pub(in crate::lowering) fn bind_from_checker_result(
+        &mut self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let open = type_params
+            .iter()
+            .filter(|param| {
+                substitutions
+                    .get(&param.name)
+                    .is_none_or(|bound| self.type_mentions_unknown(*bound))
+                    && params
+                        .iter()
+                        .any(|ty| self.mentions_type_params(*ty, std::slice::from_ref(*param)))
+            })
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        if open.is_empty() {
+            return;
+        }
+        let records = self.ctx.krate.erasures.len();
+        let resolved = self.checker_call_type(call.span.start, call.span.end);
+        // Evidence, not a type the program keeps.
+        self.ctx.krate.erasures.truncate(records);
+        let mut found = HashMap::new();
+        if let Some(resolved) = resolved
+            && self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
+        {
+            for name in open {
+                if let Some(bound) = found.get(&name)
+                    && !self.type_mentions_unknown(*bound)
+                    && !self.mentions_type_params(*bound, type_params)
+                {
+                    let bound = self.inferred_tuple_as_list(*bound, false);
+                    substitutions.insert(name, bound);
+                }
+            }
+        }
     }
 
     /// Replace bindings with the wider candidates of a call's arguments
@@ -675,17 +726,13 @@ impl ModuleBuilder<'_> {
         // => R`) takes a callback of any fixed arity: TypeScript binds `A` to
         // the tuple of its parameters. Smelt keeps the erased rest, as it does
         // for an `any` argument, and binds the rest of the signature (the
-        // return `R`) from the callback, so a typed callback selects the
-        // overload an erased one already selects. Only as a fallback, when no
-        // overload matched otherwise (`selected_overload_signature`): an
-        // overload some other rule already selects stays the selection.
+        // return `R`) from the callback.
         let rest_ty = expected
             .rest
             .filter(|index| index + 1 == expected.params.len())
             .and_then(|index| expected.params.get(index))
             .map(|rest| self.substitute_type_params(*rest, substitutions));
-        let generic_rest = self.overload_pass == crate::lowering::OverloadPass::GenericRestFallback
-            && actual.rest.is_none()
+        let generic_rest = actual.rest.is_none()
             && expected
                 .rest
                 .is_some_and(|index| actual.params.len() >= index)

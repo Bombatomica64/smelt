@@ -72,6 +72,23 @@ pub struct TsTypeFacts {
     /// Per input path, the final type of each evolving-array variable
     /// (`const xs = []` grown by pushes), keyed by its declaration name.
     evolved_arrays: HashMap<String, FileTypes>,
+    /// Per input path, each call of an overloaded function, by the call's span.
+    overload_calls: HashMap<String, HashMap<SpanKey, OverloadCall>>,
+}
+
+/// One call of an overloaded function, as the checker resolved it.
+#[derive(Debug, Clone)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "plain data built by the checker bridge in another crate"
+)]
+pub struct OverloadCall {
+    /// The input path declaring the overload, and where its name starts.
+    pub overload: (String, u32),
+    /// The overload's signature, instantiated for this call.
+    pub signature: model::TsSignature,
+    /// How many arguments the call passes; `None` when one is a spread.
+    pub arguments: Option<usize>,
 }
 
 impl TsTypeFacts {
@@ -89,7 +106,42 @@ impl TsTypeFacts {
             by_span,
             type_nodes,
             evolved_arrays: HashMap::new(),
+            overload_calls: HashMap::new(),
         }
+    }
+
+    /// Adds the resolved calls of overloaded functions (see
+    /// [`Self::overload_call`]).
+    #[must_use]
+    pub fn with_overload_calls(
+        mut self,
+        calls: HashMap<String, HashMap<SpanKey, OverloadCall>>,
+    ) -> Self {
+        self.overload_calls = calls;
+        self
+    }
+
+    /// The overload the call spanning `start..end` in `path` resolved to;
+    /// `None` when its callee is not an overloaded function of the program.
+    #[must_use]
+    pub fn overload_call(&self, path: &str, start: u32, end: u32) -> Option<&OverloadCall> {
+        self.overload_calls.get(path)?.get(&(start, end))
+    }
+
+    /// Every call that resolved to `overload`, in a stable order.
+    #[must_use]
+    pub fn calls_of_overload(
+        &self,
+        overload: &(String, u32),
+    ) -> Vec<(&str, SpanKey, &OverloadCall)> {
+        let mut calls = self
+            .overload_calls
+            .iter()
+            .flat_map(|(file, calls)| calls.iter().map(|(span, call)| (file.as_str(), *span, call)))
+            .filter(|(_, _, call)| call.overload == *overload)
+            .collect::<Vec<_>>();
+        calls.sort_unstable_by_key(|(file, span, _)| (*file, *span));
+        calls
     }
 
     /// Adds the evolved types of evolving-array variables (see

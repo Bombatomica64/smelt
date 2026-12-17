@@ -48,10 +48,18 @@ impl ModuleBuilder<'_> {
         let Some(item) = self.items.get(callee_ident.name.as_str()).copied() else {
             return self.unresolved_callee_call(call, callee_ident, body);
         };
-        let Item::Function(function) = self.item_ref(item) else {
+        let Some(callee) = self.item_callee(item) else {
             return self.non_function_item_call(call, callee_ident, item, body);
         };
-        let callee = ItemCallee {
+        self.function_item_call(call, callee_ident, &callee, body)
+    }
+
+    /// What the function `item` declares; `None` when it is not a function.
+    fn item_callee(&self, item: smelt_hir::ItemId) -> Option<ItemCallee> {
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        Some(ItemCallee {
             item,
             params: function
                 .params
@@ -63,8 +71,7 @@ impl ModuleBuilder<'_> {
             return_ty: function.return_ty,
             is_async: function.is_async,
             type_params: self.callee_own_type_params(item),
-        };
-        self.function_item_call(call, callee_ident, &callee, body)
+        })
     }
 
     /// Call a resolved function item: pick its rest slot and overload, lower the
@@ -77,22 +84,31 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let name = callee_ident.name.as_str();
-        let mut rest = self.declared_rest_param(call, name, callee);
-        let selected_overload = self.item_call_overload(call, name, callee, body)?;
-        if let Some(signature) = &selected_overload
-            && let Some(overload_body) = signature.body
-            && !Self::call_has_spread_arguments(call)
-            && !self.call_suppresses_type_errors(call)
-        {
-            return self.overload_body_call(call, callee_ident, overload_body, signature, body);
-        }
-        if rest.is_none() {
-            rest = self.overload_rest_param(call, callee, selected_overload.as_ref());
-        }
-        let return_ty = selected_overload
+        // The overload's own function where it has one (`decls/overload_bodies.rs`),
+        // which is called like any other; the implementation otherwise, and for
+        // a call the overload does not describe.
+        let mut overload = self.resolved_overload(name, call.span)?;
+        let instance = overload
             .as_ref()
-            .map_or(callee.return_ty, |signature| signature.return_ty);
-        let return_ty = self.representable_overload_return_ty(callee.return_ty, return_ty);
+            .filter(|_| {
+                !Self::call_has_spread_arguments(call) && !self.call_suppresses_type_errors(call)
+            })
+            .and_then(|overload| {
+                let site = (self.path.clone(), (call.span.start, call.span.end));
+                let own = self.ctx.call_instances.get(&site).copied();
+                self.item_callee(own.or(overload.body)?)
+            });
+        let callee = match &instance {
+            Some(instance) => {
+                overload = None;
+                instance
+            }
+            None => callee,
+        };
+        let mut rest = self.declared_rest_param(call, name, callee);
+        if rest.is_none() {
+            rest = self.overload_rest_param(call, callee, overload.as_ref());
+        }
         if callee
             .params
             .iter()
@@ -122,7 +138,7 @@ impl ModuleBuilder<'_> {
         let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
             self.spread_closure_call_arguments(&function_ty, rest, call, body)?
         } else {
-            self.positional_item_arguments(call, callee, rest, selected_overload.as_ref(), body)?
+            self.positional_item_arguments(call, callee, rest, overload.as_ref(), body)?
         };
         // A single-signature generic function (`function shuffle<T>(arr:
         // readonly T[]): T[]`) has no overload entry, so its declared
@@ -136,7 +152,9 @@ impl ModuleBuilder<'_> {
                 ErasureReason::ExplicitAny,
                 "generic return fed by an erased value",
             )
-        } else if selected_overload.is_none() {
+        } else if let Some(overload) = &overload {
+            self.overload_call_return(overload, callee, &args, call, body)?
+        } else {
             // A declared return that indexes a type parameter (`T[K]`) is
             // evaluated for this call from the return the item's callers read
             // (`ty/deferred_index.rs`); the erased declared return otherwise.
@@ -161,15 +179,12 @@ impl ModuleBuilder<'_> {
                     &callee.type_params,
                     &callee.params,
                     &args,
-                    return_ty,
+                    callee.return_ty,
                     call,
                     body,
                 )?,
             }
-        } else {
-            return_ty
         };
-        let return_ty = self.unbound_overload_return_ty(callee, return_ty, &args, call.span, body);
         // An overload's return may fall back to the implementation's, which
         // can spell the parts of a callable view; no call binds those.
         let return_ty = self.view_parts_at_bound(&callee.type_params, return_ty);
@@ -185,6 +200,55 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The result of a call of the implementation `callee` with `args`, which
+    /// resolved to `overload`: the overload's return, as far as the
+    /// implementation returns it.
+    fn overload_call_return(
+        &mut self,
+        overload: &OverloadSignature,
+        callee: &ItemCallee,
+        args: &[smelt_hir::ExprId],
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &Body,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        // The overload's parameters by argument, however the implementation
+        // packs them.
+        let mut passed = Vec::new();
+        for (index, arg) in args.iter().enumerate() {
+            match body.exprs.get(arg.0 as usize).map(|expr| &expr.kind) {
+                Some(ExprKind::ListLit(items)) if callee.rest == Some(index) => {
+                    passed.extend(items);
+                }
+                _ => passed.push(*arg),
+            }
+        }
+        let (params, passed): (Vec<_>, Vec<_>) = passed
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, arg)| Some((self.parameter_at(overload, index)?, arg)))
+            .unzip();
+        let type_params = &overload.type_params;
+        let evaluated = overload.deferred_return.and_then(|deferred| {
+            self.deferred_call_return(type_params, &params, &passed, deferred, call, body)
+        });
+        if evaluated.is_none() && overload.deferred_return.is_some() {
+            self.note_unevaluated_deferred_return(call.span);
+        }
+        let return_ty = match evaluated {
+            Some(evaluated) => evaluated,
+            None => self.instantiated_call_return(
+                type_params,
+                &params,
+                &passed,
+                overload.return_ty,
+                call,
+                body,
+            )?,
+        };
+        let return_ty = self.representable_overload_return_ty(callee.return_ty, return_ty);
+        Ok(self.unbound_overload_return_ty(callee, return_ty, args, call.span, body))
+    }
+
     /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of
     /// its arguments: TypeScript rejected it, so the overload it was matched
     /// to does not describe its arguments, and its body (typed as that
@@ -197,238 +261,6 @@ impl ModuleBuilder<'_> {
                     .map(|argument| oxc::span::GetSpan::span(argument).start),
             )
             .any(|start| self.has_ts_error_suppression_before(start))
-    }
-
-    /// Call the body of the overload `signature` selects (`overload_body`, see
-    /// `decls/overload_bodies.rs`): the arguments are lowered against the
-    /// overload's own parameters, by position, and the call is typed as the
-    /// selected overload's return, instantiated for this call.
-    fn overload_body_call(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
-        overload_body: smelt_hir::ItemId,
-        signature: &OverloadSignature,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Item::Function(function) = self.item_ref(overload_body) else {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "an overload body is a function item",
-            ));
-        };
-        let callee = ItemCallee {
-            item: overload_body,
-            params: function.params.iter().map(|param| param.ty).collect(),
-            rest: function.rest,
-            required_params: function.required_params,
-            return_ty: function.return_ty,
-            is_async: function.is_async,
-            type_params: self.callee_own_type_params(overload_body),
-        };
-        let signature = &self.overload_instance_at_checker(&callee, signature.clone(), call);
-        let args = self.positional_item_arguments(call, &callee, None, Some(signature), body)?;
-        let signature =
-            &self.overload_instance_at_arguments(&callee, signature.clone(), &args, body);
-        let return_ty = self.view_parts_at_bound(&callee.type_params, signature.return_ty);
-        let function_ty = FunctionType {
-            params: callee.params.clone(),
-            rest: callee.rest,
-            required_params: callee.required_params,
-            mutable_params: Vec::new(),
-            return_ty: callee.return_ty,
-            is_async: callee.is_async,
-            may_throw: false,
-        };
-        let callee_expr = body.push_expr(Expr {
-            kind: ExprKind::Item(overload_body),
-            ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
-            span: self.span(callee_ident.span.start, callee_ident.span.end),
-        });
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::Call {
-                callee: callee_expr,
-                args,
-            },
-            ty: return_ty,
-            span: self.span(call.span.start, call.span.end),
-        }))
-    }
-
-    /// `instance`, the overload a call of its body `callee` selected, with the
-    /// type parameters overload selection left without evidence bound as the
-    /// checker resolved this very call.
-    ///
-    /// Selection asks which signature accepts the arguments and binds only
-    /// what their values supply. A data-last call (`dropWhile((x: number) => x
-    /// < 2)`) supplies no value of `T`: only the callback's parameter and the
-    /// call's context name it, and TypeScript's inference reads both. The
-    /// callee is a Rust generic in `T`, so binding it is picking the
-    /// instantiation the source picked; the erased implementation has no such
-    /// parameter, and its calls keep what it returns.
-    ///
-    /// Only a binding free of `unknown` is taken: an erased part of the
-    /// checker's answer adds nothing to the one selection made.
-    fn overload_instance_at_checker(
-        &mut self,
-        callee: &ItemCallee,
-        instance: OverloadSignature,
-        call: &oxc::ast::ast::CallExpression<'_>,
-    ) -> OverloadSignature {
-        if self.open_instance_params(callee, &instance).is_empty() {
-            return instance;
-        }
-        let records = self.ctx.krate.erasures.len();
-        let resolved = self.checker_call_type(call.span.start, call.span.end);
-        // The checker's answer is evidence here, not a type the program
-        // keeps: what lowering it recorded erased is not in the program.
-        self.ctx.krate.erasures.truncate(records);
-        let Some(resolved) = resolved else {
-            return instance;
-        };
-        let mut from_checker = HashMap::new();
-        if !self.infer_callee_type_bindings(
-            &callee.type_params,
-            callee.return_ty,
-            resolved,
-            &mut from_checker,
-        ) {
-            return instance;
-        }
-        self.overload_instance_rebound(callee, instance, &from_checker)
-    }
-
-    /// `instance` with the type parameters still open once its arguments were
-    /// lowered bound by the callbacks among them.
-    ///
-    /// The checker can leave one open that the program supplies: in
-    /// `reduce((sum, item: number) => sum + item, 0)` only the annotation of a
-    /// callback parameter names `T`. The lowered callback declares that type,
-    /// and it is what Rust infers the generic from.
-    fn overload_instance_at_arguments(
-        &mut self,
-        callee: &ItemCallee,
-        instance: OverloadSignature,
-        args: &[smelt_hir::ExprId],
-        body: &Body,
-    ) -> OverloadSignature {
-        if self.open_instance_params(callee, &instance).is_empty() {
-            return instance;
-        }
-        let mut from_arguments = HashMap::new();
-        for (param, arg) in callee.params.iter().zip(args) {
-            if let (Some(Type::Function(slot)), Some(Type::Function(callback))) = (
-                self.ctx.krate.types.get(*param),
-                self.ctx.krate.types.get(Self::expr_ty(body, *arg)),
-            ) {
-                // A callback may declare fewer parameters than it is passed.
-                for (declared, actual) in slot.params.iter().zip(&callback.params) {
-                    self.collect_instance_bindings(*declared, *actual, &mut from_arguments);
-                }
-            }
-        }
-        self.overload_instance_rebound(callee, instance, &from_arguments)
-    }
-
-    /// The type parameters of `callee` that `instance` leaves unbound, or
-    /// bound to a type with an erased part.
-    fn open_instance_params(
-        &self,
-        callee: &ItemCallee,
-        instance: &OverloadSignature,
-    ) -> Vec<smelt_hir::Symbol> {
-        let bindings = self.overload_instance_bindings(callee, instance);
-        callee
-            .type_params
-            .iter()
-            .map(|param| param.name)
-            .filter(|name| {
-                bindings
-                    .get(name)
-                    .is_none_or(|bound| !self.binds_callee_param(*bound, callee))
-            })
-            .collect()
-    }
-
-    /// Whether `bound` is an instantiation of one of `callee`'s type
-    /// parameters: free of erased parts and of those parameters themselves.
-    fn binds_callee_param(&self, bound: smelt_hir::TypeId, callee: &ItemCallee) -> bool {
-        !self.type_mentions_unknown(bound) && !self.mentions_type_params(bound, &callee.type_params)
-    }
-
-    /// `instance` with its open type parameters bound by `evidence`, where
-    /// that names a type for them.
-    fn overload_instance_rebound(
-        &mut self,
-        callee: &ItemCallee,
-        instance: OverloadSignature,
-        evidence: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
-    ) -> OverloadSignature {
-        let mut bindings = self.overload_instance_bindings(callee, &instance);
-        let found = self
-            .open_instance_params(callee, &instance)
-            .into_iter()
-            .filter_map(|name| Some((name, *evidence.get(&name)?)))
-            .filter(|(_, bound)| self.binds_callee_param(*bound, callee))
-            .collect::<Vec<_>>();
-        if found.is_empty() {
-            return instance;
-        }
-        bindings.extend(found);
-        OverloadSignature {
-            params: callee
-                .params
-                .iter()
-                .map(|param| self.substitute_type_params(*param, &bindings))
-                .collect(),
-            return_ty: self.substitute_type_params(callee.return_ty, &bindings),
-            ..instance
-        }
-    }
-
-    /// What `instance`, an instantiation of `callee`'s signature, binds each
-    /// of the callee's type parameters to.
-    fn overload_instance_bindings(
-        &self,
-        callee: &ItemCallee,
-        instance: &OverloadSignature,
-    ) -> HashMap<smelt_hir::Symbol, smelt_hir::TypeId> {
-        let mut bindings = HashMap::new();
-        let signature = callee
-            .params
-            .iter()
-            .chain(std::iter::once(&callee.return_ty));
-        let instantiated = instance
-            .params
-            .iter()
-            .chain(std::iter::once(&instance.return_ty));
-        for (declared, actual) in signature.zip(instantiated) {
-            self.collect_instance_bindings(*declared, *actual, &mut bindings);
-        }
-        bindings
-    }
-
-    /// Record the type each type parameter of `declared` stands for in
-    /// `actual`, the same type with its parameters substituted.
-    fn collect_instance_bindings(
-        &self,
-        declared: smelt_hir::TypeId,
-        actual: smelt_hir::TypeId,
-        bindings: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
-    ) {
-        let (Some(declared_ty), Some(actual_ty)) = (
-            self.ctx.krate.types.get(declared),
-            self.ctx.krate.types.get(actual),
-        ) else {
-            return;
-        };
-        if let Type::TypeParam { name } = declared_ty {
-            bindings.entry(*name).or_insert(actual);
-            return;
-        }
-        for (declared_part, actual_part) in declared_ty.children().zip(actual_ty.children()) {
-            self.collect_instance_bindings(declared_part, actual_part, bindings);
-        }
     }
 
     /// The rest parameter a call of this item packs into, from the item itself or,
@@ -486,31 +318,6 @@ impl ModuleBuilder<'_> {
             rest = Some(candidate);
         }
         rest
-    }
-
-    /// The overload a call of this item selects, if any.
-    fn item_call_overload(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        name: &str,
-        callee: &ItemCallee,
-        body: &mut Body,
-    ) -> Result<Option<OverloadSignature>, SmeltError> {
-        match self.selected_overload_signature(name, &call.arguments, call.span, body) {
-            Ok(selected) => Ok(selected),
-            // A sibling in the same library may call the *implementation*
-            // signature directly (e.g. es-toolkit's `sortedLastIndexBy`
-            // passing the private `retHighest` flag that no public
-            // overload declares). When the implementation's own arity
-            // accepts the call, lower against the implementation types
-            // instead of aborting on the overload table.
-            Err(error) => {
-                let required = callee.required_params.unwrap_or(callee.params.len());
-                let arity_fits = call.arguments.len() >= required
-                    && (callee.rest.is_some() || call.arguments.len() <= callee.params.len());
-                if arity_fits { Ok(None) } else { Err(error) }
-            }
-        }
     }
 
     /// A rest slot adopted from the selected overload.
@@ -657,21 +464,7 @@ impl ModuleBuilder<'_> {
             lowered[index] = Some(self.lower_call_arg(*arg, hint, body)?);
         }
         if !deferred.is_empty() {
-            let mut substitutions = self.deferred_callback_bindings(call, callee, &lowered, body);
-            // A call of an overload's own body knows its whole instantiation,
-            // a data-last callback's parameters included.
-            if let Some(instance) = selected_overload
-                && instance.body == Some(callee.item)
-            {
-                let instantiated = self.overload_instance_bindings(callee, instance);
-                for param in &callee.type_params {
-                    if let Some(bound) = instantiated.get(&param.name)
-                        && self.binds_callee_param(*bound, callee)
-                    {
-                        substitutions.entry(param.name).or_insert(*bound);
-                    }
-                }
-            }
+            let substitutions = self.deferred_callback_bindings(call, callee, &lowered, body);
             for index in deferred {
                 let arg = fixed_arguments[index];
                 // Only a `Source` entry is ever deferred (the loop above
@@ -736,6 +529,13 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+        self.bind_from_checker_result(
+            callee_type_params,
+            params,
+            callee.return_ty,
+            call,
+            &mut substitutions,
+        );
         // A callback's `key: K` with `K extends keyof T` is a string, whatever
         // the value arguments left unbound. A parameter only a callback's
         // RETURN spells is the callback's to answer instead: `groupBy(xs, n =>
