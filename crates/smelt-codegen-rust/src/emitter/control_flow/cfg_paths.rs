@@ -88,7 +88,7 @@ impl FunctionEmitter<'_> {
     /// loop's `continue` re-ran that preheader forever (Hono's trie-router
     /// `#pushHandlerSets` hang). Returning through a strict dominator means
     /// the path LEFT the region and came back in through its entry — no loop.
-    pub(super) fn is_back_edge_target(
+    pub(in crate::emitter) fn is_back_edge_target(
         &self,
         from: smelt_mir::BlockId,
         header: smelt_mir::BlockId,
