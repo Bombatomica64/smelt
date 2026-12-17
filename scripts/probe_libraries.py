@@ -2,22 +2,23 @@
 """Drive the daily third-party "bug library" transpile probes and emit a report.
 
 For each library listed in `.github/compat/libraries.json` (already checked out
-under --work-dir, with its fixture `Smelt.toml` copied into place), this script:
+and prepared under --work-dir), this script:
 
-  1. runs `smelt build` to attempt a whole-crate transpile;
-  2. if a Rust crate is emitted, runs `smelt rust-test-report --full` and records
-     how many generated `cargo test` cases pass/fail;
-  3. if the build aborts at the first unsupported construct, scans every source/
-     test file individually with `smelt dump-hir` to enumerate the full set of
-     distinct blocker classes, categorized as missing-stdlib vs non-working Rust.
+  1. runs `smelt probe --format json`, which attempts the whole-crate build and
+     lowers every module of it, past the first failure, to enumerate the
+     distinct blocker classes by category;
+  2. if a Rust crate is emitted, runs `smelt rust-test-report --full` on it and
+     records how many generated `cargo test` cases pass/fail.
 
-It writes a single Markdown report (the `Transpile y/n -> tests pass -> per-error
-category -> where we fail` shape) to --output. Designed to run unattended in CI.
+Both answers are read as JSON. This script never reads Smelt's human-readable
+diagnostics: it used to, and when their format changed every failing library
+was reported with no abort file and no blocker from 2026-11-16 on.
+
+It writes a single Markdown report to --output. Designed to run unattended in CI.
 
 Because the report is auto-committed, the run must be able to tell "Smelt cannot
-transpile this" from "this script never saw the sources": both render as
-`transpile: no` with no blockers. A run that scanned zero files for any library,
-or that is missing a checkout, fails without touching the report -- see
+transpile this" from "this script learned nothing": a run with such a library,
+or with a missing checkout, fails without touching the report -- see
 `degenerate_probes`.
 
 Check the libraries out with `scripts/checkout_probe_libraries.py` first; the
@@ -33,186 +34,117 @@ Usage:
 from __future__ import annotations
 import argparse, datetime as dt, json, os, re, shutil, subprocess, sys
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 
-# --- error classification -------------------------------------------------
-
-# JS/Python builtins Smelt does not model yet -> "missing stdlib".
-STDLIB = {
-    "Array", "Number", "String", "Boolean", "Object", "Reflect", "Math", "Map",
-    "Set", "TextEncoder", "TextDecoder", "Promise", "Date", "JSON", "RegExp",
-    "Symbol", "BigInt", "WeakMap", "WeakSet", "Proxy", "Intl", "ArrayBuffer",
-    "DataView", "Iterator", "Buffer", "Blob", "File", "AbortController",
-    "globalThis", "parseInt", "parseFloat", "isFinite", "isNaN", "Function",
+# What each `DiagnosticCategory` of crates/smelt-stdlib/src/category.rs means.
+CATEGORIES = {
+    "missing-stdlib": "a JS/Python builtin or stdlib API Smelt does not model yet "
+                      "(an import of a package that is not installed counts here too)",
+    "unsupported-lowering": "a language construct Smelt does not lower into Rust yet",
+    "type-constraint": "source outside Smelt's typed subset, such as a missing annotation",
+    "unresolved-reference": "a name that resolves to no declaration or known builtin",
 }
-STDLIB_PHRASES = ("TextEncoder", "TextDecoder", "instanceof")
-# Single-file scanning cannot resolve cross-file symbols; treat bare unresolved
-# identifier/name errors as scan noise so they do not pollute the blocker table.
-NOISE_PREFIXES = ("unresolved name", "unresolved identifier", "unresolved const",
-                  "references unresolved const", "<timeout>")
 
-MSG_RE = re.compile(r'message: \\"(.*?)\\"')
-SYM_RE = re.compile(r"unresolved (?:callback )?(?:identifier|class) [`']([^`']+)[`']")
-ABORT_FILE_RE = re.compile(r'error: "([^"]*\.(?:ts|py))')
-
-
-def classify(cls: str) -> str:
-    """Map a blocker class to one of: stdlib, stdlib?, noise, rust."""
-    if any(p in cls for p in STDLIB_PHRASES):
-        return "stdlib"
-    if cls.startswith("unresolved class"):
-        return "stdlib?"  # builtin used via new/extends, e.g. `unresolved class Array`
-    if any(cls.startswith(n) for n in NOISE_PREFIXES):
-        return "noise"
-    return "rust"
-
-
-def normalize(msg: str) -> str:
-    """Collapse a message to its blocker class by erasing quoted specifics."""
-    s = re.sub(r"'[^']*'", "'X'", msg)
-    s = re.sub(r"`[^`]*`", "`X`", s)
-    return s
+# Seconds one `smelt` run may take. The slowest probe (ts-pattern) takes about
+# five minutes with a debug `smelt`.
+TIMEOUT = 40 * 60
 
 
 # --- smelt invocation -----------------------------------------------------
 
-def run(cmd, **kw):
-    """Run cmd with captured text output and return the CompletedProcess."""
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+def run_json(cmd, report_path, cwd):
+    """Run a `smelt` command writing JSON to `report_path`: (document, error).
 
-
-def dump_hir(smelt_bin: str, smelt_root: str, path: str):
-    """Return (messages, stdlib_symbols) for one source file."""
+    Exactly one of the two is None: `error` says how the command failed to
+    write the report.
+    """
+    if os.path.exists(report_path):
+        os.remove(report_path)
     try:
-        r = run([smelt_bin, "dump-hir", os.path.abspath(path)], timeout=45, cwd=smelt_root)
+        done = subprocess.run([*cmd, "--format", "json", "--output", report_path],
+                              capture_output=True, text=True, cwd=cwd, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        # Pathological type-level files (e.g. ts-pattern) can hang the frontend;
-        # they are excluded as scan noise, so a short cap keeps CI fast.
-        return ["<timeout>"], []
-    out = r.stdout + r.stderr
-    msgs = MSG_RE.findall(out)
-    syms = [s for m in msgs for s in SYM_RE.findall(m) if s in STDLIB]
-    return msgs, syms
+        return None, f"`smelt {cmd[1]}` was still running after {TIMEOUT}s"
+    if not os.path.isfile(report_path):
+        last = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        return None, f"`smelt {cmd[1]}` exited with {done.returncode} and wrote no report: {last}"
+    with open(report_path, encoding="utf-8") as handle:
+        return json.load(handle), None
 
 
-def list_source_files(root: str, lang: str):
-    """Return every file under root with the extension for lang (.py or .ts)."""
-    exts = (".py",) if lang == "py" else (".ts",)
-    out = []
-    for dp, _dn, fn in os.walk(root):
-        if any(x in dp for x in ("node_modules", "/dist-", "/.git", "__pycache__")):
-            continue
-        for f in fn:
-            if f.endswith(exts) and not f.endswith(".d.ts"):
-                out.append(os.path.join(dp, f))
-    return out
+def blocker_result(document, lib_dir):
+    """The part of a probe result `smelt probe`'s JSON `document` describes."""
+    result = {"transpile": document["transpiled"]}
+    if not document["transpiled"]:
+        result.update(
+            abort_file=document.get("abort_file", "(unknown)").replace(lib_dir + "/", ""),
+            files_scanned=document["files_scanned"],
+            files_with_errors=document["files_with_blockers"],
+            categories=document["category_counts"],
+            classes=[{"class": blocker["shape"], "occurrences": blocker["occurrences"],
+                      "files": blocker["files"], "category": blocker["category"]}
+                     for blocker in document["blockers"]],
+        )
+    return result
 
 
-def scan_library(smelt_bin, smelt_root, lib_dir, roots, lang):
-    """Enumerate distinct blocker classes across every file in the library."""
-    files = []
-    for r in roots:
-        p = os.path.join(lib_dir, r)
-        if os.path.isdir(p):
-            files += list_source_files(p, lang)
-    files = sorted(set(files))
-    cls_occ, cls_files, syms = Counter(), defaultdict(set), Counter()
-    fail_files = set()
-    with ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 2))) as ex:
-        results = ex.map(lambda f: (f, *dump_hir(smelt_bin, smelt_root, f)), files)
-        for path, msgs, file_syms in results:
-            if msgs:
-                fail_files.add(path)
-            for m in msgs:
-                c = normalize(m)
-                cls_occ[c] += 1
-                cls_files[c].add(path)
-            for s in file_syms:
-                syms[s] += 1
-    classes = [
-        {"class": c, "occurrences": n, "files": len(cls_files[c]), "category": classify(c)}
-        for c, n in cls_occ.most_common()
-    ]
-    return {
-        "files_scanned": len(files),
-        "files_with_errors": len(fail_files),
-        "classes": classes,
-        "stdlib_symbols": dict(syms.most_common()),
-    }
+def suite_result(document):
+    """The part of a probe result a `rust-test-report` JSON `document` describes."""
+    suite = document["full"]["run"]
+    counts = suite.get("counts")
+    if counts:
+        return {"passed": counts["passed"], "failed": counts["failed"]}
+    errors = [line for line in suite["excerpt"] if line.lstrip().startswith("error")]
+    return {"tests_not_run": errors[0].strip() if errors else "cargo printed no test result"}
 
 
 def probe_library(smelt_bin, smelt_root, lib, work_dir, fixtures_dir):
-    """Build one library and return its probe result dict."""
-    name, lang, roots = lib["name"], lib["lang"], lib["roots"]
-    lib_dir = os.path.join(work_dir, name)
+    """Probe one library and return its probe result dict."""
+    name = lib["name"]
+    lib_dir = os.path.abspath(os.path.join(work_dir, name))
     fixture = os.path.join(fixtures_dir, name, "Smelt.toml")
-    shutil.copy(fixture, os.path.join(lib_dir, "Smelt.toml"))
     manifest = os.path.join(lib_dir, "Smelt.toml")
+    shutil.copy(fixture, manifest)
+    res = {key: lib[key] for key in ("name", "repo", "ref", "lang", "roots")}
 
-    # The probe measures how far LOWERING gets for every tracked library,
-    # checked out without its dependencies installed (`node_modules`,
-    # site-packages), so an import of a dev dependency is unresolved for the
-    # checker. Whether a library type-checks is the type gate's question,
-    # measured by the CI regression jobs; here the checker's errors are
-    # reported as warnings and lowering proceeds.
-    build = run([smelt_bin, "build", "--allow-type-errors", "--manifest-path", manifest], cwd=smelt_root)
-    build_out = build.stdout + build.stderr
-
-    # output.target / output.crate-name from fixture (default dist-smelt)
-    target = "dist-smelt"
-    m = re.search(r'target\s*=\s*"\.?/?([^"]+)"', open(fixture).read())
-    if m:
-        target = m.group(1)
-    cargo_manifest = os.path.join(lib_dir, target, "Cargo.toml")
-
-    res = {"name": name, "repo": lib["repo"], "ref": lib["ref"], "lang": lang, "roots": roots}
-
-    if os.path.isfile(cargo_manifest):
-        res["transpile"] = True
-        report_path = os.path.join(lib_dir, "_test_report.json")
-        tr = run([smelt_bin, "rust-test-report",
-                  "--build-manifest", manifest,
-                  "--cargo-manifest", cargo_manifest,
-                  "--full", "--suppress-warnings",
-                  "--format", "json",
-                  "--output", report_path], cwd=smelt_root)
-        if os.path.isfile(report_path):
-            with open(report_path) as handle:
-                report = json.load(handle)
-            full = report.get("full") or {}
-            counts = (full.get("run") or {}).get("counts")
-            if counts:
-                res["passed"], res["failed"] = counts["passed"], counts["failed"]
-    else:
-        res["transpile"] = False
-        ab = ABORT_FILE_RE.search(build_out)
-        if ab:
-            af = ab.group(1).replace(lib_dir + "/", "")
-            af = re.sub(r"^\.?/+", "", af).replace("/./", "/")
-            res["abort_file"] = af
-        else:
-            res["abort_file"] = "(unknown)"
-        res.update(scan_library(smelt_bin, smelt_root, lib_dir, roots, lang))
+    # The probe measures how far LOWERING gets. Most libraries are checked out
+    # without their dependencies, so an import of one is unresolved for the
+    # checker; whether a library type-checks is the type gate's question,
+    # measured by the CI regression jobs. The checker's errors stay warnings.
+    document, error = run_json(
+        [smelt_bin, "probe", "--allow-type-errors", "--manifest-path", manifest],
+        os.path.join(lib_dir, "_probe.json"), smelt_root)
+    if error:
+        return {**res, "transpile": False, "probe_error": error}
+    res.update(blocker_result(document, lib_dir))
+    if res["transpile"]:
+        # No `--build-manifest`: the crate was just emitted, and that rebuild
+        # applies the type gate, which refuses most of these libraries.
+        with open(fixture, encoding="utf-8") as handle:
+            target = re.search(r'^target\s*=\s*"([^"]+)"', handle.read(), re.MULTILINE).group(1)
+        document, error = run_json(
+            [smelt_bin, "rust-test-report", "--full", "--suppress-warnings",
+             "--cargo-manifest", os.path.normpath(os.path.join(lib_dir, target, "Cargo.toml"))],
+            os.path.join(lib_dir, "_test_report.json"), smelt_root)
+        res.update({"probe_error": error} if error else suite_result(document))
     return res
 
 
 # --- report rendering -----------------------------------------------------
 
-CAT_LABEL = {
-    "stdlib": "missing-stdlib",
-    "stdlib?": "missing-stdlib (builtin class)",
-    "rust": "non-working Rust",
-}
+def cell(text, limit=100):
+    """`text` cut to `limit` characters and safe inside a Markdown table cell."""
+    return text[:limit].replace("|", "\\|")
 
 
-def visible_classes(res, limit=14):
-    """Return (top rows, all rows) of a probe result's non-noise blocker classes."""
-    rows = [c for c in res.get("classes", []) if classify(c["class"]) != "noise"]
-    return rows[:limit], rows
+def tests_cell(res):
+    """How a transpiled library's generated tests did."""
+    if "passed" in res:
+        return f"{res['passed']} / {res['failed']}"
+    return f"did not run: {cell(res['tests_not_run'])}"
 
 
-def render(results, date_str):
-    """Render the probe results as the Markdown report."""
+def render(results, date_str, limit=14):
+    """Render the probe results as the Markdown report, `limit` classes per library."""
     L = []
     w = L.append
     w("# Bug-library transpile probes (TypeScript + Python)")
@@ -221,42 +153,37 @@ def render(results, date_str):
       "(`scripts/probe_libraries.py`)._")
     w("")
     w("Each library is checked out at a pinned ref (see "
-      "`.github/compat/libraries.json`), given its `.github/compat/<name>/Smelt.toml`, "
-      "and run through `smelt build`. If a crate is emitted, its generated `cargo test` "
-      "suite is run and counted. Otherwise every source/test file is scanned individually "
-      "with `smelt dump-hir` to enumerate the full set of distinct blocker classes "
-      "(single-file mode cannot resolve cross-file imports, so bare `unresolved "
-      "name/identifier` errors are excluded as scan noise).")
+      "`.github/compat/libraries.json`), prepared as the CI regression jobs prepare it "
+      "(`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, "
+      "and run through `smelt probe`. If a crate is emitted, its generated `cargo test` "
+      "suite is run and counted. Otherwise the probe lowers the modules its entries and "
+      "tests reach, past the first failure, to enumerate the distinct blocker classes. "
+      "An abort at `(specialization: ...)` means the library's definition-time Python "
+      "could not be run, usually because a dependency is not installed; what needed it is "
+      "then counted as `definition-time metaprogramming ... requires host-runtime "
+      "specialization`.")
     w("")
-    w("**Error categories:**")
-    w("- **missing-stdlib** — a JS/Python builtin Smelt does not model yet "
-      "(`Array`, `Number`, `Reflect`, `TextEncoder`, `Proxy`, ...).")
-    w("- **non-working Rust** — a frontend/IR lowering gap: Smelt cannot lower the "
-      "construct into Rust that compiles (missing return-type annotations, `try`/`except`, "
-      "decorators, callback methods not lowered into closures, non-primitive exported "
-      "`const`, ...).")
+    w("**Blocker categories** (decided by the compiler, "
+      "`crates/smelt-stdlib/src/category.rs`):")
+    for name, meaning in CATEGORIES.items():
+        w(f"- **{name}** — {meaning}.")
     w("")
 
     # summary
     w("## Summary")
     w("")
-    w("| Library | Lang | Transpile | Tests (pass/fail) | First abort | Blocker classes | Dominant |")
+    w("| Library | Lang | Transpile | Tests (pass/fail) | First abort | Blocker classes "
+      "| Occurrences by category |")
     w("| --- | --- | --- | --- | --- | ---: | --- |")
     for r in results:
-        lang = r["lang"].upper()
+        link = f"[{r['name']}](https://github.com/{r['repo']}) | {r['lang'].upper()}"
         if r["transpile"]:
-            tests = (f"{r['passed']} / {r['failed']}" if "passed" in r
-                     else "transpiled (counts unparsed)")
-            row = (f"| [{r['name']}](https://github.com/{r['repo']}) | {lang} | **yes** | "
-                   f"{tests} | — | — | — |")
+            w(f"| {link} | **yes** | {tests_cell(r)} | — | — | — |")
         else:
-            _, rows = visible_classes(r)
-            nstd = sum(1 for c in rows if classify(c["class"]) in ("stdlib", "stdlib?"))
-            nrust = sum(1 for c in rows if classify(c["class"]) == "rust")
-            dom = "non-working Rust" if nrust >= nstd else "missing-stdlib"
-            row = (f"| [{r['name']}](https://github.com/{r['repo']}) | {lang} | **no** | "
-                   f"n/a | `{r['abort_file']}` | {len(rows)} | {dom} ({nrust}r/{nstd}s) |")
-        w(row)
+            by_count = sorted(r["categories"].items(), key=lambda kv: (-kv[1], kv[0]))
+            counts = ", ".join(f"{name} {count}" for name, count in by_count)
+            w(f"| {link} | **no** | n/a | `{cell(r['abort_file'])}` | {len(r['classes'])} "
+              f"| {counts} |")
     w("")
 
     # per-library detail
@@ -269,58 +196,42 @@ def render(results, date_str):
             if "passed" in r:
                 w(f"- Generated `cargo test`: **{r['passed']} passed / {r['failed']} failed**")
             else:
-                w("- Generated `cargo test`: transpiled, but pass/fail counts could not be parsed")
+                w(f"- Generated `cargo test`: did not run ({r['tests_not_run']})")
             w("")
             continue
         w(f"- Transpile: **no** — `smelt build` aborts at `{r['abort_file']}`")
         w("- Tests passing: **n/a** (no Rust crate emitted)")
-        w(f"- Files scanned: {r['files_scanned']} · with blockers: {r['files_with_errors']}")
+        w(f"- Source files: {r['files_scanned']} · with blockers: {r['files_with_errors']}")
         w("")
-        rows_md, _ = visible_classes(r)
         w("| Occurrences | Files | Category | Blocker class |")
         w("| ---: | ---: | --- | --- |")
-        for c in rows_md:
-            label = CAT_LABEL[classify(c["class"])]
-            w(f"| {c['occurrences']} | {c['files']} | {label} | "
-              f"{c['class'][:90].replace('|', chr(92) + '|')} |")
+        for c in r["classes"][:limit]:
+            w(f"| {c['occurrences']} | {c['files']} | {c['category']} | {cell(c['class'])} |")
+        if len(r["classes"]) > limit:
+            w("")
+            w(f"{len(r['classes']) - limit} less frequent classes are not listed.")
         w("")
 
-    # cross-cutting: highest-leverage lowering gaps
-    libcount, occ = defaultdict(set), Counter()
+    # cross-cutting: highest-leverage gaps
+    libs, occ = defaultdict(set), Counter()
     for r in results:
-        if r["transpile"]:
-            continue
         for c in r.get("classes", []):
-            if classify(c["class"]) == "rust":
-                libcount[c["class"]].add(r["name"])
-                occ[c["class"]] += c["occurrences"]
-    ranked = sorted(libcount.items(), key=lambda kv: (len(kv[1]), occ[kv[0]]), reverse=True)
-    multi = [(c, libs) for c, libs in ranked if len(libs) >= 2]
+            key = (c["class"], c["category"])
+            libs[key].add(r["name"])
+            occ[key] += c["occurrences"]
+    ranked = sorted(libs, key=lambda key: (-len(libs[key]), -occ[key], key))
+    multi = [key for key in ranked if len(libs[key]) >= 2]
     if multi:
-        w("## Highest-leverage transpiler gaps (non-working Rust)")
+        w("## Highest-leverage gaps")
         w("")
-        w("Lowering gaps blocking more than one probed library; fixing these unlocks the most surface.")
+        w("Blocker classes hit by more than one probed library; fixing these unlocks the "
+          "most surface.")
         w("")
-        w("| Libraries hit | Total occ. | Blocker class |")
-        w("| ---: | ---: | --- |")
-        for c, libs in multi:
-            safe = c[:100].replace("|", "\\|")
-            w(f"| {len(libs)} ({', '.join(sorted(libs))}) | {occ[c]} | {safe} |")
-        w("")
-
-    # cross-cutting: missing stdlib builtins
-    sym_rows = [(r["name"], r["stdlib_symbols"]) for r in results
-                if not r["transpile"] and r.get("stdlib_symbols")]
-    if sym_rows:
-        w("## Missing stdlib builtins observed")
-        w("")
-        w("Builtins referenced in `new`/`extends`/callback position that Smelt does not resolve.")
-        w("")
-        w("| Library | Builtins (occurrences) |")
-        w("| --- | --- |")
-        for name, syms in sym_rows:
-            s = ", ".join(f"`{k}`×{v}" for k, v in syms.items())
-            w(f"| {name} | {s} |")
+        w("| Libraries hit | Total occ. | Category | Blocker class |")
+        w("| ---: | ---: | --- | --- |")
+        for key in multi:
+            names = ", ".join(sorted(libs[key]))
+            w(f"| {len(libs[key])} ({names}) | {occ[key]} | {key[1]} | {cell(key[0])} |")
         w("")
     return "\n".join(L) + "\n"
 
@@ -330,11 +241,11 @@ def render(results, date_str):
 def degenerate_probes(results, missing, expected):
     """Describe every way this run failed to actually probe anything.
 
-    A probe that never saw the library's sources looks exactly like a library
-    Smelt cannot transpile at all: `transpile: no`, zero blocker classes, abort
-    file `(unknown)`. Committing that is worse than committing nothing, because
-    it overwrites real measurements with a plausible-looking regression. This
-    returns human-readable reasons; an empty list means the run is trustworthy.
+    A library Smelt cannot transpile always leaves evidence: the file the build
+    stopped at, or blocker classes. One with neither was not measured, and
+    committing it overwrites a real measurement with a plausible-looking row.
+    This returns human-readable reasons; an empty list means the run is
+    trustworthy.
     """
     problems = []
     if missing:
@@ -343,12 +254,17 @@ def degenerate_probes(results, missing, expected):
     if not results:
         problems.append("no library was probed at all")
     for r in results:
-        # A transpiled library emits a crate instead of a file scan, so
-        # `files_scanned` is only meaningful on the abort path.
-        if not r.get("transpile") and r.get("files_scanned", 0) == 0:
+        if "probe_error" in r:
+            problems.append(f"{r['name']}: {r['probe_error']}")
+        elif r["transpile"]:
+            continue
+        elif r.get("files_scanned", 0) == 0:
             problems.append(f"{r['name']}: aborted at {r.get('abort_file', '(unknown)')} and "
                             f"scanned 0 source files -- the checkout is empty or its "
                             f"`roots` {r['roots']} are wrong")
+        elif r.get("abort_file", "(unknown)") == "(unknown)" and not r.get("classes"):
+            problems.append(f"{r['name']}: does not transpile, but the probe found neither the "
+                            f"file it aborts at nor any blocker in {r['files_scanned']} files")
     return problems
 
 
@@ -365,8 +281,8 @@ def main():
     ap.add_argument("--smelt-root", default=os.environ.get("SMELT_ROOT", os.getcwd()))
     ap.add_argument("--date", default=dt.date.today().isoformat())
     ap.add_argument("--allow-degenerate", action="store_true",
-                    help="write the report even when libraries were missing or scanned "
-                         "zero files (default: fail without touching the report)")
+                    help="write the report without the libraries that were missing or not "
+                         "measured (default: fail without touching the report)")
     args = ap.parse_args()
 
     smelt_bin = os.path.abspath(args.smelt_bin)
@@ -390,6 +306,7 @@ def main():
               "report is left in place. Pass --allow-degenerate to override.", file=sys.stderr)
         return 1
 
+    results = [r for r in results if "probe_error" not in r]
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     open(args.output, "w").write(render(results, args.date))
     print(f"wrote {args.output} ({len(results)} libraries)", file=sys.stderr)

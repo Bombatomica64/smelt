@@ -12,10 +12,12 @@
 //! report groups by cause (missing stdlib vs unimplemented lowering vs
 //! typed-subset violation) without parsing human-readable message text.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
+use smelt_specialize::{NodeSpecializationError, PythonSpecializationError};
 use smelt_stdlib::DiagnosticCategory;
 
 use crate::config::Config;
@@ -74,6 +76,10 @@ struct TestOutcome {
 enum AbortSite {
     /// The first source file named by the build error.
     File(String),
+    /// The program's definition-time code did not run in its host, before any
+    /// file was lowered; holds the host's own error (a missing dependency, no
+    /// sandbox).
+    Specialization(String),
     /// The frontend panicked; no file is attributable.
     FrontendPanic,
     /// The build error named no source file.
@@ -81,19 +87,32 @@ enum AbortSite {
 }
 
 impl AbortSite {
+    /// Where the build error `error` says the build stopped.
+    ///
+    /// A specialization failure is recognized by its type: its text is the
+    /// host's traceback, whose paths are the interpreter's own files.
+    fn of_error(error: &(dyn std::error::Error + 'static)) -> Self {
+        let message = error.to_string();
+        if error.is::<PythonSpecializationError>() || error.is::<NodeSpecializationError>() {
+            return Self::Specialization(host_error_line(&message).to_owned());
+        }
+        first_abort_file(&message).map_or(Self::Unknown, Self::File)
+    }
+
     /// The `abort_file` JSON value: absent for [`AbortSite::Unknown`], which
     /// keeps the pre-enum JSON shape (the field was skipped when `None`).
-    fn json_value(&self) -> Option<&str> {
+    fn json_value(&self) -> Option<Cow<'_, str>> {
         match self {
-            Self::File(file) => Some(file),
-            Self::FrontendPanic => Some("(frontend panic)"),
+            Self::File(file) => Some(file.into()),
+            Self::Specialization(reason) => Some(format!("(specialization: {reason})").into()),
+            Self::FrontendPanic => Some("(frontend panic)".into()),
             Self::Unknown => None,
         }
     }
 
     /// The abort site as the Markdown report names it.
-    fn display(&self) -> &str {
-        self.json_value().unwrap_or("(unknown)")
+    fn display(&self) -> Cow<'_, str> {
+        self.json_value().unwrap_or_else(|| "(unknown)".into())
     }
 }
 
@@ -118,8 +137,7 @@ impl Verdict {
         match build {
             Ok(Ok(())) => Self::Transpiled { tests: None },
             Ok(Err(error)) => Self::Aborted {
-                at: first_abort_file(&error.to_string())
-                    .map_or(AbortSite::Unknown, AbortSite::File),
+                at: AbortSite::of_error(error.as_ref()),
             },
             Err(_panic) => Self::Aborted {
                 at: AbortSite::FrontendPanic,
@@ -139,7 +157,7 @@ impl Serialize for Verdict {
             transpiled: bool,
             /// First file the whole-crate build aborted on, when known.
             #[serde(skip_serializing_if = "Option::is_none")]
-            abort_file: Option<&'verdict str>,
+            abort_file: Option<Cow<'verdict, str>>,
             /// Generated test counts, when the crate transpiled and tests ran.
             #[serde(skip_serializing_if = "Option::is_none")]
             tests: Option<&'verdict TestOutcome>,
@@ -315,7 +333,7 @@ fn scan_files(
 
     // The blocker scan reports lowering blockers, not type errors: the
     // whole-crate build above already applied the type gate.
-    let mut diagnostics = lowering::ManifestLowering::for_manifest(config, manifest_path)?
+    let mut diagnostics = lowering::ManifestLowering::for_blocker_scan(config, manifest_path)?
         .check()?
         .into_measured()
         .diagnostics(None)?;
@@ -392,6 +410,18 @@ fn test_outcome(
         passed: counts.passed,
         failed: counts.failed,
     })
+}
+
+/// The line of a specialization failure that names the cause: the last one of
+/// a Python traceback (the exception), else the first.
+fn host_error_line(message: &str) -> &str {
+    let mut lines = message.lines().filter(|line| !line.trim().is_empty());
+    let first = lines.next().unwrap_or_default();
+    if first.ends_with("Traceback (most recent call last):") {
+        lines.next_back().unwrap_or(first)
+    } else {
+        first
+    }
 }
 
 /// Pull the first `path.ts`/`path.py` out of a build error message.
@@ -849,6 +879,22 @@ mod tests {
         assert!(matches!(
             Verdict::of_build(Ok(named)),
             Verdict::Aborted { at: AbortSite::File(file) } if file == "src/lib/a.ts"
+        ));
+        // The traceback's first path is the interpreter's, not the program's.
+        let guest: CliResult<()> = Err(PythonSpecializationError::Guest {
+            status: Some(2_i32),
+            stderr: concat!(
+                "Traceback (most recent call last):\n",
+                "  File \"/usr/lib/python3/importlib/__init__.py\", line 88, in import_module\n",
+                "ModuleNotFoundError: No module named 'pytest'\n",
+            )
+            .to_owned(),
+        }
+        .into());
+        assert!(matches!(
+            Verdict::of_build(Ok(guest)),
+            Verdict::Aborted { at: AbortSite::Specialization(reason) }
+                if reason == "ModuleNotFoundError: No module named 'pytest'"
         ));
         assert!(matches!(
             Verdict::of_build(Err(Box::new("panic"))),

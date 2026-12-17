@@ -145,6 +145,37 @@ impl ManifestLowering {
         config: &Config,
         manifest_path: &Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve(config, manifest_path, |sources| {
+            crate::specialization::prepare(config, manifest_path, sources)
+        })
+    }
+
+    /// Like [`Self::for_manifest`], for a caller that only enumerates
+    /// blockers: definition-time code the host could not run (a dependency is
+    /// not installed, there is no sandbox) leaves its definitions
+    /// unspecialized, and lowering reports each as `specialization-required`
+    /// beside every other blocker, instead of the run ending with none.
+    pub(crate) fn for_blocker_scan(
+        config: &Config,
+        manifest_path: &Path,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve(config, manifest_path, |sources| {
+            Ok(
+                crate::specialization::prepare(config, manifest_path, sources)
+                    .unwrap_or_else(|_unrunnable| PreparedSpecialization::none()),
+            )
+        })
+    }
+
+    /// Resolves the manifest's entries, with `specialize` deciding what
+    /// definition-time code materializes to.
+    fn resolve(
+        config: &Config,
+        manifest_path: &Path,
+        specialize: impl FnOnce(
+            &[&ManifestSource],
+        ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
         let test_paths = discover_test_paths(config, manifest_dir)?;
         let root_sources = timing::measure("manifest.read_roots", || {
@@ -182,9 +213,7 @@ impl ManifestLowering {
             .into());
         }
         let ordered = sources.iter().collect::<Vec<_>>();
-        let specialization = timing::measure("manifest.specialize", || {
-            crate::specialization::prepare(config, manifest_path, &ordered)
-        })?;
+        let specialization = timing::measure("manifest.specialize", || specialize(&ordered))?;
         let outside_crate = sources_outside_crate(config, manifest_dir, &ordered);
         // The program's entry module is the crate's `main`: its top-level code
         // is what running the program runs, as `for_file` names its target.

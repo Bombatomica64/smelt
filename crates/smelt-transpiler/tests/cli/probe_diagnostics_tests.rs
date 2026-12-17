@@ -342,3 +342,72 @@ fn failed_definitions_do_not_cascade() -> TestResult {
     )?;
     Ok(())
 }
+
+/// Definition-time code that cannot run (its dependency is not installed) ends
+/// the build before any file is lowered, but `probe` still enumerates the
+/// blockers, and attributes the abort to the host's error rather than to a
+/// file of the interpreter named in its traceback.
+#[test]
+fn probe_lists_blockers_when_definition_time_code_cannot_run() -> TestResult {
+    if common::tool_missing(
+        "probe_lists_blockers_when_definition_time_code_cannot_run",
+        &["python3"],
+    )? {
+        return Ok(());
+    }
+    let project = TempProject::new()?;
+    let project_path = project.path();
+    fs::create_dir_all(project_path.join("src"))?;
+    fs::write(
+        project_path.join("Smelt.toml"),
+        r#"[project]
+name = "probe-unspecialized"
+version = "0.1.0"
+
+[sources]
+roots = ["src"]
+entries = ["src/main.py"]
+
+[output]
+target = "./dist"
+crate-name = "probe_unspecialized"
+build = false
+"#,
+    )?;
+    fs::write(
+        project_path.join("src/main.py"),
+        "import smelt_package_that_is_not_installed as missing\n\nfrom other import unannotated\n\nprint(unannotated(1))\n\n\n@missing.decorate\ndef decorated(value: int) -> int:\n    return value\n",
+    )?;
+    fs::write(
+        project_path.join("src/other.py"),
+        "def unannotated(value) -> int:\n    return 1\n",
+    )?;
+    let manifest = utf8_path(&project_path.join("Smelt.toml"))?;
+    let json = smelt(&[
+        "--manifest-path",
+        &manifest,
+        "probe",
+        "--allow-type-errors",
+        "--format",
+        "json",
+    ])?;
+    let report: serde_json::Value = serde_json::from_str(&json)?;
+    let abort = report
+        .get("abort_file")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    ensure(
+        abort.starts_with("(specialization: ") && !abort.contains("importlib"),
+        format!("the abort names the specialization failure: {abort}"),
+    )?;
+    for blocker in [
+        "smelt::specialization-required",
+        "must have an explicit type annotation",
+    ] {
+        ensure(
+            json.contains(blocker),
+            format!("the scan reports `{blocker}`:\n{json}"),
+        )?;
+    }
+    Ok(())
+}

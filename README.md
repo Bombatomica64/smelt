@@ -87,7 +87,7 @@ workflow: remeda at `3c80f28bb394`, 1789 passed, 0 failed, dated
 
 The daily Library Probes workflow writes
 [`blocker-logs/library-probes.md`](blocker-logs/library-probes.md). Its
-2026-11-13 run transpiles remeda, es-toolkit, hono, radash, ts-pattern and
+2026-12-17 run transpiles remeda, es-toolkit, hono, radash, ts-pattern and
 date-fns; valibot, neverthrow, immer and rxjs still stop on lowering or stdlib
 blockers.
 
@@ -161,7 +161,7 @@ is v2.0 work.
 The Python frontend (Ruff parser, types resolved by Astral's ty) has a golden
 end-to-end corpus under `examples/python/end-to-end` about a tenth the size of
 TypeScript's (`examples/typescript/end-to-end`).
-No third-party Python library is gated in CI. In the 2026-11-13 library-probes
+No third-party Python library is gated in CI. In the 2026-12-17 library-probes
 run, none of the six probed Python libraries (returns, result, more-itertools,
 funcy, toolz, cachetools) transpiles. Definition-time metaprogramming
 (metaclasses, decorators, dataclasses) is handled by build-time specialization,

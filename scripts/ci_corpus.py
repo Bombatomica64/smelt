@@ -4,7 +4,8 @@
 Every library regression job of .github/workflows/ci.yml and the `corpus-gen`
 matrix prepare and transpile a library through this one table, so the
 generation the byte-identity check compares is exactly the generation the
-regression jobs compile and run.
+regression jobs compile and run. The daily library probes prepare their clones
+here too (scripts/checkout_probe_libraries.py).
 
     ci_corpus.py libraries               the corpus libraries, as a JSON list
     ci_corpus.py prepare <lib>           edit the disposable clone; install npm deps
@@ -82,9 +83,10 @@ def clone(library: str) -> Path:
     return REPOS / library
 
 
-def prepare(library: str) -> None:
-    """Make the clone ready to transpile: library-specific edits, npm deps."""
-    root = clone(library)
+def prepare(library: str, root: Path | None = None) -> None:
+    """Make the clone (at `root` when given) ready to transpile: library-specific
+    edits, npm deps."""
+    root = root or clone(library)
     if library == "radash":
         path = root / RADASH_TYPED_TEST
         lines = path.read_text(encoding="utf-8").splitlines(keepends=True)

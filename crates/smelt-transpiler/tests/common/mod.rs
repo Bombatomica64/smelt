@@ -17,6 +17,7 @@
 
 use std::{
     error::Error,
+    ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -212,31 +213,63 @@ impl SharedDepsCrate {
 }
 
 impl Drop for SharedDepsCrate {
-    /// Removes the crate's OWN units (`<name>-<hash>` binaries, dep-info and
-    /// fingerprints) from the shared directory, keeping the dependencies.
+    /// Removes the crate's OWN units from the shared directory, keeping the
+    /// dependencies.
     ///
     /// Without this the directory kept every corpus program's ~10 MB debug
     /// binary, several GB per run, where the throwaway target dirs used to be
-    /// deleted with their project. Claimed names never contain `-`, so the
-    /// `<name>-` prefix cannot match another crate's units.
+    /// deleted with their project. Best effort: the claimed name is unique, so
+    /// a unit left behind costs disk, never a result.
     fn drop(&mut self) {
-        let prefix = format!("{}-", self.name);
-        for kind in ["deps", ".fingerprint", "incremental"] {
-            let Ok(entries) = fs::read_dir(Self::build_dir().join("debug").join(kind)) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                if entry.file_name().to_string_lossy().starts_with(&prefix) {
-                    let path = entry.path();
-                    drop(if path.is_dir() {
-                        fs::remove_dir_all(&path)
-                    } else {
-                        fs::remove_file(&path)
-                    });
-                }
-            }
-        }
+        drop(remove_package_units(
+            || Command::new("cargo"),
+            &Self::build_dir(),
+            &self.name,
+        ));
     }
+}
+
+/// Removes every unit of the package `name` from the Cargo build directory
+/// `build_dir`, in both profiles, leaving the other packages' units.
+///
+/// Cargo (each `cargo()` is a bare command for it) does it itself, through `cargo clean`: the
+/// layout of a build directory is private to Cargo and changes between
+/// releases, so a cleanup that looks for file names silently stops matching.
+/// It must be the Cargo that built there. It runs on an empty stand-in crate
+/// of that name, because the crate that was built may be gone by now, or have
+/// dependencies that do not resolve offline.
+fn remove_package_units(cargo: impl Fn() -> Command, build_dir: &Path, name: &str) -> TestResult {
+    let stand_in = TempProject::new()?;
+    let manifest = stand_in.path().join("Cargo.toml");
+    fs::create_dir_all(stand_in.path().join("src"))?;
+    fs::write(
+        &manifest,
+        format!(
+            "[workspace]\n\n[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"
+        ),
+    )?;
+    fs::write(stand_in.path().join("src/lib.rs"), "")?;
+    fs::write(stand_in.path().join("src/main.rs"), "fn main() {}\n")?;
+    // `cargo clean --package` covers one profile at a time.
+    for profile in ["dev", "release"] {
+        let output = cargo()
+            .args(["clean", "--quiet", "--offline"])
+            .args(["--profile", profile, "--package", name])
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .env("CARGO_BUILD_BUILD_DIR", build_dir)
+            .env("CARGO_TARGET_DIR", stand_in.path().join("target"))
+            .env("RUSTC", nested_rustc())
+            .output()?;
+        ensure(
+            output.status.success(),
+            format!(
+                "cargo clean failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        )?;
+    }
+    Ok(())
 }
 
 /// How many pooled build directories ([`BuildSlot`]) generated crates build in:
@@ -259,7 +292,7 @@ fn build_slot_count() -> usize {
 /// which picks the toolchain by `RUSTUP_TOOLCHAIN` or by the working
 /// directory (a generated crate in the temp directory: the default
 /// toolchain), so one slot could receive artifacts of two compilers.
-fn nested_rustc() -> std::ffi::OsString {
+fn nested_rustc() -> OsString {
     std::env::var_os("RUSTC").unwrap_or_else(|| {
         let beside = Path::new(env!("CARGO")).with_file_name("rustc");
         if beside.exists() {
@@ -318,8 +351,30 @@ pub(crate) struct BuildSlot {
     dir: PathBuf,
     /// The generated crate's `[package]` name, whose units drop removes.
     package: Option<String>,
+    /// The Cargo [`Self::apply`] pointed here, `None` while nothing was built.
+    cargo: Option<BuildCargo>,
     /// The held lock; released when the slot drops.
     _lock: fs::File,
+}
+
+/// The Cargo a generated crate was built with. The working directory is part
+/// of it: rustup picks the toolchain by it.
+struct BuildCargo {
+    /// The program run.
+    program: OsString,
+    /// The directory it ran in, `None` for this process's own.
+    current_dir: Option<PathBuf>,
+}
+
+impl BuildCargo {
+    /// A bare command for this Cargo.
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        if let Some(dir) = &self.current_dir {
+            command.current_dir(dir);
+        }
+        command
+    }
 }
 
 impl BuildSlot {
@@ -348,6 +403,7 @@ impl BuildSlot {
             package: fs::read_to_string(manifest)
                 .ok()
                 .and_then(|text| package_name(&text)),
+            cargo: None,
             _lock: lock,
         };
         for index in 0..count {
@@ -369,7 +425,11 @@ impl BuildSlot {
     /// The target directory is set rather than inherited: an exported
     /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
     /// where parallel tests overwrite each other's program.
-    pub(crate) fn apply(&self, command: &mut Command, manifest: &Path) {
+    pub(crate) fn apply(&mut self, command: &mut Command, manifest: &Path) {
+        self.cargo = Some(BuildCargo {
+            program: command.get_program().to_owned(),
+            current_dir: command.get_current_dir().map(Path::to_owned),
+        });
         let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
         // Incremental state is useless for a crate built once.
         command
@@ -382,36 +442,19 @@ impl BuildSlot {
 
 impl Drop for BuildSlot {
     /// Removes the crate's own units from the slot, keeping the dependencies.
+    ///
+    /// A slot that cannot be cleaned is emptied instead: the next crate then
+    /// recompiles its dependencies, where a unit left behind could hand it
+    /// this crate's program.
     fn drop(&mut self) {
-        let Some(package) = &self.package else {
+        let Some(cargo) = &self.cargo else {
             return;
         };
-        let lib = package.replace('-', "_");
-        let prefixes = [
-            format!("{package}-"),
-            format!("{lib}-"),
-            format!("lib{lib}-"),
-        ];
-        for profile in ["debug", "release"] {
-            for kind in ["deps", ".fingerprint", "incremental", "build"] {
-                let Ok(entries) = fs::read_dir(self.dir.join(profile).join(kind)) else {
-                    continue;
-                };
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if prefixes
-                        .iter()
-                        .any(|prefix| name.starts_with(prefix.as_str()))
-                    {
-                        let path = entry.path();
-                        drop(if path.is_dir() {
-                            fs::remove_dir_all(&path)
-                        } else {
-                            fs::remove_file(&path)
-                        });
-                    }
-                }
-            }
+        let cleaned = self.package.as_deref().is_some_and(|package| {
+            remove_package_units(|| cargo.command(), &self.dir, package).is_ok()
+        });
+        if !cleaned {
+            drop(fs::remove_dir_all(&self.dir));
         }
     }
 }
@@ -670,7 +713,7 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
     {
         None
     } else {
-        let slot = BuildSlot::acquire(manifest)?;
+        let mut slot = BuildSlot::acquire(manifest)?;
         slot.apply(command, manifest);
         Some(slot)
     };

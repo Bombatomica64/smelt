@@ -60,7 +60,8 @@ pub(crate) struct PreparedSpecialization {
 }
 
 impl PreparedSpecialization {
-    /// Nothing to specialize: a run with no manifest to cache against.
+    /// Nothing to specialize: a run with no manifest to cache against, or a
+    /// blocker scan whose definition-time code the host could not run.
     pub(crate) const fn none() -> Self {
         Self {
             python: Batch::NotNeeded,
