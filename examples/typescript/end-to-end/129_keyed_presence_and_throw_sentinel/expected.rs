@@ -5886,30 +5886,33 @@ impl Router {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     });
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    let e: SmeltUnknown;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_10: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_8; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_10: SmeltList<JsString> = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| _smelt_tmp_7.insert(_smelt_tmp_10))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_11: () = __smelt_value;
-    _smelt_tmp_6 = None;
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
         }
+    };
+    let _smelt_tmp_11: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| _smelt_tmp_7.insert(_smelt_tmp_10))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_12 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
-    if _smelt_tmp_12 {
-    let _smelt_tmp_13: UnsupportedPathError = UnsupportedPathError::new(Some(path));
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_13; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
-    } else {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(e));
-    }
+            e = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_3;
         }
         Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    _smelt_tmp_6 = None;
+    break 'smelt_catch_3;
+    }
     _smelt_tmp_12 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
     if _smelt_tmp_12 {
     let _smelt_tmp_13: UnsupportedPathError = UnsupportedPathError::new(Some(path));
@@ -5917,20 +5920,6 @@ impl Router {
     } else {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(e));
     }
-        }
-    }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_12 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
-    if _smelt_tmp_12 {
-    let _smelt_tmp_13: UnsupportedPathError = UnsupportedPathError::new(Some(path));
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_13; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
-    } else {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(e));
-    }
-        }
     }
     } else {
     _smelt_tmp_6 = Some(());
@@ -6058,45 +6047,29 @@ pub(crate) fn try_add(router: Router, method: JsString, path: JsString) -> () {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
     _smelt_tmp_4 = JsString::from("h:") + &path;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| router.add(method.clone(), path.clone(), _smelt_tmp_4))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_5: () = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{} {} {}", JsString::from("added"), method, path.clone()); })); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_6: () = __smelt_value;
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_7 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
-    if _smelt_tmp_7 {
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_error") || smelt_value.contains_key("__smelt_domexception"));
-    _smelt_tmp_9 = JsString::new() + &match smelt_get_unknown_field(&e.clone(), "name").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
-    _smelt_tmp_11 = _smelt_tmp_10 + &match smelt_get_unknown_field(&e.clone(), "message").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    let _ = { println!("{} {} {} {}", JsString::from("rejected"), path, _smelt_tmp_8, _smelt_tmp_11); };
-    } else {
-    let _ = { println!("{} {}", JsString::from("unexpected"), path); };
-    }
-        }
-    }
-        }
+    let e: SmeltUnknown;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| router.add(method.clone(), path.clone(), _smelt_tmp_4))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_7 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
-    if _smelt_tmp_7 {
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_error") || smelt_value.contains_key("__smelt_domexception"));
-    _smelt_tmp_9 = JsString::new() + &match smelt_get_unknown_field(&e.clone(), "name").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
-    _smelt_tmp_11 = _smelt_tmp_10 + &match smelt_get_unknown_field(&e.clone(), "message").clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    let _ = { println!("{} {} {} {}", JsString::from("rejected"), path, _smelt_tmp_8, _smelt_tmp_11); };
-    } else {
-    let _ = { println!("{} {}", JsString::from("unexpected"), path); };
-    }
+            e = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_3;
         }
         Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    let _smelt_tmp_6: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{} {} {}", JsString::from("added"), method, path.clone()); })); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    break 'smelt_catch_3;
+    }
     _smelt_tmp_7 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
     if _smelt_tmp_7 {
     _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_error") || smelt_value.contains_key("__smelt_domexception"));
@@ -6107,7 +6080,6 @@ pub(crate) fn try_add(router: Router, method: JsString, path: JsString) -> () {
     } else {
     let _ = { println!("{} {}", JsString::from("unexpected"), path); };
     }
-        }
     }
     return;
 }

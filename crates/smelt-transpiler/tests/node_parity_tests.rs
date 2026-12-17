@@ -4346,7 +4346,8 @@ fn telemetry_batch() -> TestResult {
 ///
 /// Planted defects (2026-12-17, each restored after): leaving a failing arm
 /// through the outer label (`break 'smelt_catch_N`, which skips the handler)
-/// and dropping the assignment of the caught value both fail this test.
+/// fails on the output; dropping the assignment of the caught value fails the
+/// build of the generated crate (E0381).
 #[test]
 fn catch_written_once() -> TestResult {
     let name = "catch_written_once";
