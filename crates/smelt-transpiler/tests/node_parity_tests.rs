@@ -4399,3 +4399,23 @@ fn constructor_of_typed_values() -> TestResult {
         format!("the receivers keep their static types:\n{program}"),
     )
 }
+
+/// An overloaded `partition` reached through a barrel re-export: a boolean
+/// callback takes the boolean overload the checker resolves (two typed lists),
+/// a type predicate the predicate one, never the predicate overload for a
+/// boolean callback (whose first list would be erased).
+#[test]
+fn overload_through_barrel() -> TestResult {
+    let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
+    for line in [
+        "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
+        ": (SmeltList<Account>, SmeltList<Account>) = partition_",
+        ": (SmeltList<f64>, ",
+    ] {
+        ensure(
+            program.contains(line),
+            format!("missing `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
