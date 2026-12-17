@@ -142,7 +142,8 @@ impl ModuleBuilder<'_> {
                 .then(|| Self::enum_object_entries(assignments)),
             unfolded,
         });
-        self.consts.set_enum(enum_name.clone(), facts.clone());
+        self.consts
+            .set_enum(enum_name.clone(), std::rc::Rc::clone(&facts));
         if publish {
             self.publish_export(|ctx| &mut ctx.enums, enum_name, facts);
         }

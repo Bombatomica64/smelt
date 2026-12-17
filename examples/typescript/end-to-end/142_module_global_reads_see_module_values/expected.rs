@@ -1185,7 +1185,7 @@ fn main() {
     let greeting: JsString = JsString::from("hello");
     SMELT_GLOBAL_TABLE_3.with(|_| ());
     SMELT_GLOBAL_SNAPSHOT_4.with(|_| ());
-    let _smelt_tmp_9: f64 = { let smelt_global_value = 10.0; SMELT_GLOBAL_SEED_1.with(|smelt_value| smelt_value.set(smelt_global_value)); smelt_global_value };
+    let _smelt_tmp_9: f64 = { let smelt_global_value = 10.0; SMELT_GLOBAL_SEED_1.set(smelt_global_value); smelt_global_value };
     let _smelt_tmp_10: JsString = read_p(JsString::from("k"));
     let _ = { println!("{}", _smelt_tmp_10); };
     _smelt_tmp_12 = (cnt)();

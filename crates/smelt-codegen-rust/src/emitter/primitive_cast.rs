@@ -299,7 +299,7 @@ impl FunctionEmitter<'_> {
             }
             // A bare literal has no type of its own to call `is_nan` on.
             (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::Float)
-                if let Ok(number) = operand_expr.delimited().to_string().parse::<f64>() =>
+                if let Ok(number) = operand_expr.delimited().parse::<f64>() =>
             {
                 let truthy = number != 0.0 && !number.is_nan();
                 Ok(RustExpr::path(if truthy { "true" } else { "false" }))

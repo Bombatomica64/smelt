@@ -5272,7 +5272,7 @@ impl Conn {
     (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().hits = _smelt_tmp_1;
     let _smelt_tmp_2: f64 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + 1.0;
-    let _smelt_tmp_4: f64 = { let smelt_global_value = _smelt_tmp_3; SMELT_GLOBAL_TOTAL_0.with(|smelt_value| smelt_value.set(smelt_global_value)); smelt_global_value };
+    let _smelt_tmp_4: f64 = { let smelt_global_value = _smelt_tmp_3; SMELT_GLOBAL_TOTAL_0.set(smelt_global_value); smelt_global_value };
     ()
     }
 });

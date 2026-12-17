@@ -7,7 +7,7 @@
 //! item with its statics and the signatures of its members.
 //!
 //! A *shell* is that item: the ordinary class lowering, run with
-//! [`ModuleBuilder::declaring_class`] set, which gives each member an item
+//! [`ModuleBuilder::declaring_class`] true, which gives each member an item
 //! without a body. The item of the class and of each member is reserved, and the
 //! class's own lowering, where the declaration is, fills them
 //! ([`ModuleBuilder::declare_item`]). Both runs are the same code, so a shell
@@ -60,8 +60,8 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             if self.has_computed_base(class) {
-                let class = self.own_binding(name);
-                self.ctx.computed_base_classes.insert(class);
+                let binding = self.own_binding(name);
+                self.ctx.computed_base_classes.insert(binding);
                 continue;
             }
             let declared = self
@@ -199,9 +199,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         // The class's own lowering logs the erasure of its types again.
         let erasures = self.ctx.krate.erasures.len();
-        self.declaring_class = true;
+        self.stage = super::super::Stage::ClassShell;
         let declared = lower(self);
-        self.declaring_class = false;
+        self.stage = super::super::Stage::Items;
         self.ctx.krate.erasures.truncate(erasures);
         let item = declared?;
         let Item::Class(shell) = self.item_ref(item) else {
@@ -262,7 +262,7 @@ impl ModuleBuilder<'_> {
     /// The shell reserved for the class declared as `name` at `span`.
     pub(in crate::lowering) fn class_shell(&self, name: &str, span: Span) -> Option<&ClassItem> {
         match self.item_ref(self.reserved_item(name, span)?) {
-            Item::Class(shell) if !self.declaring_class => Some(shell),
+            Item::Class(shell) if !self.declaring_class() => Some(shell),
             _ => None,
         }
     }

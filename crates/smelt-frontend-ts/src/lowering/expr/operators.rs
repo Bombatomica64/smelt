@@ -441,7 +441,7 @@ impl ModuleBuilder<'_> {
         if let Expression::Identifier(receiver_ident) = &receiver_expr
             && !matches!(
                 self.resolve_value(receiver_ident.name.as_str()),
-                crate::lowering::resolve::ValueBinding::Local(_)
+                ValueBinding::Local(_)
             )
             && let Some(object_const) = self.consts.object(receiver_ident.name.as_str()).cloned()
         {
@@ -962,8 +962,7 @@ impl ModuleBuilder<'_> {
         if let Some(kind) = self.typeof_type_name(operand_ty) {
             // Naming the type does not make the operand's effects go away.
             if body
-                .exprs
-                .get(operand.0 as usize)
+                .expr_at(operand)
                 .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
                 || runs_code(&unary.argument)
             {

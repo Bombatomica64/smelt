@@ -19,6 +19,11 @@
 //! A namespace of types alone has no body to run, and lowers as a scope of type
 //! names (`type_namespace_declaration`). Spans are kept.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph and lowering read them; `pub` here would be an unreachable_pub"
+)]
+
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
@@ -505,11 +510,11 @@ impl Members<'_> {
         entry.exported |= exported && outer.is_none();
         if let Some(scope) = namespace.scope_id.get() {
             self.scopes.insert(scope, path.clone());
-            for symbol in self.scoping.iter_bindings_in(scope) {
-                let source = self.scoping.symbol_name(symbol);
+            for member in self.scoping.iter_bindings_in(scope) {
+                let source = self.scoping.symbol_name(member);
                 let name = qualified(Some(&path), source);
                 self.shapes.js_names.insert(name.clone(), source.to_owned());
-                self.names.insert(symbol, name);
+                self.names.insert(member, name);
             }
         }
         match &namespace.body {
@@ -519,8 +524,8 @@ impl Members<'_> {
             // `namespace A.B { .. }` exports `B` from `A`.
             TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => {
                 let name = inner.id.name.as_str();
-                if let Some(entry) = self.shapes.namespaces.get_mut(&path) {
-                    entry
+                if let Some(outer_namespace) = self.shapes.namespaces.get_mut(&path) {
+                    outer_namespace
                         .members
                         .insert(name.to_owned(), qualified(Some(&path), name));
                 }
@@ -822,12 +827,12 @@ fn hoist<'a>(
     into: &mut ArenaVec<'a, Statement<'a>>,
     allocator: &'a Allocator,
 ) {
-    let is_namespace = if in_namespace {
+    let runs_namespace = if in_namespace {
         declared_namespace(&statement).is_some_and(|namespace| !namespace.declare)
     } else {
         value_namespace(&statement).is_some()
     };
-    if is_namespace {
+    if runs_namespace {
         let namespace = match statement {
             Statement::TSNamespaceDeclaration(namespace) => namespace,
             Statement::ExportDeclaration(export) => match export.unbox().declaration {

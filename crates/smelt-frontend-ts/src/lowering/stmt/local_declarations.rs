@@ -559,7 +559,7 @@ impl ModuleBuilder<'_> {
             // A pattern the module body stores in module slots is not evaluated
             // again where a test replays the declaration.
             let stored_pattern = self.is_stored_pattern(declarator);
-            if stored_pattern && !self.in_module_body {
+            if stored_pattern && !self.in_module_body() {
                 continue;
             }
             // A `const Foo = function () { … }` binding recognized as a

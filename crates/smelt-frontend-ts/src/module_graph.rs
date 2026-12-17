@@ -686,15 +686,14 @@ impl ModuleGraph {
                 }
                 (ExportTarget::Binding(declared), Some(member)) => {
                     let added = declared.module.namespace(&declared.name);
-                    match self.resolve_export(&added, member) {
-                        ExportResolution::Found(found) => target = found,
-                        _ => {
-                            let members = std::iter::once(member)
-                                .chain(segments)
-                                .map(str::to_owned)
-                                .collect();
-                            return Some(ReadTarget::Binding(declared, members));
-                        }
+                    if let ExportResolution::Found(found) = self.resolve_export(&added, member) {
+                        target = found;
+                    } else {
+                        let members = std::iter::once(member)
+                            .chain(segments)
+                            .map(str::to_owned)
+                            .collect();
+                        return Some(ReadTarget::Binding(declared, members));
                     }
                 }
             }
@@ -1290,9 +1289,9 @@ pub(crate) fn separate_early_vars<'a>(
             });
         if assignment.is_some()
             && let Statement::ExportDeclaration(export) = &mut statement
-            && let Declaration::VariableDeclaration(variable) = &mut export.declaration
+            && let Declaration::VariableDeclaration(exported) = &mut export.declaration
         {
-            statement = Statement::VariableDeclaration(take_variable(variable, allocator));
+            statement = Statement::VariableDeclaration(take_variable(exported, allocator));
         }
         program.body.push(statement);
         program.body.extend(assignment);

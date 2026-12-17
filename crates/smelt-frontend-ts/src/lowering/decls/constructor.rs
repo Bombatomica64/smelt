@@ -562,10 +562,10 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let source_symbol = self.intern_type_name(class_text.as_str());
-        let class_name = match &shell {
-            Some(shell) => shell.name,
-            None => self.unclaimed_type_symbol(source_symbol, class_text.as_str()),
-        };
+        let class_name = shell.as_ref().map_or_else(
+            || self.unclaimed_type_symbol(source_symbol, class_text.as_str()),
+            |shell| shell.name,
+        );
         if source_symbol != class_name {
             self.ctx.krate.names.record(class_name, class_text.as_str());
             self.classes.open_shadow(class_text.as_str());
@@ -827,7 +827,7 @@ impl ModuleBuilder<'_> {
                 });
             }
 
-            if this.declaring_class {
+            if this.declaring_class() {
                 return (body, params, errors);
             }
             if let Err(error) =
@@ -854,7 +854,7 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
+        let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let name = self.ctx.krate.symbols.intern("new");
         Ok(self.declare_class_member(Item::Function(Function {
             name,
@@ -901,7 +901,7 @@ impl ModuleBuilder<'_> {
             .transpose()?
             .or_else(|| self.reserved_return_type(method_name, span))
             .or_else(|| {
-                self.declaring_class
+                self.declaring_class()
                     .then(|| self.checker_function_return_type(span.start, span.end))
                     .flatten()
             })
@@ -974,7 +974,7 @@ impl ModuleBuilder<'_> {
                 });
             }
 
-            if this.declaring_class {
+            if this.declaring_class() {
                 return (body, params, param_sigs, errors);
             }
             if let Err(error) =
@@ -1005,7 +1005,7 @@ impl ModuleBuilder<'_> {
             .reserved_return_type(method_name, span)
             .or_else(|| self.last_return_type(&body))
             .unwrap_or(return_ty);
-        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
+        let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let item = self.declare_class_member(Item::Function(Function {
             name: method_symbol,
             span,

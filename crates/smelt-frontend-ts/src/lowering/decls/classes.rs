@@ -506,7 +506,7 @@ impl ModuleBuilder<'_> {
                                 this.ts_type_to_hir(&annotation.type_annotation)?
                             } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
                                 ty
-                            } else if this.declaring_class
+                            } else if this.declaring_class()
                                 && let Some(value) = &property.value
                             {
                                 this.declared_initializer_type(value, property.key.span())?
@@ -657,7 +657,7 @@ impl ModuleBuilder<'_> {
                         let name = this.intern_source_name(binding.name.as_str());
                         let ty = if let Some(annotation) = &param.type_annotation {
                             this.ts_type_to_hir(&annotation.type_annotation)?
-                        } else if this.declaring_class
+                        } else if this.declaring_class()
                             && let Some(default) = &param.initializer
                         {
                             this.declared_initializer_type(default, binding.span)?
@@ -1264,7 +1264,7 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 if let Some(constructor) = constructor
-                    && !this.declaring_class
+                    && !this.declaring_class()
                 {
                     this.prepend_materialized_initializer_calls(
                         constructor,
@@ -1330,7 +1330,7 @@ impl ModuleBuilder<'_> {
         self.lowering_evaluation_statics = saved_evaluation;
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
-        if self.declaring_class {
+        if self.declaring_class() {
             return Ok(item);
         }
         self.validate_implements(item)?;

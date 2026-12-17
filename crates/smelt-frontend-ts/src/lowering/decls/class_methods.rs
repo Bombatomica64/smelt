@@ -1039,7 +1039,7 @@ impl ModuleBuilder<'_> {
                         None => None,
                     };
                     // A class that is only declared needs its signatures.
-                    if this.declaring_class {
+                    if this.declaring_class() {
                         return Ok((body, params, rest, Vec::new()));
                     }
                     // A DERIVED constructor initializes its own fields and parameter
@@ -1182,7 +1182,7 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
+        let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let item = self.declare_class_member(Item::Function(Function {
             name: method_name,
             span: self.span(method.span.start, method.span.end),

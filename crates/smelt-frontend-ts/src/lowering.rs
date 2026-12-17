@@ -1074,6 +1074,19 @@ enum UniformLiteralLowering {
     OwnRecord,
 }
 
+/// What a [`ModuleBuilder`] is lowering, where that changes what it emits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Items, and anything else not named below.
+    Items,
+    /// The module body's own statements, which run once, and not a replay of
+    /// them in a test.
+    ModuleBody,
+    /// A class that is only declared: its members get items with signatures
+    /// and no bodies (`module_init::class_shells`).
+    ClassShell,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -1104,9 +1117,8 @@ struct ModuleBuilder<'ctx> {
     /// initializer resolve to those values, as TypeScript's constant enum
     /// expressions do (`decls/enums.rs`).
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
-    /// Whether the statements being lowered are the module body's own, which run
-    /// once, and not a replay of them in a test.
-    in_module_body: bool,
+    /// What the builder is lowering: see [`Stage`].
+    stage: Stage,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a
@@ -1189,9 +1201,6 @@ struct ModuleBuilder<'ctx> {
     /// A static METHOD does not set this: its `this` is the receiver of the
     /// call, which may be a subclass.
     static_initializer_class: Option<String>,
-    /// Whether the class being lowered is only declared: its members get items
-    /// with signatures and no bodies (`module_init::class_shells`).
-    declaring_class: bool,
     /// The class (registry key and symbol) whose STATIC METHOD body is being
     /// lowered, when its `this` is the receiver class of the call: a
     /// non-generic class with module-global statics. `this.count`,
@@ -1417,6 +1426,10 @@ struct GeneratorYieldAccumulator {
 
 // The lowering builder is split into child modules declared below.
 mod callbacks;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds the evaluation statics; `pub` here would be an unreachable_pub"
+)]
 pub(crate) mod decls;
 mod expr;
 mod guards;
@@ -1435,4 +1448,16 @@ pub(in crate::lowering) enum OverloadPass {
     /// No overload matched: a typed callback is also accepted at a generic or
     /// erased rest parameter.
     GenericRestFallback,
+}
+
+impl ModuleBuilder<'_> {
+    /// Whether the statements being lowered are the module body's own.
+    fn in_module_body(&self) -> bool {
+        self.stage == Stage::ModuleBody
+    }
+
+    /// Whether the class being lowered is only declared.
+    fn declaring_class(&self) -> bool {
+        self.stage == Stage::ClassShell
+    }
 }

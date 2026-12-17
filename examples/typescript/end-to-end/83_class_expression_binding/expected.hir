@@ -1,8 +1,10 @@
 module examples/typescript/end-to-end/83_class_expression_binding/input.ts (ModuleId(0))
-  body BodyId(12)
+  body BodyId(9)
   items
-    class Counter fields [Hidden #hits: List<String>] constructor Some(ItemId(5)) methods [ItemId(3), ItemId(4)] implements []
+    class Counter fields [Hidden #hits: List<String>] constructor Some(ItemId(2)) methods [ItemId(0), ItemId(1)] implements []
+    class Reporting fields [] constructor Some(ItemId(4)) methods [ItemId(5)] implements []
     class DeclaredReporting fields [] constructor Some(ItemId(7)) methods [ItemId(8)] implements []
+    class Boxed fields [Public items: List<T>] constructor Some(ItemId(11)) methods [ItemId(10)] implements []
   locals
     %0 const reporting: Reporting
     %1 const declared: DeclaredReporting
@@ -58,32 +60,32 @@ module examples/typescript/end-to-end/83_class_expression_binding/input.ts (Modu
     #47: Float = #45[#46]
     #48: String = primitive_cast_string #47
     #49: String = Add #43, #48
-    #50: None = @18(console_log)
+    #50: None = @15(console_log)
     #51: None = call #50(#49)
     #52: String = "instanceof: "
     #53: Boxed<Float> = %2
-    #54: Bool = instanceof #53, class16
+    #54: Bool = instanceof #53, class7
     #55: String = "yes"
     #56: String = "no"
     #57: String = if #54 then #55 else #56
     #58: String = Add #52, #57
-    #59: None = @19(console_log)
+    #59: None = @16(console_log)
     #60: None = call #59(#58)
     #61: String = "typeof expression class: "
     #62: String = "function"
     #63: String = Add #61, #62
-    #64: None = @20(console_log)
+    #64: None = @17(console_log)
     #65: None = call #64(#63)
     #66: String = "typeof declared class: "
     #67: String = "function"
     #68: String = Add #66, #67
-    #69: None = @21(console_log)
+    #69: None = @18(console_log)
     #70: None = call #69(#68)
     #71: String = "typeof instance: "
     #72: Boxed<Float> = %2
     #73: String = "object"
     #74: String = Add #71, #73
-    #75: None = @22(console_log)
+    #75: None = @19(console_log)
     #76: None = call #75(#74)
   stmts
     s0: let %0: Reporting = #0
@@ -105,21 +107,17 @@ interned types
   t1 = String
   t2 = fn(String) -> None
   t3 = fn() -> String
-  t4 = __smelt_anon_class_733
-  t5 = Unknown
-  t6 = Reporting
-  t7 = DeclaredReporting
-  t8 = T
-  t9 = __smelt_anon_class_1394<T>
-  t10 = List<T>
-  t11 = Float
-  t12 = __smelt_anon_class_1394
-  t13 = fn() -> __smelt_anon_class_1394
-  t14 = Boxed
-  t15 = Counter
-  t16 = List<String>
-  t17 = Boxed<T>
-  t18 = Boxed<Float>
-  t19 = fn(Float) -> Float
-  t20 = List<Float>
-  t21 = Bool
+  t4 = T
+  t5 = Float
+  t6 = List<T>
+  t7 = fn(T) -> Float
+  t8 = Reporting
+  t9 = DeclaredReporting
+  t10 = Boxed
+  t11 = Counter
+  t12 = List<String>
+  t13 = Boxed<T>
+  t14 = Boxed<Float>
+  t15 = fn(Float) -> Float
+  t16 = List<Float>
+  t17 = Bool

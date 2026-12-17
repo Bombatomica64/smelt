@@ -11,8 +11,7 @@ use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
 use crate::module_graph::EarlyReads;
 use crate::module_references::ModuleReferences;
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, Symbol, TypeId,
-    TypeParamDef,
+    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -361,13 +360,13 @@ pub struct HirCtx {
     pub(crate) early_read_checks: HashMap<(ItemId, String), ItemId>,
     /// The per-evaluation statics of each class that needs them, by owner class
     /// (`lowering::decls::evaluation_statics`).
-    pub(crate) evaluation_statics: HashMap<Symbol, EvaluationStatics>,
+    pub(crate) evaluation_statics: HashMap<smelt_hir::Symbol, EvaluationStatics>,
     /// Each statics frame class, to its owner class.
-    pub(crate) evaluation_frames: HashMap<Symbol, Symbol>,
+    pub(crate) evaluation_frames: HashMap<smelt_hir::Symbol, smelt_hir::Symbol>,
     /// The module global holding the statics frame of each module-level
     /// per-evaluation class (one whose base is a class a function returns),
     /// with the frame's type, by owner class.
-    pub(crate) module_class_frames: HashMap<Symbol, (ItemId, TypeId)>,
+    pub(crate) module_class_frames: HashMap<smelt_hir::Symbol, (ItemId, TypeId)>,
     /// The literal an early constant folds to.
     pub(crate) const_literals: ExportTable<ConstLiteral>,
     /// The declaration files whose declarations are globals of the program, in

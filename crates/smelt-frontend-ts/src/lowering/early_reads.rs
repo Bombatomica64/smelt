@@ -106,8 +106,9 @@ impl ModuleBuilder<'_> {
         block: BlockId,
         lower: impl FnOnce(&mut Self, &mut Body) -> Result<R, SmeltError>,
     ) -> Result<R, SmeltError> {
-        let statements = |body: &Body| {
-            body.blocks
+        let statements = |lowered: &Body| {
+            lowered
+                .blocks
                 .get(usize::try_from(block.0).unwrap_or(usize::MAX))
                 .map_or(0, |block| block.stmts.len())
         };

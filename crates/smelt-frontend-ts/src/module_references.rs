@@ -14,6 +14,11 @@
 //! (`items.map(() => ..)`, `register(() => ..)`) may be called right there, so
 //! its reads are reads of the evaluation too.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph reads them; `pub` here would be an unreachable_pub"
+)]
+
 use std::collections::HashMap;
 
 use oxc::ast::ast::{

@@ -63,11 +63,12 @@ impl ModuleBuilder<'_> {
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
         self.function_names = super::function_names::function_names(program);
         if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
-            for name in self.function_names.values_mut() {
+            // Each name is renamed on its own, so the order does not matter.
+            self.function_names.values_mut().for_each(|name| {
                 if let Some(js_name) = record.js_names().get(name) {
                     name.clone_from(js_name);
                 }
-            }
+            });
         }
     }
 
@@ -429,7 +430,7 @@ impl ModuleBuilder<'_> {
         ) {
             errors.push(error);
         }
-        self.in_module_body = true;
+        self.stage = super::Stage::ModuleBody;
         let mut early = self.early_bindings();
         // The loop body leaves through `continue`s, so what a statement declared
         // is marked when the next one starts.
@@ -514,7 +515,7 @@ impl ModuleBuilder<'_> {
         if let Some(done) = evaluated {
             self.mark_evaluated(done, &mut early, &mut body);
         }
-        self.in_module_body = false;
+        self.stage = super::Stage::Items;
 
         // A module-scope `fn.prop = value` claimed onto a function-typed *local*
         // is only ever restored by a callable-interface coercion; nothing else

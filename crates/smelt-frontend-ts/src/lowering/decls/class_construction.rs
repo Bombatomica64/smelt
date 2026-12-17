@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
         });
         self.current_class = saved_class;
         let (body, params, required_params) = lowered?;
-        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
+        let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let name = self.ctx.krate.symbols.intern("new");
         Ok(self.declare_class_member(Item::Function(Function {
             name,
@@ -357,7 +357,7 @@ impl ModuleBuilder<'_> {
         )],
         body: &mut Body,
     ) -> Result<(), SmeltError> {
-        if self.declaring_class {
+        if self.declaring_class() {
             return Ok(());
         }
         for (field, initializer, field_ty, span) in field_initializers {

@@ -504,7 +504,9 @@ impl ModuleBuilder<'_> {
                 .or_else(|| {
                     // An erased answer is no type: the blocker below asks for one.
                     self.checker_binding_type(binding.span.start, binding.span.end)
-                        .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
+                        .filter(|checked| {
+                            !matches!(self.ctx.krate.types.get(*checked), Some(Type::Unknown))
+                        })
                 });
             let Some(ty) = ty else {
                 // Nothing to infer from and no checker facts: the cell's type

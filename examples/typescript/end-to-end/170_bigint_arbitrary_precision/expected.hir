@@ -487,27 +487,28 @@ module examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts (M
     s20: #287
     s21: #299
     s22: #314
-    s23: #326
-    s24: #339
-    s25: let %3: BigInt = #340
-    s26: #341 = #343
-    s27: #344 = #346
-    s28: #347 = #349
-    s29: #350 = #352
-    s30: #353 = #355
-    s31: #359
-    s32: let %4: BigInt = #360
-    s33: #361 = #363
-    s34: #364 = #366
-    s35: #367 = #369
-    s36: #376
-    s37: let %5: Map<BigInt, String> = #381
-    s38: let %6: Set<BigInt> = #387
-    s39: #403
-    s40: let %7: List<BigInt> = #417
-    s41: #425
-    s42: let %8: BigInt = #426
-    s43: #446
+    s23: #323
+    s24: #326
+    s25: #339
+    s26: let %3: BigInt = #340
+    s27: #341 = #343
+    s28: #344 = #346
+    s29: #347 = #349
+    s30: #350 = #352
+    s31: #353 = #355
+    s32: #359
+    s33: let %4: BigInt = #360
+    s34: #361 = #363
+    s35: #364 = #366
+    s36: #367 = #369
+    s37: #376
+    s38: let %5: Map<BigInt, String> = #381
+    s39: let %6: Set<BigInt> = #387
+    s40: #403
+    s41: let %7: List<BigInt> = #417
+    s42: #425
+    s43: let %8: BigInt = #426
+    s44: #446
 
 interned types
   t0 = BigInt

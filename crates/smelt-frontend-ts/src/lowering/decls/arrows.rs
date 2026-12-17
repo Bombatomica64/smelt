@@ -977,7 +977,6 @@ impl ModuleBuilder<'_> {
         if let Expression::Identifier(object) = &member.object
             && self.host_global_named(object.name.as_str()).is_some()
         {
-            let property = member.property.name.as_str();
             let value = match object.name.as_str() {
                 "Number" => smelt_stdlib::number_constant(property),
                 "Math" => smelt_stdlib::math_constant(property),

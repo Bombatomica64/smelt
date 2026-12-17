@@ -75,6 +75,10 @@ fn level_name(name: &str, depth: usize) -> String {
 
 /// The statics frame of one per-evaluation class.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) struct EvaluationStatics {
     /// The owner class's symbol.
     pub(in crate::lowering) owner: smelt_hir::Symbol,

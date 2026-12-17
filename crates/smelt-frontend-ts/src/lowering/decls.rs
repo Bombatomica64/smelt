@@ -11,6 +11,10 @@ mod class_methods;
 mod classes;
 mod constructor;
 mod enums;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds the evaluation statics; `pub` here would be an unreachable_pub"
+)]
 pub(crate) mod evaluation_statics;
 mod function_expressions;
 mod functions;
