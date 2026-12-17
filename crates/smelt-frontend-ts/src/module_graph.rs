@@ -21,7 +21,7 @@
 //! already resolved every import when it built the dependency closure, and
 //! installs its answers with [`ModuleGraph::resolve_imports`].
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, Vec as ArenaVec};
@@ -115,6 +115,15 @@ pub(crate) enum ExportResolution {
     OutsideCrate,
     /// Nothing exports the name.
     Missing,
+}
+
+/// The declarations of one module that modules lowered before it import.
+#[derive(Debug)]
+pub(crate) struct EarlyDeclarations {
+    /// Their names in the declaring module.
+    pub(crate) names: BTreeSet<String>,
+    /// The place in the lowering order of the first module that imports one.
+    pub(crate) first_importer: usize,
 }
 
 /// The module linking facts of a crate; see the module docs.
@@ -339,20 +348,20 @@ impl ModuleGraph {
     }
 
     /// The declarations a module of `order` imports as values from a module that
-    /// comes later in it, by declaring module.
+    /// comes later in it, by the declaring module's place in `order`.
     ///
     /// Only an import cycle has any: `order` puts a module after everything it
     /// imports wherever it can.
     pub(crate) fn early_declarations(
         &self,
         order: &[ModuleKey],
-    ) -> HashMap<ModuleKey, BTreeSet<String>> {
+    ) -> BTreeMap<usize, EarlyDeclarations> {
         let position = order
             .iter()
             .enumerate()
             .map(|(index, module)| (module, index))
             .collect::<HashMap<_, _>>();
-        let mut early = HashMap::<ModuleKey, BTreeSet<String>>::new();
+        let mut early = BTreeMap::<usize, EarlyDeclarations>::new();
         for (index, importer) in order.iter().enumerate() {
             let Some(record) = self.modules.get(importer) else {
                 continue;
@@ -372,10 +381,16 @@ impl ModuleGraph {
             while let Some(target) = targets.pop() {
                 match target {
                     ExportTarget::Binding(declared) => {
-                        if position.get(&declared.module).is_some_and(|at| *at > index) {
+                        if let Some(at) = position.get(&declared.module)
+                            && *at > index
+                        {
                             early
-                                .entry(declared.module)
-                                .or_default()
+                                .entry(*at)
+                                .or_insert_with(|| EarlyDeclarations {
+                                    names: BTreeSet::new(),
+                                    first_importer: index,
+                                })
+                                .names
                                 .insert(declared.name);
                         }
                     }

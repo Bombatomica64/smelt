@@ -401,13 +401,11 @@ pub(crate) struct ReadyLowering {
 /// the crate-wide facts exist.
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
-    inputs: ModuleInputs<'_>,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
-    let mut lowering =
-        SeededLowering::new(seed).predeclare(&ordered, &run.file_ids, inputs.ts_facts)?;
-    lowering.declare_early_bindings(&ordered, &run.file_ids, inputs)?;
+    let lowering = SeededLowering::new(seed).predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
 
@@ -420,7 +418,7 @@ fn lower_run(
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs)?;
+        } = prepare_run(run, inputs.ts_facts)?;
         let mut modules = Vec::new();
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
             let module = lowering
@@ -487,7 +485,7 @@ impl ReadyLowering {
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.module_inputs())?;
+        } = prepare_run(&self.run, self.ts_check.facts.as_ref())?;
         let inputs = self.module_inputs();
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();

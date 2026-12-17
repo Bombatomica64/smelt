@@ -687,7 +687,7 @@ fn parse_module<'a>(
 ///
 /// Does nothing for a module no earlier one imports from
 /// ([`HirCtx::find_early_declarations`]). Runs once every module's types are
-/// predeclared and before any module lowers.
+/// predeclared, right before the first module that imports from it lowers.
 ///
 /// # Errors
 ///

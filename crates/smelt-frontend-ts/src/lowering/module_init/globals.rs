@@ -4,7 +4,7 @@
 use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::lowering::state::const_registry::ConstRegexp;
-use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
+use oxc::ast::ast::{BindingIdentifier, BindingPattern, Declaration, Expression, Program, Statement};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Item, Type};
 use std::collections::{HashMap, HashSet};
@@ -199,7 +199,7 @@ impl ModuleBuilder<'_> {
                         || Self::object_const_initializer(init).is_some())
                 {
                     let ty = self
-                        .infer_module_global_initializer_type(init)
+                        .infer_module_global_literal_type(init, binding)
                         .unwrap_or_else(|_| {
                             let span = self.span(init.span().start, init.span().end);
                             self.erase_at(
@@ -226,7 +226,7 @@ impl ModuleBuilder<'_> {
                     && !matches!(init, Expression::ArrowFunctionExpression(_))
                 {
                     let ty = self
-                        .infer_module_global_initializer_type(init)
+                        .infer_module_global_literal_type(init, binding)
                         .unwrap_or_else(|_| {
                             let span = self.span(init.span().start, init.span().end);
                             self.erase_at(
@@ -420,6 +420,21 @@ impl ModuleBuilder<'_> {
                 self.is_module_global_array_initializer(&parenthesized.expression)
             }
             _ => false,
+        }
+    }
+
+    /// The type of the unannotated constant `binding`: the one TypeScript
+    /// inferred, when the literal it holds lowers as that record
+    /// (`checker_literal_binding_type`), as the binding's own declaration takes
+    /// it, else its initializer's.
+    fn infer_module_global_literal_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: &BindingIdentifier<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        match self.checker_literal_binding_type(binding.span.start, binding.span.end) {
+            Some(ty) => Ok(ty),
+            None => self.infer_module_global_initializer_type(init),
         }
     }
 

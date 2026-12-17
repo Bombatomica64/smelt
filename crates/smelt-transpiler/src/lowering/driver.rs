@@ -156,8 +156,22 @@ impl SeededLowering {
                 );
             }
         }
-        self.ts
-            .find_early_declarations(typescript_paths.iter().map(|(path, _)| path.as_str()));
+        let mut early = HashMap::<_, Vec<_>>::new();
+        for (importer, module) in self
+            .ts
+            .find_early_declarations(typescript_paths.iter().map(|(path, _)| path.as_str()))
+        {
+            let declared = sources
+                .iter()
+                .zip(file_ids)
+                .find(|(source, _)| source.path.display().to_string() == module);
+            if let Some((source, file_id)) = declared {
+                early
+                    .entry(importer)
+                    .or_default()
+                    .push(((*source).clone(), *file_id));
+            }
+        }
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
@@ -179,6 +193,7 @@ impl SeededLowering {
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState::default(),
+            early,
         })
     }
 }
@@ -192,6 +207,27 @@ pub(super) struct ModuleInputs<'input> {
     pub(super) ts_facts: Option<&'input smelt_ts_model::TsTypeFacts>,
     /// The checkers' verdict, which decides how far each source is trusted.
     pub(super) check: &'input crate::type_gate::CheckReport,
+}
+
+/// The categorized diagnostics of the TypeScript module at `path`.
+fn frontend_diagnostics(
+    path: &str,
+    source: &str,
+    file_id: FileId,
+    errors: &[smelt_frontend_ts::SmeltError],
+) -> Vec<ManifestDiagnostic> {
+    manifest_diagnostics(
+        path,
+        source,
+        errors.iter().map(|e| {
+            (
+                e.category,
+                e.code,
+                e.message.clone(),
+                (e.span.file == file_id).then_some(e.span.start),
+            )
+        }),
+    )
 }
 
 /// The inputs the frontend lowers the module `source` with.
@@ -214,31 +250,30 @@ pub(super) struct PredeclaredLowering {
     ts: smelt_frontend_ts::HirCtx,
     /// Python cross-file accumulators.
     py: PyLoweringState,
+    /// The modules declared early (an import cycle), by the path of the module
+    /// that first reads them; see [`Self::declare_early_bindings`].
+    early: HashMap<String, Vec<(ManifestSource, FileId)>>,
 }
 
 impl PredeclaredLowering {
-    /// Declare what an import cycle makes a module read from one that lowers
-    /// later, over every TypeScript source. Runs before any source lowers.
-    pub(super) fn declare_early_bindings(
+    /// Declare what an import cycle makes the module at `importer` read from
+    /// modules that lower later. Runs right before that module lowers, so the
+    /// declarations may name everything lowered by then.
+    fn declare_early_bindings(
         &mut self,
-        sources: &[&ManifestSource],
-        file_ids: &[FileId],
+        importer: &str,
         inputs: ModuleInputs<'_>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        for (source, file_id) in sources.iter().zip(file_ids) {
-            if source.lang.is_typescript() {
-                let path = source.path.display().to_string();
-                smelt_frontend_ts::declare_early_bindings(
-                    &source.source,
-                    *file_id,
-                    &path,
-                    &mut self.ts,
-                    frontend_options(source, &path, inputs),
-                )
-                .map_err(|errors| {
-                    io::Error::new(io::ErrorKind::InvalidData, format!("{path}:\n{errors:#?}"))
-                })?;
-            }
+    ) -> Result<(), Vec<ManifestDiagnostic>> {
+        for (source, file_id) in self.early.remove(importer).unwrap_or_default() {
+            let path = source.path.display().to_string();
+            smelt_frontend_ts::declare_early_bindings(
+                &source.source,
+                file_id,
+                &path,
+                &mut self.ts,
+                frontend_options(&source, &path, inputs),
+            )
+            .map_err(|errors| frontend_diagnostics(&path, &source.source, file_id, &errors))?;
         }
         Ok(())
     }
@@ -275,6 +310,7 @@ impl PredeclaredLowering {
         let file_string = source.path.display().to_string();
         match source.lang {
             SourceLang::TypeScript | SourceLang::TypeScriptDeclaration => {
+                self.declare_early_bindings(&file_string, inputs)?;
                 smelt_frontend_ts::to_hir_with_options(
                     &source.source,
                     file_id,
@@ -283,18 +319,7 @@ impl PredeclaredLowering {
                     frontend_options(source, &file_string, inputs),
                 )
                 .map_err(|errors| {
-                    manifest_diagnostics(
-                        &file_string,
-                        &source.source,
-                        errors.iter().map(|e| {
-                            (
-                                e.category,
-                                e.code,
-                                e.message.clone(),
-                                (e.span.file == file_id).then_some(e.span.start),
-                            )
-                        }),
-                    )
+                    frontend_diagnostics(&file_string, &source.source, file_id, &errors)
                 })
             }
             SourceLang::Python | SourceLang::PythonDeclaration => {

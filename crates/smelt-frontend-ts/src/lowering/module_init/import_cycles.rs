@@ -6,9 +6,9 @@
 //! item yet.
 //!
 //! Such an *early* declaration is declared ahead of the modules, like a function
-//! called above its own declaration. Every module with one runs the signature
-//! phases once on their own ([`ModuleBuilder::declare_early_bindings`]) and
-//! reserves an item for each early function, arrow constant and other variable.
+//! called above its own declaration. Right before the first importer lowers, the
+//! declaring module runs the signature phases once on their own
+//! ([`ModuleBuilder::declare_early_bindings`]) and reserves an item for each early function, arrow constant and other variable.
 //! Importers bind the reserved item, and the module's own lowering fills that
 //! item instead of adding another ([`ModuleBuilder::declare_item`]).
 //!
@@ -290,8 +290,16 @@ impl ModuleBuilder<'_> {
             // A class expression names a class, not a value of one.
             Expression::ClassExpression(_) => {}
             _ => {
-                let Some(ty) = self.module_globals.get(name).copied() else {
+                let Some(inferred) = self.module_globals.get(name).copied() else {
                     return;
+                };
+                // An initializer that reads a module lowered later infers nothing
+                // here; the checker knows its type.
+                let ty = match self.ctx.krate.types.get(inferred) {
+                    Some(Type::Unknown) => self
+                        .checker_binding_type(binding.span.start, binding.span.end)
+                        .unwrap_or(inferred),
+                    _ => inferred,
                 };
                 let symbol = self.intern_source_name(name);
                 let span = self.span(binding.span.start, binding.span.end);

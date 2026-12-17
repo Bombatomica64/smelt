@@ -613,14 +613,36 @@ impl HirCtx {
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
-    /// The modules must be recorded already
+    /// Returns, in that order, the path of each module with such a declaration,
+    /// after the path of the first module that imports one from it: right before
+    /// that one lowers, the other is due for
+    /// [`declare_early_bindings`](crate::declare_early_bindings). The modules must
+    /// be recorded already
     /// ([`record_module_declarations`](crate::record_module_declarations)).
-    pub fn find_early_declarations<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+    pub fn find_early_declarations<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<(String, String)> {
+        let paths = paths.into_iter().collect::<Vec<_>>();
         let order = paths
-            .into_iter()
-            .map(ModuleKey::of_path)
+            .iter()
+            .map(|path| ModuleKey::of_path(path))
             .collect::<Vec<_>>();
-        self.early_declarations = self.module_graph.early_declarations(&order);
+        let early = self.module_graph.early_declarations(&order);
+        self.early_declarations.clear();
+        let mut due = Vec::new();
+        for (index, module) in early {
+            let (Some(path), Some(importer), Some(key)) = (
+                paths.get(index),
+                paths.get(module.first_importer),
+                order.get(index),
+            ) else {
+                continue;
+            };
+            due.push(((*importer).to_owned(), (*path).to_owned()));
+            self.early_declarations.insert(key.clone(), module.names);
+        }
+        due
     }
 
     /// Create a new empty HIR context.

@@ -257,7 +257,10 @@ impl ModuleBuilder<'_> {
             // A module lowered earlier reads this binding's slot already
             // (`import_cycles`), so it takes one whatever its shape.
             let span = self.span(binding.span.start, binding.span.end);
-            let reserved = self.reserved_item(name, span).is_some();
+            let reserved_ty = self
+                .reserved_item(name, span)
+                .and_then(|item| self.mutable_global_type(item));
+            let reserved = reserved_ty.is_some();
             // Already a mutable global: that pass owns the slot.
             if self.mutable_global_items.contains_key(name) {
                 continue;
@@ -309,7 +312,7 @@ impl ModuleBuilder<'_> {
             // The type `collect_module_globals` already inferred for this
             // binding is the one the slot gets, so the slot and the old
             // fabricated default agree on the type and only the VALUE changes.
-            let Some(ty) = self.module_globals.get(name).copied() else {
+            let Some(ty) = reserved_ty.or_else(|| self.module_globals.get(name).copied()) else {
                 continue;
             };
             // Every binding that reaches here is read from an item context and
@@ -499,6 +502,12 @@ impl ModuleBuilder<'_> {
                     !matches!(self.ctx.krate.types.get(*recorded), Some(Type::Unknown))
                 })
             });
+            // The type an earlier module already reads the slot at
+            // (`import_cycles`) is the slot's.
+            let ty = self
+                .reserved_item(name, span)
+                .and_then(|item| self.mutable_global_type(item))
+                .or(ty);
             let Some(ty) = ty else {
                 // No annotation and no literal to infer from: the cell's type
                 // is genuinely unknown at this point in the pass order. An

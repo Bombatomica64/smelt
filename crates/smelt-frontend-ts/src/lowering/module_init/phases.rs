@@ -82,6 +82,15 @@ impl ModuleBuilder<'_> {
     pub(super) fn declare_early_scope(&mut self, program: &Program<'_>) -> ModuleFacts {
         let mut module = self.empty_module();
         let imports = self.read_imports(program, &mut module);
+        // An import of a crate module that has not lowered is no host import.
+        let mut pending = std::mem::take(&mut self.pending_host_imports);
+        pending.retain(|import| {
+            self.ctx
+                .module_graph
+                .resolve_specifier(&self.module_key, &import.module)
+                .is_none()
+        });
+        self.pending_host_imports = pending;
         let types = self.declare_module_types(program, imports);
         let bindings = ModuleBindingsCollected {
             facts: types.facts,
