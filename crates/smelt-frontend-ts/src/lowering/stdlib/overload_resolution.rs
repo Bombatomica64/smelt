@@ -427,21 +427,6 @@ impl ModuleBuilder<'_> {
         function.params.iter().all(carries_no_type) && carries_no_type(&function.return_ty)
     }
 
-    /// Peel the wrappers that do not decide a return's identity, then report
-    /// the type parameter the leaf names, if it is one.
-    pub(in crate::lowering) fn return_leaf_type_param(
-        &self,
-        ty: TypeId,
-    ) -> Option<smelt_hir::Symbol> {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => Some(*name),
-            Some(Type::Future(inner) | Type::Optional(inner, _)) => {
-                self.return_leaf_type_param(*inner)
-            }
-            _ => None,
-        }
-    }
-
     /// Return whether a generic bound still depends on contextual type inference.
     ///
     /// TypeScript can select a data-last overload such as

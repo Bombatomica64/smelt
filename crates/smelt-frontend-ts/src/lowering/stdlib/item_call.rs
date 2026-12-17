@@ -299,7 +299,7 @@ impl ModuleBuilder<'_> {
             self.substitute_type_params(declared, &bindings)
         });
         let return_ty = self.representable_overload_return_ty(callee.return_ty, return_ty);
-        self.unbound_overload_return_ty(callee, return_ty, args, call.span, body)
+        return_ty
     }
 
     /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of
@@ -640,68 +640,6 @@ impl ModuleBuilder<'_> {
         }
         returned.retain(|name| !supplied.contains(name));
         returned
-    }
-
-    /// The return of a call whose overload promises a concrete type over an
-    /// implementation type parameter.
-    ///
-    /// An overload may promise a concrete return where the
-    /// IMPLEMENTATION returns a type parameter no argument bound.
-    /// es-toolkit `reduceAsync` is the shape: the implementation is
-    /// `<T, U>(array, reducer, initialValue?: U): Promise<U>`, and a
-    /// two-argument call supplies nothing that fixes `U` (the erased
-    /// `vi.fn` reducer included), so the lowered body hands back a
-    /// runtime-tagged value -- for an empty array, `undefined`.
-    /// Asserting the overload's `Promise<number>` over that makes the
-    /// emitter insert a JS `ToNumber` whose nullish arm MANUFACTURES a
-    /// value (`undefined` becomes `f64::NAN`) and then fold
-    /// `result === undefined` to `false`: the assertion the source
-    /// wrote can never hold. The unbound parameter is the evidence that
-    /// the concrete claim has no basis, so the erased return wins --
-    /// the same reasoning as `renders_as_erased_function` above.
-    fn unbound_overload_return_ty(
-        &mut self,
-        callee: &ItemCallee,
-        return_ty: smelt_hir::TypeId,
-        args: &[smelt_hir::ExprId],
-        span: oxc::span::Span,
-        body: &Body,
-    ) -> smelt_hir::TypeId {
-        let params = &callee.params;
-        let callee_type_params = &callee.type_params;
-        let implementation_return_ty = callee.return_ty;
-        match self.return_leaf_type_param(implementation_return_ty) {
-            Some(name) if return_ty != implementation_return_ty => {
-                let mut substitutions = HashMap::new();
-                for (param, arg) in params.iter().zip(args) {
-                    let arg_ty = Self::expr_ty(body, *arg);
-                    let _ = self.infer_callee_type_bindings(
-                        callee_type_params,
-                        *param,
-                        arg_ty,
-                        &mut substitutions,
-                    );
-                }
-                // An assertion around the call is evidence too, as for
-                // the single-signature instantiation above.
-                self.bind_from_asserted_return(
-                    callee_type_params,
-                    implementation_return_ty,
-                    span,
-                    &mut substitutions,
-                );
-                if substitutions.contains_key(&name) {
-                    return_ty
-                } else {
-                    // Still instantiate the implementation's unbound
-                    // parameters (this one included) to `unknown`, so the
-                    // erased return never leaks a raw callee `TypeParam`.
-                    self.complete_callee_type_substitution(callee_type_params, &mut substitutions);
-                    self.substitute_type_params(implementation_return_ty, &substitutions)
-                }
-            }
-            _ => return_ty,
-        }
     }
 
     /// Call a name that is not a function item: an import, or a const holding a
