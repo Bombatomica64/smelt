@@ -107,3 +107,25 @@ arrow NaN
 keys threw true
 values threw true
 entries 1
+undefined undefined undefined undefined undefined undefined undefined
+undefined
+{} undefined [null]
+-0 -0 undefined undefined undefined undefined undefined
+undefined
+{"a":0,"c":0} 0 [0]
+5 5 10n s [ 1, -0 ] { x: 1, y: 2 } true
+-0
+in x
+in y
+in2 x
+in2 y
+{"a":5,"b":[1,0],"c":5} 5 [5]
+Infinity Infinity undefined undefined undefined undefined undefined
+undefined
+{"a":null,"c":null} null [null]
+NaN NaN undefined undefined undefined undefined undefined
+undefined
+{"a":null,"c":null} null [null]
+undefined undefined undefined undefined undefined undefined undefined
+undefined
+{} undefined [null]

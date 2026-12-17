@@ -72,3 +72,21 @@ attempt("arrow", () => arrow(nums));
 attempt("keys", () => Object.keys(lists["zz"]).length);
 attempt("values", () => Object.values(plains["zz"]).length);
 attempt("entries", () => Object.entries(plains["a"]).length);
+function show(): void {
+const numbers: Record<string, number> = { bigints: 1e21, neg: -0, n: 5, inf: Infinity, nan: NaN };
+const bigints: Record<string, bigint> = { n: 10n };
+const words: Record<string, string> = { n: "s" };
+const numberLists: Record<string, number[]> = { n: [1, -0] };
+const numberRecords: Record<string, Record<string, number>> = { n: { x: 1, y: 2 } };
+const flags: Record<string, boolean> = { n: true };
+const mixed: Record<string, number | string> = { n: -0, bigints: 1e21 };
+for (const k of ["big", "neg", "n", "inf", "nan", "zz"]) {
+  const p = numbers[k];
+  console.log(numbers[k], p, bigints[k], words[k], numberLists[k], numberRecords[k], flags[k]);
+  console.log(mixed[k]);
+  for (const x in numberRecords[k]) console.log("in", x);
+  const q = numberRecords[k]; for (const x in q) console.log("in2", x);
+  console.log(JSON.stringify({ a: numbers[k], b: numberLists[k], c: p }), JSON.stringify(numbers[k]), JSON.stringify([numbers[k]]));
+}
+}
+show();

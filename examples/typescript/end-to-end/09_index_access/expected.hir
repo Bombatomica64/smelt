@@ -18,7 +18,7 @@ module examples/typescript/end-to-end/09_index_access/input.ts (ModuleId(0))
     #11: Float = #9[#10]
     #12: Dict<String, String> = %1
     #13: String = "second"
-    #14: String = #12[#13]
+    #14: Optional<String> = #12[#13]
     #15: None = @0(console_log)
     #16: None = call #15(#11, #14)
   stmts
@@ -32,4 +32,5 @@ interned types
   t2 = String
   t3 = Dict<String, String>
   t4 = List<String>
-  t5 = None
+  t5 = Optional<String>
+  t6 = None

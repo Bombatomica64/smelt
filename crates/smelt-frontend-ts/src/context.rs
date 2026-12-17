@@ -8,7 +8,8 @@ use indexmap::IndexMap;
 
 use crate::lowering::{ConstCollection, ConstLiteral, RestParam};
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
+    Crate as HirCrate, ExprKind, Field, FileId, FunctionType, ItemId, Literal, Span, TypeId,
+    TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -283,6 +284,30 @@ pub struct ItemPredicate {
     pub target: TypeId,
 }
 
+/// A source position, as a set or map key.
+pub type SourceSpan = (FileId, u32, u32);
+
+/// What lowering knows about reads that may miss; see `lowering::record_reads`.
+#[derive(Debug, Default)]
+pub struct RecordReadFacts {
+    /// The declarations of the locals bound to a read that may miss. A closure
+    /// captures a local under a new id with the same declaration span, so the
+    /// span is what identifies the binding everywhere.
+    pub absent_locals: HashSet<SourceSpan>,
+    /// The expressions used where JavaScript needs an object.
+    pub object_positions: HashMap<SourceSpan, ObjectPosition>,
+}
+
+/// A use of an expression that needs an object.
+#[derive(Clone, Debug)]
+pub struct ObjectPosition {
+    /// The message of the `TypeError` an absent value throws there.
+    pub message: String,
+    /// The name the use is a function of (`Object` in `Object.keys(x)`), when
+    /// it only needs an object if that name is the host's.
+    pub host: Option<String>,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -318,7 +343,7 @@ pub struct HirCtx {
     pub absent_static_storage: HashSet<ItemId>,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
-    pub record_reads: crate::lowering::RecordReadFacts,
+    pub record_reads: RecordReadFacts,
     /// The arrow-valued class fields of the crate that lower as methods
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
@@ -586,7 +611,7 @@ impl HirCtx {
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
-            record_reads: crate::lowering::RecordReadFacts::default(),
+            record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),

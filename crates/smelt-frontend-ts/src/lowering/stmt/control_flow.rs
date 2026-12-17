@@ -1080,6 +1080,27 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let mut object = self.expression(source, body)?;
+        // JavaScript iterates nothing over `undefined` or `null`, which is what
+        // an empty record gives: the present record keeps its type.
+        if let Some(&Type::Optional(present, _)) =
+            self.ctx.krate.types.get(Self::expr_ty(body, object))
+            && matches!(self.ctx.krate.types.get(present), Some(Type::Dict(..)))
+        {
+            let span = self.expression_span(source);
+            let fallback = body.push_expr(Expr {
+                kind: ExprKind::DictLit(Vec::new()),
+                ty: present,
+                span,
+            });
+            object = body.push_expr(Expr {
+                kind: ExprKind::OptionalCoalesce {
+                    optional: object,
+                    fallback,
+                },
+                ty: present,
+                span,
+            });
+        }
         let object_ty = self.type_param_constraint_or_self(Self::expr_ty(body, object));
         match self.ctx.krate.types.get(object_ty).cloned() {
             Some(Type::Dict(key_ty, _)) => {

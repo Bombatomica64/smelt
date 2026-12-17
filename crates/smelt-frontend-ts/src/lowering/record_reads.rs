@@ -8,7 +8,7 @@
 //! - the read is typed `V | undefined`, whether the record is typed in Rust (a
 //!   lookup) or erased (a conversion that keeps `undefined`);
 //! - a local bound to it keeps that type, and is remembered
-//!   ([`RecordReadFacts::absent_locals`]), so each later use sees the absent case
+//!   ([`crate::context::RecordReadFacts::absent_locals`]), so each later use sees the absent case
 //!   through the ordinary optional rules;
 //! - where JavaScript needs an object (`x.name`, `x()`, `[...x]`,
 //!   `const { name } = x`), an absent value throws JavaScript's `TypeError`
@@ -18,45 +18,20 @@
 //! (`Record<"a" | "b", V>` read at `"a"`), and an element of an array, a tuple
 //! or a string.
 
-use std::collections::{HashMap, HashSet};
-
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, CallExpression, ComputedMemberExpression,
     Expression, ForOfStatement, Program, StaticMemberExpression,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
-use smelt_hir::{Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
+use smelt_hir::{Body, Expr, ExprKind, Literal, Span, Type, TypeId};
 use smelt_ts_model::model::TsObjectType;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
-
-/// A source position, as a set or map key.
-type SourceSpan = (FileId, u32, u32);
-
-/// What lowering knows about reads that may miss; see the module docs.
-#[derive(Debug, Default)]
-pub struct RecordReadFacts {
-    /// The declarations of the locals bound to a read that may miss. A closure
-    /// captures a local under a new id with the same declaration span, so the
-    /// span is what identifies the binding everywhere.
-    absent_locals: HashSet<SourceSpan>,
-    /// The expressions used where JavaScript needs an object.
-    object_positions: HashMap<SourceSpan, ObjectPosition>,
-}
-
-/// A use of an expression that needs an object.
-#[derive(Clone, Debug)]
-struct ObjectPosition {
-    /// The message of the `TypeError` an absent value throws there.
-    message: String,
-    /// The name the use is a function of (`Object` in `Object.keys(x)`), when
-    /// it only needs an object if that name is the host's.
-    host: Option<String>,
-}
+use crate::context::{ObjectPosition, SourceSpan};
 
 /// What a receiver's source type says about one key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

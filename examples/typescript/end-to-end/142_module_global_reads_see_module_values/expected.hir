@@ -82,7 +82,8 @@ interned types
   t13 = fn() -> String
   t14 = fn(String) -> Float
   t15 = Optional<(Float, String)>
-  t16 = None
-  t17 = fn(String) -> String
-  t18 = fn() -> String
-  t19 = fn(String) -> Float
+  t16 = Optional<Float>
+  t17 = None
+  t18 = fn(String) -> String
+  t19 = fn() -> String
+  t20 = fn(String) -> Float

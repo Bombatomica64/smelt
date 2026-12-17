@@ -48,7 +48,6 @@ mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
 use crate::lowering::js_text::js_str_text;
-pub use record_reads::RecordReadFacts;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
