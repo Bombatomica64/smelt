@@ -225,6 +225,9 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(source_ty),
                 Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == target
             ) {
+                // A whole `T` recovered through its `SmeltFromUnknown` bound,
+                // as in `extract`: the generic trial does not count it.
+                let _bound_conversion = self.context.carrier_boundary();
                 let parameter = crate::names::type_param(self.symbol_name(*name)?);
                 let absent = self.carrier_format(
                     self.carrier()?,
