@@ -87,11 +87,19 @@ console.log(add(1, 2), add(3)(4));
     Ok(())
 }
 
-/// A generic data-first overload keeps its type parameter; the data-last
-/// one, whose `T` only a callback names, is not inferable from its arguments
-/// and keeps calling the implementation.
+/// A generic overload keeps its type parameter when an argument names it, as
+/// a value (data-first) or as a parameter of its callback (data-last).
+///
+/// Corrected expectation (2026-12-17). Old requirement: the data-last body is
+/// dropped, because a `T` only a callback names was assumed not inferable in
+/// Rust. It is: the emitter writes `fn drop_while_overload_1<T>(predicate:
+/// Rc<dyn Fn(&T) -> bool>)`, and the closure's own parameter type pins `T`.
+/// The guarantee the old test protected, that a body whose `T` nothing pins is
+/// dropped, is asserted on `takeLast`, whose count says nothing about `T`, on
+/// `allPass`, whose callbacks sit in a list, and on `flatMap`, whose callback
+/// names `U` only as an arm of a union. Node parity: `overload_generics`.
 #[test]
-fn a_generic_overload_body_needs_its_type_parameters_in_value_positions() -> Result<(), String> {
+fn a_generic_overload_body_needs_an_argument_naming_its_type_parameters() -> Result<(), String> {
     let ctx = lower_with_purry(ts!(r"
 export function dropWhile<T>(data: readonly T[], predicate: (item: T) => boolean): T[];
 export function dropWhile<T>(predicate: (item: T) => boolean): (data: readonly T[]) => T[];
@@ -105,14 +113,170 @@ function dropWhileImplementation<T>(data: readonly T[], predicate: (item: T) => 
   }
   return data.slice(index);
 }
+export function takeLast<T>(data: readonly T[], count: number): T[];
+export function takeLast<T>(count: number): (data: readonly T[]) => T[];
+export function takeLast(...args: readonly unknown[]): unknown {
+  return purry(takeLastImplementation, args);
+}
+const takeLastImplementation = <T>(data: readonly T[], count: number): T[] =>
+  data.slice(data.length - count);
+export function allPass<T>(data: T, checks: readonly ((data: T) => boolean)[]): boolean;
+export function allPass<T>(checks: readonly ((data: T) => boolean)[]): (data: T) => boolean;
+export function allPass(...args: readonly unknown[]): unknown {
+  return purry(allPassImplementation, args);
+}
+const allPassImplementation = <T>(data: T, checks: readonly ((data: T) => boolean)[]): boolean =>
+  checks.every((check) => check(data));
+export function flatMap<T, U>(data: readonly T[], mapper: (item: T) => U | readonly U[]): U[];
+export function flatMap<T, U>(mapper: (item: T) => U | readonly U[]): (data: readonly T[]) => U[];
+export function flatMap(...args: readonly unknown[]): unknown {
+  return purry(flatMapImplementation, args);
+}
+function flatMapImplementation<T, U>(data: readonly T[], mapper: (item: T) => U | readonly U[]): U[] {
+  const results: U[] = [];
+  for (const item of data) {
+    const result = mapper(item);
+    if (Array.isArray(result)) {
+      results.push(...result);
+    } else {
+      results.push(result as U);
+    }
+  }
+  return results;
+}
 console.log(dropWhile([1, 2, 3], (item) => item < 2).length);
 "))?;
-    let first = function_named(&ctx, "drop_while_overload_0").ok_or("no data-first body")?;
-    ensure_eq!(first.type_params.len(), 1);
+    for name in ["drop_while_overload_0", "drop_while_overload_1"] {
+        let kept = function_named(&ctx, name).ok_or_else(|| format!("no body `{name}`"))?;
+        ensure_eq!(kept.type_params.len(), 1);
+    }
+    ensure!(function_named(&ctx, "take_last_overload_0").is_some());
+    for name in [
+        "take_last_overload_1",
+        "all_pass_overload_0",
+        "all_pass_overload_1",
+        "flat_map_overload_0",
+        "flat_map_overload_1",
+    ] {
+        ensure!(
+            function_named(&ctx, name).is_none(),
+            "no argument of `{name}` pins its type parameters"
+        );
+    }
+    Ok(())
+}
+
+/// A data-last call is instantiated at what its callback says about `T`: the
+/// returned function takes the list of numbers the annotation names.
+#[test]
+fn a_data_last_call_is_typed_from_its_callback() -> Result<(), String> {
+    let ctx = lower_with_purry(ts!(r"
+export function fold<T, U>(data: readonly T[], reducer: (sum: U, item: T) => U, initial: U): U;
+export function fold<T, U>(reducer: (sum: U, item: T) => U, initial: U): (data: readonly T[]) => U;
+export function fold(...args: readonly unknown[]): unknown {
+  return purry(foldImplementation, args);
+}
+function foldImplementation<T, U>(data: readonly T[], reducer: (sum: U, item: T) => U, initial: U): U {
+  let sum = initial;
+  for (const item of data) {
+    sum = reducer(sum, item);
+  }
+  return sum;
+}
+export function total() {
+  const run = fold((sum, item: number) => sum + item, 0);
+  return run;
+}
+"))?;
+    let total = function_named(&ctx, "total").ok_or("no `total`")?;
+    let Some(Type::Function(returned)) = ty(&ctx, total.return_ty) else {
+        return Err("`total` returns a function".to_owned());
+    };
+    let Some(Type::List(item)) = returned.params.first().and_then(|data| ty(&ctx, *data)) else {
+        return Err("the returned function takes a list".to_owned());
+    };
+    ensure_eq!(ty(&ctx, *item), Some(&Type::Float));
+    ensure_eq!(ty(&ctx, returned.return_ty), Some(&Type::Float));
+    Ok(())
+}
+
+/// An object literal selects the overload whose parameter declares an
+/// interface with its properties.
+#[test]
+fn an_object_literal_is_read_as_the_interface_a_parameter_declares() -> Result<(), String> {
+    let ctx = lower_with_purry(ts!(r"
+type StepOptions = { readonly end: number; readonly step?: number };
+export function steps(start: number, options: number | StepOptions): number[];
+export function steps(options: number | StepOptions): (start: number) => number[];
+export function steps(...args: readonly unknown[]): unknown {
+  return purry(stepsImplementation, args);
+}
+function stepsImplementation(start: number, options: number | StepOptions): number[] {
+  return typeof options === 'number' ? [start, options] : [start, options.end];
+}
+export function literal() { return steps(1, { end: 2 }); }
+export function curried() { return steps({ end: 2, step: 1 }); }
+"))?;
+    let literal = function_named(&ctx, "literal").ok_or("no `literal`")?;
     ensure!(
-        function_named(&ctx, "drop_while_overload_1").is_none(),
-        "the data-last body's `T` is not inferable from its arguments"
+        matches!(ty(&ctx, literal.return_ty), Some(Type::List(item)) if ty(&ctx, *item) == Some(&Type::Float)),
+        "the literal call is typed by its overload"
     );
+    let curried = function_named(&ctx, "curried").ok_or("no `curried`")?;
+    ensure!(matches!(
+        ty(&ctx, curried.return_ty),
+        Some(Type::Function(_))
+    ));
+    Ok(())
+}
+
+/// A literal missing a required property, or spelling one the interface does
+/// not declare, is not that interface: each call takes the overload whose
+/// options it spells.
+#[test]
+fn an_object_literal_selects_the_interface_it_spells() -> Result<(), String> {
+    let ctx = lower_with_purry(ts!(r"
+type Square = { readonly side: number; readonly scale?: number };
+type Circle = { readonly radius: number; readonly scale?: number };
+type Ring = { readonly radius: number; readonly hole: number };
+export function draw(shape: Square, times: number): number;
+export function draw(shape: Ring, times: number): boolean;
+export function draw(shape: Circle, times: number): string;
+export function draw(shape: unknown, times: unknown): unknown {
+  return shape === times;
+}
+export function square() { return draw({ side: 1, scale: 2 }, 1); }
+export function circle() { return draw({ radius: 1 }, 1); }
+export function ring() { return draw({ radius: 1, hole: 2 }, 1); }
+"))?;
+    for (name, expected) in [
+        ("square", Type::Float),
+        ("circle", Type::String),
+        ("ring", Type::Bool),
+    ] {
+        let caller = function_named(&ctx, name).ok_or_else(|| format!("no `{name}`"))?;
+        ensure_eq!(ty(&ctx, caller.return_ty), Some(&expected));
+    }
+    Ok(())
+}
+
+/// An overload returning a type-level name nothing declares would return an
+/// erased value, so it is dropped.
+#[test]
+fn an_overload_returning_a_type_level_name_is_dropped() -> Result<(), String> {
+    let ctx = lower_with_purry(ts!(r"
+import type { Merge } from 'type-fest';
+export function labelOf<T, S>(value: T, source: S): Merge<T, S>;
+export function labelOf<S>(source: S): <T>(value: T) => Merge<T, S>;
+export function labelOf(...args: readonly unknown[]): unknown {
+  return purry(labelOfImplementation, args);
+}
+function labelOfImplementation<T, S>(value: T, source: S): Merge<T, S> {
+  return { ...value, ...source } as Merge<T, S>;
+}
+console.log(labelOf({ id: 1 }, { name: 'a' }));
+"))?;
+    ensure!(function_named(&ctx, "label_of_overload_0").is_none());
     Ok(())
 }
 

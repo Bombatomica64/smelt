@@ -595,6 +595,26 @@ impl FunctionEmitter<'_> {
             != self.bound_argument_list(to, to_env)?.is_some())
     }
 
+    /// Whether [`Self::slot_abi_bridge`] changes a callable of `from` to make
+    /// it a callable of `to`: one side packs an argument list the other takes
+    /// positionally ([`Self::argument_list_bridge_needed`]), or the two pass
+    /// some argument differently ([`Self::slot_abis_differ`]).
+    pub(super) fn slot_abi_bridge_needed(
+        &self,
+        (from_ty, from_env): (TypeId, &TypeSubstitution<'_>),
+        (to_ty, to_env): (TypeId, &TypeSubstitution<'_>),
+    ) -> Result<bool, EmitError> {
+        let (Some(Type::Function(from)), Some(Type::Function(to))) =
+            (self.mir.types.get(from_ty), self.mir.types.get(to_ty))
+        else {
+            return Ok(false);
+        };
+        Ok(
+            self.argument_list_bridge_needed((from_ty, from_env), (to_ty, to_env))?
+                || self.slot_abis_differ(from, to),
+        )
+    }
+
     /// An argument for parameter `index` of a call through a record slot,
     /// re-wrapped at the slot's DECLARED ABI when that parameter is a callable
     /// whose nested ABI the record's instantiation changed.

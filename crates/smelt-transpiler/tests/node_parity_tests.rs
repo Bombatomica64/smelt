@@ -3225,6 +3225,124 @@ fn overload_bodies() -> TestResult {
     Ok(())
 }
 
+/// The overload bodies of the `overload_generics` fixture, each with how its
+/// signature ends.
+const OVERLOAD_GENERICS: [(&str, &str); 10] = [
+    (
+        "drop_while_overload_1",
+        "-> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> SmeltList<T>> {",
+    ),
+    (
+        "map_to_overload_0",
+        "(data: SmeltList<T>, mapper: &F0) -> SmeltList<U> {",
+    ),
+    (
+        "map_to_overload_1",
+        "(mapper: ::std::rc::Rc<dyn Fn(&T) -> U>) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> SmeltList<U>> {",
+    ),
+    (
+        "split_when_overload_1",
+        "-> (SmeltList<T>, SmeltList<T>)> {",
+    ),
+    (
+        "inspect_overload_1",
+        "(fn_: ::std::rc::Rc<dyn Fn(&T) -> ()>) -> ::std::rc::Rc<dyn Fn(&T) -> T> {",
+    ),
+    (
+        "slot_of_overload_1",
+        "(item: T) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> f64> {",
+    ),
+    (
+        "is_same_overload_1",
+        "(other: T) -> ::std::rc::Rc<dyn Fn(&T) -> bool> {",
+    ),
+    (
+        "fold_overload_1",
+        ", initial: U) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> U> {",
+    ),
+    ("steps_overload_0", "-> SmeltList<f64> {"),
+    ("shout_overload_0", "(text: JsString) -> JsString {"),
+];
+
+/// Check that `overload` is its own function typed `signature`, that its body
+/// holds no erased value and no dispatcher call, and that no call reaches the
+/// erased implementation it was lowered from.
+fn ensure_settled_overload(program: &str, overload: &str, signature: &str) -> TestResult {
+    let start = program
+        .find(&format!("fn {overload}"))
+        .ok_or_else(|| format!("missing typed overload body `{overload}`"))?;
+    let end = program[start..]
+        .find("\n}\n")
+        .map_or(program.len(), |end| start + end);
+    let (head, body) = program[start..end]
+        .split_once('\n')
+        .ok_or_else(|| format!("`{overload}` has no body"))?;
+    ensure(
+        head.ends_with(signature),
+        format!("`{overload}` is not typed `{signature}`: {head}"),
+    )?;
+    ensure(
+        !body.contains("SmeltUnknown") && !body.contains("purry"),
+        format!("`{overload}` is not settled:\n{body}"),
+    )?;
+    let implementation = overload
+        .split_once("_overload_")
+        .map_or(overload, |(implementation, _)| implementation);
+    ensure(
+        !program.contains(&format!("= {implementation}(")),
+        format!("a call still reaches the erased `{implementation}`"),
+    )?;
+    Ok(())
+}
+
+/// Overload bodies whose type parameters Rust infers from a callback or from a
+/// value the body hands on (`docs/design/variadic-callable-generics.md`,
+/// "Overload bodies").
+///
+/// Behaviour, against Node: data-last calls whose `T` only the callback, or
+/// only an annotation inside it, names; `U` from what a callback returns; a
+/// returned callable held as a value, called on the spot and kept in a module
+/// constant, over a list, a bare value and a pair; a bare `T` forwarded to the
+/// generic implementation, `NaN` and `-0` included; an object literal as the
+/// options interface one overload declares; an empty list and a predicate
+/// that never fails.
+///
+/// Type preservation, on the same source: every overload below is its own
+/// function over its real type parameters and settles without the dispatcher,
+/// and every call reaches one: no call of an erased implementation is left
+/// but `labelOf`'s. Its declared return (`Label<T>`) is a type-level
+/// computation with no Rust type, so its bodies would hold an erased value.
+#[test]
+fn overload_generics() -> TestResult {
+    let name = "overload_generics";
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &["purry.ts", "generics.ts"])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )?;
+    let program = fs::read_dir(project.path().join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n");
+    for (overload, signature) in OVERLOAD_GENERICS {
+        ensure_settled_overload(&program, overload, signature)?;
+    }
+    ensure(
+        !program.contains("fn label_of_overload_"),
+        "a type-level return has no typed body".to_owned(),
+    )?;
+    Ok(())
+}
+
 /// JavaScript `==`/`!=` between typed primitive operands (`bigint` against
 /// `number | bigint`, `number | string` against `bigint | boolean`, ..) and
 /// `flat()` with no depth over a union element (`(number | number[])[]`)

@@ -144,9 +144,9 @@ impl ModuleBuilder<'_> {
             || lowered
                 .params
                 .iter()
-                .any(|param| self.type_mentions_unknown(param.ty))
-            || self.type_mentions_unknown(lowered.return_ty)
-            || !self.type_params_inferable_from_values(&lowered);
+                .any(|param| self.type_holds_erased_part(param.ty))
+            || self.type_holds_erased_part(lowered.return_ty)
+            || !self.type_params_inferable_from_arguments(&lowered);
         if erased {
             if let Some(slot) = usize::try_from(body.0)
                 .ok()
@@ -161,27 +161,52 @@ impl ModuleBuilder<'_> {
         Some(lowered)
     }
 
-    /// Whether each type parameter of the overload body `function` appears
-    /// in a plain value position of one of its parameters: the parameter's
-    /// type itself, or an element, entry or field type of it, not inside a
-    /// function type.
+    /// Whether `ty` is or holds a part that renders erased: `unknown`, or a
+    /// type name nothing in the program declares (a type-level computation such
+    /// as `Merge<T, Source>`, which keeps its name and has no Rust type).
+    fn type_holds_erased_part(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::Unknown) | None => true,
+            Some(smelt_hir::Type::Class { .. })
+                if self.stdlib_class_of_type(ty).is_none()
+                    && self.class_type_erases_to_unknown(ty) =>
+            {
+                true
+            }
+            Some(other) => other
+                .children()
+                .any(|child| self.type_holds_erased_part(child)),
+        }
+    }
+
+    /// Whether Rust infers each type parameter of the overload body `function`
+    /// from the arguments of a call.
     ///
-    /// That is where Rust infers a generic argument from at a call site. A
-    /// type parameter met only through a callback's parameters or the return
-    /// (the data-last `fn drop_while<T>(predicate) -> impl Fn(&[T])`) is not
-    /// inferable from the arguments, so the emitter erases it
-    /// (`smelt_codegen_rust::generic_lifting`), and the body would be the
-    /// implementation's erased computation over again. The emitter erases
-    /// one met in a callback below a container (`fns: ((data: T) => boolean)[]`)
-    /// as well: only a callback parameter itself carries a generic.
-    fn type_params_inferable_from_values(&self, function: &Function) -> bool {
+    /// Three places supply one: a plain value position of a parameter (its
+    /// type itself, or an element, entry or field type of it), and a parameter
+    /// or the return of a callback parameter (the data-last `fn
+    /// drop_while<T>(predicate: Rc<dyn Fn(&T) -> bool>)`), where the closure's
+    /// own type names it. One the signature does not mention at all (the `T
+    /// extends string` of a `text: T` lowered as a string) needs no inference.
+    ///
+    /// A type parameter met only in the returned function (`takeLast<T>(n):
+    /// (data: T[]) => T[]`) is not inferable from the arguments, and the
+    /// emitter erases one met in a callback below a container (`fns: ((data: T)
+    /// => boolean)[]`), so either body would be the implementation's erased
+    /// computation over again (`smelt_codegen_rust::generic_lifting`).
+    fn type_params_inferable_from_arguments(&self, function: &Function) -> bool {
         function.type_params.iter().all(|type_param| {
             let name = type_param.name;
-            function
-                .params
-                .iter()
-                .any(|param| self.type_param_in_value_position(param.ty, name))
-                && !function.params.iter().any(|param| {
+            let mentioned = self.mentions_type_param_named(function.return_ty, name)
+                || function
+                    .params
+                    .iter()
+                    .any(|param| self.mentions_type_param_named(param.ty, name));
+            !mentioned
+                || function.params.iter().any(|param| {
+                    self.type_param_in_value_position(param.ty, name)
+                        || self.type_param_inferable_from_callback(param.ty, name)
+                }) && !function.params.iter().any(|param| {
                     self.krate_type(param.ty).is_some_and(|ty| {
                         !matches!(ty, smelt_hir::Type::Function(_))
                             && ty
@@ -190,6 +215,44 @@ impl ModuleBuilder<'_> {
                     })
                 })
         })
+    }
+
+    /// Whether a parameter of type `ty` is a callback whose own parameter or
+    /// return types hold the type parameter `name` in a value position.
+    ///
+    /// Not inside a union (`flatMap`'s `(item: T) => U | readonly U[]`): what
+    /// a closure returns there is one arm or the other, which names no `U`
+    /// for Rust, so the emitter erases it.
+    fn type_param_inferable_from_callback(
+        &self,
+        ty: smelt_hir::TypeId,
+        name: smelt_hir::Symbol,
+    ) -> bool {
+        let Some(smelt_hir::Type::Function(callback)) = self.krate_type(ty) else {
+            return false;
+        };
+        callback
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| callback.rest != Some(*index))
+            .map(|(_, param)| *param)
+            .chain(std::iter::once(callback.return_ty))
+            .any(|part| {
+                self.type_param_in_value_position(part, name)
+                    && !self.type_param_in_union(part, name)
+            })
+    }
+
+    /// Whether `ty` holds a union that mentions the type parameter `name`.
+    fn type_param_in_union(&self, ty: smelt_hir::TypeId, name: smelt_hir::Symbol) -> bool {
+        match self.krate_type(ty) {
+            Some(smelt_hir::Type::Union(_)) => self.mentions_type_param_named(ty, name),
+            Some(other) => other
+                .children()
+                .any(|child| self.type_param_in_union(child, name)),
+            None => false,
+        }
     }
 
     /// The type behind `ty`.

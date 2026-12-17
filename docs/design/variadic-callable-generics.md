@@ -190,7 +190,7 @@ behind typed overloads (`add(value: number, addend: number): number`,
 `add(addend: number): (value: number) => number`) is the same "argument list"
 problem one level up: the implementation's own rest parameter is an untyped
 list, and `purry` dispatches on its length at run time. A hand port writes one
-function per overload. Three general rules produce that; none of them names a
+function per overload. Five general rules produce that; none of them names a
 library or a dispatcher.
 
 1. **One body per overload** (`smelt-frontend-ts`, `decls/overload_bodies.rs`).
@@ -216,17 +216,38 @@ library or a dispatcher.
    helper (re-lowered with its captures substituted), or a constant, and when at
    least one length or branch was decided. A direct call binds the callee's
    type parameters from the argument types; it is refused where the emitter
-   could not pin them (a caller type parameter, union or erased value at a bare
-   `T` position), since that would erase the callee's generics.
+   could not pin them (a union or erased value at a bare `T` position, or the
+   caller's own type parameter at a bounded one), since that would erase the
+   callee's generics. The caller's own type parameter pins an unbounded `T`: it
+   renders as the Rust type `U` where the caller lifts and as the carrier where
+   it does not.
 3. **The overload's return.** The body returns the overload's declared return;
    a value the body produces wider than it is converted at the `return` by the
    adapter a call of the implementation used. A body is kept only when nothing
-   in it is erased and Rust can infer its type parameters from its arguments
-   (each appears in a value position of a parameter, and in no callback nested
-   in a container); otherwise it is dropped, and its calls keep calling the
-   implementation. A body still holding an erased value is the implementation's
+   in it is erased (its signature neither: a type-level name with no
+   declaration, `Merge<T, Source>`, renders erased) and Rust can infer its type
+   parameters from its arguments; otherwise it is dropped, and its calls keep
+   calling the implementation. An argument supplies a type parameter as a value
+   of a parameter (`data: T[]`), or through a callback parameter's own
+   parameters or return (`predicate: Rc<dyn Fn(&T) -> bool>`), and not through a
+   callback nested in a container nor as an arm of a union (`flatMap`'s `U |
+   U[]`); one the signature no longer mentions (`T
+   extends string` lowered as a string) needs none.
+   A body still holding an erased value is the implementation's
    erased computation over again: a genuinely dynamic implementation
    (`(data: Record<string, unknown>, key) => data[key]`) keeps its one body.
+4. **Data-last calls.** The call is typed at the instantiation the source
+   picked: what overload selection leaves open is bound from the checker's type
+   of the call, then from the lowered callback's own parameter types
+   (`reduce((sum, item: number) => .., 0)`), never to a type with an erased part
+   (`overload_instance_at_checker`, `overload_instance_at_arguments`). The
+   returned callable is declared over `T` (`Rc<dyn Fn(&T) -> bool>`) and held
+   instantiated (`Rc<dyn Fn(f64) -> bool>`), so the call site adapts it
+   (`call::returned_callable_bridge`).
+5. **Object literals.** When no overload takes the probed argument types, an
+   object literal is read as the interface a parameter declares, if it spells
+   only declared properties and every required one
+   (`stdlib/overload_object_literals.rs`): `range(1, { end: 20, step: 5 })`.
 
 Requirements: the body is the implementation's own source run on the same
 arguments in the same positions (the overload fixes the count, so
@@ -292,12 +313,37 @@ Node-parity fixture `overload_bodies`; a planted defect per rule fails it (a
 reversed rest tuple, a wrong `-` fold, the implementation's return instead of
 the overload's, a kept body that still holds an erased value).
 
-Not kept yet: an overload whose type parameter Rust cannot infer from its
-arguments (most data-last overloads: `T` only in the callback), one whose
-implementation the emitter erases (a `T` in a callback list, a body that
-inspects `T`), overloads with an optional or rest parameter, implementations
-with type parameters of their own or a default parameter, overloads whose
-declared return is a type-level computation (`Chunk<T, N>`), and an
-implementation branching on its own `args.length` keeps its dead branch
-lowered (it is constant only at run time), so its data-last overload, whose
-dead branch reads past the tuple, is not kept.
+Type parameters named only by a callback, and the rest of rules 2-5, against
+main's binary at 8b23377f4 (transpile only), remeda: 37 -> 76 overload bodies
+kept; erased calls 2643 -> 2577, erased values 8774 -> 8367, reads unchanged,
+no program less typed; avoidable `SmeltUnknown` 15962 -> 15072; generated suite
+1789/1789. Node-parity fixture `overload_generics`. Planted defects, each
+failing a test: callback evidence ignored, a union arm taken as evidence, the
+lowered arguments' evidence ignored, a type-level return kept, an unmentioned
+parameter required to bind, a literal with a missing or an undeclared property
+accepted, the returned callable not adapted, a callee's own `T` taken for the
+caller's.
+
+Not kept yet, with what each needs:
+
+- **`T` only in the returned callable** (`takeLast<T>(n): (data: T[]) => T[]`,
+  `splitAt(n)`, `shuffle()`), and a returned signature that is itself generic
+  (`take(n): <T>(data: T[]) => T[]`): nothing in the arguments names `T`, so the
+  emitter would have to pin the instantiation from where the result goes
+  (a turbofish at the call).
+- **A type predicate's `S extends T`** (`partition`, `find`, `takeWhile`): `S`
+  is only in the return, and Rust has no value to infer it from. A port drops
+  `S` and returns `T`s, which needs a narrowing conversion at each call whose
+  `S` is narrower than its `T`.
+- **Lazy data-last calls** (`map`, `filter`, `take`, `flat`, ...): the result is
+  a callable object whose `lazy` and `lazyArgs` a pipe reads at run time
+  (`'lazy' in op`), a genuinely dynamic value while the pipe takes `unknown`
+  operations.
+- An implementation that takes `unknown` (`isDeepEqual`, `clone`) or that the
+  emitter erases (a callback list, a `bigint` overload over a `number`
+  implementation).
+- Overloads with an optional or rest parameter, implementations with type
+  parameters of their own or a default parameter, overloads whose declared
+  return is a type-level computation (`Chunk<T, N>`), and an implementation
+  branching on its own `args.length`, whose dead branch stays lowered (it is
+  constant only at run time) and reads past the tuple.

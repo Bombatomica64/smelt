@@ -1782,13 +1782,25 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // source) at an unbounded `x: T` is emitted as the carrier
                 // itself, a concrete Rust type: it pins `T = SmeltUnknown` at
                 // this call, where the value really is erased, and leaves the
-                // definition generic for every typed caller. A union, a
-                // foreign type parameter or a projection still demotes: its
-                // emitted argument does not name one type rustc can infer.
+                // definition generic for every typed caller. The caller's own
+                // type parameter pins it the same way whichever way the
+                // caller renders: a lifted `U` is the Rust type `U`, an erased
+                // one is the carrier. One the caller does not declare (an
+                // argument lowered against the callee's own `T`), a union or
+                // a projection still demotes: its emitted argument does not
+                // name one type rustc can infer.
                 if unbounded_positions.contains(&position)
                     && !matches!(arg, Operand::Const(_))
-                    && generic_bindings::operand_type(mir, caller, arg)
-                        .is_ok_and(|ty| matches!(mir.types.get(ty), Some(Type::Unknown)))
+                    && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
+                        match mir.types.get(ty) {
+                            Some(Type::Unknown) => true,
+                            Some(Type::TypeParam { name }) => caller
+                                .type_params
+                                .iter()
+                                .any(|declared| declared.name == *name),
+                            _ => false,
+                        }
+                    })
                 {
                     continue;
                 }
@@ -2162,24 +2174,21 @@ fn type_param_inferable_through_argument_list_callback(
     })
 }
 
-/// Whether `function` returns a callable over one of its own argument lists
-/// (`(...args: A) => R`) in which `name` occurs only at the top level: every
-/// call site re-packs that result for the caller
-/// (`call::argument_list_return_bridge`), so the occurrence needs no ABI the
-/// caller already shares.
+/// Whether `function` returns a callable in which `name` occurs only at the
+/// top level (`(data: T[]) => T[]`, `(value: T) => boolean`, an argument list
+/// `(...args: A) => R`): every call site adapts that result to the ABI the
+/// caller holds (`call::returned_callable_bridge`), so the occurrence needs no
+/// ABI the caller already shares. A callable nested deeper (a curried
+/// `(a: T) => (b: T) => ..`, one in a record or a list) has no such adapter.
 fn returned_callable_is_bridged(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
     let Some(Type::Function(returned)) = mir.types.get(function.return_ty) else {
         return false;
     };
-    let Some((_, list)) = generic_bindings::argument_list_slot(mir, returned) else {
-        return false;
-    };
-    function.type_params.iter().any(|param| param.name == list)
-        && returned
-            .params
-            .iter()
-            .chain(std::iter::once(&returned.return_ty))
-            .all(|part| !type_param_in_callback(mir, *part, name))
+    returned
+        .params
+        .iter()
+        .chain(std::iter::once(&returned.return_ty))
+        .all(|part| !type_param_in_callback(mir, *part, name))
 }
 
 /// Return whether every callback occurrence of `name` in `function`'s parameter
@@ -2242,11 +2251,11 @@ fn callback_occurrences_are_liftable(
         // eligible shape. The shape half of the rule lives in
         // `callback_param_shape_is_liftable` so the Increment-2 renderer asks
         // exactly this question and the two cannot grow two notions of it.
-        // An owned callback may carry `name` unless the function also RETURNS
-        // a callable mentioning it (`keepCallback<T>(.., cb): (v: T) =>
-        // boolean { return cb; }`): the returned value keeps the declared
-        // `Fn(&T)` ABI while the caller's local expects the instantiated
-        // `Fn(f64)`, and no return-side ABI bridge is emitted (E0308).
+        // An owned callback may carry `name`. When the function also RETURNS a
+        // callable mentioning it (`keepCallback<T>(.., cb): (v: T) => boolean {
+        // return cb; }`), the returned value keeps the declared `Fn(&T)` ABI
+        // while the caller's local expects the instantiated `Fn(f64)`, so the
+        // call site must be able to adapt it (`returned_callable_is_bridged`).
         let borrowed = callback_param_shape_is_liftable(mir, function, owned, index, *param);
         let owned_liftable = owned_callback_param_is_liftable(mir, function, owned, index, *param)
             && (!type_param_in_callback(mir, function.return_ty, name)
@@ -2366,9 +2375,8 @@ pub(crate) fn callback_param_shape_is_liftable(
 /// instantiated at that site and bridges it to the declared ABI, so the
 /// substituted signature is met (`firstOf<T>(xs: T[], f: (x: T) =>
 /// Promise<boolean>)` emits `first_of<T>(.., f: Rc<dyn Fn(&T) -> ..>)`). A
-/// function that also returns a callable mentioning `T` still demotes (see
-/// [`callback_occurrences_are_liftable`]): the returned value would need a
-/// return-side ABI bridge. The
+/// function that also returns a callable mentioning `T` qualifies only where
+/// the call site can adapt that result ([`returned_callable_is_bridged`]). The
 /// borrowed shape stays [`callback_param_shape_is_liftable`], which alone
 /// drives the `&F{n}` rendering.
 fn owned_callback_param_is_liftable(
