@@ -521,9 +521,12 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         self.find_class(name).is_some()
             || self.find_interface(name).is_some()
-            || self.ctx.krate.symbols.get(name).is_some_and(|text| {
-                self.classes.contains(text) || self.interfaces.contains(text)
-            })
+            || self
+                .ctx
+                .krate
+                .symbols
+                .get(name)
+                .is_some_and(|text| self.classes.contains(text) || self.interfaces.contains(text))
     }
 
     /// Whether `ty` names a non-generic record this crate declares: an

@@ -1,6 +1,6 @@
 //! HIR construction context for TypeScript frontend lowering.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Deref;
 use std::rc::Rc;
 
@@ -328,6 +328,15 @@ pub struct HirCtx {
     /// declaring module and declared name. A type alias, and a function an
     /// import cycle reads early, is here from predeclaration on.
     pub module_bindings: HashMap<ModuleKey, BTreeMap<String, ItemId>>,
+    /// The declarations a module lowered before their own module imports, set by
+    /// [`Self::find_early_declarations`]; see `lowering::module_init::import_cycles`.
+    pub(crate) early_declarations: HashMap<ModuleKey, BTreeSet<String>>,
+    /// The item reserved for an early declaration, until its own module fills it.
+    pub(crate) reserved_items: HashMap<QualifiedExport, ItemId>,
+    /// The early declarations that are classes.
+    pub(crate) early_classes: HashSet<QualifiedExport>,
+    /// The literal an early constant folds to.
+    pub(crate) const_literals: ExportTable<ConstLiteral>,
     /// The declaration files whose declarations are globals of the program, in
     /// source order.
     pub ambient_modules: indexmap::IndexSet<ModuleKey>,
@@ -601,6 +610,19 @@ pub struct HirCtx {
 }
 
 impl HirCtx {
+    /// Find which declarations a module lowered earlier imports, given the
+    /// `paths` of the crate's modules in the order they lower.
+    ///
+    /// The modules must be recorded already
+    /// ([`record_module_declarations`](crate::record_module_declarations)).
+    pub fn find_early_declarations<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        let order = paths
+            .into_iter()
+            .map(ModuleKey::of_path)
+            .collect::<Vec<_>>();
+        self.early_declarations = self.module_graph.early_declarations(&order);
+    }
+
     /// Create a new empty HIR context.
     #[must_use]
     pub fn new() -> Self {
@@ -609,6 +631,10 @@ impl HirCtx {
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             module_graph: crate::ModuleGraph::default(),
             module_bindings: HashMap::new(),
+            early_declarations: HashMap::new(),
+            reserved_items: HashMap::new(),
+            early_classes: HashSet::new(),
+            const_literals: Published::default(),
             ambient_modules: indexmap::IndexSet::new(),
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),

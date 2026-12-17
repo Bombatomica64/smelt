@@ -1,10 +1,10 @@
 //! Top-level `const` declarations lowered as const items, and the initializer
 //! shapes that reference another module binding.
 
-use crate::module_graph::runs_code;
 use super::super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::module_graph::runs_code;
 use oxc::ast::ast::{BindingPattern, Expression};
 use smelt_hir::{Body, ConstItem, Expr, ExprKind, Item};
 

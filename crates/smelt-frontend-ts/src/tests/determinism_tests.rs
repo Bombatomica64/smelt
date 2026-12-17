@@ -5,6 +5,7 @@
 //! that otherwise only shows between `smelt` runs.
 
 use super::*;
+use crate::module_graph::{ExportResolution, ExportTarget};
 
 /// How many lowerings of one source are compared; an order that leaks from a
 /// hash map survives this many fresh seeds with negligible probability.
@@ -92,7 +93,7 @@ export function apply(values: string[]): string[] {
 }
 
 #[test]
-fn deferred_export_renames_resolve_their_locals_before_publishing_aliases() -> Result<(), String> {
+fn an_export_rename_names_the_local_and_not_the_export_of_that_name() -> Result<(), String> {
     for _ in 0..REPEATS {
         let mut ctx = HirCtx::new();
         lower_ok(
@@ -104,12 +105,15 @@ export { First as Second, Second as Third };
             &mut ctx,
         )?;
         let name = |alias: &str| -> Result<String, String> {
+            let module = ctx.module_bindings.keys().next().ok_or("no module")?;
+            let ExportResolution::Found(ExportTarget::Binding(declared)) =
+                ctx.module_graph.resolve_export(module, alias)
+            else {
+                return Err(format!("no export {alias}"));
+            };
             let item = ctx
-                .export_aliases
-                .iter()
-                .find(|(key, _)| key.name == alias)
-                .map(|(_, item)| *item)
-                .ok_or_else(|| format!("no alias {alias}"))?;
+                .declared_item(&declared)
+                .ok_or_else(|| format!("no item for {alias}"))?;
             match ctx.krate.items.get(item.0 as usize) {
                 Some(Item::Class(class)) => ctx
                     .krate

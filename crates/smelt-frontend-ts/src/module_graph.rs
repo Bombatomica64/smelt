@@ -21,15 +21,16 @@
 //! already resolved every import when it built the dependency closure, and
 //! installs its answers with [`ModuleGraph::resolve_imports`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingIdentifier, BindingPattern, Class, Declaration, ExportDeclaration,
-    ExportDefaultDeclarationKind, Expression, Function, ImportDeclarationSpecifier, Program, Statement,
-    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+    ArrowFunctionExpression, BindingIdentifier, BindingPattern, Class, Declaration,
+    ExportDeclaration, ExportDefaultDeclarationKind, Expression, Function,
+    ImportDeclarationSpecifier, ImportOrExportKind, Program, Statement, VariableDeclaration,
+    VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::span::Span;
@@ -73,8 +74,11 @@ enum ExportEntry {
 /// The imports and exports of one module, read from its source text.
 #[derive(Debug, Clone, Default)]
 pub struct ModuleRecord {
-    /// Import bindings, by local name.
-    imports: HashMap<String, ImportRequest>,
+    /// Import bindings, by local name, in source order.
+    imports: IndexMap<String, ImportRequest>,
+    /// The imports written `import type` or `import { type a }`, which read no
+    /// value.
+    type_only_imports: HashSet<String>,
     /// Explicit exports, by exported name, in source order.
     exports: IndexMap<String, ExportEntry>,
     /// The specifiers of `export * from`, in source order.
@@ -334,6 +338,62 @@ impl ModuleGraph {
             .collect()
     }
 
+    /// The declarations a module of `order` imports as values from a module that
+    /// comes later in it, by declaring module.
+    ///
+    /// Only an import cycle has any: `order` puts a module after everything it
+    /// imports wherever it can.
+    pub(crate) fn early_declarations(
+        &self,
+        order: &[ModuleKey],
+    ) -> HashMap<ModuleKey, BTreeSet<String>> {
+        let position = order
+            .iter()
+            .enumerate()
+            .map(|(index, module)| (module, index))
+            .collect::<HashMap<_, _>>();
+        let mut early = HashMap::<ModuleKey, BTreeSet<String>>::new();
+        for (index, importer) in order.iter().enumerate() {
+            let Some(record) = self.modules.get(importer) else {
+                continue;
+            };
+            let mut targets = record
+                .imports
+                .iter()
+                .filter(|(local, _)| !record.type_only_imports.contains(*local))
+                .filter_map(|(_, import)| {
+                    match self.resolve_request(importer, import, &mut HashSet::new()) {
+                        ExportResolution::Found(target) => Some(target),
+                        _ => None,
+                    }
+                })
+                .collect::<Vec<_>>();
+            let mut namespaces = HashSet::new();
+            while let Some(target) = targets.pop() {
+                match target {
+                    ExportTarget::Binding(declared) => {
+                        if position.get(&declared.module).is_some_and(|at| *at > index) {
+                            early
+                                .entry(declared.module)
+                                .or_default()
+                                .insert(declared.name);
+                        }
+                    }
+                    ExportTarget::Namespace(module) => {
+                        if namespaces.insert(module.clone()) {
+                            targets.extend(
+                                self.namespace_exports(&module)
+                                    .into_iter()
+                                    .map(|(_, member)| member),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        early
+    }
+
     /// The names `module` exports, ECMA-262 `GetExportedNames`.
     fn collect_export_names(
         &self,
@@ -449,8 +509,15 @@ impl ModuleRecord {
                             ImportedName::Namespace
                         }
                     };
+                    let local = binding.local().name.to_string();
+                    let type_only = import.import_kind == ImportOrExportKind::Type
+                        || matches!(binding, ImportDeclarationSpecifier::ImportSpecifier(named)
+                            if named.import_kind == ImportOrExportKind::Type);
+                    if type_only {
+                        self.type_only_imports.insert(local.clone());
+                    }
                     self.imports.insert(
-                        binding.local().name.to_string(),
+                        local,
                         ImportRequest {
                             specifier: specifier.clone().into_owned(),
                             name,
@@ -613,8 +680,10 @@ pub(crate) fn export_declarations<'a>(
         let (span, declaration) = match statement {
             Statement::ExportDefaultDeclaration(export) => {
                 // A module binding is declared, and so exported, elsewhere.
-                if matches!(export.declaration, ExportDefaultDeclarationKind::Identifier(_))
-                    && !exported.contains(DEFAULT_EXPORT)
+                if matches!(
+                    export.declaration,
+                    ExportDefaultDeclarationKind::Identifier(_)
+                ) && !exported.contains(DEFAULT_EXPORT)
                 {
                     continue;
                 }
@@ -628,7 +697,9 @@ pub(crate) fn export_declarations<'a>(
                     default_declaration(declaration, export.span, allocator),
                 )
             }
-            Statement::VariableDeclaration(variable) if exports_every_binding(variable, &exported) => {
+            Statement::VariableDeclaration(variable)
+                if exports_every_binding(variable, &exported) =>
+            {
                 let placeholder = VariableDeclaration::new(
                     variable.span,
                     variable.kind,
@@ -710,10 +781,7 @@ impl<'a> oxc::ast_visit::Visit<'a> for RunsCode {
 ///
 /// `export` applies to a whole declaration, so one that also declares a private
 /// name stays as written, and so does a destructuring pattern.
-fn exports_every_binding(
-    variable: &VariableDeclaration<'_>,
-    exported: &IndexSet<String>,
-) -> bool {
+fn exports_every_binding(variable: &VariableDeclaration<'_>, exported: &IndexSet<String>) -> bool {
     !variable.declare
         && variable.declarations.iter().all(|declarator| {
             declarator.init.is_some()

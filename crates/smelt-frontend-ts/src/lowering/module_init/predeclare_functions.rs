@@ -57,15 +57,10 @@ impl ModuleBuilder<'_> {
             return;
         };
         if let Ok(signature) = self.overload_signature(function) {
-            self.functions
-                .push_overload(id.name.to_string(), signature.clone());
-            let key = self.export_key(id.name.as_str());
-            self.ctx
-                .overloads
-                .write()
-                .entry(key)
-                .or_default()
-                .push(signature);
+            let name = id.name.as_str();
+            self.functions.push_overload(name.to_owned(), signature);
+            let declared = self.functions.overloads(name).cloned().unwrap_or_default();
+            self.publish_export(|ctx| &mut ctx.overloads, name, declared);
         }
     }
 
@@ -496,7 +491,7 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .is_ok_and(|predeclared| self.type_is_known_date_value(predeclared.return_ty));
         self.pop_type_parameter_scope();
-        let item = self.ctx.krate.push_item(Item::Function(result?));
+        let item = self.declare_item(id.name.as_str(), Item::Function(result?));
         if let Some(deferred_return) = deferred_return {
             self.ctx.deferred_returns.insert(item, deferred_return);
         }

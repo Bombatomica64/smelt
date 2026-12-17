@@ -1,8 +1,8 @@
 //! Shared pure support functions for TypeScript lowering.
 
 use super::{
-    ConstItem, ConstLiteral, Declaration, ExprKind, HashSet, ModuleExportName,
-    Program, PropertyKey, Statement, TSAccessibility, UnknownKind, Visibility,
+    ConstItem, ConstLiteral, Declaration, ExprKind, HashSet, ModuleExportName, Program,
+    PropertyKey, Statement, TSAccessibility, UnknownKind, Visibility,
 };
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_text;

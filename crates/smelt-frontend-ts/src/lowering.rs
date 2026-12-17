@@ -484,49 +484,20 @@ pub fn to_hir_with_options(
         )));
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let mut parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-
-    if !parsed.diagnostics.is_empty() {
-        return Err(parsed
-            .diagnostics
-            .into_iter()
-            .map(|error| {
-                SmeltError::parse(
-                    Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
-                    error.to_string(),
-                )
-            })
-            .collect());
-    }
-    link_module(&mut parsed.program, &allocator, path, ctx);
+    let mut program = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
 
-    if let Some((name, span)) = hoisting::duplicate_function_implementation(&parsed.program) {
+    if let Some((name, span)) = hoisting::duplicate_function_implementation(&program) {
         return Err(vec![SmeltError::ill_typed(
             Span::new(file_id, span.start, span.end),
             format!("duplicate function implementation `{name}` (TypeScript rejects it: TS2393)"),
         )]);
     }
-    let specialization = specialization::specialization_for_path(path, options.specialization);
-    let mut builder = ModuleBuilder::new(
-        file_id,
-        path.to_owned(),
-        source.to_owned(),
-        ctx,
-        specialization,
-        options.excluded_modules.to_vec(),
-    );
-    builder.adopt_checker_facts(options.ts_facts, options.trust);
-    builder.read_program_facts(&parsed.program);
-    builder.program(&parsed.program)
+    let mut builder = module_builder(source, file_id, path, ctx, options);
+    builder.read_program_facts(&program);
+    builder.program(&program)
 }
 
 /// The vitest API the module `source` at `path` reaches as globals, as the
@@ -640,29 +611,10 @@ pub fn predeclare_type_declarations_with_facts(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let mut parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-    if !parsed.diagnostics.is_empty() {
-        return Err(parsed
-            .diagnostics
-            .into_iter()
-            .map(|error| {
-                SmeltError::parse(
-                    Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
-                    error.to_string(),
-                )
-            })
-            .collect());
-    }
-    link_module(&mut parsed.program, &allocator, path, ctx);
+    let mut program = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
     // classifies value imports, so it needs no exclusion list.
     let mut builder = ModuleBuilder::new(
@@ -673,30 +625,120 @@ pub fn predeclare_type_declarations_with_facts(
         None,
         Vec::new(),
     );
-    builder.read_program_facts(&parsed.program);
+    builder.read_program_facts(&program);
     builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
     // Import provenance first: every surface below may name an imported
     // ambiguous type, and only provenance lets it ask the rename map for the
     // exporting module's rendering (see `predeclare_import_provenance`).
-    builder.predeclare_import_provenance(&parsed.program);
-    builder.predeclare_class_method_fields(&parsed.program);
-    builder.predeclare_type_alias_items(&parsed.program);
+    builder.predeclare_import_provenance(&program);
+    builder.predeclare_class_method_fields(&program);
+    builder.predeclare_type_alias_items(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
-    builder.predeclare_interface_call_signatures(&parsed.program);
+    builder.predeclare_interface_call_signatures(&program);
     // Class type-parameter DEFAULTS have to be readable crate-wide before any
     // body is lowered: a dependency cycle through a barrel file routinely
     // lowers a consumer before the module that declares the class it
     // references, and a reference that omits defaulted trailing type arguments
     // must still take them. See
     // `ModuleBuilder::collect_class_type_parameter_defaults`.
-    builder.collect_class_type_parameter_defaults(&parsed.program);
-    builder.collect_class_constructor_param_types(&parsed.program);
+    builder.collect_class_type_parameter_defaults(&program);
+    builder.collect_class_constructor_param_types(&program);
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
     Ok(())
+}
+
+/// Parse the TypeScript module `source` at `path`.
+fn parse_module<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    file_id: FileId,
+    path: &str,
+) -> Result<Program<'a>, Vec<SmeltError>> {
+    let source_type = if is_typescript_declaration_path(path) {
+        SourceType::d_ts()
+    } else {
+        SourceType::default().with_typescript(true)
+    };
+    let parsed = Parser::new(allocator, source, source_type)
+        .with_options(ParseOptions::default())
+        .parse();
+    if parsed.diagnostics.is_empty() {
+        return Ok(parsed.program);
+    }
+    Err(parsed
+        .diagnostics
+        .into_iter()
+        .map(|error| {
+            SmeltError::parse(
+                Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
+                error.to_string(),
+            )
+        })
+        .collect())
+}
+
+/// Declare what the modules lowered before this one import from it, so an
+/// import cycle's first module calls a function that has an item already; see
+/// `lowering::module_init::import_cycles`.
+///
+/// Does nothing for a module no earlier one imports from
+/// ([`HirCtx::find_early_declarations`]). Runs once every module's types are
+/// predeclared and before any module lowers.
+///
+/// # Errors
+///
+/// Returns the parse errors of `source`.
+pub fn declare_early_bindings(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    options: FrontendOptions<'_>,
+) -> Result<(), Vec<SmeltError>> {
+    let Some(early) = ctx
+        .early_declarations
+        .get(&ModuleKey::of_path(path))
+        .cloned()
+    else {
+        return Ok(());
+    };
+    if is_generated_declaration_file(path, source) {
+        return Ok(());
+    }
+    let allocator = Allocator::default();
+    let mut program = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, &allocator, path, ctx);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
+    let mut builder = module_builder(source, file_id, path, ctx, options);
+    builder.read_program_facts(&program);
+    builder.declare_early_bindings(&program, &early);
+    Ok(())
+}
+
+/// The builder that lowers the module at `path`, with what the checker and the
+/// manifest say about it.
+fn module_builder<'ctx>(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &'ctx mut HirCtx,
+    options: FrontendOptions<'ctx>,
+) -> ModuleBuilder<'ctx> {
+    let specialization = specialization::specialization_for_path(path, options.specialization);
+    let mut builder = ModuleBuilder::new(
+        file_id,
+        path.to_owned(),
+        source.to_owned(),
+        ctx,
+        specialization,
+        options.excluded_modules.to_vec(),
+    );
+    builder.adopt_checker_facts(options.ts_facts, options.trust);
+    builder
 }
 
 /// Record the imports and exports of the module at `path` in the module graph,

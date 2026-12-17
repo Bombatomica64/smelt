@@ -254,6 +254,10 @@ impl ModuleBuilder<'_> {
             if !read_in_items.contains(name) {
                 continue;
             }
+            // A module lowered earlier reads this binding's slot already
+            // (`import_cycles`), so it takes one whatever its shape.
+            let span = self.span(binding.span.start, binding.span.end);
+            let reserved = self.reserved_item(name, span).is_some();
             // Already a mutable global: that pass owns the slot.
             if self.mutable_global_items.contains_key(name) {
                 continue;
@@ -295,9 +299,10 @@ impl ModuleBuilder<'_> {
             // is dropped.
             let folded_aggregate =
                 self.consts.object(name).is_some() || self.consts.collection(name).is_some();
-            if self.consts.regexp(name).is_some()
-                || self.consts.literal(name).is_some()
-                || (folded_aggregate && !identity_observed.contains(name))
+            if !reserved
+                && (self.consts.regexp(name).is_some()
+                    || self.consts.literal(name).is_some()
+                    || (folded_aggregate && !identity_observed.contains(name)))
             {
                 continue;
             }
@@ -333,7 +338,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Unknown | Type::Union(_))
             );
             if matches!(init.without_parentheses(), Expression::ClassExpression(_))
-                || (is_erased && called.contains(name))
+                || (is_erased && called.contains(name) && !reserved)
             {
                 continue;
             }
@@ -370,7 +375,8 @@ impl ModuleBuilder<'_> {
             // callable items, or a const item — and every read resolves to that
             // item. A written one was already lifted by
             // `register_mutable_global_decl`.
-            if matches!(visibility, Visibility::Public)
+            if !reserved
+                && matches!(visibility, Visibility::Public)
                 && matches!(
                     init.without_parentheses(),
                     Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
@@ -381,18 +387,17 @@ impl ModuleBuilder<'_> {
             if folded_aggregate {
                 self.forget_folded_aggregate(name);
             }
-            let span = self.span(binding.span.start, binding.span.end);
             let symbol = self.intern_source_name(name);
-            let item =
-                self.ctx
-                    .krate
-                    .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                        name: symbol,
-                        ty,
-                        init: smelt_hir::MutableGlobalInit::Pending,
-                        visibility,
-                        span,
-                    }));
+            let item = self.declare_item(
+                name,
+                Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                    name: symbol,
+                    ty,
+                    init: smelt_hir::MutableGlobalInit::Pending,
+                    visibility,
+                    span,
+                }),
+            );
             module.items.push(item);
             self.items.insert(name.to_owned(), item);
             self.mutable_global_items.insert(name.to_owned(), item);
@@ -536,16 +541,16 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let symbol = self.intern_source_name(name);
-            let item =
-                self.ctx
-                    .krate
-                    .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                        name: symbol,
-                        ty,
-                        init: init_kind,
-                        visibility,
-                        span,
-                    }));
+            let item = self.declare_item(
+                name,
+                Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                    name: symbol,
+                    ty,
+                    init: init_kind,
+                    visibility,
+                    span,
+                }),
+            );
             module.items.push(item);
             self.items.insert(name.to_owned(), item);
             self.mutable_global_items.insert(name.to_owned(), item);

@@ -58,10 +58,14 @@ impl ModuleBuilder<'_> {
     /// Bind `local` to the declaration `declared`: its item, the statics hung
     /// off it (`partial.placeholder`) and every fact its module published.
     ///
-    /// Binds nothing when the declaring module has published no item for it: it
-    /// is not lowered yet (an import cycle), or Smelt has no item for that
-    /// declaration.
-    pub(in crate::lowering) fn bind_declaration(&mut self, declared: &QualifiedExport, local: &str) {
+    /// Binds nothing when the declaring module has published no item for it: Smelt
+    /// has none for that declaration. A module an import cycle lowers later has
+    /// reserved its items (`import_cycles`).
+    pub(in crate::lowering) fn bind_declaration(
+        &mut self,
+        declared: &QualifiedExport,
+        local: &str,
+    ) {
         let statics = format!("{}.", declared.name);
         let items = self
             .ctx
@@ -157,6 +161,9 @@ impl ModuleBuilder<'_> {
     /// and a rest parameter.
     fn adopt_declaration_facts(&mut self, declared: &QualifiedExport, local: &str) {
         let local = local.to_owned();
+        if self.ctx.early_classes.contains(declared) && !self.classes.contains(&local) {
+            self.classes.declare_imported(local.clone());
+        }
         if let Some(value) = self.ctx.object_consts.get(declared).cloned() {
             self.consts.set_object(local.clone(), value);
         }
@@ -166,6 +173,9 @@ impl ModuleBuilder<'_> {
         }
         if let Some(value) = self.ctx.const_collections.get(declared).cloned() {
             self.consts.set_collection(local.clone(), value);
+        }
+        if let Some(value) = self.ctx.const_literals.get(declared).cloned() {
+            self.consts.set_literal(local.clone(), value);
         }
         if let Some(members) = self.ctx.enum_members.get(declared).cloned() {
             self.consts.set_enum_members(local.clone(), members);
@@ -265,10 +275,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `item` declares a type and no value.
     fn is_type_only_item(&self, item: smelt_hir::ItemId) -> bool {
-        matches!(
-            self.item_ref(item),
-            Item::TypeAlias(_) | Item::Interface(_)
-        )
+        matches!(self.item_ref(item), Item::TypeAlias(_) | Item::Interface(_))
     }
 
     /// Whether the source spells the name of `item` `name`.

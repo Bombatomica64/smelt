@@ -14,6 +14,7 @@ mod construction;
 mod forward_arrows;
 mod globals;
 mod identity_slots;
+mod import_cycles;
 mod imports;
 mod module_exports;
 mod mutable_globals;
@@ -36,14 +37,21 @@ use phases::ModuleFacts;
 use smelt_hir::{Body, Expr, ExprKind, Item, Language, Module, ModuleId, SourceFile, Span, Type};
 
 impl ModuleBuilder<'_> {
-    /// Lower a TypeScript program to HIR module.
-    pub(super) fn program(&mut self, program: &Program<'_>) -> Result<ModuleId, Vec<SmeltError>> {
-        let span = self.span(program.span.start, program.span.end);
-        // Bodies this module lowers, for the int32 store proofs that run once
-        // every signature they consult exists (see `finish_int32_bodies`).
-        let first_body = self.ctx.krate.bodies.len();
-        let mut body = Body::new(None, span);
-        let mut errors = Vec::new();
+    /// The module this builder lowers, with no item yet.
+    fn empty_module(&self) -> Module {
+        Module::new(
+            "main",
+            SourceFile {
+                path: self.path.clone(),
+                language: Language::TypeScript,
+                file: self.file_id,
+            },
+        )
+    }
+
+    /// Read how the module uses its bindings, which decides the types its
+    /// signatures and bodies are lowered at.
+    fn read_usage_facts(&mut self, program: &Program<'_>) {
         self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(program);
         self.presence_widened_bindings =
             super::presence_tested_locals::presence_tested_keyed_bindings(program);
@@ -52,6 +60,17 @@ impl ModuleBuilder<'_> {
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
         self.function_names = super::function_names::function_names(program);
+    }
+
+    /// Lower a TypeScript program to HIR module.
+    pub(super) fn program(&mut self, program: &Program<'_>) -> Result<ModuleId, Vec<SmeltError>> {
+        let span = self.span(program.span.start, program.span.end);
+        // Bodies this module lowers, for the int32 store proofs that run once
+        // every signature they consult exists (see `finish_int32_bodies`).
+        let first_body = self.ctx.krate.bodies.len();
+        let mut body = Body::new(None, span);
+        let mut errors = Vec::new();
+        self.read_usage_facts(program);
         // Top-level code is the program's ENTRY POINT, so it may await: the
         // module body becomes the emitted `main`, which is a
         // `#[tokio::main] async fn` whenever it needs to be. Awaiting here was
@@ -63,14 +82,7 @@ impl ModuleBuilder<'_> {
         // `await` in its own body.
         let outer_fn_ctx = std::mem::replace(&mut self.fn_ctx, FnCtx::module());
 
-        let mut module = Module::new(
-            "main",
-            SourceFile {
-                path: self.path.clone(),
-                language: Language::TypeScript,
-                file: self.file_id,
-            },
-        );
+        let mut module = self.empty_module();
 
         let mut before_each = Vec::new();
         let mut after_each = Vec::new();
@@ -498,6 +510,9 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        if errors.is_empty() {
+            self.report_unfilled_reservations(&mut errors);
+        }
         if !errors.is_empty() {
             return Err(errors);
         }

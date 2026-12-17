@@ -51,6 +51,8 @@ enum ClassDeclaration {
     Class,
     /// A top-level `function Foo(){}` used as a JavaScript constructor function.
     ConstructorFunction,
+    /// An import of a class whose own module lowers later (an import cycle).
+    Imported,
 }
 
 /// What the module knows about one class name: how it declares it (module
@@ -64,6 +66,14 @@ struct ClassName {
 }
 
 impl ClassName {
+    /// Whether the module being lowered declares the class.
+    fn is_declared_here(self) -> bool {
+        matches!(
+            self.declared,
+            Some(ClassDeclaration::Class | ClassDeclaration::ConstructorFunction)
+        )
+    }
+
     /// Whether the entry carries no fact at all and can be dropped.
     const fn is_empty(self) -> bool {
         self.declared.is_none() && self.item.is_none()
@@ -173,7 +183,9 @@ impl ClassRegistry {
     ) {
         #[expect(clippy::iter_over_hash_type, reason = "resets a field on every entry")]
         for entry in self.names.values_mut() {
-            entry.declared = None;
+            if entry.declared != Some(ClassDeclaration::Imported) {
+                entry.declared = None;
+            }
         }
         for (names, kind) in [
             (declared, ClassDeclaration::Class),
@@ -187,12 +199,20 @@ impl ClassRegistry {
         self.names.retain(|_, entry| !entry.is_empty());
     }
 
+    /// Record that `name` is an imported class whose own module lowers later (an
+    /// import cycle). Nominal at once, and an item never registers for it here.
+    pub(in crate::lowering) fn declare_imported(&mut self, name: String) {
+        self.names.entry(name).or_default().declared = Some(ClassDeclaration::Imported);
+    }
+
     /// The state of the class name `name`, if the module knows it at all.
     pub(in crate::lowering) fn state(&self, name: &str) -> Option<ClassState> {
         let entry = self.names.get(self.alias_target(name))?;
         match (entry.item, entry.declared) {
             (Some(item), _) => Some(ClassState::Lowered(item)),
-            (None, Some(ClassDeclaration::Class)) => Some(ClassState::Declared),
+            (None, Some(ClassDeclaration::Class | ClassDeclaration::Imported)) => {
+                Some(ClassState::Declared)
+            }
             (None, Some(ClassDeclaration::ConstructorFunction)) => Some(ClassState::CtorFunction),
             (None, None) => None,
         }
@@ -205,7 +225,7 @@ impl ClassRegistry {
             || self
                 .names
                 .get(name)
-                .is_some_and(|entry| entry.declared.is_some())
+                .is_some_and(|entry| entry.is_declared_here())
     }
 
     /// Whether `name` names a class nominally: registered, or declared by
@@ -229,7 +249,7 @@ impl ClassRegistry {
     pub(in crate::lowering) fn is_pending(&self, name: &str) -> bool {
         self.names
             .get(name)
-            .is_some_and(|entry| entry.declared.is_some())
+            .is_some_and(|entry| entry.is_declared_here())
     }
 
     /// Publish the static fields of class `name` for its own method bodies.

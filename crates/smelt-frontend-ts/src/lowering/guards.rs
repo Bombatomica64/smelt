@@ -272,7 +272,7 @@ impl ModuleBuilder<'_> {
             scoped
         } else {
             let aliased = self.classes.alias_target(class_text).to_owned();
-            self.intern_type_name(&aliased)
+            self.resolve_type_reference_symbol(&aliased)
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(body.push_expr(Expr {

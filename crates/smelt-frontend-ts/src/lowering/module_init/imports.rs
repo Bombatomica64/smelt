@@ -119,7 +119,10 @@ impl ModuleBuilder<'_> {
             {
                 self.imports.mark_test_builtin(local.clone());
             } else {
-                let resolution = self.ctx.module_graph.resolve_binding(&self.module_key, &local);
+                let resolution = self
+                    .ctx
+                    .module_graph
+                    .resolve_binding(&self.module_key, &local);
                 self.bind_import(resolution, source, &imported, &local);
             }
         }
@@ -269,7 +272,7 @@ impl ModuleBuilder<'_> {
     /// Return whether an imported local already resolves to concrete frontend metadata.
     pub(in crate::lowering) fn import_alias_resolved(&self, local: &str) -> bool {
         self.items.contains_key(local)
-            || self.classes.contains(local)
+            || self.classes.is_known(local)
             || self.interfaces.contains(local)
             || self.consts.is_folded_const(local)
             || self.object_namespaces.contains_key(local)

@@ -63,6 +63,8 @@ impl ModuleBuilder<'_> {
         qualify_private_name: bool,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         let function_hint = self.contextual_function_type(type_hint);
+        let reserved_return_ty =
+            self.reserved_return_type(name_text, self.span(arrow.span.start, arrow.span.end));
         let (arrow_type_params, predeclared, body, params, rest, required_params, return_ty) = self.with_function_type_parameter_scope(arrow.type_parameters.as_deref(), crate::lowering::ty::element_params::FunctionSignature::of_arrow(arrow), |this, arrow_type_params| {
             let explicit_return_ty = match arrow
                 .return_type
@@ -87,7 +89,8 @@ impl ModuleBuilder<'_> {
                 )
             } else {
                 explicit_return_ty.or(contextual_return_ty)
-            };
+            }
+            .or(reserved_return_ty);
             if arrow.r#async
                 && explicit_return_ty.is_some()
                 && !matches!(
@@ -413,7 +416,7 @@ impl ModuleBuilder<'_> {
             }
             item
         } else {
-            self.ctx.krate.push_item(function_item)
+            self.declare_item(name_text, function_item)
         };
         self.items.insert(name_text.to_owned(), item);
         self.record_function_js_name(item, name_text);
@@ -457,7 +460,9 @@ impl ModuleBuilder<'_> {
 
     /// Number of leading arrow parameters a caller must pass: everything before
     /// the first optional (`x?`) or defaulted (`x = 1`) parameter.
-    fn arrow_required_params(arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>) -> usize {
+    pub(in crate::lowering) fn arrow_required_params(
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+    ) -> usize {
         arrow
             .params
             .items
@@ -498,19 +503,22 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let name = self.arrow_item_symbol(name_text, preserve_source_name, qualify_private_name);
-        let item = self.ctx.krate.push_item(Item::Function(Function {
-            name,
-            span: self.span(arrow.span.start, arrow.span.end),
-            type_params: Vec::new(),
-            params: params.to_vec(),
-            rest: rest.map(|rest| rest.index),
-            required_params: Some(required_params),
-            return_ty,
-            is_async: arrow.r#async,
-            is_test: false,
-            body: None,
-            owner: FunctionOwner::Module,
-        }));
+        let item = self.declare_item(
+            name_text,
+            Item::Function(Function {
+                name,
+                span: self.span(arrow.span.start, arrow.span.end),
+                type_params: Vec::new(),
+                params: params.to_vec(),
+                rest: rest.map(|rest| rest.index),
+                required_params: Some(required_params),
+                return_ty,
+                is_async: arrow.r#async,
+                is_test: false,
+                body: None,
+                owner: FunctionOwner::Module,
+            }),
+        );
         let displaced = self.items.insert(name_text.to_owned(), item);
         if let Some(rest) = rest {
             self.functions.set_rest(name_text.to_owned(), rest);

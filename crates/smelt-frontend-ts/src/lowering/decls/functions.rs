@@ -167,7 +167,7 @@ impl ModuleBuilder<'_> {
             }
             item
         } else {
-            self.ctx.krate.push_item(Item::Function(function_item))
+            self.declare_item(name_text, Item::Function(function_item))
         };
         self.items.insert(name_text.to_owned(), item);
         if let Some(rest) = rest {

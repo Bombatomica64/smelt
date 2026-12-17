@@ -215,7 +215,7 @@ impl InterfaceRegistry {
 mod tests {
     use super::{InterfaceRegistry, LoweredInterface};
     use smelt_hir::{ItemId, Symbol};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     /// Build an empty registry with no cross-module state.
     fn registry() -> InterfaceRegistry {

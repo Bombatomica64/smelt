@@ -77,6 +77,20 @@ pub(in crate::lowering) struct SignaturesDeclared {
 }
 
 impl ModuleBuilder<'_> {
+    /// Phases 1, 2 and 4 for a module whose own lowering comes later
+    /// (`import_cycles`): everything a signature of it reads, and no item.
+    pub(super) fn declare_early_scope(&mut self, program: &Program<'_>) -> ModuleFacts {
+        let mut module = self.empty_module();
+        let imports = self.read_imports(program, &mut module);
+        let types = self.declare_module_types(program, imports);
+        let bindings = ModuleBindingsCollected {
+            facts: types.facts,
+            item_reads: HashSet::new(),
+            _sealed: (),
+        };
+        self.declare_class_scope(program, bindings).facts
+    }
+
     /// Phase 1: read every import declaration of the module.
     pub(in crate::lowering) fn read_imports(
         &mut self,
@@ -145,6 +159,8 @@ impl ModuleBuilder<'_> {
         // const` declares its items itself; a name a specifier exports (`const x
         // = f(); export { x }`) is reached through its slot.
         item_reads.extend(self.specifier_exported_names(program));
+        // So does a module an import cycle lowered before this one.
+        item_reads.extend(self.reserved_names());
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
         // The bindings only a test module's tests and hooks read: their slot
