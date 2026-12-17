@@ -554,6 +554,11 @@ impl ModuleBuilder<'_> {
             ArrayExpressionElement::ObjectExpression(object) => {
                 self.object_expression(object, body, type_hint)
             }
+            // `[new Some(1)]` into an `Option<number | string>[]` constructs each
+            // instance at the element type's, as a declaration's slot would.
+            ArrayExpressionElement::NewExpression(new_expr) => {
+                self.new_expression_with_hint(new_expr, body, type_hint)
+            }
             _ => self.array_element(element, body),
         }
     }
