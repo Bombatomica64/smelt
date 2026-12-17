@@ -5041,6 +5041,10 @@ impl SmeltFromUnknown for Session {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Session", "name"); }
+        if let Some(smelt_field) = smelt_object.get("renew") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().renew = Some(smelt_origin); }
+        }
         result
     }
 }

@@ -65,14 +65,15 @@ Counts are from the generated `smelt-typedness.json`, per source file.
 
 | Functions the app calls | Binding in the generated Rust |
 | --- | --- |
-| remeda: all 11 (`uniqueBy`, `partition`, `indexBy`, `sumBy`, `groupBy`, `sortBy`, `difference`, `pipe`, `entries`, `map`, `take`, and the data-last forms) | erased `fn(SmeltList<SmeltUnknown>)`; `sales.ts` has 48 of 120 values and 12 of 24 calls erased |
+| remeda `indexBy`, `groupBy`, data first | typed generic overload body |
+| remeda: the other 9 (`uniqueBy`, `partition`, `sumBy`, `sortBy`, `difference`, `pipe`, `entries`, `map`, `take`) and the data-last forms | erased `fn(SmeltList<SmeltUnknown>)`; `sales.ts` has 44 of 117 values and 11 of 24 calls erased |
 | es-toolkit `uniqBy`, `groupBy`, `sumBy`, `partition`, `countBy`, `keyBy`, `difference`, `intersection` | typed generic body, 0 erased values |
 | es-toolkit `orderBy`, `sortBy` | erased, 16 of 30 values |
 
 `reached.py` walks the generated Rust from `run_stage` through every function it
 mentions. The walk is static, so it can include a branch no input takes. Leaving out
-`explicit-any`, it finds 163 avoidable records in 44 functions for remeda (of 1,277 in
-the crate) and 36 in 25 functions for es-toolkit (of 388). It prints file, line,
+`explicit-any`, it finds 165 avoidable records in 44 functions for remeda (of 1,253 in
+the crate) and 36 in 25 functions for es-toolkit (of 387). It prints file, line,
 reason and detail of each.
 
 ## Bugs
@@ -104,7 +105,7 @@ measured only where it says so. The corpora a fix would change are estimates.
 
 | # | Root cause and rule | Stages | Corpora |
 | ---: | --- | --- | --- |
-| 1 | **remeda calls never reach a typed body.** Erasing the arguments, rebuilding the result and dropping the erased copies is about 90% of `sumBy`, `partition` and `groupBy`. (a) Fixed with bug 1: facts about overloads stopped at `export *` and bare specifiers. (b) `type_params_inferable_from_values` (`decls/overload_bodies.rs:177`) rejects a type parameter found only in a callback's result, which drops `groupBy`, `indexBy` and `map`; es-toolkit's same signature is already emitted as `F: Fn(&T) -> K`. (c) `settled_overload_body` (`:135`) drops a body that forwards to an erased helper: `uniqueBy`, `partition`, `difference`. (d) Overloads with a rest parameter (`sortBy`) never fit (`:284`), and `pipe` fails at `functions[index]` on a tuple (`ty/annotations/type_queries.rs:491`). Erasure. | all remeda | remeda, other overloaded libraries |
+| 1 | **remeda calls never reach a typed body.** Erasing the arguments, rebuilding the result and dropping the erased copies is about 90% of `sumBy`, `partition` and `groupBy`. (a) Fixed with bug 1: facts about overloads stopped at `export *` and bare specifiers. (b) Fixed for data-first `groupBy` and `indexBy`: a type parameter found only in a callback's result was rejected. (c) `settled_overload_body` (`:135`) drops a body that forwards to an erased helper: `uniqueBy`, `partition`, `difference`. (d) Overloads with a rest parameter (`sortBy`) never fit (`:284`), and `pipe` fails at `functions[index]` on a tuple (`ty/annotations/type_queries.rs:491`). Erasure. | all remeda | remeda, other overloaded libraries |
 | 2 | **A statement `import type` leaves the interface unresolved.** `visit_manifest_source` (`crates/smelt-transpiler/src/manifest.rs:736`) orders modules by value imports only, so the importer is lowered before the module that declares the type. Field reads become `by-name` erasure, and object literals and loops over a record's list are rebuilt as erased objects. Rule: type imports order modules too, and are the first edge cut in a cycle. Effect, measured on a copy with plain `import`: avoidable records outside the libraries fall from 59 to 10 (remeda half) and 51 to 8 (es-toolkit half); `es-toolkit/sumBy` runs 5× faster, `partition` 3×. Needs bug 2 fixed first: the remeda half then throws. Erasure. | app code everywhere | every corpus that uses `import type` |
 | 3 | **A callback inside an erased value rebuilds the record on every call.** `sortBy(sales, [sale => …])` builds a new `Sale` from the erased object per comparison: 64% of `remeda/sortBy`, 62% of `remeda/pipe`, 40% of `es-toolkit/sortBy`, in `__smelt_from_unknown_record_N`, emitted by `crates/smelt-codegen-rust/src/emitter/coercion/record_adapter.rs:964`. Rule: an erased copy of a record keeps its typed origin until it is written, as functions and shared records already do. Erasure. | sorts, pipe, `uniqueBy`, `partition` | all |
 | 4 | **`Array<((item: T) => unknown) \| keyof T>` erases the whole sort.** `type_param_refusal` (`crates/smelt-codegen-rust/src/generic_lifting.rs:864`): "a callback position the renderer cannot express". A field criterion is then a string lookup per comparison (42% of `orderBy`). Rule: lower a `keyof T` or selector union to an enum of typed selectors. The two sorts are about 80% of `es-toolkit/total`. Erasure. | `orderBy`, `sortBy` | es-toolkit |

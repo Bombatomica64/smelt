@@ -374,6 +374,13 @@ fn body_only_moves(
             if crate::generic_inspection::reinterprets_type_param(mir, locals, value, name) {
                 return false;
             }
+            // A `T` narrowed to a function and taken into a callable slot is
+            // taken apart, not moved.
+            if let Statement::Assign { dest, .. } = statement
+                && crate::generic_inspection::recovers_callable(mir, locals, *dest, value, name)
+            {
+                return false;
+            }
             // A question answered from an erased copy of one bare `T` value
             // (`x == null`, `typeof x`, `!x`): the copy is only read, so `T`
             // itself stays opaque (`crate::generic_inspection`).
@@ -386,13 +393,23 @@ fn body_only_moves(
             ) {
                 continue;
             }
-            // `.length` of a bare `T` value (`u.length` once `typeof u ===
-            // "string"` narrowed it) reads into the `T`: only the erased
-            // carrier answers it. The whitelist's `Len` is a container query
-            // (`items.length` of a `T[]`), which leaves `T` opaque.
-            let reads_length_of_bare = matches!(value, Rvalue::Len { operand }
-                if crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name));
-            if (rvalue_preserves_opacity(value) && !reads_length_of_bare)
+            // An operation ON a bare `T` value reads into the `T`: `u.length`
+            // once `typeof u === "string"` narrowed it, `f.bind({})` once
+            // `typeof f === "function"` did. Only the erased carrier answers
+            // it; the whitelist's entries leave `T` opaque because their
+            // subject is a container or a callback holding `T`.
+            let operates_on_bare = operation_subject(value).is_some_and(|subject| {
+                crate::generic_inspection::operand_is_bare_type_param(mir, locals, subject, name)
+            });
+            // A literal built straight into a bare `T` slot (the `value: T` a
+            // union arm's `{ value: ["none"] }` was lowered against) is a
+            // concrete value claimed to be a `T`, not a container of `T`.
+            let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
+                && statement_destination_is_bare(mir, locals, statement, name);
+            if operates_on_bare || builds_bare {
+                return false;
+            }
+            if rvalue_preserves_opacity(value)
                 || is_absence_test(value, &absent_locals, &payload_never_nullish)
                 || matches!(
                     value,
@@ -477,6 +494,23 @@ fn body_only_moves(
             && !crate::generic_inspection::operand_is_bare_type_param(mir, locals, probe, name)
         {
             return false;
+        }
+        // Calling a bare `T` value (`value()` once `typeof value ===
+        // "function"` narrowed it) takes the function out of it, and an
+        // operation on one inside a `try` is a call of its own.
+        if let Some(Terminator::Call { callee, .. }) = &block.terminator {
+            let subject = match callee {
+                smelt_mir::Callee::Indirect(operand) => Some(operand),
+                smelt_mir::Callee::Op(op, _) => operation_subject(op),
+                smelt_mir::Callee::Static(_)
+                | smelt_mir::Callee::Builtin(_)
+                | smelt_mir::Callee::BaseInit(_) => None,
+            };
+            if subject.is_some_and(|operand| {
+                crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name)
+            }) {
+                return false;
+            }
         }
         // A call binds its result into `dest`. If that slot is `T`-typed, the
         // callee has to be producing a `T`, and the only evidence available here
@@ -660,6 +694,44 @@ fn statement_destination_mentions(
         Statement::StorageLive(_) => return false,
     };
     local_mentions(local)
+}
+
+/// Whether a statement assigns a whole local typed as the bare type parameter
+/// `name`, or as an optional of it.
+fn statement_destination_is_bare(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    statement: &Statement,
+    name: Symbol,
+) -> bool {
+    let place = match statement {
+        Statement::Assign { dest, .. } => Place::Local(*dest),
+        Statement::AssignPlace { place, .. } => place.clone(),
+        Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return false,
+    };
+    crate::generic_inspection::operand_is_bare_type_param(mir, locals, &Operand::Copy(place), name)
+}
+
+/// The value a whitelisted operation ([`rvalue_preserves_opacity`]) acts ON,
+/// as opposed to the values it moves: the container it queries or grows, the
+/// callable it invokes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the operations rvalue_preserves_opacity lists have a subject"
+)]
+const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
+    match rvalue {
+        Rvalue::Len { operand } | Rvalue::FunctionName { operand } => Some(operand),
+        Rvalue::GeneratorDone { result } => Some(result),
+        Rvalue::ListPush { list, .. }
+        | Rvalue::ListExtend { list, .. }
+        | Rvalue::ListCallback { list, .. } => Some(list),
+        Rvalue::ClosureCall { callee, .. }
+        | Rvalue::ClosureCallSpread { callee, .. }
+        | Rvalue::ClosureCallRest { callee, .. } => Some(callee),
+        Rvalue::ErasedFunctionMethodCall { receiver, .. } => Some(receiver),
+        _ => None,
+    }
 }
 
 /// Whether an rvalue only relocates its operands, leaving their types opaque.
@@ -1770,6 +1842,16 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 {
                     continue;
                 }
+                // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
+                // which has none of the traits a lifted parameter is bounded
+                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`): no
+                // `T` exists for it, so it crosses as the erased carrier.
+                if generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
+                    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+                    matches!(mir.types.get(payload), Some(Type::Function(_)))
+                }) {
+                    return true;
+                }
                 // A calling free function forwarding its OWN type parameter,
                 // bounded by the same class or interface as this position's,
                 // pins the parameter as long as the caller's parameter is a
@@ -1782,13 +1864,25 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // source) at an unbounded `x: T` is emitted as the carrier
                 // itself, a concrete Rust type: it pins `T = SmeltUnknown` at
                 // this call, where the value really is erased, and leaves the
-                // definition generic for every typed caller. A union, a
-                // foreign type parameter or a projection still demotes: its
-                // emitted argument does not name one type rustc can infer.
+                // definition generic for every typed caller. The caller's own
+                // type parameter pins it the same way whichever way the
+                // caller renders: a lifted `U` is the Rust type `U`, an erased
+                // one is the carrier. One the caller does not declare (an
+                // argument lowered against the callee's own `T`), a union or
+                // a projection still demotes: its emitted argument does not
+                // name one type rustc can infer.
                 if unbounded_positions.contains(&position)
                     && !matches!(arg, Operand::Const(_))
-                    && generic_bindings::operand_type(mir, caller, arg)
-                        .is_ok_and(|ty| matches!(mir.types.get(ty), Some(Type::Unknown)))
+                    && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
+                        match mir.types.get(ty) {
+                            Some(Type::Unknown) => true,
+                            Some(Type::TypeParam { name }) => caller
+                                .type_params
+                                .iter()
+                                .any(|declared| declared.name == *name),
+                            _ => false,
+                        }
+                    })
                 {
                     continue;
                 }
@@ -2162,24 +2256,21 @@ fn type_param_inferable_through_argument_list_callback(
     })
 }
 
-/// Whether `function` returns a callable over one of its own argument lists
-/// (`(...args: A) => R`) in which `name` occurs only at the top level: every
-/// call site re-packs that result for the caller
-/// (`call::argument_list_return_bridge`), so the occurrence needs no ABI the
-/// caller already shares.
+/// Whether `function` returns a callable in which `name` occurs only at the
+/// top level (`(data: T[]) => T[]`, `(value: T) => boolean`, an argument list
+/// `(...args: A) => R`): every call site adapts that result to the ABI the
+/// caller holds (`call::returned_callable_bridge`), so the occurrence needs no
+/// ABI the caller already shares. A callable nested deeper (a curried
+/// `(a: T) => (b: T) => ..`, one in a record or a list) has no such adapter.
 fn returned_callable_is_bridged(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
     let Some(Type::Function(returned)) = mir.types.get(function.return_ty) else {
         return false;
     };
-    let Some((_, list)) = generic_bindings::argument_list_slot(mir, returned) else {
-        return false;
-    };
-    function.type_params.iter().any(|param| param.name == list)
-        && returned
-            .params
-            .iter()
-            .chain(std::iter::once(&returned.return_ty))
-            .all(|part| !type_param_in_callback(mir, *part, name))
+    returned
+        .params
+        .iter()
+        .chain(std::iter::once(&returned.return_ty))
+        .all(|part| !type_param_in_callback(mir, *part, name))
 }
 
 /// Return whether every callback occurrence of `name` in `function`'s parameter
@@ -2242,11 +2333,11 @@ fn callback_occurrences_are_liftable(
         // eligible shape. The shape half of the rule lives in
         // `callback_param_shape_is_liftable` so the Increment-2 renderer asks
         // exactly this question and the two cannot grow two notions of it.
-        // An owned callback may carry `name` unless the function also RETURNS
-        // a callable mentioning it (`keepCallback<T>(.., cb): (v: T) =>
-        // boolean { return cb; }`): the returned value keeps the declared
-        // `Fn(&T)` ABI while the caller's local expects the instantiated
-        // `Fn(f64)`, and no return-side ABI bridge is emitted (E0308).
+        // An owned callback may carry `name`. When the function also RETURNS a
+        // callable mentioning it (`keepCallback<T>(.., cb): (v: T) => boolean {
+        // return cb; }`), the returned value keeps the declared `Fn(&T)` ABI
+        // while the caller's local expects the instantiated `Fn(f64)`, so the
+        // call site must be able to adapt it (`returned_callable_is_bridged`).
         let borrowed = callback_param_shape_is_liftable(mir, function, owned, index, *param);
         let owned_liftable = owned_callback_param_is_liftable(mir, function, owned, index, *param)
             && (!type_param_in_callback(mir, function.return_ty, name)
@@ -2366,9 +2457,8 @@ pub(crate) fn callback_param_shape_is_liftable(
 /// instantiated at that site and bridges it to the declared ABI, so the
 /// substituted signature is met (`firstOf<T>(xs: T[], f: (x: T) =>
 /// Promise<boolean>)` emits `first_of<T>(.., f: Rc<dyn Fn(&T) -> ..>)`). A
-/// function that also returns a callable mentioning `T` still demotes (see
-/// [`callback_occurrences_are_liftable`]): the returned value would need a
-/// return-side ABI bridge. The
+/// function that also returns a callable mentioning `T` qualifies only where
+/// the call site can adapt that result ([`returned_callable_is_bridged`]). The
 /// borrowed shape stays [`callback_param_shape_is_liftable`], which alone
 /// drives the `&F{n}` rendering.
 fn owned_callback_param_is_liftable(

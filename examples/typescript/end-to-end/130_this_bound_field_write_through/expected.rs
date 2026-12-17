@@ -5128,7 +5128,7 @@ impl SmeltFromUnknown for Counter {
             }
             if let Some(smelt_field) = object.get("describe") {
                 let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> JsString>>(&smelt_function)) { result.describe = smelt_origin; }
+                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.describe = smelt_origin; }
             }
             if smelt_erased_member(&object, "describe").is_none() {
                 smelt_throw_missing_record_field("value", "Counter", "describe");
@@ -5193,7 +5193,7 @@ impl IntoSmeltUnknown for Tally {
         let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([
         ("label".to_owned(), SmeltUnknown::String((__smelt_inner.label.clone()).into())),
         ("builds".to_owned(), SmeltUnknown::Number(__smelt_inner.builds.clone() as f64)),
-        ("describe".to_owned(), SmeltUnknown::Null),
+        ("describe".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = __smelt_inner.describe.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
         ]);
         __smelt_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("Tally".into())));
         __smelt_entries.push(("__smelt_method:__smelt_set_field".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::String(smelt_key)) = smelt_args.first() { smelt_receiver.__smelt_set_field(&smelt_key.to_string(), smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Undefined)); } Ok(SmeltUnknown::Undefined) } })))); __smelt_entries.push(("__smelt_method:__smelt_get_callable_field".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { Ok(match smelt_args.first() { Some(SmeltUnknown::String(smelt_key)) => smelt_receiver.__smelt_get_callable_field(&smelt_key.to_string()), _ => SmeltUnknown::Undefined }) } })))); 
@@ -5210,6 +5210,11 @@ impl SmeltFromUnknown for Tally {
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Tally", "label"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "builds") { result.0.borrow_mut().builds = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Tally", "builds"); }
+        if let Some(smelt_field) = smelt_object.get("describe") {
+            let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
+            if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.0.borrow_mut().describe = smelt_origin; }
+        }
+        if smelt_erased_member(&smelt_object, "describe").is_none() { smelt_throw_missing_record_field("value", "Tally", "describe"); }
         result
     }
 }

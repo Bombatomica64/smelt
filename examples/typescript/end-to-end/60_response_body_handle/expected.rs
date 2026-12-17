@@ -5361,6 +5361,9 @@ impl SmeltFromUnknown for BoomOptions {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "res") {
+                result.res = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
             if let Some(smelt_field) = smelt_erased_member(&object, "message") {
                 result.message = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5393,6 +5396,9 @@ impl SmeltFromUnknown for Boom {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "res") {
+                result.res = SmeltFromUnknown::smelt_from_unknown(smelt_field);
+            }
             if let Some(smelt_field) = smelt_erased_member(&object, "status") {
                 result.status = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }

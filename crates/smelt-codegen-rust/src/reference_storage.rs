@@ -783,6 +783,7 @@ pub(crate) fn emit_reference_record_storage(
                 .then(|| crate::structural_views::accessor_names(mir, context, fields))
                 .as_ref(),
             *declared_name,
+            &scoped_type_params,
         );
     } else if needs_unknown {
         emit_reference_class_into_smelt_unknown_impl(
@@ -805,6 +806,7 @@ pub(crate) fn emit_reference_record_storage(
                     fields,
                 ),
             polymorphic,
+            &scoped_type_params,
         )?;
         // The inbound half restores the live handle (see `reference_origin`).
         let mut subclass_origins = match (layout, classes::find_class(mir, *declared_name)) {
@@ -834,6 +836,7 @@ pub(crate) fn emit_reference_record_storage(
             false,
             None,
             *declared_name,
+            &scoped_type_params,
         );
     }
     writer.blank_line();
@@ -947,6 +950,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     has_field_setter: bool,
     has_live_reads: bool,
     polymorphic: bool,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     let has_own_methods = classes::find_class(mir, class)
         .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
@@ -1059,8 +1063,17 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     } else {
                         RustExpr::path(place).cloned_value()
                     };
-                    let value = record_field_unknown_expr(mir, &read, stored_ty)
-                        .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"));
+                    // A callback field erases to a callable that keeps the typed
+                    // function as its origin, as in the value-record view.
+                    let value = emitter::record_coercion::erased_function_field_expr(
+                        mir,
+                        context,
+                        scoped_type_params,
+                        &read,
+                        stored_ty,
+                    )
+                    .map_or_else(|| record_field_unknown_expr(mir, &read, stored_ty), Ok)
+                    .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"));
                     // A closure capturing this instance weakly must hold it
                     // strongly once it is reachable from an erased view.
                     let value = if weak_fields.contains(&field.name) {
