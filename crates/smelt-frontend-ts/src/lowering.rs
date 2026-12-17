@@ -114,17 +114,32 @@ enum TestMatcher {
 
 /// Constant expression exported from another TypeScript module.
 ///
-/// Also used to carry const-folded TypeScript `enum` member values across
-/// modules (see [`HirCtx::enum_members`]): each enum member resolves to one of
-/// these so `EnumName.Member` reads and `case EnumName.Member:` labels inline
-/// the same literal. Public so the sibling [`crate::context`] module can store
-/// the cross-module enum-member map, mirroring `ConstCollection`.
+/// Also the value of a const-folded `enum` member ([`EnumFacts`]).
 #[derive(Debug, Clone)]
 pub struct ConstLiteral {
     /// Literal expression to inline at import use sites.
     literal: Literal,
     /// HIR type of the literal.
     ty: smelt_hir::TypeId,
+}
+
+/// What a TypeScript `enum` declaration folds to (`decls/enums.rs`): everything
+/// a read of the enum needs, in its own module and in one that imports it.
+#[derive(Debug, Clone, Default)]
+pub struct EnumFacts {
+    /// Each folded member's value, by name.
+    members: HashMap<String, ConstLiteral>,
+    /// The `(value, member name)` of each numeric member in declaration order:
+    /// the reverse mapping of the enum object (`Color[0] === "Red"`).
+    reverse_names: Vec<(f64, String)>,
+    /// The own properties of the object TypeScript emits for the enum, in
+    /// JavaScript's own-key order (see [`ModuleBuilder::enum_object_entries`]);
+    /// `None` when a member did not fold.
+    object_entries: Option<Vec<(String, Literal)>>,
+    /// Members whose initializer does not fold to a constant (TypeScript's
+    /// computed members, `B = s.length`), so a read of one reports that cause
+    /// instead of an unresolved name.
+    unfolded: Vec<String>,
 }
 
 impl ConstLiteral {
@@ -1055,25 +1070,12 @@ struct ModuleBuilder<'ctx> {
     /// owned-member probe lowered and kept (see
     /// [`stdlib::call_dispatch::KeptReceiver`]).
     kept_receivers: Vec<Option<stdlib::call_dispatch::KeptReceiver>>,
-    /// Each numeric `enum` declared in this module: its `(value, member name)`
-    /// pairs in declaration order, the entries of the enum object's reverse
-    /// mapping (`Color[0] === "Red"`).
-    enum_reverse_names: HashMap<String, Vec<(f64, String)>>,
-    /// Each `enum` declared in this module whose every member folded: the own
-    /// properties of the object TypeScript emits for it, in JavaScript's
-    /// own-key order (see [`ModuleBuilder::enum_object_entries`]). The enum
-    /// read as a value (`Object.values(Status)`) is this object.
-    enum_objects: HashMap<String, Vec<(String, Literal)>>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable
     /// initializer resolve to those values, as TypeScript's constant enum
     /// expressions do (`decls/enums.rs`).
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
-    /// Members of each `enum` declared in this module whose initializer does
-    /// not fold to a constant (TypeScript's computed members, `B = s.length`),
-    /// so a read of one reports that cause instead of an unresolved name.
-    enum_unfolded_members: HashMap<String, Vec<String>>,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a

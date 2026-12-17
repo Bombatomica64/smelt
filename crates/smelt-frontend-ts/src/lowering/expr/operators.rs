@@ -3,6 +3,7 @@
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::resolve::ValueBinding;
 use crate::lowering::{
     BinOp, BinaryOperator, Body, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
     PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
@@ -799,6 +800,15 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(member.span.start, member.span.end);
         let qualified = format!("{namespace}.{member_name}");
+        // A class or an enum is the value its own name reads.
+        if matches!(
+            self.resolve_value(&qualified),
+            ValueBinding::Class | ValueBinding::Enum(_)
+        ) {
+            return self
+                .identifier_expression(&qualified, member.span.start, member.span.end, body)
+                .map(Some);
+        }
         if let Some(value) = self.consts.literal(&qualified).cloned() {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(value.literal),
@@ -898,9 +908,9 @@ impl ModuleBuilder<'_> {
         // not shadowed by a local. Folding to the instance answer said
         // `typeof Foo === "object"`, and a `typeof X === "function"` guard over
         // a class value took its no-constructor branch.
-        if let Expression::Identifier(identifier) = &unary.argument
-            && !self.scope.is_bound(identifier.name.as_str())
-            && self.classes.is_known(identifier.name.as_str())
+        if let Some(path) = self.module_binding_path(&unary.argument)
+            && !self.scope.is_bound(&path)
+            && self.classes.is_known(&path)
         {
             let ty = self.ctx.krate.types.intern(Type::String);
             return Ok(body.push_expr(Expr {

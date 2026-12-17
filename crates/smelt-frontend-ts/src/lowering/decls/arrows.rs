@@ -963,12 +963,15 @@ impl ModuleBuilder<'_> {
         // A `case EnumName.Member:` label or an enum-member operand inside
         // another foldable const expression resolves to the member's
         // const-folded value.
-        if let Expression::Identifier(object) = &member.object
-            && let Some(value) = self
-                .enum_folding_member(Some(object.name.as_str()), member.property.name.as_str())
-                .or_else(|| {
-                    self.enum_member_literal(object.name.as_str(), member.property.name.as_str())
-                })
+        let property = member.property.name.as_str();
+        let folding = match &member.object {
+            Expression::Identifier(object) => {
+                self.enum_folding_member(Some(object.name.as_str()), property)
+            }
+            _ => None,
+        };
+        if let Some(value) =
+            folding.or_else(|| self.enum_member_literal(&member.object, property))
         {
             return Ok(value);
         }

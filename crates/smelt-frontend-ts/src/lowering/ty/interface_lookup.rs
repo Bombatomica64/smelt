@@ -479,7 +479,7 @@ impl ModuleBuilder<'_> {
 
     /// [`Self::find_type_alias`] for a reference spelled `source_name` in this
     /// module: an alias declared by another module is in scope only where it is
-    /// imported. Without the check a module's `type Iterator<n, it>` captured
+    /// imported, under a name of its own or through a namespace (`ns.Alias`). Without the check a module's `type Iterator<n, it>` captured
     /// every other module's reference to the global `Iterator<T, R, N>`.
     pub(in crate::lowering) fn visible_type_alias(
         &self,
@@ -494,7 +494,8 @@ impl ModuleBuilder<'_> {
         // predeclared (`predeclare_import_provenance`), so this holds in the
         // predeclaration pass as well as the body pass.
         (self.imports.import_source(source_name).is_some()
-            || self.imports.is_imported_binding(source_name))
+            || self.imports.is_imported_binding(source_name)
+            || self.imported_declaration(source_name).is_some())
         .then_some(alias)
     }
 

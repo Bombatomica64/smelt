@@ -5,7 +5,7 @@
 //! numeric or string [`Literal`], exactly as TypeScript itself computes enum
 //! member values. The folded values are stored in
 //! the module's constant registry (and mirrored into
-//! [`crate::context::HirCtx::enum_members`] for later modules), so that
+//! [`crate::context::HirCtx::enums`] for later modules), so that
 //! `EnumName.Member` reads and `case EnumName.Member:` switch labels can inline
 //! the same literal a manual `const` would produce.
 //!
@@ -32,8 +32,8 @@ use oxc::ast::ast::{ComputedMemberExpression, Expression, TSEnumDeclaration, TSE
 use std::borrow::Cow;
 
 use crate::error::SmeltError;
-use crate::lowering::resolve::ValueBinding;
-use crate::lowering::{ConstLiteral, ModuleBuilder};
+use crate::lowering::resolve::{EnumBinding, ValueBinding};
+use crate::lowering::{ConstLiteral, EnumFacts, ModuleBuilder};
 use smelt_hir::{Body, Expr, ExprId, ExprKind, Item, Literal, Type, TypeAlias};
 
 impl ModuleBuilder<'_> {
@@ -77,7 +77,7 @@ impl ModuleBuilder<'_> {
         // The enum object's assignments in the order the emitted code runs
         // them: `E[E["A"] = 0] = "A"` writes `A`, then its reverse key `"0"`.
         let mut assignments: Vec<(String, Literal)> = Vec::new();
-        let mut folded_every_member = true;
+        let mut unfolded = Vec::new();
 
         for member in &decl.body.members {
             let Some(member_name) = Self::enum_member_name(&member.id) else {
@@ -92,11 +92,7 @@ impl ModuleBuilder<'_> {
                 let Some(value) =
                     self.enum_member_initializer_literal(&enum_name, initializer, &members)
                 else {
-                    folded_every_member = false;
-                    self.enum_unfolded_members
-                        .entry(enum_name.clone())
-                        .or_default()
-                        .push(member_name.into_owned());
+                    unfolded.push(member_name.into_owned());
                     continue;
                 };
                 value
@@ -129,14 +125,6 @@ impl ModuleBuilder<'_> {
         if members.is_empty() {
             return;
         }
-        if folded_every_member {
-            self.enum_objects
-                .insert(enum_name.clone(), Self::enum_object_entries(assignments));
-        }
-        // TypeScript gives a numeric member a reverse entry (`E[0] === "A"`);
-        // a string member has none.
-        self.enum_reverse_names.insert(enum_name.clone(), reverse);
-
         // Register the enum name as a type alias to the primitive its members
         // share, so `c: EnumName` annotations lower to `f64`/`String` and the
         // switch scrutinee matches the folded case labels.
@@ -144,10 +132,19 @@ impl ModuleBuilder<'_> {
 
         // Publish to the current module for immediate use, and to the shared
         // context so later modules that import this enum fold its members too.
-        self.consts
-            .set_enum_members(enum_name.clone(), members.clone());
+        let facts = std::rc::Rc::new(EnumFacts {
+            members,
+            // TypeScript gives a numeric member a reverse entry (`E[0] === "A"`);
+            // a string member has none.
+            reverse_names: reverse,
+            object_entries: unfolded
+                .is_empty()
+                .then(|| Self::enum_object_entries(assignments)),
+            unfolded,
+        });
+        self.consts.set_enum(enum_name.clone(), facts.clone());
         if publish {
-            self.publish_export(|ctx| &mut ctx.enum_members, enum_name, members);
+            self.publish_export(|ctx| &mut ctx.enums, enum_name, facts);
         }
     }
 
@@ -188,17 +185,17 @@ impl ModuleBuilder<'_> {
     /// Its value type is the primitive those values share: `string` for a
     /// string enum, `number | string` once any member is numeric (as the
     /// reverse names are strings), which is how TypeScript types
-    /// `Object.values` of a numeric enum. Returns `None` for an enum not
-    /// declared in this module or with a member that did not fold; the read
-    /// then reaches the unresolved-name blocker rather than a partial object.
+    /// `Object.values` of a numeric enum. Returns `None` for an enum with a
+    /// member that did not fold; the read then reaches the unresolved-name
+    /// blocker rather than a partial object.
     pub(in crate::lowering) fn enum_object_value(
         &mut self,
-        enum_name: &str,
+        binding: &EnumBinding<'_>,
         start: u32,
         end: u32,
         body: &mut Body,
     ) -> Option<ExprId> {
-        let entries = self.enum_objects.get(enum_name)?.clone();
+        let entries = self.consts.enum_facts(binding)?.object_entries.clone()?;
         let span = self.span(start, end);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
@@ -246,8 +243,7 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower `E[key]` on a numeric member of an `enum` declared in this module
-    /// to the member's name, the reverse mapping TypeScript emits for every
+    /// Lower `E[key]` on a numeric member of an `enum` to the member's name, the reverse mapping TypeScript emits for every
     /// numeric member (`enum Color { Red }` defines `Color[0] = "Red"`).
     ///
     /// A key that folds to a constant reads its entry statically; any other key
@@ -261,17 +257,11 @@ impl ModuleBuilder<'_> {
         member: &ComputedMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<ExprId>, SmeltError> {
-        let Expression::Identifier(object) = member.object.without_parentheses() else {
-            return Ok(None);
-        };
-        let ValueBinding::Enum(binding) = self.resolve_value(object.name.as_str()) else {
-            return Ok(None);
-        };
-        let Some(entries) = self.enum_reverse_names.get(binding.name()).cloned() else {
+        let Some(facts) = self.enum_named(member.object.without_parentheses()) else {
             return Ok(None);
         };
         let mut table: Vec<(f64, String)> = Vec::new();
-        for (value, name) in entries {
+        for (value, name) in facts.reverse_names.iter().cloned() {
             match table
                 .iter_mut()
                 .find(|(existing, _)| existing.to_bits() == value.to_bits())
@@ -439,21 +429,31 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// What the enum `object` names folds to: an enum this module declares or
+    /// imports, or one read through a namespace import (`ns.Mode`).
+    ///
+    /// The name is resolved first ([`Self::resolve_value`]): a local that
+    /// shadows the enum is not it.
+    pub(in crate::lowering) fn enum_named(
+        &self,
+        object: &Expression<'_>,
+    ) -> Option<std::rc::Rc<EnumFacts>> {
+        let path = self.module_binding_path(object)?;
+        let ValueBinding::Enum(binding) = self.resolve_value(&path) else {
+            return None;
+        };
+        self.consts.enum_facts(&binding).cloned()
+    }
+
     /// Resolve `EnumName.Member` to its const-folded member value, if known.
     ///
     /// Shared by the switch-label folder and the ordinary static-member reader
     /// so both inline the identical literal for an enum member reference.
-    ///
-    /// `enum_name` is resolved first ([`Self::resolve_value`]): a local that
-    /// shadows the enum is not it.
     pub(in crate::lowering) fn enum_member_literal(
         &self,
-        enum_name: &str,
+        object: &Expression<'_>,
         member_name: &str,
     ) -> Option<ConstLiteral> {
-        let ValueBinding::Enum(binding) = self.resolve_value(enum_name) else {
-            return None;
-        };
-        self.consts.enum_member(&binding, member_name).cloned()
+        self.enum_named(object)?.members.get(member_name).cloned()
     }
 }

@@ -228,22 +228,34 @@ impl ModuleBuilder<'_> {
             .then_some((namespace, member.property.name.as_str()))
     }
 
+    /// The module binding a receiver spells: a bare name, or the path `ns.C`
+    /// (`ns.inner.C`) of a declaration read through a namespace import, which
+    /// every table holds under that path (`ModuleBuilder::bind_declaration`).
+    /// `None` for any other expression, and when a local binding shadows the
+    /// namespace. A bare name is not resolved here: the caller asks
+    /// [`Self::resolve_value`] or the class tables.
+    pub(in crate::lowering) fn module_binding_path(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Option<String> {
+        let path = Self::dotted_name(expression)?;
+        let Some((root, _)) = path.split_once('.') else {
+            return Some(path);
+        };
+        (!self.scope.is_bound(root) && self.imported_declaration(&path).is_some()).then_some(path)
+    }
+
     /// The path `ns.C` of a class read through a namespace import, which names
     /// the class as an import of it would. `None` for any other expression.
     pub(in crate::lowering) fn namespace_class_path(
         &self,
         expression: &Expression<'_>,
     ) -> Option<String> {
-        let Expression::StaticMemberExpression(member) = expression else {
+        if !matches!(expression, Expression::StaticMemberExpression(_)) {
             return None;
-        };
-        let path = Self::dotted_name(expression)?;
-        let (root, _) = path.split_once('.')?;
-        (!member.optional
-            && !self.scope.is_bound(root)
-            && self.classes.is_known(&path)
-            && self.imported_declaration(&path).is_some())
-        .then_some(path)
+        }
+        let path = self.module_binding_path(expression)?;
+        self.classes.is_known(&path).then_some(path)
     }
 
     /// The name a chain of static reads off an identifier spells (`a.b.c`).
@@ -1144,30 +1156,24 @@ impl ModuleBuilder<'_> {
         if member.optional {
             return Ok(None);
         }
-        let Expression::Identifier(object) = &member.object else {
+        let Some(facts) = self.enum_named(&member.object) else {
             return Ok(None);
         };
         let property = member.property.name.as_str();
-        let Some(value) = self.enum_member_literal(object.name.as_str(), property) else {
-            if let crate::lowering::resolve::ValueBinding::Enum(binding) =
-                self.resolve_value(object.name.as_str())
-                && self
-                    .enum_unfolded_members
-                    .get(binding.name())
-                    .is_some_and(|members| members.iter().any(|name| name == property))
-            {
+        let Some(value) = facts.members.get(property) else {
+            if facts.unfolded.iter().any(|name| name == property) {
                 return Err(SmeltError::unsupported(
                     self.span(member.span.start, member.span.end),
                     format!(
                         "enum member `{}.{property}` is computed: its initializer is not a constant expression Smelt can fold",
-                        object.name
+                        Self::dotted_name(&member.object).unwrap_or_default()
                     ),
                 ));
             }
             return Ok(None);
         };
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Literal(value.literal),
+            kind: ExprKind::Literal(value.literal.clone()),
             ty: value.ty,
             span: self.span(member.span.start, member.span.end),
         })))

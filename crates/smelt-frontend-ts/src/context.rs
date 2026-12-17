@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 
-use crate::lowering::{ConstCollection, ConstLiteral, RestParam};
+use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
 use smelt_hir::{
     Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
 };
@@ -414,13 +414,9 @@ pub struct HirCtx {
     pub object_value_collections: ExportTable<ConstCollection>,
     /// Exported array/set constants that can be inlined by later modules.
     pub const_collections: ExportTable<ConstCollection>,
-    /// Const-folded TypeScript `enum` member values visible to later modules.
-    ///
-    /// Keyed by the exporting enum then member name. Populated when an `enum`
-    /// declaration is lowered, and read by later modules so an imported enum's
-    /// members still fold to their constant literal in `EnumName.Member` reads
-    /// and `case EnumName.Member:` labels.
-    pub enum_members: ExportTable<HashMap<String, ConstLiteral>>,
+    /// What each exported `enum` folds to, so a module that imports it reads the
+    /// same members, reverse names and object as the declaring one.
+    pub enums: ExportTable<std::rc::Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
     /// Rest-parameter metadata visible to later TypeScript modules.
@@ -674,7 +670,7 @@ impl HirCtx {
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
             const_collections: Published::default(),
-            enum_members: Published::default(),
+            enums: Published::default(),
             overloads: Published::default(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),

@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
                 }
             }
             ValueBinding::Enum(enum_binding) => {
-                if let Some(expr) = self.enum_object_value(enum_binding.name(), start, end, body) {
+                if let Some(expr) = self.enum_object_value(&enum_binding, start, end, body) {
                     return Ok(expr);
                 }
             }

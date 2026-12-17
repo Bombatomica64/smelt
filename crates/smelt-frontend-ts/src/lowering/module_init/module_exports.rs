@@ -157,7 +157,7 @@ impl ModuleBuilder<'_> {
 
     /// Copy the facts published about `declared` into this module's tables
     /// under the local binding `local`: an object constant and its value
-    /// projection, a collection, enum members, a namespace object, overloads
+    /// projection, a collection, an enum, a namespace object, overloads
     /// and a rest parameter.
     fn adopt_declaration_facts(&mut self, declared: &QualifiedExport, local: &str) {
         let local = local.to_owned();
@@ -174,8 +174,8 @@ impl ModuleBuilder<'_> {
         if let Some(value) = self.ctx.const_literals.get(declared).cloned() {
             self.consts.set_literal(local.clone(), value);
         }
-        if let Some(members) = self.ctx.enum_members.get(declared).cloned() {
-            self.consts.set_enum_members(local.clone(), members);
+        if let Some(facts) = self.ctx.enums.get(declared).cloned() {
+            self.consts.set_enum(local.clone(), facts);
         }
         if let Some(namespace) = self.ctx.object_namespaces.get(declared).cloned() {
             self.object_namespaces
