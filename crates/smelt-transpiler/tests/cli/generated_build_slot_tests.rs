@@ -129,12 +129,14 @@ fn a_reused_slot_keeps_the_dependency_builds() -> TestResult {
     for project in [&first, &second] {
         probe_crate(project.path(), "program")?;
         let manifest = project.path().join("Cargo.toml");
-        let mut text = fs::read_to_string(&manifest)?;
-        text.push_str(&format!(
-            "\n[dependencies]\npool_probe_dependency = {{ path = \"{}\" }}\n",
-            dependency.path().display()
-        ));
-        fs::write(&manifest, text)?;
+        let package = fs::read_to_string(&manifest)?;
+        fs::write(
+            &manifest,
+            format!(
+                "{package}\n[dependencies]\npool_probe_dependency = {{ path = \"{}\" }}\n",
+                dependency.path().display()
+            ),
+        )?;
         let mut slot = BuildSlot::acquire_from(pool.path(), 1, &manifest)?;
         let mut build = Command::new("cargo");
         build.args(["build", "--manifest-path"]).arg(&manifest);

@@ -351,11 +351,30 @@ pub(crate) struct BuildSlot {
     dir: PathBuf,
     /// The generated crate's `[package]` name, whose units drop removes.
     package: Option<String>,
-    /// The program and working directory of the Cargo [`Self::apply`] pointed
-    /// here, `None` while nothing was built.
-    cargo: Option<(OsString, Option<PathBuf>)>,
+    /// The Cargo [`Self::apply`] pointed here, `None` while nothing was built.
+    cargo: Option<BuildCargo>,
     /// The held lock; released when the slot drops.
     _lock: fs::File,
+}
+
+/// The Cargo a generated crate was built with. The working directory is part
+/// of it: rustup picks the toolchain by it.
+struct BuildCargo {
+    /// The program run.
+    program: OsString,
+    /// The directory it ran in, `None` for this process's own.
+    current_dir: Option<PathBuf>,
+}
+
+impl BuildCargo {
+    /// A bare command for this Cargo.
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        if let Some(dir) = &self.current_dir {
+            command.current_dir(dir);
+        }
+        command
+    }
 }
 
 impl BuildSlot {
@@ -407,10 +426,10 @@ impl BuildSlot {
     /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
     /// where parallel tests overwrite each other's program.
     pub(crate) fn apply(&mut self, command: &mut Command, manifest: &Path) {
-        self.cargo = Some((
-            command.get_program().to_owned(),
-            command.get_current_dir().map(Path::to_owned),
-        ));
+        self.cargo = Some(BuildCargo {
+            program: command.get_program().to_owned(),
+            current_dir: command.get_current_dir().map(Path::to_owned),
+        });
         let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
         // Incremental state is useless for a crate built once.
         command
@@ -428,20 +447,12 @@ impl Drop for BuildSlot {
     /// recompiles its dependencies, where a unit left behind could hand it
     /// this crate's program.
     fn drop(&mut self) {
-        let Some((program, current_dir)) = &self.cargo else {
+        let Some(cargo) = &self.cargo else {
             return;
         };
-        let cargo = || {
-            let mut command = Command::new(program);
-            if let Some(dir) = current_dir {
-                command.current_dir(dir);
-            }
-            command
-        };
-        let cleaned = self
-            .package
-            .as_deref()
-            .is_some_and(|package| remove_package_units(cargo, &self.dir, package).is_ok());
+        let cleaned = self.package.as_deref().is_some_and(|package| {
+            remove_package_units(|| cargo.command(), &self.dir, package).is_ok()
+        });
         if !cleaned {
             drop(fs::remove_dir_all(&self.dir));
         }

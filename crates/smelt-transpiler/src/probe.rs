@@ -882,7 +882,7 @@ mod tests {
         ));
         // The traceback's first path is the interpreter's, not the program's.
         let guest: CliResult<()> = Err(PythonSpecializationError::Guest {
-            status: Some(2),
+            status: Some(2_i32),
             stderr: concat!(
                 "Traceback (most recent call last):\n",
                 "  File \"/usr/lib/python3/importlib/__init__.py\", line 88, in import_module\n",
