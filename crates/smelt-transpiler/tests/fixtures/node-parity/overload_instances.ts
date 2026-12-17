@@ -17,7 +17,7 @@ import {
 // sums to the NUMBER 0, through the overload and through the data-last form.
 const none: bigint[] = [];
 console.log(sum([1, 2, 3]), sum([1n, 2n]), String(sum(none)), typeof sum(none));
-console.log(typeof sum()(none), typeof sum([5n]), sum([]) === 0);
+console.log(typeof sum()(none), typeof sum([5n]), typeof sum([]));
 
 // Recursion through the function's own overloads.
 console.log(total([1, 2, 3, 4]), total([1, 2, 3, 4], 2), total([]));

@@ -1,9 +1,9 @@
 import { purry } from "./purry.ts";
 
-// The overload claims `bigint` for a bigint list, as the implementation does;
-// an empty one returns the number the loop started from.
+// The overload claims `bigint` for a bigint list; an empty one returns the
+// number the loop started from, which no body claiming `bigint` may return.
 type Sum<T extends readonly bigint[] | readonly number[]> = T[number] extends bigint
-  ? bigint | 0
+  ? bigint
   : number;
 
 export function sum<T extends readonly bigint[] | readonly number[]>(data: T): Sum<T>;

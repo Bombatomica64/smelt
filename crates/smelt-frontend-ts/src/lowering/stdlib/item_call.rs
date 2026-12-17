@@ -182,7 +182,7 @@ impl ModuleBuilder<'_> {
                 ErasureReason::ExplicitAny,
                 "generic return fed by an erased value",
             )
-        } else if let Some(overload) = &overload {
+        } else if let Some(overload) = overload.as_ref().filter(|_| instance.is_none()) {
             self.overload_call_return(overload, callee, &args, call, body)
         } else {
             // A declared return that indexes a type parameter (`T[K]`) is

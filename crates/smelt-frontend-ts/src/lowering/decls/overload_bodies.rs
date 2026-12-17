@@ -126,9 +126,17 @@ impl ModuleBuilder<'_> {
                 Answers::Overload(index) => format!("{name_text}_overload_{index}"),
                 Answers::Calls(_) => format!("{name_text}_at_{index}"),
             };
-            let Some(lowered) = self.lower_instance(function, &name, &signature) else {
+            let Some(mut lowered) = self.lower_instance(function, &name, &signature) else {
                 continue;
             };
+            let mut signature = signature;
+            if let Some(returned) = self.return_it_keeps(&lowered) {
+                signature.return_ty = returned;
+                let Some(widened) = self.lower_instance(function, &name, &signature) else {
+                    continue;
+                };
+                lowered = widened;
+            }
             if self.settles(&lowered) || recursive {
                 let item = self.ctx.krate.push_item(Item::Function(lowered));
                 self.answer(name_text, &answers, Some(item));
@@ -217,6 +225,20 @@ impl ModuleBuilder<'_> {
             Some(self.file_id),
         );
         Some(lowered)
+    }
+
+    /// The return `instance` keeps where the signature claims less than it
+    /// returns: the union of both, when nothing returned is erased. `sum` of
+    /// an empty `bigint[]` returns the number `0` behind a `bigint` claim, and
+    /// a port says `bigint | number`.
+    fn return_it_keeps(&mut self, instance: &Function) -> Option<TypeId> {
+        let claim = instance.return_ty;
+        let returned = static_calls::returned_types(&self.ctx.krate, instance.body?);
+        let breaks = returned
+            .iter()
+            .any(|ty| !self.type_accepts_all_of(claim, *ty));
+        (breaks && !returned.iter().any(|ty| self.type_holds_erased_part(*ty)))
+            .then(|| self.union_of_member_types(&[&[claim][..], &returned].concat()))
     }
 
     /// Whether `instance` is kept: it holds no erased value, and it returns
