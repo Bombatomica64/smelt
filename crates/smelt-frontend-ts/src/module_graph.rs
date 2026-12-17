@@ -25,13 +25,15 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, Vec as ArenaVec};
+use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    BindingIdentifier, BindingPattern, Declaration, ExportDeclaration,
-    ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Program, Statement,
+    ArrowFunctionExpression, BindingIdentifier, BindingPattern, Class, Declaration, ExportDeclaration,
+    ExportDefaultDeclarationKind, Expression, Function, ImportDeclarationSpecifier, Program, Statement,
     VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::span::Span;
+use oxc::syntax::scope::ScopeFlags;
 
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::{js_str_text, module_export_name};
@@ -587,70 +589,180 @@ pub(crate) fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) 
     .then(|| default_declaration_name(declaration).to_owned())
 }
 
-/// Rewrite `export default` into the declaration it makes, so it lowers as any
-/// other exported declaration: `export default function f() {}` declares `f`,
-/// and an anonymous function, class or expression declares a constant named
-/// [`DEFAULT_EXPORT`], which is also the name JavaScript gives the function.
+/// Write every export of a module as an export of its declaration, so a binding
+/// lowers the same however the source exports it:
 ///
-/// `export default name` of a module binding declares nothing and is left
-/// alone: `record` already exports the binding itself. Spans are kept.
-pub(crate) fn declare_default_export<'a>(
+/// * `export default function f() {}` declares `f`; an anonymous function, class
+///   or expression declares a constant named [`DEFAULT_EXPORT`], which is also
+///   the name JavaScript gives the function;
+/// * `const f = ..; export { f }`, and `export default f` of it, is
+///   `export const f = ..`.
+///
+/// An initializer that runs code keeps its statement (`const x = f()`, and
+/// `const default = f()` for `export default f()`), because it runs there, once,
+/// in source order; [`ModuleRecord::exported_bindings`] then makes the binding a
+/// module slot (`collect_module_bindings`). Spans are kept.
+pub(crate) fn export_declarations<'a>(
     program: &mut Program<'a>,
     record: &ModuleRecord,
     allocator: &'a Allocator,
 ) {
     let builder = AstBuilder::new(allocator);
+    let exported = record.exported_bindings();
     for statement in &mut program.body {
-        let Statement::ExportDefaultDeclaration(export) = statement else {
-            continue;
-        };
-        if matches!(export.declaration, ExportDefaultDeclarationKind::Identifier(_))
-            && !record.exported_bindings().contains(DEFAULT_EXPORT)
-        {
-            continue;
-        }
-        let span = export.span;
-        let name = || BindingIdentifier::new(Span::empty(span.start), DEFAULT_EXPORT, &builder);
-        let placeholder =
-            ExportDefaultDeclarationKind::from(Expression::new_null_literal(span, &builder));
-        let declaration = match std::mem::replace(&mut export.declaration, placeholder) {
-            ExportDefaultDeclarationKind::FunctionDeclaration(mut function) => {
-                function.id.get_or_insert_with(name);
-                Declaration::FunctionDeclaration(function)
+        let (span, declaration) = match statement {
+            Statement::ExportDefaultDeclaration(export) => {
+                // A module binding is declared, and so exported, elsewhere.
+                if matches!(export.declaration, ExportDefaultDeclarationKind::Identifier(_))
+                    && !exported.contains(DEFAULT_EXPORT)
+                {
+                    continue;
+                }
+                let placeholder = ExportDefaultDeclarationKind::from(Expression::new_null_literal(
+                    export.span,
+                    &builder,
+                ));
+                let declaration = std::mem::replace(&mut export.declaration, placeholder);
+                (
+                    export.span,
+                    default_declaration(declaration, export.span, allocator),
+                )
             }
-            ExportDefaultDeclarationKind::ClassDeclaration(mut class) => {
-                class.id.get_or_insert_with(name);
-                Declaration::ClassDeclaration(class)
-            }
-            ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
-                Declaration::TSInterfaceDeclaration(interface)
-            }
-            expression => {
-                let declarator = VariableDeclarator::new(
-                    span,
-                    BindingPattern::BindingIdentifier(ArenaBox::new_in(name(), &allocator)),
-                    None,
-                    Some(expression.into_expression()),
+            Statement::VariableDeclaration(variable) if exports_every_binding(variable, &exported) => {
+                let placeholder = VariableDeclaration::new(
+                    variable.span,
+                    variable.kind,
+                    ArenaVec::new_in(&allocator),
                     false,
                     &builder,
                 );
-                let mut declarators = ArenaVec::new_in(&allocator);
-                declarators.push(declarator);
-                Declaration::VariableDeclaration(ArenaBox::new_in(
-                    VariableDeclaration::new(
+                (
+                    variable.span,
+                    Declaration::VariableDeclaration(ArenaBox::new_in(
+                        std::mem::replace(&mut **variable, placeholder),
+                        &allocator,
+                    )),
+                )
+            }
+            _ => continue,
+        };
+        if let Declaration::VariableDeclaration(variable) = declaration {
+            *statement = if variable
+                .declarations
+                .iter()
+                .filter_map(|declarator| declarator.init.as_ref())
+                .any(runs_code)
+            {
+                Statement::VariableDeclaration(variable)
+            } else {
+                Statement::ExportDeclaration(ArenaBox::new_in(
+                    ExportDeclaration::new(
                         span,
-                        VariableDeclarationKind::Const,
-                        declarators,
-                        false,
+                        Declaration::VariableDeclaration(variable),
                         &builder,
                     ),
                     &allocator,
                 ))
-            }
-        };
+            };
+            continue;
+        }
         *statement = Statement::ExportDeclaration(ArenaBox::new_in(
             ExportDeclaration::new(span, declaration, &builder),
             &allocator,
         ));
+    }
+}
+
+/// Whether evaluating `expression` can run code of the program: a call, a
+/// construction, a wait or a write. What a function or class in it does is done
+/// when it is called, not here.
+pub(crate) fn runs_code(expression: &Expression<'_>) -> bool {
+    let mut found = RunsCode(false);
+    oxc::ast_visit::Visit::visit_expression(&mut found, expression);
+    found.0
+}
+
+/// The visitor behind [`runs_code`]: whether one was found.
+struct RunsCode(bool);
+
+impl<'a> oxc::ast_visit::Visit<'a> for RunsCode {
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_class(&mut self, _: &Class<'a>) {}
+
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        self.0 |= matches!(
+            kind,
+            AstKind::CallExpression(_)
+                | AstKind::NewExpression(_)
+                | AstKind::TaggedTemplateExpression(_)
+                | AstKind::ImportExpression(_)
+                | AstKind::AwaitExpression(_)
+                | AstKind::AssignmentExpression(_)
+                | AstKind::UpdateExpression(_)
+        );
+    }
+}
+
+/// Whether `variable` declares only initialized names that are all `exported`.
+///
+/// `export` applies to a whole declaration, so one that also declares a private
+/// name stays as written, and so does a destructuring pattern.
+fn exports_every_binding(
+    variable: &VariableDeclaration<'_>,
+    exported: &IndexSet<String>,
+) -> bool {
+    !variable.declare
+        && variable.declarations.iter().all(|declarator| {
+            declarator.init.is_some()
+                && matches!(&declarator.id, BindingPattern::BindingIdentifier(binding)
+                    if exported.contains(binding.name.as_str()))
+        })
+}
+
+/// The declaration `export default declaration` makes.
+fn default_declaration<'a>(
+    declaration: ExportDefaultDeclarationKind<'a>,
+    span: Span,
+    allocator: &'a Allocator,
+) -> Declaration<'a> {
+    let builder = AstBuilder::new(allocator);
+    let name = || BindingIdentifier::new(Span::empty(span.start), DEFAULT_EXPORT, &builder);
+    match declaration {
+        ExportDefaultDeclarationKind::FunctionDeclaration(mut function) => {
+            function.id.get_or_insert_with(name);
+            Declaration::FunctionDeclaration(function)
+        }
+        ExportDefaultDeclarationKind::ClassDeclaration(mut class) => {
+            class.id.get_or_insert_with(name);
+            Declaration::ClassDeclaration(class)
+        }
+        ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
+            Declaration::TSInterfaceDeclaration(interface)
+        }
+        expression => {
+            let declarator = VariableDeclarator::new(
+                span,
+                BindingPattern::BindingIdentifier(ArenaBox::new_in(name(), &allocator)),
+                None,
+                Some(expression.into_expression()),
+                false,
+                &builder,
+            );
+            let mut declarators = ArenaVec::new_in(&allocator);
+            declarators.push(declarator);
+            Declaration::VariableDeclaration(ArenaBox::new_in(
+                VariableDeclaration::new(
+                    span,
+                    VariableDeclarationKind::Const,
+                    declarators,
+                    false,
+                    &builder,
+                ),
+                &allocator,
+            ))
+        }
     }
 }

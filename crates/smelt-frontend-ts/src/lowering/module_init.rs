@@ -447,16 +447,10 @@ impl ModuleBuilder<'_> {
                     | Statement::ExportFromDeclaration(_)
                     | Statement::ExportNamedDeclaration(_)
                     | Statement::ExportAllDeclaration(_)
+                    // `export default name`: every other default export was
+                    // written as its declaration (`export_declarations`).
+                    | Statement::ExportDefaultDeclaration(_)
             ) {
-                continue;
-            }
-            // `export default <expression>` is evaluated where it is written, so
-            // its effects run in source order. A function or class declaration
-            // is an item, consumed by the item pass.
-            if let Statement::ExportDefaultDeclaration(export) = statement {
-                if let Err(error) = self.export_default_statement(export, &mut body) {
-                    errors.push(error);
-                }
                 continue;
             }
             if self.is_predeclared_arrow_const_statement(statement) {
@@ -513,7 +507,7 @@ impl ModuleBuilder<'_> {
         }
         module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
-        self.record_module_exports(signatures);
+        self.record_module_exports(&module, signatures);
 
         self.fn_ctx = outer_fn_ctx;
         // The body needs the async runtime when it awaits, or when it starts

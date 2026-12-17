@@ -11,6 +11,7 @@ use super::super::{AssertionNarrowing, ModuleBuilder};
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::support::source_spelling;
 use crate::module_graph::{ExportResolution, ExportTarget};
+use oxc::ast::ast::{Program, Statement};
 use smelt_hir::{Item, Type};
 
 impl ModuleBuilder<'_> {
@@ -142,6 +143,7 @@ impl ModuleBuilder<'_> {
             match target {
                 ExportTarget::Binding(declared) => self.bind_declaration(&declared, &member),
                 ExportTarget::Namespace(nested) => {
+                    self.imports.mark_namespace(member.clone());
                     self.bind_namespace_members(&nested, &member, open);
                 }
             }
@@ -181,26 +183,47 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The bindings this module's variable statements declare and an export
+    /// specifier exports.
+    pub(super) fn specifier_exported_names(&self, program: &Program<'_>) -> Vec<String> {
+        let Some(record) = self.ctx.module_graph.module(&self.module_key) else {
+            return Vec::new();
+        };
+        let exported = record.exported_bindings();
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::VariableDeclaration(variable) => Some(&variable.declarations),
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|declarator| declarator.id.get_binding_identifiers())
+            .map(|binding| binding.name.to_string())
+            .filter(|name| exported.contains(name))
+            .collect()
+    }
+
     /// Publish the item of every binding this module exports, with the statics
-    /// hung off it and what it proves if it is a type predicate.
-    pub(in crate::lowering) fn publish_module_bindings(&mut self) {
+    /// hung off it and what it proves if it is a type predicate. `items` are the
+    /// items the module lowered.
+    pub(in crate::lowering) fn publish_module_bindings(&mut self, items: &[smelt_hir::ItemId]) {
         let Some(record) = self.ctx.module_graph.module(&self.module_key) else {
             return;
         };
         let ambient = record.is_ambient();
         for name in record.exported_bindings() {
-            self.publish_binding(&name);
+            self.publish_binding(&name, items);
         }
         if ambient {
-            self.ctx.ambient_modules.push(self.module_key.clone());
+            self.ctx.ambient_modules.insert(self.module_key.clone());
         }
         self.publish_global_object_aliases();
     }
 
     /// Publish the item of this module's binding `name`, if it has one, and of
     /// the statics hung off it.
-    pub(in crate::lowering) fn publish_binding(&mut self, name: &str) {
-        let statics = format!("{name}.");
+    fn publish_binding(&mut self, name: &str, items: &[smelt_hir::ItemId]) {
         // Either registry can hold the declaration: a class lives in the class
         // registry, everything else in the item map.
         let own = self
@@ -209,9 +232,23 @@ impl ModuleBuilder<'_> {
             .copied()
             .or_else(|| self.classes.item(name))
             .or_else(|| self.interfaces.item(name));
+        // A name can declare both a value and a type (`export const matcher =
+        // ..; export type matcher = typeof matcher`). An importer finds the type
+        // by its symbol, so the item a name binds is the value's.
+        let own = own.map(|item| {
+            if !self.is_type_only_item(item) {
+                return item;
+            }
+            items
+                .iter()
+                .copied()
+                .find(|other| !self.is_type_only_item(*other) && self.item_is_named(*other, name))
+                .unwrap_or(item)
+        });
         if let Some(item) = own {
             self.publish_exported_predicate(name, item);
         }
+        let statics = format!("{name}.");
         let bindings = self
             .ctx
             .module_bindings
@@ -224,6 +261,27 @@ impl ModuleBuilder<'_> {
                 .filter(|(key, _)| key.starts_with(&statics))
                 .map(|(key, item)| (key.clone(), *item)),
         );
+    }
+
+    /// Whether `item` declares a type and no value.
+    fn is_type_only_item(&self, item: smelt_hir::ItemId) -> bool {
+        matches!(
+            self.item_ref(item),
+            Item::TypeAlias(_) | Item::Interface(_)
+        )
+    }
+
+    /// Whether the source spells the name of `item` `name`.
+    fn item_is_named(&self, item: smelt_hir::ItemId, name: &str) -> bool {
+        let symbol = match self.item_ref(item) {
+            Item::Function(function) => function.name,
+            Item::Class(class) => class.name,
+            Item::Interface(interface) => interface.name,
+            Item::TypeAlias(alias) => alias.name,
+            Item::Const(constant) => constant.name,
+            Item::MutableGlobal(global) => global.name,
+        };
+        source_spelling(&self.ctx.krate, symbol) == Some(name)
     }
 
     /// Publish what the exported type predicate `local` proves, for importing

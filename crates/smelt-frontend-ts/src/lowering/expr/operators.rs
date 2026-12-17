@@ -816,12 +816,12 @@ impl ModuleBuilder<'_> {
         }
         let item = self
             .object_namespaces
-            .get(namespace)
+            .get(&namespace)
             .and_then(|members| members.get(member_name))
             .copied()
             .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
-            if self.imports.is_namespace(namespace) {
+            if self.imports.is_namespace(&namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
                 return Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),

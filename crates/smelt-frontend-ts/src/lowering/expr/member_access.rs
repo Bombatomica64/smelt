@@ -49,7 +49,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(member.span.start, member.span.end);
         let item = self
             .object_namespaces
-            .get(namespace)
+            .get(&namespace)
             .and_then(|members| members.get(member_name))
             .copied()
             .or_else(|| {
@@ -58,7 +58,7 @@ impl ModuleBuilder<'_> {
                     .copied()
             });
         let Some(item) = item else {
-            if self.imports.is_namespace(namespace) {
+            if self.imports.is_namespace(&namespace) {
                 for arg in &call.arguments {
                     let _ = self.argument(arg, body)?;
                 }
@@ -216,17 +216,29 @@ impl ModuleBuilder<'_> {
         self.object_namespaces.get(namespace)?.get(name).copied()
     }
 
-    /// Return the namespace binding and exported member name for namespace member access.
+    /// The namespace and member a static member expression reads, when its
+    /// object is a module namespace (`ns.f`, or `ns.inner.f` through
+    /// `export * as inner`) or an object of functions.
     pub(in crate::lowering) fn namespace_member_name<'a>(
         &self,
         member: &'a oxc::ast::ast::StaticMemberExpression<'_>,
-    ) -> Option<(&'a str, &'a str)> {
-        let Expression::Identifier(object) = &member.object else {
-            return None;
-        };
-        let namespace = object.name.as_str();
-        (self.imports.is_namespace(namespace) || self.object_namespaces.contains_key(namespace))
+    ) -> Option<(String, &'a str)> {
+        let namespace = Self::dotted_name(&member.object)?;
+        (self.imports.is_namespace(&namespace) || self.object_namespaces.contains_key(&namespace))
             .then_some((namespace, member.property.name.as_str()))
+    }
+
+    /// The name a chain of static reads off an identifier spells (`a.b.c`).
+    fn dotted_name(expression: &Expression<'_>) -> Option<String> {
+        match expression {
+            Expression::Identifier(object) => Some(object.name.to_string()),
+            Expression::StaticMemberExpression(member) if !member.optional => Some(format!(
+                "{}.{}",
+                Self::dotted_name(&member.object)?,
+                member.property.name
+            )),
+            _ => None,
+        }
     }
 
     /// Compute the HIR expression type used when an item appears as an expression.

@@ -512,6 +512,20 @@ impl ModuleBuilder<'_> {
         self.ctx.latest_class(name)
     }
 
+    /// Whether the type named by `name` is a class or interface the program
+    /// declares, in whichever module: one already lowered, or one this module
+    /// declares further down.
+    pub(in crate::lowering) fn names_source_class_or_interface(
+        &self,
+        name: smelt_hir::Symbol,
+    ) -> bool {
+        self.find_class(name).is_some()
+            || self.find_interface(name).is_some()
+            || self.ctx.krate.symbols.get(name).is_some_and(|text| {
+                self.classes.contains(text) || self.interfaces.contains(text)
+            })
+    }
+
     /// Whether `ty` names a non-generic record this crate declares: an
     /// interface or class item already lowered into the HIR, so its Rust
     /// storage is a generated struct rather than a host type or an erasure.

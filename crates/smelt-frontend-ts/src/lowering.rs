@@ -695,13 +695,13 @@ pub fn predeclare_type_declarations_with_facts(
     builder.collect_class_constructor_param_types(&parsed.program);
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
-    builder.publish_module_bindings();
+    builder.publish_module_bindings(&[]);
     Ok(())
 }
 
 /// Record the imports and exports of the module at `path` in the module graph,
-/// and give its default export a declaration
-/// ([`module_graph::declare_default_export`]).
+/// and write its exports as exports of their declarations
+/// ([`module_graph::export_declarations`]).
 fn link_module<'a>(
     program: &mut Program<'a>,
     allocator: &'a Allocator,
@@ -709,7 +709,7 @@ fn link_module<'a>(
     ctx: &mut HirCtx,
 ) {
     let record = ModuleRecord::collect(program, is_typescript_declaration_path(path));
-    module_graph::declare_default_export(program, &record, allocator);
+    module_graph::export_declarations(program, &record, allocator);
     ctx.module_graph.record(ModuleKey::of_path(path), record);
 }
 

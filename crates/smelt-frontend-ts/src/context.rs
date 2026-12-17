@@ -329,8 +329,8 @@ pub struct HirCtx {
     /// import cycle reads early, is here from predeclaration on.
     pub module_bindings: HashMap<ModuleKey, BTreeMap<String, ItemId>>,
     /// The declaration files whose declarations are globals of the program, in
-    /// the order they lowered.
-    pub ambient_modules: Vec<ModuleKey>,
+    /// source order.
+    pub ambient_modules: indexmap::IndexSet<ModuleKey>,
     /// Generic functions whose declared type-parameter return is fed by an
     /// erased value (`lowering::unchecked_returns`): a call keeps the erased
     /// result instead of converting it to the instantiation.
@@ -609,7 +609,7 @@ impl HirCtx {
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             module_graph: crate::ModuleGraph::default(),
             module_bindings: HashMap::new(),
-            ambient_modules: Vec::new(),
+            ambient_modules: indexmap::IndexSet::new(),
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),

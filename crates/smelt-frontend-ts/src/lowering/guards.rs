@@ -53,7 +53,7 @@ impl ModuleBuilder<'_> {
         if let Expression::StaticMemberExpression(member) = target
             && (self
                 .namespace_member_name(member)
-                .is_some_and(|(namespace, _)| self.imports.is_namespace(namespace))
+                .is_some_and(|(namespace, _)| self.imports.is_namespace(&namespace))
                 || matches!(
                     &member.object,
                     Expression::Identifier(object) if self.imports.is_value(object.name.as_str())

@@ -140,7 +140,11 @@ impl ModuleBuilder<'_> {
         // initializer function — has no module-body local to read through.
         // Each one must resolve to a provably identical folded value or to a
         // module slot; see `collect_item_context_reads`.
-        let item_reads = Self::collect_item_context_reads(program, self.test_tier_module);
+        let mut item_reads = Self::collect_item_context_reads(program, self.test_tier_module);
+        // An importer reads an exported binding from its own functions. `export
+        // const` declares its items itself; a name a specifier exports (`const x
+        // = f(); export { x }`) is reached through its slot.
+        item_reads.extend(self.specifier_exported_names(program));
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
         // The bindings only a test module's tests and hooks read: their slot
@@ -238,7 +242,11 @@ impl ModuleBuilder<'_> {
     /// typestate: a binding is read off the module scope once everything the
     /// module declares is in it, so this runs once, after the signature phase
     /// and the statement lowering that follows it.
-    pub(in crate::lowering) fn record_module_exports(&mut self, _lowered: SignaturesDeclared) {
-        self.publish_module_bindings();
+    pub(in crate::lowering) fn record_module_exports(
+        &mut self,
+        module: &Module,
+        _lowered: SignaturesDeclared,
+    ) {
+        self.publish_module_bindings(&module.items);
     }
 }

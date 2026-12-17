@@ -1,6 +1,7 @@
 //! Top-level `const` declarations lowered as const items, and the initializer
 //! shapes that reference another module binding.
 
+use crate::module_graph::runs_code;
 use super::super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::peel::{Wrappers, peel};
@@ -192,6 +193,13 @@ impl ModuleBuilder<'_> {
                 Ok(value) => value,
                 Err(error) if self.is_known_non_importable_exported_const(init) => {
                     drop(error);
+                    continue;
+                }
+                // An expression that does not fold is lowered as one. A const
+                // item is evaluated at each read, so one that runs code is not.
+                Err(_) if !runs_code(init) => {
+                    let item = self.push_expression_const_item(binding, init)?;
+                    items.push(item);
                     continue;
                 }
                 Err(error) => return Err(error),
