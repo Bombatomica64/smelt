@@ -1,9 +1,9 @@
 interface SmeltRecordd266e6396da13c4f
 interface SmeltRecordae6f9ba9b8802fd3
-interface SmeltRecord7de77ee18c851931
+interface SmeltRecorddb69fa9d0b776f56
 interface SmeltRecord355fff2c5e8888da
 interface SmeltRecorda086cf5c99222122
-interface SmeltRecord7e5cb823251b06a8
+interface SmeltRecord23d53f1d924da528
 
 fn describe_items (FuncId(0)) -> String
   locals
@@ -74,10 +74,10 @@ fn describe_items (FuncId(0)) -> String
 fn aliases_share_the_record (FuncId(1)) -> None
   locals
     %0 user bump: fn() -> None
-    %1 user point: SmeltRecord7e5cb823251b06a8
-    %2 user alias: SmeltRecord7e5cb823251b06a8
+    %1 user point: SmeltRecord23d53f1d924da528
+    %2 user alias: SmeltRecord23d53f1d924da528
     %3 temp: SmeltRecorda086cf5c99222122
-    %4 temp: SmeltRecord7e5cb823251b06a8
+    %4 temp: SmeltRecord23d53f1d924da528
     %5 temp: fn() -> None
     %6 temp: None
     %7 temp: SmeltRecorda086cf5c99222122
@@ -109,11 +109,11 @@ fn main (FuncId(2)) -> None
   locals
     %0 user config: SmeltRecordd266e6396da13c4f
     %1 user swapped: SmeltRecordae6f9ba9b8802fd3
-    %2 user person: SmeltRecord7de77ee18c851931
+    %2 user person: SmeltRecorddb69fa9d0b776f56
     %3 temp: SmeltRecordd266e6396da13c4f
     %4 temp: SmeltRecordae6f9ba9b8802fd3
     %5 temp: List<String>
-    %6 temp: SmeltRecord7de77ee18c851931
+    %6 temp: SmeltRecorddb69fa9d0b776f56
     %7 temp: String
     %8 temp: None
     %9 temp: None
@@ -169,7 +169,7 @@ fn main (FuncId(2)) -> None
 
 closure ClosureId(0) -> None
   locals
-    %0 user point: SmeltRecord7e5cb823251b06a8
+    %0 user point: SmeltRecord23d53f1d924da528
     %1 temp: Float
     %2 temp: SmeltRecorda086cf5c99222122
     %3 temp: SmeltRecorda086cf5c99222122
