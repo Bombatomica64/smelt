@@ -500,9 +500,14 @@ impl ModuleBuilder<'_> {
             let ty = self
                 .reserved_item(name, span)
                 .and_then(|item| self.mutable_global_type(item))
-                .or(ty);
+                .or(ty)
+                .or_else(|| {
+                    // An erased answer is no type: the blocker below asks for one.
+                    self.checker_binding_type(binding.span.start, binding.span.end)
+                        .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
+                });
             let Some(ty) = ty else {
-                // No annotation and no literal to infer from: the cell's type
+                // Nothing to infer from and no checker facts: the cell's type
                 // is genuinely unknown at this point in the pass order. An
                 // honest blocker rather than an erased cell.
                 errors.push(SmeltError::unsupported(

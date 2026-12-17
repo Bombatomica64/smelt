@@ -168,7 +168,11 @@ impl ModuleBuilder<'_> {
             None
         };
         let lowered = self.with_erasure_anchor(anchor, |this| {
-            this.with_stmt_block(block, |this| this.statement_in_sink(statement, body, block))
+            this.with_stmt_block(block, |this| {
+                this.with_statement_reads_checked(statement, body, block, |this, body| {
+                    this.statement_in_sink(statement, body, block)
+                })
+            })
         });
         if loops {
             self.switch_break_label = enclosing_switch;

@@ -9,6 +9,7 @@ mod bigint;
 mod body_arena;
 mod checker_types;
 mod conditional_base;
+mod early_reads;
 mod erasure;
 mod function_names;
 mod function_statics;
@@ -61,6 +62,7 @@ pub(crate) use self::{js_text::js_str_text, support::module_export_name};
 
 use crate::context::ModuleKey;
 use crate::module_graph::{self, ModuleRecord};
+use crate::module_references::ModuleReferences;
 use crate::module_shapes::{self, ModuleShapes};
 use crate::{HirCtx, SmeltError};
 use indexmap::IndexMap;
@@ -72,7 +74,7 @@ use oxc::ast::ast::{
     TSAccessibility,
 };
 use oxc::parser::{ParseOptions, Parser};
-use oxc::span::SourceType;
+use oxc::span::{GetSpan, SourceType};
 use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 use smelt_hir::{
     BinOp, Body, CaptureMode, Class, ClosureCapture, ConstItem, DictProjectionOp, Expr, ExprKind,
@@ -773,8 +775,25 @@ fn link_module<'a>(
     ctx: &mut HirCtx,
 ) {
     let record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
-    module_graph::export_declarations(program, &record, allocator);
-    ctx.module_graph.record(ModuleKey::of_path(path), record);
+    let key = ModuleKey::of_path(path);
+    let reads = ctx.early_reads.reads.get(&key);
+    module_graph::export_declarations(
+        program,
+        &record,
+        |init| {
+            let span = init.span();
+            reads.is_some_and(|reads| {
+                reads
+                    .keys()
+                    .any(|read| (span.start..span.end).contains(read))
+            })
+        },
+        allocator,
+    );
+    if let Some(vars) = ctx.early_reads.vars.get(&key) {
+        module_graph::separate_early_vars(program, vars, allocator);
+    }
+    ctx.module_graph.record(key, record);
 }
 
 /// Record what one TypeScript source imports, exports and names statically,
@@ -803,6 +822,23 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     if !declaration_file {
         symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
     }
+}
+
+/// Record which bindings the module at `path` reads, for
+/// [`HirCtx::find_early_reads`].
+pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: &mut HirCtx) {
+    if is_typescript_declaration_path(path) || is_generated_declaration_file(path, source) {
+        return;
+    }
+    let allocator = Allocator::default();
+    // A module that does not parse is reported when it lowers.
+    let Ok((program, _)) = parse_module(&allocator, source, file_id, path) else {
+        return;
+    };
+    ctx.module_references.insert(
+        ModuleKey::of_path(path),
+        ModuleReferences::collect(&program),
+    );
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -1048,6 +1084,9 @@ struct ModuleBuilder<'ctx> {
     path: String,
     /// This module's key in the crate-wide export tables.
     module_key: ModuleKey,
+    /// Where each early read starts that the expression or statement being lowered
+    /// has checked; see `early_reads`.
+    checked_early_reads: HashSet<u32>,
     /// Whether this module is in the test tier (`is_test_tier_program`). Set
     /// before any body is lowered.
     test_tier_module: bool,
@@ -1166,19 +1205,10 @@ struct ModuleBuilder<'ctx> {
     /// source order with the static field initializers
     /// (`ModuleBuilder::touch_class_static_initializers`).
     class_static_blocks: HashMap<smelt_hir::ItemId, Vec<(Span, smelt_hir::ItemId)>>,
-    /// The per-evaluation statics of each class declared in this module that
-    /// needs them, by owner class (`decls::evaluation_statics`).
-    evaluation_statics: HashMap<smelt_hir::Symbol, decls::evaluation_statics::EvaluationStatics>,
-    /// Each statics frame class of this module, to its owner class.
-    evaluation_frames: HashMap<smelt_hir::Symbol, smelt_hir::Symbol>,
     /// The per-evaluation class whose members are being lowered, if any: its
     /// constructor takes the frame, its methods and its frame's methods bind
     /// the class name to it.
     lowering_evaluation_statics: Option<decls::evaluation_statics::EvaluationStatics>,
-    /// The module global holding the statics frame of each module-level
-    /// per-evaluation class (one whose base is a class a function returns),
-    /// with the frame's type, by owner class.
-    module_class_frames: HashMap<smelt_hir::Symbol, (smelt_hir::ItemId, smelt_hir::TypeId)>,
     /// The context of the function body being lowered: async-ness, return
     /// type, generator types, `arguments` arity, statement sink, postfix-update
     /// mode and specialization receiver.
@@ -1387,7 +1417,7 @@ struct GeneratorYieldAccumulator {
 
 // The lowering builder is split into child modules declared below.
 mod callbacks;
-mod decls;
+pub(crate) mod decls;
 mod expr;
 mod guards;
 mod host_override;

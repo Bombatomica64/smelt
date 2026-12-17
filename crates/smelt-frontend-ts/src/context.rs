@@ -6,9 +6,13 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 
+use crate::lowering::decls::evaluation_statics::EvaluationStatics;
 use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
+use crate::module_graph::EarlyReads;
+use crate::module_references::ModuleReferences;
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
+    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, Symbol, TypeId,
+    TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -340,6 +344,30 @@ pub struct HirCtx {
     /// of a class read so, by source span and name, until the declaration's own
     /// lowering fills it (`ModuleBuilder::declare_item`).
     pub(crate) reserved_items: HashMap<(Span, String), ItemId>,
+    /// The early classes whose base a call computes: the base is known once the
+    /// called function is lowered, so such a class has no shell
+    /// (`lowering::module_init::class_shells`).
+    pub(crate) computed_base_classes: HashSet<QualifiedExport>,
+    /// What [`Self::find_early_reads`] works on, until it has run.
+    pub(crate) module_references: HashMap<ModuleKey, ModuleReferences>,
+    /// The reads that can run before the binding they read is initialized; see
+    /// `lowering::early_reads`.
+    pub(crate) early_reads: EarlyReads,
+    /// The slot that says whether the declaration of a binding an early read
+    /// reads was evaluated.
+    pub(crate) evaluation_markers: HashMap<QualifiedExport, ItemId>,
+    /// The function that throws what an early read throws, by the binding's
+    /// marker and the message.
+    pub(crate) early_read_checks: HashMap<(ItemId, String), ItemId>,
+    /// The per-evaluation statics of each class that needs them, by owner class
+    /// (`lowering::decls::evaluation_statics`).
+    pub(crate) evaluation_statics: HashMap<Symbol, EvaluationStatics>,
+    /// Each statics frame class, to its owner class.
+    pub(crate) evaluation_frames: HashMap<Symbol, Symbol>,
+    /// The module global holding the statics frame of each module-level
+    /// per-evaluation class (one whose base is a class a function returns),
+    /// with the frame's type, by owner class.
+    pub(crate) module_class_frames: HashMap<Symbol, (ItemId, TypeId)>,
     /// The literal an early constant folds to.
     pub(crate) const_literals: ExportTable<ConstLiteral>,
     /// The declaration files whose declarations are globals of the program, in
@@ -646,6 +674,19 @@ impl HirCtx {
         due
     }
 
+    /// Find the reads that can run before the module of the binding they read is
+    /// evaluated, given the `paths` of the crate's modules in evaluation order
+    /// and what each reads
+    /// ([`record_module_references`](crate::record_module_references)).
+    pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        let order = paths
+            .into_iter()
+            .map(ModuleKey::of_path)
+            .collect::<Vec<_>>();
+        let references = std::mem::take(&mut self.module_references);
+        self.early_reads = self.module_graph.early_reads(&order, &references);
+    }
+
     /// Create a new empty HIR context.
     #[must_use]
     pub fn new() -> Self {
@@ -656,6 +697,14 @@ impl HirCtx {
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
+            computed_base_classes: HashSet::new(),
+            module_references: HashMap::new(),
+            early_reads: EarlyReads::default(),
+            evaluation_markers: HashMap::new(),
+            early_read_checks: HashMap::new(),
+            evaluation_statics: HashMap::new(),
+            evaluation_frames: HashMap::new(),
+            module_class_frames: HashMap::new(),
             const_literals: Published::default(),
             ambient_modules: indexmap::IndexSet::new(),
             unchecked_generic_returns: HashSet::new(),

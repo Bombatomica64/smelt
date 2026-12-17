@@ -1,0 +1,17 @@
+b N: ReferenceError: Cannot access 'N' before initialization
+b LIST: ReferenceError: Cannot access 'LIST' before initialization
+b count: ReferenceError: Cannot access 'count' before initialization
+b Tree: ReferenceError: Cannot access 'Tree' before initialization
+b v=undefined undefined
+b o: TypeError: Cannot read properties of undefined (reading 'k')
+b f=6
+b E: TypeError: Cannot read properties of undefined (reading 'A')
+b NS: TypeError: Cannot read properties of undefined (reading 'x')
+c N: ReferenceError: Cannot access 'N' before initialization
+c LIST: ReferenceError: Cannot access 'LIST' before initialization
+c Tree: ReferenceError: Cannot access 'Tree' before initialization
+c o: TypeError: Cannot read properties of undefined (reading 'k')
+c f=6
+c E: TypeError: Cannot read properties of undefined (reading 'A')
+c NS: TypeError: Cannot read properties of undefined (reading 'x')
+3 2 1 1 4 5 1 7 3,2,1,1,4,5,6,1,7 3,2,1,1,4,5,6,1,7

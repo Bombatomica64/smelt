@@ -40,6 +40,11 @@ impl ModuleBuilder<'_> {
             // through, or one read before its declaration) is its slot: its
             // initializer runs once, as the slot's lazy initializer, and it
             // emits no const item.
+            if self.chooses_class(init) {
+                return Err(
+                    self.class_choice_outside_module_body(binding.name.as_str(), declarator.span)
+                );
+            }
             if self.is_lifted_global_declarator(binding.name.as_str(), binding.span) {
                 self.lower_pending_mutable_global_init(binding.name.as_str(), init)?;
                 continue;
@@ -197,7 +202,7 @@ impl ModuleBuilder<'_> {
                 }
                 // An expression that does not fold is lowered as one. A const
                 // item is evaluated at each read, so one that runs code is not.
-                Err(_) if !runs_code(init) => {
+                Err(_) if !runs_code(init) && !self.chooses_class(init) => {
                     let item = self.push_expression_const_item(binding, init)?;
                     items.push(item);
                     continue;
@@ -226,6 +231,22 @@ impl ModuleBuilder<'_> {
             items.push(item);
         }
         Ok(items)
+    }
+
+    /// Whether `init` evaluates to one class or another (`on ? A : B`), which
+    /// only the module body can hold (`conditional_base`).
+    pub(super) fn chooses_class(&self, init: &Expression<'_>) -> bool {
+        match peel(init, Wrappers::Transparent) {
+            Expression::ConditionalExpression(conditional) => {
+                self.chooses_class(&conditional.consequent)
+                    || self.chooses_class(&conditional.alternate)
+            }
+            Expression::LogicalExpression(logical) => {
+                self.chooses_class(&logical.left) || self.chooses_class(&logical.right)
+            }
+            Expression::Identifier(name) => self.classes.contains(name.name.as_str()),
+            _ => false,
+        }
     }
 
     /// Lower an exported-const initializer through general expression lowering

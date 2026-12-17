@@ -1045,7 +1045,10 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
         let target = self.simple_assignment_target_expr(&update.argument, body)?;
-        let one_ty = Self::expr_ty(body, target);
+        // A place that may hold `undefined` counts in `number`, as
+        // `try_global_update_expression` does: `ToNumber(undefined)` is `NaN`.
+        let current = Self::optional_number_operand_in(&self.ctx.krate.types, target, body);
+        let one_ty = Self::expr_ty(body, current);
         let one = body.push_expr(Expr {
             kind: ExprKind::Literal(self.unit_step_literal(one_ty)),
             ty: one_ty,
@@ -1058,7 +1061,7 @@ impl ModuleBuilder<'_> {
         let value = body.push_expr(Expr {
             kind: ExprKind::BinOp {
                 op,
-                lhs: target,
+                lhs: current,
                 rhs: one,
             },
             ty: one_ty,

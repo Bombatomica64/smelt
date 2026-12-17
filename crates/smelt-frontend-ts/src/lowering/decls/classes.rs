@@ -308,7 +308,7 @@ impl ModuleBuilder<'_> {
                 // of the subclass extends a different base and inherits that
                 // base's statics (`decls::evaluation_statics`, "Subclasses").
                 let base_evaluation =
-                    base.and_then(|base| this.evaluation_statics.get(&base).cloned());
+                    base.and_then(|base| this.ctx.evaluation_statics.get(&base).cloned());
                 if let Some(base_name) = base {
                     this.classes.set_base(
                         class_text.to_owned(),
@@ -846,7 +846,7 @@ impl ModuleBuilder<'_> {
                     let inherited =
                         this.evaluation_inherited_fields(evaluation, &frame_fields, class_span);
                     frame_fields.extend(inherited);
-                    this.evaluation_statics
+                    this.ctx.evaluation_statics
                         .insert(evaluation.owner, evaluation.clone());
                     this.lowering_evaluation_statics = Some(evaluation.clone());
                     let frame_sigs = this.evaluation_static_method_signatures(&class.body.body)?;
@@ -1440,6 +1440,12 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 format!("{}.{}", object.name, member.property.name)
+            }
+            Expression::CallExpression(_) => {
+                return Err(SmeltError::unsupported(
+                    self.span(super_class.span().start, super_class.span().end),
+                    "a class whose base class is computed by a call is not supported yet, unless the statics of the returned class read the variables of the called function",
+                ));
             }
             _ => {
                 return Err(SmeltError::unsupported(

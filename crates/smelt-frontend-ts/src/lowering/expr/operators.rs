@@ -8,6 +8,7 @@ use crate::lowering::{
     BinOp, BinaryOperator, Body, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
     PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
 };
+use crate::module_graph::runs_code;
 use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, PropertyLookup};
 
@@ -959,6 +960,15 @@ impl ModuleBuilder<'_> {
         // and the primitive arms of `switch (typeof a)` dead (see es-toolkit
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
+            // Naming the type does not make the operand's effects go away.
+            if body
+                .exprs
+                .get(operand.0 as usize)
+                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
+                || runs_code(&unary.argument)
+            {
+                self.push_stmt_to_sink(body, Stmt::Expr(operand));
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,

@@ -112,7 +112,15 @@ impl ModuleBuilder<'_> {
         self.declare_class_shells(program, early, &mut errors);
         self.declare_constructor_function_shells(program, early, &mut errors);
         self.reserve_function_statics(program);
-        for (kind, name, declarator) in variables {
+        let (reassigned, _, _) = Self::collect_all_mutated_names(program);
+        for (_, name, declarator) in variables {
+            // A binding nothing reassigns is lowered as a constant, and one
+            // that is reassigned holds a value whatever it starts as.
+            let kind = if reassigned.contains(name) {
+                VariableDeclarationKind::Let
+            } else {
+                VariableDeclarationKind::Const
+            };
             self.reserve_variable(kind, name, declarator);
         }
         self.collect_type_predicate_signatures(program);
@@ -200,6 +208,10 @@ impl ModuleBuilder<'_> {
 
     /// One error for each reserved item the module's lowering did not fill: the
     /// modules before it would read an item that has no value.
+    ///
+    /// Each declaration the early phase reserves an item for fills it when it
+    /// lowers, and one it cannot declare is left unreserved, for its own
+    /// lowering to report. So this is a broken invariant, not a shape of source.
     pub(super) fn report_unfilled_reservations(&self, errors: &mut Vec<SmeltError>) {
         for name in self.reserved_names() {
             let span = self
@@ -208,10 +220,10 @@ impl ModuleBuilder<'_> {
                 .copied()
                 .or_else(|| self.classes.item(&name))
                 .and_then(|item| reservable_span(self.item_ref(item)));
-            errors.push(SmeltError::unsupported(
+            errors.push(SmeltError::internal(
                 span.unwrap_or_else(|| self.span(0, 0)),
                 format!(
-                    "`{name}` is read through an import cycle by a module evaluated before this one, and a declaration of this shape cannot be read from there yet"
+                    "the item reserved for `{name}`, which a module evaluated before this one reads through an import cycle, was not filled by its declaration"
                 ),
             ));
         }
@@ -286,12 +298,18 @@ impl ModuleBuilder<'_> {
                 return;
             }
         }
+        // The module's own lowering refuses it, as an import.
+        if self.chooses_class(init) {
+            return;
+        }
         let hint = declarator
             .type_annotation
             .as_ref()
             .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok());
         match peel(init, Wrappers::Transparent) {
-            Expression::ArrowFunctionExpression(arrow) => {
+            Expression::ArrowFunctionExpression(arrow)
+                if kind == VariableDeclarationKind::Const =>
+            {
                 let declared = self.with_function_type_parameter_scope(
                     arrow.type_parameters.as_deref(),
                     FunctionSignature::of_arrow(arrow),
@@ -301,7 +319,9 @@ impl ModuleBuilder<'_> {
                     self.reserve(name, Item::Function(item));
                 }
             }
-            Expression::FunctionExpression(function) if function.body.is_some() => {
+            Expression::FunctionExpression(function)
+                if kind == VariableDeclarationKind::Const && function.body.is_some() =>
+            {
                 let declared = self.with_function_type_parameter_scope(
                     function.type_parameters.as_deref(),
                     FunctionSignature::of_function(function),

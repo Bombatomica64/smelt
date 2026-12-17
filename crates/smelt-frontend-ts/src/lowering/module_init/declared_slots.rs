@@ -235,12 +235,14 @@ impl ModuleBuilder<'_> {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let message = init.push_expr(Expr {
             kind: ExprKind::Literal(Literal::String(format!(
-                "ReferenceError: Cannot access '{name}' before initialization"
+                "Cannot access '{name}' before initialization"
             ))),
             ty: string_ty,
             span,
         });
-        init.push_stmt(Stmt::Throw(message));
+        let thrown =
+            self.error_object_from_message(Some(message), "ReferenceError", span, &mut init);
+        init.push_stmt(Stmt::Throw(thrown));
         self.install_global_initializer(item, name, init, ty, span);
     }
 }

@@ -173,13 +173,13 @@ impl ModuleBuilder<'_> {
         let mut reads = Self::collect_hoisted_body_reads(program, test_module);
         let mut declarators: Vec<(&str, &Expression<'_>)> = Vec::new();
         for statement in &program.body {
-            let variable = match statement {
-                Statement::VariableDeclaration(variable) => variable,
+            let (variable, is_item) = match statement {
+                Statement::VariableDeclaration(variable) => (variable, false),
                 Statement::ExportDeclaration(export) => {
                     let Declaration::VariableDeclaration(variable) = &export.declaration else {
                         continue;
                     };
-                    variable
+                    (variable, true)
                 }
                 _ => continue,
             };
@@ -190,6 +190,10 @@ impl ModuleBuilder<'_> {
                 if let BindingPattern::BindingIdentifier(binding) = &declarator.id
                     && let Some(init) = &declarator.init
                 {
+                    // An exported constant is an item of its own.
+                    if is_item {
+                        reads.extend(Self::expression_free_names(init));
+                    }
                     declarators.push((binding.name.as_str(), init));
                 }
             }

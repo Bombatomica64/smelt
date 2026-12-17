@@ -314,6 +314,84 @@ fn import_cycle() -> TestResult {
     })
 }
 
+/// Classes two modules read of each other through an import cycle: their
+/// statics (fields written and read, methods, accessors, inherited ones), the
+/// class as a value (`const C = Tree`, an argument, `instanceof`), and classes
+/// that extend them once their module ran. Each import order lowers a different
+/// module first, which reads the other's classes before they are declared.
+#[test]
+fn classes_through_an_import_cycle() -> TestResult {
+    verify("class-cycles", &["build"], |rust| {
+        rust.ensure_calls("src/b.ts", "grow", &["src/a.ts"])
+    })
+}
+
+/// What a module declares, read through a namespace import, a namespace
+/// re-exported by `export * as`, and named imports, in an import cycle:
+/// statics and enum members through the namespace, a class expression, an
+/// alias of a class, a value namespace, a function with a static, destructured
+/// and uninitialized exports, a `let` the module writes, an anonymous default
+/// class.
+#[test]
+fn declarations_through_namespaces_in_an_import_cycle() -> TestResult {
+    verify("namespace-cycles", &["build"], |rust| {
+        for name in ["geo_area", "scaled", "add"] {
+            rust.ensure_calls("src/b.ts", name, &["src/a.ts"])?;
+        }
+        Ok(())
+    })
+}
+
+/// Modules that read the bindings of a module still being evaluated, as
+/// Node does: a `const`, `let` or class throws a `ReferenceError`; a `var`
+/// reads `undefined`, and a member of it, of an enum or of a namespace throws
+/// a `TypeError`; a function declaration is there already. A read in a
+/// function called later sees the values.
+#[test]
+fn reads_before_a_module_is_evaluated() -> TestResult {
+    verify("early-evaluation", &["build"], |rust| {
+        rust.ensure_calls("src/b.ts", "f", &["src/a.ts", "src/a.ts"])?;
+        rust.ensure_calls("src/c.ts", "f", &["src/a.ts", "src/a.ts"])
+    })
+}
+
+/// A class whose base class a call computes, used through an import cycle by
+/// its instances, its type and a subclass.
+#[test]
+fn computed_base_class_through_an_import_cycle() -> TestResult {
+    verify("computed-base", &["build"], |_| Ok(()))
+}
+
+/// The statics of a class whose base class a call computes are refused with
+/// that reason, with and without an import cycle.
+#[test]
+fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
+    for (file, text, message) in [
+        (
+            "src/b.ts",
+            "import { Tree } from \"./a.ts\";\nexport function show(): string { return String(Tree.size); }\n",
+            "the value of class `Tree` cannot be read here yet: a call computes its base class",
+        ),
+        (
+            "src/main.ts",
+            "function mk() { class B { static size = 4; } return B; }\nclass Tree extends mk() {}\nconsole.log(Tree.size);\n",
+            "a class whose base class is computed by a call is not supported yet",
+        ),
+    ] {
+        let project = project("computed-base", ImportOrder::Written)?;
+        let root = project.path();
+        fs::write(root.join(file), text)?;
+        let Err(error) = smelt_in(root, &["build"]) else {
+            return Err(format!("`{file}` was accepted").into());
+        };
+        ensure(
+            error.to_string().contains(message),
+            format!("`{file}`: {error}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Two Python modules that define the same name, imported from TypeScript. The
 /// TypeScript checker does not resolve a Python module, hence the flag.
 #[test]
@@ -340,6 +418,9 @@ fn builds_are_identical() -> TestResult {
         ("relative", &["build"]),
         ("stars", &["build", "--allow-type-errors"]),
         ("cycles", &["build"]),
+        ("class-cycles", &["build"]),
+        ("namespace-cycles", &["build"]),
+        ("early-evaluation", &["build"]),
     ] {
         let project = project(case, ImportOrder::Written)?;
         let root = project.path();

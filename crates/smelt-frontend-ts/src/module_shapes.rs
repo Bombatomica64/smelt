@@ -26,10 +26,11 @@ use oxc::allocator::{Allocator, Box as ArenaBox, GetAllocator, Vec as ArenaVec};
 use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty,
     AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, BindingIdentifier,
-    BindingPattern, BindingProperty, Class, ClassType, Declaration, ExportDeclaration, Expression,
-    IdentifierReference, MemberExpression, ObjectProperty, Program, PropertyKey,
-    SimpleAssignmentTarget, Statement, TSModuleReference, TSNamespaceDeclaration,
-    TSNamespaceDeclarationBody, TSTypeName, VariableDeclaration, VariableDeclarator,
+    BindingPattern, BindingProperty, Class, ClassElement, ClassType, Declaration,
+    ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierReference,
+    MemberExpression, ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
+    TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSTypeName,
+    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{VisitMut, walk_mut};
@@ -37,6 +38,7 @@ use oxc::semantic::{Scoping, SemanticBuilder, SymbolFlags, SymbolId};
 use oxc::syntax::scope::ScopeId;
 
 use crate::lowering::js_str_text;
+use crate::module_graph::runs_code;
 
 /// A namespace that holds values.
 #[derive(Debug, Clone, Default)]
@@ -77,7 +79,9 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         allocator,
     );
     if !program.body.iter().any(|statement| {
-        value_namespace(statement).is_some() || bound_class_statement(statement).is_some()
+        value_namespace(statement).is_some()
+            || bound_class_statement(statement).is_some()
+            || aliased_class_statement(statement).is_some()
     }) {
         return ModuleShapes::default();
     }
@@ -91,6 +95,8 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         paths: HashMap::new(),
         scopes: HashMap::new(),
         classes: HashSet::new(),
+        aliases: HashSet::new(),
+        settled: HashSet::new(),
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);
@@ -101,11 +107,15 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
     };
     rewrite.visit_program(program);
     let Members {
-        shapes, classes, ..
+        shapes,
+        classes,
+        aliases,
+        ..
     } = rewrite.members;
     let body = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
+    let bindings = Bindings { classes, aliases };
     for statement in body {
-        hoist(statement, false, &classes, &mut program.body, allocator);
+        hoist(statement, false, &bindings, &mut program.body, allocator);
     }
     shapes
 }
@@ -180,6 +190,108 @@ fn bound_class_statement<'s, 'a>(
     }
 }
 
+/// The `const alias = Name` a statement declares, and nothing else: the
+/// binding and the name it copies.
+fn aliased_class_statement<'s, 'a>(
+    statement: &'s Statement<'a>,
+) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
+    let variable = match statement {
+        Statement::VariableDeclaration(variable) => variable,
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::VariableDeclaration(variable) => variable,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let ([declarator], VariableDeclarationKind::Const) =
+        (variable.declarations.as_slice(), variable.kind)
+    else {
+        return None;
+    };
+    let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+        return None;
+    };
+    match declarator.init.as_ref()?.get_inner_expression() {
+        Expression::Identifier(name) => Some((binding, name)),
+        _ => None,
+    }
+}
+
+/// Whether running `statement` can run code of the program, which could read a
+/// binding the statements after it declare.
+fn statement_runs_code(statement: &Statement<'_>) -> bool {
+    match statement {
+        Statement::ExportDeclaration(export) => declaration_runs_code(&export.declaration),
+        Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+            ExportDefaultDeclarationKind::FunctionDeclaration(_)
+            | ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => false,
+            ExportDefaultDeclarationKind::ClassDeclaration(class) => class_runs_code(class),
+            other => other.as_expression().is_none_or(runs_code),
+        },
+        // `later = 9`: a binding written with a value that runs nothing.
+        Statement::ExpressionStatement(statement) => match &statement.expression {
+            Expression::AssignmentExpression(assignment) => {
+                !matches!(
+                    assignment.left,
+                    AssignmentTarget::AssignmentTargetIdentifier(_)
+                ) || runs_code(&assignment.right)
+            }
+            other => runs_code(other),
+        },
+        Statement::ImportDeclaration(_)
+        | Statement::ExportAllDeclaration(_)
+        | Statement::ExportNamedDeclaration(_)
+        | Statement::ExportFromDeclaration(_)
+        | Statement::EmptyStatement(_) => false,
+        other => other.as_declaration().is_none_or(declaration_runs_code),
+    }
+}
+
+/// [`statement_runs_code`] of a declaration.
+fn declaration_runs_code(declaration: &Declaration<'_>) -> bool {
+    match declaration {
+        Declaration::VariableDeclaration(variable) => {
+            variable.declarations.iter().any(|declarator| {
+                // A pattern reads properties, which a getter answers.
+                !matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                    || declarator.init.as_ref().is_some_and(runs_code)
+            })
+        }
+        Declaration::FunctionDeclaration(_)
+        | Declaration::TSTypeAliasDeclaration(_)
+        | Declaration::TSInterfaceDeclaration(_)
+        | Declaration::TSGlobalDeclaration(_) => false,
+        Declaration::ClassDeclaration(class) => class_runs_code(class),
+        Declaration::TSEnumDeclaration(enumeration) => enumeration
+            .body
+            .members
+            .iter()
+            .any(|member| member.initializer.as_ref().is_some_and(runs_code)),
+        // A namespace body is collected statement by statement where it runs.
+        Declaration::TSNamespaceDeclaration(_) | Declaration::TSImportEqualsDeclaration(_) => false,
+        Declaration::TSExternalModuleDeclaration(_) => true,
+    }
+}
+
+/// Whether declaring `class` runs code: its base class or a static member is
+/// computed by it.
+fn class_runs_code(class: &Class<'_>) -> bool {
+    class
+        .heritage
+        .as_ref()
+        .is_some_and(|heritage| runs_code(&heritage.expression))
+        || class.body.body.iter().any(|element| match element {
+            ClassElement::StaticBlock(_) => true,
+            ClassElement::PropertyDefinition(property) => {
+                property.r#static && property.value.as_ref().is_some_and(runs_code)
+            }
+            ClassElement::AccessorProperty(property) => {
+                property.r#static && property.value.as_ref().is_some_and(runs_code)
+            }
+            ClassElement::MethodDefinition(_) | ClassElement::TSIndexSignature(_) => false,
+        })
+}
+
 /// What the value namespaces and class expressions of a module name.
 struct Members<'s> {
     /// The module's scopes and symbols.
@@ -194,6 +306,13 @@ struct Members<'s> {
     /// The bindings that name one class expression for good, which are class
     /// declarations.
     classes: HashSet<SymbolId>,
+    /// The `const alias = Class` bindings, whose references name the class.
+    aliases: HashSet<SymbolId>,
+    /// The classes (and aliases) declared with no code run since, in the order
+    /// the module runs its top level and its namespace bodies: a `const` that
+    /// copies one is an alias, as nothing can read the `const` before it is
+    /// set.
+    settled: HashSet<SymbolId>,
     /// The namespaces and aliases found.
     shapes: ModuleShapes,
 }
@@ -209,6 +328,7 @@ impl Members<'_> {
             {
                 self.collect_exported_names(&export.declaration, outer);
             }
+            self.collect_alias(statement, outer, exported);
             let class = bound_class_statement(statement).and_then(|(binding, class)| {
                 let symbol = binding.symbol_id.get()?;
                 // A `let` the program writes holds another class later.
@@ -256,6 +376,74 @@ impl Members<'_> {
                 }
                 self.names.insert(symbol, target);
             }
+        }
+    }
+
+    /// Record `statement` as an alias when it is a `const alias = Class` of a
+    /// class in [`Self::settled`], and keep that set to the classes declared
+    /// since code last ran.
+    ///
+    /// The alias is the class: the same value for good, read where the class
+    /// is. It names the class by the class's name, so only a name no other
+    /// declaration of the module takes, which no scope can shadow.
+    fn collect_alias(&mut self, statement: &Statement<'_>, outer: Option<&str>, exported: bool) {
+        if let Some((binding, class)) = aliased_class_statement(statement)
+            && let (Some(alias), Some(class)) = (binding.symbol_id.get(), self.symbol(class))
+            && self.settled.contains(&class)
+        {
+            let target = self
+                .names
+                .get(&class)
+                .cloned()
+                .unwrap_or_else(|| self.scoping.symbol_name(class).to_owned());
+            let unique = target.contains('.')
+                || self
+                    .scoping
+                    .symbol_names()
+                    .filter(|name| *name == target)
+                    .count()
+                    == 1;
+            if unique {
+                if exported {
+                    match outer {
+                        None => {
+                            self.shapes
+                                .exported_aliases
+                                .insert(binding.name.to_string(), target.clone());
+                        }
+                        Some(outer) => {
+                            if let Some(namespace) = self.shapes.namespaces.get_mut(outer) {
+                                namespace
+                                    .members
+                                    .insert(binding.name.to_string(), target.clone());
+                            }
+                        }
+                    }
+                }
+                self.names.insert(alias, target);
+                self.aliases.insert(alias);
+                self.settled.insert(alias);
+                return;
+            }
+        }
+        if statement_runs_code(statement) {
+            self.settled.clear();
+            return;
+        }
+        let declared = match statement {
+            Statement::ClassDeclaration(class) => Some(class),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::ClassDeclaration(class) => Some(class),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(symbol) = declared
+            .and_then(|class| class.id.as_ref())
+            .and_then(|id| id.symbol_id.get())
+            .or_else(|| bound_class_statement(statement)?.0.symbol_id.get())
+        {
+            self.settled.insert(symbol);
         }
     }
 
@@ -615,14 +803,22 @@ impl<'a> VisitMut<'a> for Rewrite<'a, '_> {
     }
 }
 
+/// The bindings [`hoist`] rewrites or drops.
+struct Bindings {
+    /// See [`Members::classes`].
+    classes: HashSet<SymbolId>,
+    /// See [`Members::aliases`].
+    aliases: HashSet<SymbolId>,
+}
+
 /// Push `statement`, which stands in a namespace or at the top level of the
 /// module, to the module body `into`: the statements of a value namespace in its
-/// place, and a class expression bound to a name as the declaration of that
-/// class.
+/// place, a class expression bound to a name as the declaration of that
+/// class, and nothing for a `const` alias of a class.
 fn hoist<'a>(
     statement: Statement<'a>,
     in_namespace: bool,
-    classes: &HashSet<SymbolId>,
+    bindings: &Bindings,
     into: &mut ArenaVec<'a, Statement<'a>>,
     allocator: &'a Allocator,
 ) {
@@ -640,15 +836,18 @@ fn hoist<'a>(
             },
             _ => return,
         };
-        hoist_body(namespace.unbox().body, classes, into, allocator);
+        hoist_body(namespace.unbox().body, bindings, into, allocator);
         return;
     }
-    if is_alias(&statement) {
+    let aliases_class = aliased_class_statement(&statement)
+        .and_then(|(binding, _)| binding.symbol_id.get())
+        .is_some_and(|symbol| bindings.aliases.contains(&symbol));
+    if is_alias(&statement) || aliases_class {
         return;
     }
     let declares_class = bound_class_statement(&statement)
         .and_then(|(binding, _)| binding.symbol_id.get())
-        .is_some_and(|symbol| classes.contains(&symbol));
+        .is_some_and(|symbol| bindings.classes.contains(&symbol));
     into.push(if declares_class {
         declare_class(statement, allocator)
     } else {
@@ -659,17 +858,17 @@ fn hoist<'a>(
 /// Push the statements of a namespace body to `into`.
 fn hoist_body<'a>(
     body: TSNamespaceDeclarationBody<'a>,
-    classes: &HashSet<SymbolId>,
+    bindings: &Bindings,
     into: &mut ArenaVec<'a, Statement<'a>>,
     allocator: &'a Allocator,
 ) {
     match body {
         TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => {
-            hoist_body(inner.unbox().body, classes, into, allocator);
+            hoist_body(inner.unbox().body, bindings, into, allocator);
         }
         TSNamespaceDeclarationBody::TSModuleBlock(block) => {
             for statement in block.unbox().body {
-                hoist(statement, true, classes, into, allocator);
+                hoist(statement, true, bindings, into, allocator);
             }
         }
     }

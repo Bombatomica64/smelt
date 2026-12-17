@@ -1073,7 +1073,7 @@ impl ModuleBuilder<'_> {
         // A module-level per-evaluation class (one extending a class a
         // function returns) is its statics frame, held in a module global
         // (`decls::evaluation_statics`).
-        if let Some(&(frame_global, frame_ty)) = self.module_class_frames.get(&class) {
+        if let Some(&(frame_global, frame_ty)) = self.ctx.module_class_frames.get(&class) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::GlobalGet { item: frame_global },
                 ty: frame_ty,

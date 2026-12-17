@@ -70,6 +70,18 @@ impl SmeltError {
         }
     }
 
+    /// Create a diagnostic for a broken invariant of the lowering itself: a bug
+    /// in Smelt, never something the source can fix.
+    pub(crate) fn internal(span: Span, message: impl Into<String>) -> Self {
+        Self {
+            code: "smelt::internal",
+            category: DiagnosticCategory::Internal,
+            span,
+            message: message.into(),
+            note: Some("This is a bug in Smelt; please report it with the program.".to_owned()),
+        }
+    }
+
     /// Create a diagnostic for source the TypeScript checker rejects, met
     /// where lowering would otherwise rely on the checker having rejected it.
     ///

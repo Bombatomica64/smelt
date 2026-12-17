@@ -26,6 +26,8 @@ use smelt_hir::{Class as ClassItem, Item, ItemId, Span, StaticField, Symbol, Typ
 
 use super::super::ModuleBuilder;
 use crate::SmeltError;
+use crate::context::QualifiedExport;
+use crate::lowering::peel::{Wrappers, peel};
 
 impl ModuleBuilder<'_> {
     /// Declare a shell of each class of this module in `names`, and of the
@@ -54,15 +56,81 @@ impl ModuleBuilder<'_> {
             }
         }
         for (name, class) in classes {
-            if wanted.contains(name)
-                && !self.classes.contains(name)
-                && let Err(error) = self.declare_class_shell(name, |this| {
-                    this.class_declaration_named(class, Some(name))
-                })
-            {
-                errors.push(error);
+            if !wanted.contains(name) || self.classes.contains(name) {
+                continue;
             }
+            if self.has_computed_base(class) {
+                let class = self.own_binding(name);
+                self.ctx.computed_base_classes.insert(class);
+                continue;
+            }
+            let declared = self
+                .declare_class_shell(name, |this| this.class_declaration_named(class, Some(name)));
+            errors.extend(declared.err());
         }
+    }
+
+    /// Whether a call computes the base of `class`, or of a class it extends.
+    fn has_computed_base(&self, class: &Class<'_>) -> bool {
+        let Some(heritage) = &class.heritage else {
+            return false;
+        };
+        match heritage.expression.without_parentheses() {
+            Expression::CallExpression(_) => true,
+            Expression::Identifier(base) => {
+                let base = self.own_binding(base.name.as_str());
+                self.ctx.computed_base_classes.contains(&base)
+            }
+            _ => false,
+        }
+    }
+
+    /// This module's top-level binding `name`.
+    fn own_binding(&self, name: &str) -> QualifiedExport {
+        QualifiedExport {
+            module: self.module_key.clone(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// Refuse an `expression` that reads a class as a value before the call that
+    /// computes its base is lowered. An instance of it, and a type, need only its
+    /// name.
+    pub(in crate::lowering) fn refuse_computed_base_read(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Result<(), SmeltError> {
+        if self.ctx.computed_base_classes.is_empty() {
+            return Ok(());
+        }
+        let read = match peel(expression, Wrappers::Transparent) {
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member) => &member.object,
+            Expression::CallExpression(call) => match &call.callee {
+                Expression::StaticMemberExpression(member) => &member.object,
+                _ => return Ok(()),
+            },
+            value => value,
+        };
+        let Some(path) = self.module_binding_path(read) else {
+            return Ok(());
+        };
+        let is_computed = !self.scope.is_bound(&path)
+            && !self.classes.contains(&path)
+            && self
+                .ctx
+                .module_graph
+                .imported_declaration(&self.module_key, &path)
+                .is_some_and(|class| self.ctx.computed_base_classes.contains(&class));
+        if !is_computed {
+            return Ok(());
+        }
+        Err(SmeltError::unsupported(
+            self.expression_span(expression),
+            format!(
+                "the value of class `{path}` cannot be read here yet: a call computes its base class, and the called function is lowered after this module"
+            ),
+        ))
     }
 
     /// [`Self::declare_class_shells`] of the functions of this module that it

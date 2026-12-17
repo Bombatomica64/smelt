@@ -430,7 +430,16 @@ impl ModuleBuilder<'_> {
             errors.push(error);
         }
         self.in_module_body = true;
+        let mut early = self.early_bindings();
+        // The loop body leaves through `continue`s, so what a statement declared
+        // is marked when the next one starts.
+        let mut evaluated: Option<&Statement<'_>> = None;
         for statement in &program.body {
+            if let Some(done) = evaluated.replace(statement) {
+                self.mark_evaluated(done, &mut early, &mut body);
+            }
+            self.mark_namespaces_started(statement, &mut early, &mut body);
+            self.check_base_class_early_read(statement, &mut body);
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
             );
@@ -502,6 +511,9 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        if let Some(done) = evaluated {
+            self.mark_evaluated(done, &mut early, &mut body);
+        }
         self.in_module_body = false;
 
         // A module-scope `fn.prop = value` claimed onto a function-typed *local*

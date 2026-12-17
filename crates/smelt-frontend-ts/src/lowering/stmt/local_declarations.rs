@@ -587,7 +587,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some(owner) = owner
-                    && let Some(evaluation) = self.evaluation_statics.get_mut(&owner)
+                    && let Some(evaluation) = self.ctx.evaluation_statics.get_mut(&owner)
                     && evaluation.binding.is_none()
                 {
                     evaluation.binding = Some(name.to_owned());

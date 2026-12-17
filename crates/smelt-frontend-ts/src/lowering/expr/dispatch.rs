@@ -18,6 +18,20 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.with_early_reads_checked(expression, body, |this, body| {
+            this.initialized_expression_with_hint(expression, body, type_hint)
+        })
+    }
+
+    /// [`Self::expression_with_hint`], the bindings the expression reads taken as
+    /// initialized (`early_reads`).
+    fn initialized_expression_with_hint(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.refuse_computed_base_read(expression)?;
         if let Some(&(_, temp, present_ty)) = self
             .pinned_nodes
             .iter()

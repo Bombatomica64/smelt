@@ -32,17 +32,19 @@ use indexmap::{IndexMap, IndexSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingIdentifier, BindingPattern, Class, Declaration,
-    ExportDeclaration, ExportDefaultDeclarationKind, Expression, Function,
-    ImportDeclarationSpecifier, ImportOrExportKind, Program, Statement, VariableDeclaration,
-    VariableDeclarationKind, VariableDeclarator,
+    ArrowFunctionExpression, AssignmentTarget, BindingIdentifier, BindingPattern, Class,
+    Declaration, ExportDeclaration, ExportDefaultDeclarationKind, Expression, Function,
+    IdentifierReference, ImportDeclarationSpecifier, ImportOrExportKind, Program, Statement,
+    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::span::Span;
+use oxc::syntax::operator::AssignmentOperator;
 use oxc::syntax::scope::ScopeFlags;
 
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::{js_str_text, module_export_name};
+use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, split_declarations};
 
 /// The name a module exports its default under, and the name an anonymous
@@ -95,6 +97,12 @@ pub struct ModuleRecord {
     /// The type names (class, interface, alias, enum) the module declares at
     /// top level.
     types: HashSet<String>,
+    /// The functions the module declares at top level.
+    functions: HashSet<String>,
+    /// Each `var` the module declares at top level.
+    vars: HashSet<String>,
+    /// The enums the module declares at top level.
+    enums: HashSet<String>,
     /// The classes the module declares at top level.
     classes: HashSet<String>,
     /// The constants that name what another name names (`const Alias = Tree`), by
@@ -140,6 +148,49 @@ pub(crate) struct EarlyDeclarations {
     pub(crate) names: BTreeSet<String>,
     /// The place in the lowering order of the first module that imports one.
     pub(crate) first_importer: usize,
+}
+
+/// What a module binding holds before its declaration is evaluated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Uninitialized {
+    /// Nothing: reading a `let`, `const` or class throws a `ReferenceError`.
+    Dead,
+    /// `undefined`: a `var`, an `enum` or a `namespace`.
+    Undefined,
+}
+
+/// A read that can run before the module of the binding it reads is evaluated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EarlyRead {
+    /// The binding the read finds uninitialized.
+    pub(crate) binding: QualifiedExport,
+    /// The name the read spells the binding with, which is the one the error
+    /// names: an import's own name for it.
+    pub(crate) spelled: String,
+    /// What it finds there.
+    pub(crate) finds: Uninitialized,
+    /// The member the read takes off the binding, if any.
+    pub(crate) member: Option<String>,
+}
+
+/// The early reads of a crate; see [`ModuleGraph::early_reads`].
+#[derive(Debug, Default)]
+pub(crate) struct EarlyReads {
+    /// The early reads of each module, by where their first name starts.
+    pub(crate) reads: HashMap<ModuleKey, HashMap<u32, EarlyRead>>,
+    /// The bindings of each module that some early read finds uninitialized.
+    pub(crate) bindings: HashMap<ModuleKey, BTreeSet<String>>,
+    /// Each `var` of a module that some early read reads, which finds `undefined`.
+    pub(crate) vars: HashMap<ModuleKey, BTreeSet<String>>,
+}
+
+/// What a dotted name a module spells names.
+#[derive(Debug)]
+enum ReadTarget {
+    /// A binding, and the members read off it, in the order they are read.
+    Binding(QualifiedExport, Vec<String>),
+    /// A whole namespace object.
+    Namespace(ModuleKey),
 }
 
 /// The module linking facts of a crate; see the module docs.
@@ -497,6 +548,212 @@ impl ModuleGraph {
         early
     }
 
+    /// The reads that can run while an earlier module of `order` is evaluated
+    /// and so find a binding of a later one uninitialized, given the references
+    /// of every module.
+    ///
+    /// Follows each module's evaluation, in order, through the functions and
+    /// classes it can reach. Reaching is naming: whether a function that is
+    /// named is called is not asked, so a read reported here may still always
+    /// run in time, and a read not reported cannot run early.
+    pub(crate) fn early_reads(
+        &self,
+        order: &[ModuleKey],
+        references: &HashMap<ModuleKey, ModuleReferences>,
+    ) -> EarlyReads {
+        let position = order
+            .iter()
+            .enumerate()
+            .map(|(index, module)| (module, index))
+            .collect::<HashMap<_, _>>();
+        let mut found = EarlyReads::default();
+        // What an earlier module reaches finds at least as much uninitialized, so
+        // following a declaration once is enough.
+        let mut followed = HashSet::new();
+        for (index, module) in order.iter().enumerate() {
+            let Some(own) = references.get(module) else {
+                continue;
+            };
+            let mut pending = own
+                .evaluation
+                .iter()
+                .map(|read| (module.clone(), read))
+                .collect::<Vec<_>>();
+            while let Some((reader, read)) = pending.pop() {
+                let Some(target) = self.read_target(&reader, &read.path) else {
+                    continue;
+                };
+                let reached = match target {
+                    ReadTarget::Binding(declared, members) => {
+                        let is_later = position
+                            .get(&declared.module)
+                            .is_some_and(|declaring| *declaring > index);
+                        if is_later && self.is_var(&declared) {
+                            // Reading a member off it throws a TypeError until
+                            // its declaration runs, which the marker tells.
+                            let member = members.first().cloned();
+                            if member.is_some() {
+                                found
+                                    .bindings
+                                    .entry(declared.module.clone())
+                                    .or_default()
+                                    .insert(declared.name.clone());
+                            }
+                            found.reads.entry(reader).or_default().insert(
+                                read.start,
+                                EarlyRead {
+                                    binding: declared.clone(),
+                                    spelled: read.path.clone(),
+                                    finds: Uninitialized::Undefined,
+                                    member,
+                                },
+                            );
+                            found
+                                .vars
+                                .entry(declared.module)
+                                .or_default()
+                                .insert(declared.name);
+                            continue;
+                        }
+                        if is_later
+                            && let Some(early) = self.uninitialized(&declared, &members, &read.path)
+                        {
+                            found
+                                .bindings
+                                .entry(early.binding.module.clone())
+                                .or_default()
+                                .insert(early.binding.name.clone());
+                            found
+                                .reads
+                                .entry(reader)
+                                .or_default()
+                                .insert(read.start, early);
+                            continue;
+                        }
+                        vec![declared]
+                    }
+                    ReadTarget::Namespace(namespace) => self
+                        .namespace_exports(&namespace)
+                        .into_iter()
+                        .filter_map(|(_, export)| match export {
+                            ExportTarget::Binding(declared) => Some(declared),
+                            ExportTarget::Namespace(_) => None,
+                        })
+                        .collect(),
+                };
+                for declared in reached {
+                    let reads = references
+                        .get(&declared.module)
+                        .and_then(|declaring| declaring.deferred.get(&declared.name));
+                    if followed.insert(declared.clone())
+                        && let Some(reads) = reads
+                    {
+                        pending.extend(reads.iter().map(|next| (declared.module.clone(), next)));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// What the dotted name `path` names in `module`.
+    fn read_target(&self, module: &ModuleKey, path: &str) -> Option<ReadTarget> {
+        let record = self.modules.get(module)?;
+        let mut segments = path.split('.');
+        let first = segments.next()?;
+        let mut target = if record.imports.contains_key(first) {
+            match self.resolve_binding(module, first)? {
+                ExportResolution::Found(target) => target,
+                _ => return None,
+            }
+        } else {
+            record.own_target(module, first)
+        };
+        loop {
+            match (target, segments.next()) {
+                (ExportTarget::Namespace(namespace), None) => {
+                    return Some(ReadTarget::Namespace(namespace));
+                }
+                (ExportTarget::Namespace(namespace), Some(member)) => {
+                    let ExportResolution::Found(found) = self.resolve_export(&namespace, member)
+                    else {
+                        return None;
+                    };
+                    target = found;
+                }
+                (ExportTarget::Binding(declared), None) => {
+                    return Some(ReadTarget::Binding(declared, Vec::new()));
+                }
+                (ExportTarget::Binding(declared), Some(member)) => {
+                    let added = declared.module.namespace(&declared.name);
+                    match self.resolve_export(&added, member) {
+                        ExportResolution::Found(found) => target = found,
+                        _ => {
+                            let members = std::iter::once(member)
+                                .chain(segments)
+                                .map(str::to_owned)
+                                .collect();
+                            return Some(ReadTarget::Binding(declared, members));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `declared` is a `var`.
+    fn is_var(&self, declared: &QualifiedExport) -> bool {
+        self.modules
+            .get(&declared.module)
+            .is_some_and(|record| record.vars.contains(&declared.name))
+    }
+
+    /// The early read that reading `members` off `declared` makes, by `path`, before the
+    /// module of `declared` is evaluated; `None` for a function, which exists
+    /// before any evaluation.
+    ///
+    /// A member of a namespace finds the namespace `undefined`, and one of a
+    /// class finds no class.
+    fn uninitialized(
+        &self,
+        declared: &QualifiedExport,
+        members: &[String],
+        path: &str,
+    ) -> Option<EarlyRead> {
+        let record = self.modules.get(&declared.module)?;
+        let ends = declared
+            .name
+            .match_indices('.')
+            .map(|(at, _)| at)
+            .chain([declared.name.len()]);
+        for end in ends {
+            let (name, rest) = declared.name.split_at_checked(end)?;
+            let finds = if record.functions.contains(name) {
+                continue;
+            } else if record.enums.contains(name) || record.is_namespace(name) {
+                Uninitialized::Undefined
+            } else {
+                Uninitialized::Dead
+            };
+            let next = rest
+                .strip_prefix('.')
+                .and_then(|rest| rest.split('.').next());
+            // The rest of the path is what is read off the binding.
+            let read_off = rest.matches('.').count() + members.len();
+            let spelled = path.rsplit('.').nth(read_off).unwrap_or(name);
+            return Some(EarlyRead {
+                spelled: spelled.to_owned(),
+                binding: QualifiedExport {
+                    module: declared.module.clone(),
+                    name: name.to_owned(),
+                },
+                finds,
+                member: next.map(str::to_owned).or_else(|| members.first().cloned()),
+            });
+        }
+        None
+    }
+
     /// The names `module` exports, ECMA-262 `GetExportedNames`.
     fn collect_export_names(
         &self,
@@ -780,6 +1037,15 @@ impl ModuleRecord {
         let (name, is_type) = match declaration {
             Declaration::VariableDeclaration(variable) => {
                 for declarator in &variable.declarations {
+                    if variable.kind == VariableDeclarationKind::Var {
+                        self.vars.extend(
+                            declarator
+                                .id
+                                .get_binding_identifiers()
+                                .into_iter()
+                                .map(|binding| binding.name.to_string()),
+                        );
+                    }
                     if variable.kind == VariableDeclarationKind::Const
                         && let Some(binding) = declarator.id.get_binding_identifier()
                         && let Some(Expression::Identifier(target)) = &declarator.init
@@ -809,8 +1075,14 @@ impl ModuleRecord {
             }
         };
         let Some(id) = name else { return };
-        if matches!(declaration, Declaration::ClassDeclaration(_)) {
-            self.classes.insert(id.name.to_string());
+        let values = match declaration {
+            Declaration::ClassDeclaration(_) => Some(&mut self.classes),
+            Declaration::FunctionDeclaration(_) => Some(&mut self.functions),
+            Declaration::TSEnumDeclaration(_) => Some(&mut self.enums),
+            _ => None,
+        };
+        if let Some(values) = values {
+            values.insert(id.name.to_string());
         }
         if is_type {
             self.types.insert(id.name.to_string());
@@ -862,13 +1134,15 @@ pub(crate) fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) 
 /// the same order.
 ///
 /// A declarator that evaluates something where it stands
-/// ([`evaluates_in_place`]) keeps its statement (`const x = f()`, and
+/// ([`evaluates_in_place`], or an initializer that `reads_early` says can find a
+/// binding uninitialized) keeps its statement (`const x = f()`, and
 /// `const default = f()` for `export default f()`), because it runs there, once,
 /// in source order; [`ModuleRecord::exported_bindings`] then makes the binding a
 /// module slot (`collect_module_bindings`). Spans are kept.
 pub(crate) fn export_declarations<'a>(
     program: &mut Program<'a>,
     record: &ModuleRecord,
+    reads_early: impl Fn(&Expression<'_>) -> bool,
     allocator: &'a Allocator,
 ) {
     let builder = AstBuilder::new(allocator);
@@ -891,7 +1165,10 @@ pub(crate) fn export_declarations<'a>(
                     &export.declaration,
                     Declaration::VariableDeclaration(variable)
                         if !variable.declare
-                            && !variable.declarations.iter().all(initializes_its_binding)
+                            && variable.declarations.iter().any(|declarator| {
+                                !initializes_its_binding(declarator)
+                                    || declarator.init.as_ref().is_some_and(&reads_early)
+                            })
                 ) =>
             {
                 let span = export.span;
@@ -933,7 +1210,9 @@ pub(crate) fn export_declarations<'a>(
             _ => continue,
         };
         if let Declaration::VariableDeclaration(variable) = declaration {
-            *statement = if variable.declarations.iter().any(evaluates_in_place) {
+            *statement = if variable.declarations.iter().any(|declarator| {
+                evaluates_in_place(declarator) || declarator.init.as_ref().is_some_and(&reads_early)
+            }) {
                 Statement::VariableDeclaration(variable)
             } else {
                 Statement::ExportDeclaration(ArenaBox::new_in(
@@ -951,6 +1230,72 @@ pub(crate) fn export_declarations<'a>(
             ExportDeclaration::new(span, declaration, &builder),
             &allocator,
         ));
+    }
+}
+
+/// Write each `var` of `names` as the two things it is: a binding that is
+/// `undefined` from the start, and an assignment where its declaration stands.
+///
+/// Only a `var` another module reads before this one is evaluated needs it
+/// ([`ModuleGraph::early_reads`]): no other read can tell.
+pub(crate) fn separate_early_vars<'a>(
+    program: &mut Program<'a>,
+    names: &BTreeSet<String>,
+    allocator: &'a Allocator,
+) {
+    let is_early = |variable: &VariableDeclaration<'_>| {
+        variable.kind == VariableDeclarationKind::Var
+            && variable
+                .declarations
+                .iter()
+                .flat_map(|declarator| declarator.id.get_binding_identifiers())
+                .any(|binding| names.contains(binding.name.as_str()))
+    };
+    split_declarations(program, is_early, allocator);
+    let builder = AstBuilder::new(allocator);
+    let body = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
+    for mut statement in body {
+        let variable = match &mut statement {
+            Statement::VariableDeclaration(variable) => Some(variable),
+            Statement::ExportDeclaration(export) => match &mut export.declaration {
+                Declaration::VariableDeclaration(variable) => Some(variable),
+                _ => None,
+            },
+            _ => None,
+        };
+        let assignment = variable
+            .filter(|variable| is_early(variable))
+            .and_then(|variable| {
+                let declarator = variable.declarations.first_mut()?;
+                let BindingPattern::BindingIdentifier(id) = &declarator.id else {
+                    return None;
+                };
+                let target = AssignmentTarget::AssignmentTargetIdentifier(ArenaBox::new_in(
+                    IdentifierReference::new(id.span, id.name, &builder),
+                    &allocator,
+                ));
+                let value = declarator.init.take()?;
+                let assigned = Expression::new_assignment_expression(
+                    declarator.span,
+                    AssignmentOperator::Assign,
+                    target,
+                    value,
+                    &builder,
+                );
+                Some(Statement::new_expression_statement(
+                    variable.span,
+                    assigned,
+                    &builder,
+                ))
+            });
+        if assignment.is_some()
+            && let Statement::ExportDeclaration(export) = &mut statement
+            && let Declaration::VariableDeclaration(variable) = &mut export.declaration
+        {
+            statement = Statement::VariableDeclaration(take_variable(variable, allocator));
+        }
+        program.body.push(statement);
+        program.body.extend(assignment);
     }
 }
 
