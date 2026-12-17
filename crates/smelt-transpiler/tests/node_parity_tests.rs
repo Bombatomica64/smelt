@@ -4481,6 +4481,32 @@ fn missing_record_key_unions() -> TestResult {
         ensure(
             body.contains("v: Option<SmeltUnion") || body.contains("v: Option<Option<SmeltUnion"),
             format!("`{function}..)` must bind an optional union:\n{body}"),
+/// A `catch` block is written once per `try`, whatever reaches it: calls,
+/// awaits, `throw` statements and panics, in functions, closures, loops
+/// (`break`, `continue`, labelled jumps), nested `try`s and `finally`, with a
+/// handler that falls through, returns or rethrows. Every failing path still
+/// runs the handler with the thrown value, and the code after the `try` runs
+/// exactly when Node runs it.
+///
+/// Planted defects (2026-12-17, each restored after): leaving a failing arm
+/// through the outer label (`break 'smelt_catch_N`, which skips the handler)
+/// and dropping the assignment of the caught value both fail this test.
+#[test]
+fn catch_written_once() -> TestResult {
+    let name = "catch_written_once";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for (function, handler) in [
+        ("falls_through(", "fallsThrough handler"),
+        ("results_escape(", "escape handler"),
+        ("retries(", "\"retry\""),
+        ("with_finally(", "\"handler\""),
+        ("single(", "single handler"),
+    ] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.matches(handler).count() == 1,
+            format!("the handler of `{function}` must be written once:\n{body}"),
         )?;
     }
     Ok(())

@@ -432,3 +432,163 @@ export function some(source: number[], predicate: string | number): boolean {
         "each arm sharing the case body keeps its loop:\n{emitted}"
     );
 }
+
+/// A `try` whose `catch` block three throwing calls reach, in `shape`: a
+/// function, a closure, a loop body, an `async` function, and one whose
+/// handler throws. Each handler holds the marker `31337`.
+fn three_call_trys() -> Vec<(&'static str, String)> {
+    let risky = r"
+function risky(value: number): number {
+  if (value > 3) {
+    throw new Error('too big');
+  }
+  return value + 1;
+}
+";
+    let shared = "const a = risky(seed); const b = risky(a); total += risky(b);";
+    vec![
+        (
+            "function",
+            format!(
+                r"{risky}
+export function run(seed: number): number {{
+  let total = 0;
+  try {{ {shared} }} catch (error) {{ total = 31337; }}
+  return total;
+}}
+"
+            ),
+        ),
+        (
+            "closure",
+            format!(
+                r"{risky}
+export function run(seed: number): number {{
+  const inner = (): number => {{
+    let total = 0;
+    try {{ {shared} }} catch (error) {{ return 31337; }}
+    return total;
+  }};
+  return inner();
+}}
+"
+            ),
+        ),
+        (
+            "loop body",
+            format!(
+                r"{risky}
+export function run(seed: number): number {{
+  let total = 0;
+  for (let i = 0; i < 4; i++) {{
+    try {{ {shared} if (total > 9) {{ break; }} }} catch (error) {{ total += 31337; continue; }}
+    total += 1;
+  }}
+  return total;
+}}
+"
+            ),
+        ),
+        (
+            "awaits",
+            r"
+async function risky(value: number): Promise<number> {
+  if (value > 3) {
+    throw new Error('too big');
+  }
+  return value + 1;
+}
+
+export async function run(seed: number): Promise<number> {
+  let total = 0;
+  try {
+    const a = await risky(seed);
+    const b = await risky(a);
+    total += await risky(b);
+  } catch (error) {
+    total = 31337;
+  }
+  return total;
+}
+"
+            .to_owned(),
+        ),
+        (
+            "rethrowing handler",
+            format!(
+                r"{risky}
+export function run(seed: number): number {{
+  let total = 0;
+  try {{ {shared} }} catch (error) {{
+    if (seed === 31337) {{ throw error; }}
+    total = -1;
+  }}
+  return total;
+}}
+"
+            ),
+        ),
+    ]
+}
+
+/// A person writes a `catch` block once. Each failing arm of each throwing
+/// call used to carry its own copy: six for three fallible calls.
+///
+/// Planted defect (2026-12-17): never opening the labelled block
+/// (`emit_catch_region` answering `false`) fails every shape.
+#[test]
+fn a_catch_block_three_calls_reach_is_written_once() {
+    for (shape, program) in three_call_trys() {
+        let source = source_for(&program);
+        let emitted = program_body(&source);
+        assert_eq!(
+            emitted.matches("31337").count(),
+            1,
+            "{shape}: the `catch` block must be written once:\n{emitted}"
+        );
+        assert!(
+            !emitted.contains("let mut error"),
+            "{shape}: the binding is assigned once on each path:\n{emitted}"
+        );
+    }
+}
+
+/// One throwing call is a plain `match` with one failing arm: a fallible call,
+/// whose thrown error and panic are settled into one `Err` first, and an
+/// `await`, which has one failure channel.
+#[test]
+fn a_catch_block_one_call_reaches_needs_no_label() {
+    let call = r"
+function risky(value: number): number {
+  if (value > 3) {
+    throw new Error('too big');
+  }
+  return value + 1;
+}
+
+export function run(seed: number): number {
+  let total = 0;
+  try {
+    total = risky(seed);
+  } catch (error) {
+    total = 31337;
+  }
+  return total;
+}
+";
+    let awaited = r"
+export async function run(pending: Promise<number>): Promise<number> {
+  try {
+    return await pending;
+  } catch (error) {
+    return 31337;
+  }
+}
+";
+    for (shape, program) in [("call", call), ("await", awaited)] {
+        let source = source_for(program);
+        let emitted = program_body(&source);
+        assert!(!emitted.contains("'smelt_try_"), "{shape}: {emitted}");
+        assert_eq!(emitted.matches("31337").count(), 1, "{shape}: {emitted}");
+    }
+}

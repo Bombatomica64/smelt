@@ -8,6 +8,22 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// The blocks control continues to after `terminator` in the text being
+    /// emitted: its successors, without the `catch` blocks of the `try` bodies
+    /// being emitted.
+    ///
+    /// An edge to such a block is written as a jump out of its labelled block
+    /// (`catch_region`), so it continues nowhere here, as a `throw` does not,
+    /// and it constrains no join.
+    pub(in crate::emitter) fn continuing_successors(
+        &self,
+        terminator: &Terminator,
+    ) -> Vec<smelt_mir::BlockId> {
+        let mut successors = control_flow_successors(terminator);
+        successors.retain(|block| !self.flow.catch_is_open(*block));
+        successors
+    }
+
     /// Returns whether a control-flow path can reach `target`.
     pub(in crate::emitter) fn block_reaches_target(
         &self,
@@ -27,7 +43,7 @@ impl FunctionEmitter<'_> {
         let Some(terminator) = &block.terminator else {
             return false;
         };
-        control_flow_successors(terminator)
+        self.continuing_successors(terminator)
             .into_iter()
             .any(|successor| self.block_reaches_target(successor, target, visited))
     }
@@ -55,7 +71,7 @@ impl FunctionEmitter<'_> {
         let Some(terminator) = &block.terminator else {
             return false;
         };
-        control_flow_successors(terminator)
+        self.continuing_successors(terminator)
             .into_iter()
             .any(|successor| self.block_reaches_target_avoiding(successor, target, avoid, visited))
     }
@@ -218,7 +234,7 @@ impl FunctionEmitter<'_> {
             }
             candidates.push(block_id);
             if let Some(terminator) = &self.block(block_id)?.terminator {
-                work.extend(control_flow_successors(terminator));
+                work.extend(self.continuing_successors(terminator));
             }
         }
         let post_dominates = |candidate: smelt_mir::BlockId| {
@@ -269,6 +285,9 @@ impl FunctionEmitter<'_> {
         stop: smelt_mir::BlockId,
         visiting: &mut BlockIdSet,
     ) -> Result<bool, EmitError> {
+        if self.flow.catch_is_open(block_id) {
+            return Ok(true);
+        }
         if block_id == stop || !visiting.insert(block_id) {
             return Ok(false);
         }

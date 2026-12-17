@@ -1,5 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
+use super::catch_region::RegionStart;
 use super::core::terminator_successors;
 use super::*;
 use crate::rust::RustExpr;
@@ -1405,7 +1406,21 @@ impl FunctionEmitter<'_> {
         if active.contains(&block.id) {
             return self.emit_closure_back_edge(block.id, out);
         }
-        if self.emit_closure_exit_join_break(block.id, out) {
+        if self.emit_closure_exit_join_break(block.id, out)
+            || self.emit_open_catch_jump(block.id, out)
+        {
+            return Ok(());
+        }
+        if self.emit_catch_region(
+            block,
+            RegionStart::Block,
+            &control_flow::Continuation::Closure {
+                active,
+                stop,
+                in_loop,
+            },
+            out,
+        )? {
             return Ok(());
         }
         let Some(terminator) = &block.terminator else {
@@ -1520,7 +1535,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emits `block`'s terminator, its statements already written.
-    fn emit_closure_terminator(
+    pub(super) fn emit_closure_terminator(
         &self,
         block: &BasicBlock,
         terminator: &Terminator,
@@ -1529,6 +1544,16 @@ impl FunctionEmitter<'_> {
         stop: Option<smelt_mir::BlockId>,
         in_loop: bool,
     ) -> Result<(), EmitError> {
+        let continuation = control_flow::Continuation::Closure {
+            active: &active[..],
+            stop,
+            in_loop,
+        };
+        if self.emit_catch_region(block, RegionStart::Terminator, &continuation, out)?
+            || self.emit_raising_switch(block, &continuation, out)?
+        {
+            return Ok(());
+        }
         let switch_join = if let Terminator::Switch {
             then_block,
             else_block,
@@ -1764,6 +1789,10 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         let name = self.local_name(dest)?;
+        if self.flow.escapes_catch(dest) {
+            out.push_str(&format!("    {name} = {};\n", value.delimited()));
+            return Ok(());
+        }
         out.push_str(&format!(
             "    let {name}: {} = {};\n",
             self.rendered_type(ty)?,
