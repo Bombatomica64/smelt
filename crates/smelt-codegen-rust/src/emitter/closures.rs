@@ -288,28 +288,34 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(format!("(smelt_callback)({args})"))
                 };
                 let unknown_ty = self.type_id(Type::Unknown)?;
-                let return_text =
-                    if self.mir.types.get(source_closure.return_ty) == Some(&Type::None) {
-                        // A `void`-returning closure erased to a callable value
-                        // returns JavaScript `undefined`, not `null`. Yield
-                        // `SmeltUnknown::Undefined` so `!== undefined` guards on
-                        // the callback result behave as in JS.
-                        self.carrier_format(
-                            self.carrier()?,
-                            format_args!(
-                                "{{ {call}; SmeltUnknown::Undefined }}",
-                                call = call.delimited()
-                            ),
-                        )
-                    } else {
-                        self.rendered_at_type(
-                            &call,
-                            source_closure.return_ty,
-                            unknown_ty,
-                            &self.render_scope(),
-                        )?
-                        .into_string()
-                    };
+                // The closure was rendered to return the destination's own
+                // return type (`target_return_ty` above), so that is the type
+                // the adapter erases: a body returning `any` behind a declared
+                // `(...args: U[]) => V` yields a real `V` when `V` is lifted.
+                let returns_nothing = [source_closure.return_ty, function.return_ty]
+                    .iter()
+                    .any(|ty| self.mir.types.get(*ty) == Some(&Type::None));
+                let return_text = if returns_nothing {
+                    // A `void`-returning closure erased to a callable value
+                    // returns JavaScript `undefined`, not `null`. Yield
+                    // `SmeltUnknown::Undefined` so `!== undefined` guards on
+                    // the callback result behave as in JS.
+                    self.carrier_format(
+                        self.carrier()?,
+                        format_args!(
+                            "{{ {call}; SmeltUnknown::Undefined }}",
+                            call = call.delimited()
+                        ),
+                    )
+                } else {
+                    self.rendered_at_type(
+                        &call,
+                        function.return_ty,
+                        unknown_ty,
+                        &self.render_scope(),
+                    )?
+                    .into_string()
+                };
                 let length = source_closure
                     .required_params
                     .unwrap_or_else(|| source_closure.rest.unwrap_or(source_closure.params.len()));

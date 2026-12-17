@@ -387,6 +387,42 @@ impl FunctionEmitter<'_> {
             let text = format!("SmeltList::from(vec![{elements}])");
             return Ok(self.callback_call_arg_expr(source_function, index, source_param, text));
         }
+        // A `&mut` state parameter (`FunctionType::mutable_params`) on either
+        // side: the borrow itself is forwarded where both take one of the same
+        // type, else the wrapped callable gets a converted copy of the value,
+        // borrowed as it takes it. A list or record copy is a handle on the
+        // same storage, so a write through it still reaches the caller.
+        let wrapped_takes_mut = self.param_passed_by_mut_ref(source_function, index);
+        let declares_mut = self.param_passed_by_mut_ref(target_function, index);
+        if (wrapped_takes_mut || declares_mut)
+            && let Some(target_param) = target_function.params.get(index)
+        {
+            if wrapped_takes_mut && declares_mut && *target_param == source_param {
+                return Ok(RustExpr::path(format!("smelt_arg{index}")));
+            }
+            let received = RustExpr::path(format!("smelt_arg{index}"));
+            let value = if declares_mut
+                || self.callback_param_is_shared_reference(target_function, index, *target_param)
+            {
+                received.cloned_value()
+            } else {
+                received
+            };
+            let converted = self.rendered_at_type(&value, *target_param, source_param, scope)?;
+            return Ok(if wrapped_takes_mut {
+                RustExpr::loose(format!(
+                    "&mut ({converted})",
+                    converted = converted.delimited()
+                ))
+            } else {
+                self.callback_call_arg_expr(
+                    source_function,
+                    index,
+                    source_param,
+                    converted.into_string(),
+                )
+            });
+        }
         // The wrapped callback's own parameters carry the by-reference ABI
         // (`callback_param_is_shared_reference`) just as the declarations
         // above do for the target's. This adapter forwards a value into
@@ -940,7 +976,16 @@ impl FunctionEmitter<'_> {
         let return_mismatch = source.return_ty != target_return_ty;
         let throws_mismatch = (source.may_throw || self.operand_closure_can_throw(operand)?)
             != target_function.may_throw;
-        if !parameter_mismatch && !return_mismatch && !throws_mismatch {
+        // A slot taking a state parameter as `&mut` (`FunctionType::
+        // mutable_params`) is another Rust function type than a closure taking
+        // the same value shared or owned (E0631), whatever else agrees.
+        // A reference class is passed as its handle on both sides.
+        let mutability_mismatch =
+            (0..source.params.len().max(target_function.params.len())).any(|index| {
+                self.param_passed_by_mut_ref(source, index)
+                    != self.param_passed_by_mut_ref(target_function, index)
+            });
+        if !parameter_mismatch && !return_mismatch && !throws_mismatch && !mutability_mismatch {
             return Ok(None);
         }
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
@@ -1510,13 +1555,13 @@ impl FunctionEmitter<'_> {
             // it `&mut` at the same Rust type gets that borrow, so its writes
             // reach the caller's value; one that differs gets a converted
             // copy of the pointee.
-            if target_function.mutable_params.contains(&index) {
+            if self.param_passed_by_mut_ref(target_function, index) {
                 let pointee = RustExpr::loose(format!("*smelt_arg{index}")).cloned_value();
                 let converted =
                     self.rendered_at_type(&pointee, declared, source_param, &self.render_scope())?;
                 let same_rust_type =
                     self.rendered_type(declared)? == self.rendered_type(source_param)?;
-                if source.mutable_params.contains(&index) {
+                if self.param_passed_by_mut_ref(source, index) {
                     return Ok(if same_rust_type {
                         format!("smelt_arg{index}")
                     } else {
@@ -1568,6 +1613,14 @@ impl FunctionEmitter<'_> {
             // The converted value is a temporary, and Rust extends a borrowed
             // temporary's lifetime to the end of the statement, so `&(expr)` is
             // valid even though the value is unnamed.
+            // A wrapped `&mut` parameter (`FunctionType::mutable_params`) borrows
+            // the same temporary mutably.
+            if self.param_passed_by_mut_ref(source, index) {
+                return Ok(format!(
+                    "&mut ({arg_text})",
+                    arg_text = arg_text.delimited()
+                ));
+            }
             if wrapped_takes_reference {
                 return Ok(format!("&({arg_text})", arg_text = arg_text.delimited()));
             }

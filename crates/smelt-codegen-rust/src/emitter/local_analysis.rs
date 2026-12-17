@@ -321,25 +321,40 @@ impl FunctionEmitter<'_> {
     /// shape. Firing on that case instead OVER-borrowed an already-adapted value.
     ///
     /// `None` whenever the local is not the destination of a static call, the
-    /// callee erased its generics, or its declared return is not a function type.
+    /// callee erased its generics, or its declared return is not a function type;
+    /// and when the call site already adapted the returned callable to the
+    /// instantiated ABI ([`Self::bridged_callable_return`]), since the local's
+    /// MIR type then describes the value it holds.
     pub(super) fn emitted_call_result_function_type(&self, local: LocalId) -> Option<FunctionType> {
-        let func_id = self
-            .function
-            .blocks
-            .iter()
-            .find_map(|block| match &block.terminator {
-                Some(Terminator::Call {
-                    callee: Callee::Static(func_id),
-                    dest,
-                    ..
-                }) if *dest == local => Some(*func_id),
-                _ => None,
-            })?;
+        let (static_call, func_id, args) =
+            self.function
+                .blocks
+                .iter()
+                .find_map(|block| match &block.terminator {
+                    Some(Terminator::Call {
+                        callee: static_call @ Callee::Static(func_id),
+                        args,
+                        dest,
+                        ..
+                    }) if *dest == local => Some((static_call, *func_id, args)),
+                    _ => None,
+                })?;
         let callee = self
             .mir
             .functions
             .get(usize::try_from(func_id.0).unwrap_or(usize::MAX))?;
         if !self.callee_emits_generics(callee.id) {
+            return None;
+        }
+        let dest_ty = self.local_decl(local).ok()?.ty;
+        let source_ty = self
+            .call_emitted_source_ty(static_call, args, dest_ty)
+            .ok()?;
+        if self
+            .bridged_callable_return(static_call, args, source_ty)
+            .ok()?
+            .is_some()
+        {
             return None;
         }
         let signature_key = self.emitted_signature_key(callee).ok()?;

@@ -845,8 +845,9 @@ impl Evaluator<'_> {
     }
 
     /// A direct call of `item` with `args` at its parameters' types: exactly
-    /// (an erased argument only to an erased parameter), or with the callee's type parameters bound by the argument types, the
-    /// return type instantiated with the same binding.
+    /// (an erased argument only to an erased parameter), or with the callee's
+    /// type parameters bound by the argument types, the return type
+    /// instantiated with the same binding.
     fn direct_call(&self, item: ItemId, args: Vec<Value>) -> Option<Value> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
@@ -866,13 +867,22 @@ impl Evaluator<'_> {
             // a type parameter passed there is erased with it).
             let ty = arg.ty()?;
             if !self.unify(param.ty, ty, &type_params, &mut binding)
-                || self.unpinned_at_bare_type_param(param.ty, ty, &type_params)
+                || self.unpinned_at_bare_type_param(param.ty, ty, &function.type_params)
             {
                 return None;
             }
         }
-        // Every type parameter is bound: a call leaves none to infer.
-        if type_params.iter().any(|name| !binding.contains_key(name)) {
+        // Every type parameter the signature mentions is bound: a call leaves
+        // none to infer. One it does not mention (the `T extends string` of a
+        // `data: T` lowered as a string) has nothing to bind.
+        if type_params.iter().any(|name| {
+            !binding.contains_key(name)
+                && (self.mentions_type_param(function.return_ty, *name)
+                    || function
+                        .params
+                        .iter()
+                        .any(|param| self.mentions_type_param(param.ty, *name)))
+        }) {
             return None;
         }
         let ty = self.instantiate(function.return_ty, &binding)?;
@@ -880,22 +890,28 @@ impl Evaluator<'_> {
     }
 
     /// Whether an argument of type `arg` at a parameter typed as the bare type
-    /// parameter `param` would not pin it in the emitted Rust: a type
-    /// parameter of the caller, a union or an erased value. The emitter
-    /// erases a function called that way (`smelt_codegen_rust`'s
+    /// parameter `param` would not pin it in the emitted Rust: a union or an
+    /// erased value, or a type parameter of the caller at a bounded one. The
+    /// emitter erases a function called that way (`smelt_codegen_rust`'s
     /// `called_with_erased_type_param_argument`), so the call would cost the
     /// callee the generic it has today.
     fn unpinned_at_bare_type_param(
         &self,
         param: TypeId,
         arg: TypeId,
-        type_params: &[Symbol],
+        type_params: &[crate::TypeParamDef],
     ) -> bool {
-        matches!(self.krate.types.get(param), Some(Type::TypeParam { name }) if type_params.contains(name))
-            && matches!(
-                self.krate.types.get(arg),
-                Some(Type::Unknown | Type::Never | Type::Union(_) | Type::TypeParam { .. }) | None
-            )
+        let Some(Type::TypeParam { name }) = self.krate.types.get(param) else {
+            return false;
+        };
+        let Some(declared) = type_params.iter().find(|declared| declared.name == *name) else {
+            return false;
+        };
+        match self.krate.types.get(arg) {
+            Some(Type::Unknown | Type::Never | Type::Union(_)) | None => true,
+            Some(Type::TypeParam { .. }) => declared.constraint.is_some(),
+            Some(_) => false,
+        }
     }
 
     /// Whether the parameter type `param` takes an argument of type `arg`,
@@ -934,6 +950,16 @@ impl Evaluator<'_> {
                 .into_iter()
                 .zip(args)
                 .all(|(param, arg)| self.unify(param, arg, type_params, binding))
+    }
+
+    /// Whether `ty` mentions the type parameter `name`.
+    fn mentions_type_param(&self, ty: TypeId, name: Symbol) -> bool {
+        self.krate.types.get(ty).is_some_and(|shape| {
+            matches!(shape, Type::TypeParam { name: found } if *found == name)
+                || shape
+                    .children()
+                    .any(|child| self.mentions_type_param(child, name))
+        })
     }
 
     /// `ty` with the type parameters of `binding` replaced by their types.

@@ -226,7 +226,10 @@ impl ModuleBuilder<'_> {
             is_async: function.is_async,
             type_params: self.callee_own_type_params(overload_body),
         };
+        let signature = &self.overload_instance_at_checker(&callee, signature.clone(), call);
         let args = self.positional_item_arguments(call, &callee, None, Some(signature), body)?;
+        let signature =
+            &self.overload_instance_at_arguments(&callee, signature.clone(), &args, body);
         let return_ty = self.view_parts_at_bound(&callee.type_params, signature.return_ty);
         let function_ty = FunctionType {
             params: callee.params.clone(),
@@ -250,6 +253,182 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
         }))
+    }
+
+    /// `instance`, the overload a call of its body `callee` selected, with the
+    /// type parameters overload selection left without evidence bound as the
+    /// checker resolved this very call.
+    ///
+    /// Selection asks which signature accepts the arguments and binds only
+    /// what their values supply. A data-last call (`dropWhile((x: number) => x
+    /// < 2)`) supplies no value of `T`: only the callback's parameter and the
+    /// call's context name it, and TypeScript's inference reads both. The
+    /// callee is a Rust generic in `T`, so binding it is picking the
+    /// instantiation the source picked; the erased implementation has no such
+    /// parameter, and its calls keep what it returns.
+    ///
+    /// Only a binding free of `unknown` is taken: an erased part of the
+    /// checker's answer adds nothing to the one selection made.
+    fn overload_instance_at_checker(
+        &mut self,
+        callee: &ItemCallee,
+        instance: OverloadSignature,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> OverloadSignature {
+        if self.open_instance_params(callee, &instance).is_empty() {
+            return instance;
+        }
+        let records = self.ctx.krate.erasures.len();
+        let resolved = self.checker_call_type(call.span.start, call.span.end);
+        // The checker's answer is evidence here, not a type the program
+        // keeps: what lowering it recorded erased is not in the program.
+        self.ctx.krate.erasures.truncate(records);
+        let Some(resolved) = resolved else {
+            return instance;
+        };
+        let mut from_checker = HashMap::new();
+        if !self.infer_callee_type_bindings(
+            &callee.type_params,
+            callee.return_ty,
+            resolved,
+            &mut from_checker,
+        ) {
+            return instance;
+        }
+        self.overload_instance_rebound(callee, instance, &from_checker)
+    }
+
+    /// `instance` with the type parameters still open once its arguments were
+    /// lowered bound by the callbacks among them.
+    ///
+    /// The checker can leave one open that the program supplies: in
+    /// `reduce((sum, item: number) => sum + item, 0)` only the annotation of a
+    /// callback parameter names `T`. The lowered callback declares that type,
+    /// and it is what Rust infers the generic from.
+    fn overload_instance_at_arguments(
+        &mut self,
+        callee: &ItemCallee,
+        instance: OverloadSignature,
+        args: &[smelt_hir::ExprId],
+        body: &Body,
+    ) -> OverloadSignature {
+        if self.open_instance_params(callee, &instance).is_empty() {
+            return instance;
+        }
+        let mut from_arguments = HashMap::new();
+        for (param, arg) in callee.params.iter().zip(args) {
+            if let (Some(Type::Function(slot)), Some(Type::Function(callback))) = (
+                self.ctx.krate.types.get(*param),
+                self.ctx.krate.types.get(Self::expr_ty(body, *arg)),
+            ) {
+                // A callback may declare fewer parameters than it is passed.
+                for (declared, actual) in slot.params.iter().zip(&callback.params) {
+                    self.collect_instance_bindings(*declared, *actual, &mut from_arguments);
+                }
+            }
+        }
+        self.overload_instance_rebound(callee, instance, &from_arguments)
+    }
+
+    /// The type parameters of `callee` that `instance` leaves unbound, or
+    /// bound to a type with an erased part.
+    fn open_instance_params(
+        &self,
+        callee: &ItemCallee,
+        instance: &OverloadSignature,
+    ) -> Vec<smelt_hir::Symbol> {
+        let bindings = self.overload_instance_bindings(callee, instance);
+        callee
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .filter(|name| {
+                bindings
+                    .get(name)
+                    .is_none_or(|bound| !self.binds_callee_param(*bound, callee))
+            })
+            .collect()
+    }
+
+    /// Whether `bound` is an instantiation of one of `callee`'s type
+    /// parameters: free of erased parts and of those parameters themselves.
+    fn binds_callee_param(&self, bound: smelt_hir::TypeId, callee: &ItemCallee) -> bool {
+        !self.type_mentions_unknown(bound) && !self.mentions_type_params(bound, &callee.type_params)
+    }
+
+    /// `instance` with its open type parameters bound by `evidence`, where
+    /// that names a type for them.
+    fn overload_instance_rebound(
+        &mut self,
+        callee: &ItemCallee,
+        instance: OverloadSignature,
+        evidence: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) -> OverloadSignature {
+        let mut bindings = self.overload_instance_bindings(callee, &instance);
+        let found = self
+            .open_instance_params(callee, &instance)
+            .into_iter()
+            .filter_map(|name| Some((name, *evidence.get(&name)?)))
+            .filter(|(_, bound)| self.binds_callee_param(*bound, callee))
+            .collect::<Vec<_>>();
+        if found.is_empty() {
+            return instance;
+        }
+        bindings.extend(found);
+        OverloadSignature {
+            params: callee
+                .params
+                .iter()
+                .map(|param| self.substitute_type_params(*param, &bindings))
+                .collect(),
+            return_ty: self.substitute_type_params(callee.return_ty, &bindings),
+            ..instance
+        }
+    }
+
+    /// What `instance`, an instantiation of `callee`'s signature, binds each
+    /// of the callee's type parameters to.
+    fn overload_instance_bindings(
+        &self,
+        callee: &ItemCallee,
+        instance: &OverloadSignature,
+    ) -> HashMap<smelt_hir::Symbol, smelt_hir::TypeId> {
+        let mut bindings = HashMap::new();
+        let signature = callee
+            .params
+            .iter()
+            .chain(std::iter::once(&callee.return_ty));
+        let instantiated = instance
+            .params
+            .iter()
+            .chain(std::iter::once(&instance.return_ty));
+        for (declared, actual) in signature.zip(instantiated) {
+            self.collect_instance_bindings(*declared, *actual, &mut bindings);
+        }
+        bindings
+    }
+
+    /// Record the type each type parameter of `declared` stands for in
+    /// `actual`, the same type with its parameters substituted.
+    fn collect_instance_bindings(
+        &self,
+        declared: smelt_hir::TypeId,
+        actual: smelt_hir::TypeId,
+        bindings: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let (Some(declared_ty), Some(actual_ty)) = (
+            self.ctx.krate.types.get(declared),
+            self.ctx.krate.types.get(actual),
+        ) else {
+            return;
+        };
+        if let Type::TypeParam { name } = declared_ty {
+            bindings.entry(*name).or_insert(actual);
+            return;
+        }
+        for (declared_part, actual_part) in declared_ty.children().zip(actual_ty.children()) {
+            self.collect_instance_bindings(declared_part, actual_part, bindings);
+        }
     }
 
     /// The rest parameter a call of this item packs into, from the item itself or,
@@ -478,7 +657,21 @@ impl ModuleBuilder<'_> {
             lowered[index] = Some(self.lower_call_arg(*arg, hint, body)?);
         }
         if !deferred.is_empty() {
-            let substitutions = self.deferred_callback_bindings(call, callee, &lowered, body);
+            let mut substitutions = self.deferred_callback_bindings(call, callee, &lowered, body);
+            // A call of an overload's own body knows its whole instantiation,
+            // a data-last callback's parameters included.
+            if let Some(instance) = selected_overload
+                && instance.body == Some(callee.item)
+            {
+                let instantiated = self.overload_instance_bindings(callee, instance);
+                for param in &callee.type_params {
+                    if let Some(bound) = instantiated.get(&param.name)
+                        && self.binds_callee_param(*bound, callee)
+                    {
+                        substitutions.entry(param.name).or_insert(*bound);
+                    }
+                }
+            }
             for index in deferred {
                 let arg = fixed_arguments[index];
                 // Only a `Source` entry is ever deferred (the loop above

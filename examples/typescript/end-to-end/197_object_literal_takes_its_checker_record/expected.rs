@@ -6825,6 +6825,8 @@ impl SmeltFromUnknown for SmeltRecord7e5cb823251b06a8 {
         let result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "b") { result.0.borrow_mut().b = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecord7e5cb823251b06a8", "b"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "a") { result.0.borrow_mut().a = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmeltRecord7e5cb823251b06a8", "a"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "inner") { let _smelt_conv_frame = smelt_conv_enter("SmeltRecord7e5cb823251b06a8", "inner"); result.0.borrow_mut().inner = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("SmeltRecorda086cf5c99222122", "SmeltRecord7e5cb823251b06a8", "inner"); }
+        smelt_object.smelt_adopt(&result);
         result
     }
 }

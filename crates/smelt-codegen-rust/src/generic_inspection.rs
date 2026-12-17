@@ -86,6 +86,35 @@ pub(crate) fn operand_is_bare_type_param(
     matches!(mir.types.get(payload), Some(Type::TypeParam { name: found }) if *found == name)
 }
 
+/// Whether `rvalue` moves a bare `T` value into a callable slot (`obj: T`
+/// narrowed by `typeof obj === "function"`, then bound or called).
+///
+/// The slot's signature mentions the erased carrier, but this is no
+/// `IntoSmeltUnknown` crossing: the value is taken apart to find the function
+/// in it, which only the erased carrier can do.
+pub(crate) fn recovers_callable(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    dest: LocalId,
+    rvalue: &Rvalue,
+    name: Symbol,
+) -> bool {
+    let callable_slot = id_index(dest.0, "local index does not fit usize")
+        .ok()
+        .and_then(|index| locals.get(index))
+        .is_some_and(|decl| {
+            let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
+            matches!(mir.types.get(payload), Some(Type::Function(_)))
+        });
+    if !callable_slot {
+        return false;
+    }
+    let (Rvalue::Use(source) | Rvalue::UnknownCast { value: source, .. }) = rvalue else {
+        return false;
+    };
+    operand_is_bare_type_param(mir, locals, source, name)
+}
+
 /// Which absent value a comparison tests for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Absent {

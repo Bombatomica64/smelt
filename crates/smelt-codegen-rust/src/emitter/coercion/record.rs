@@ -278,7 +278,7 @@ fn json_write_method(
 /// emit `SmeltFromUnknown for SmeltRegExp`) are left out of this whitelist
 /// because the program does not generate them.
 pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, false)
+    rebuilds_from_unknown(mir, context, ty, Recovery::Plain)
 }
 
 /// Whether a value of `ty` comes back from its erasure as the SAME value: the
@@ -302,13 +302,65 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
 /// from an erased object would fork the cell it was read from), which is why
 /// this is a separate question.
 pub(crate) fn type_round_trips_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, true)
+    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip)
 }
 
-/// [`type_supports_from_unknown`] (`references: false`) and
-/// [`type_round_trips_unknown`] (`references: true`), one recursion.
-fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, references: bool) -> bool {
-    let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, references);
+/// Whether a record FIELD of type `ty` is restored when its record is rebuilt
+/// from an erased object (`SmeltFromUnknown` of a generated record).
+///
+/// Everything that round trips, plus the host values the runtime gives an
+/// inbound impl (`Date`, `RegExp`, `Map`, ..) and a class the program does not
+/// generate at all, whose storage is the carrier itself (`Error`). A field left
+/// out keeps its `Default`, which loses the value: a class instance recovered
+/// as a generic's `T` had an epoch date, an empty pattern and a hollow nested
+/// instance. A nested reference record hands its live cell back through the
+/// origin its erasure stamped, so restoring it does not fork it.
+pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
+    rebuilds_from_unknown(mir, context, ty, Recovery::Field)
+}
+
+/// Which values [`rebuilds_from_unknown`] admits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recovery {
+    /// Values holding no reference record ([`type_supports_from_unknown`]).
+    Plain,
+    /// Reference records too ([`type_round_trips_unknown`]).
+    RoundTrip,
+    /// Host values too ([`field_recovers_from_unknown`]).
+    Field,
+}
+
+/// Whether the storage of a class this program does not generate implements
+/// `SmeltFromUnknown`: the carrier itself (a class no table knows, `Error`),
+/// and the modeled host values an object literal or a class instance holds.
+/// The list is closed so a host type added later opts in.
+fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
+    use smelt_stdlib::StdlibClass;
+    matches!(
+        crate::stdlib::stdlib_class_of_class_symbol(mir, name),
+        None | Some(
+            StdlibClass::Date
+                | StdlibClass::RegExp
+                | StdlibClass::Match
+                | StdlibClass::Headers
+                | StdlibClass::Url
+                | StdlibClass::UrlSearchParams
+                | StdlibClass::FormData
+                | StdlibClass::Request
+                | StdlibClass::Response
+                | StdlibClass::Blob
+                | StdlibClass::File
+                | StdlibClass::TypedArray
+                | StdlibClass::ArrayBuffer
+                | StdlibClass::DataView
+        )
+    )
+}
+
+/// The one recursion behind [`type_supports_from_unknown`],
+/// [`type_round_trips_unknown`] and [`field_recovers_from_unknown`].
+fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery) -> bool {
+    let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, mode);
     match mir.types.get(ty) {
         Some(
             Type::Bool
@@ -319,6 +371,7 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, reference
             | Type::Unknown
             | Type::TypeParam { .. },
         ) => true,
+        Some(Type::Symbol | Type::BigInt) => mode == Recovery::Field,
         // A class is recoverable only when *this* program generates it, because
         // that is what emits `SmeltFromUnknown`. `Type::Class` also names
         // runtime builtins, which this program does not generate, so they are
@@ -335,9 +388,9 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, reference
             let name = *name;
             let generated = mir.has_class(name) || mir.has_interface(name);
             if context.is_reference_class(name) {
-                references && generated && args.iter().all(|arg| recurse(*arg))
+                mode != Recovery::Plain && generated && args.iter().all(|arg| recurse(*arg))
             } else {
-                generated
+                generated || (mode == Recovery::Field && host_class_recovers(mir, name))
             }
         }
         Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => recurse(*item),
@@ -431,18 +484,23 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 .get(field.name)
                                 .or_else(|| mir.symbols.get(field.name))
                                 .unwrap_or("field");
-                            if hidden && matches!(mir.types.get(field.ty), Some(Type::Function(_))) {
-                                continue;
-                            }
-                            if matches!(mir.types.get(field.ty), Some(Type::Function(_))) {
+                            let presence = presence_owner.is_some_and(|owner| {
+                                crate::presence_storage::is_presence_field(mir, owner, field.name)
+                            });
+                            if is_callback_field(mir, field.ty) {
+                                if hidden {
+                                    continue;
+                                }
                                 emit_function_field_origin_restore(
                                     body,
                                     mir,
                                     context,
                                     scoped_type_params,
-                                    &field_name,
+                                    "object",
+                                    &format!("result.{field_name}"),
                                     key,
                                     field.ty,
+                                    presence,
                                 );
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
                                     body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
@@ -451,7 +509,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 }
                                 continue;
                             }
-                            if !type_supports_from_unknown(mir, context, field.ty) {
+                            if !field_recovers_from_unknown(mir, context, field.ty) {
                                 continue;
                             }
                             // Read the SOURCE spelling out of the erased object;
@@ -510,6 +568,18 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
     Ok(())
 }
 
+/// Whether a record field holds a callback ([`emit_function_field_origin_restore`]
+/// restores it): a function type, or an optional one.
+pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(_)) => true,
+        Some(Type::Optional(inner, _)) => {
+            matches!(mir.types.get(*inner), Some(Type::Function(_)))
+        }
+        _ => false,
+    }
+}
+
 /// Restores a function-typed record field from an erased object, by identity.
 ///
 /// A record that crosses an erased boundary and comes back (an options bag
@@ -526,19 +596,33 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
 /// origin of this type keeps the `Default` it had before; adapting an arbitrary
 /// erased function to a typed signature needs the per-call-site coercion the
 /// function emitter owns.
-fn emit_function_field_origin_restore(
+///
+/// `presence` says the field keeps its key presence
+/// (`crate::presence_storage`): a present key then stays present, whatever it
+/// holds.
+pub(crate) fn emit_function_field_origin_restore(
     body: &mut CodeWriter,
     mir: &Mir,
     context: &EmitContext,
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
-    field_name: &str,
+    object: &str,
+    place: &str,
     key: &str,
     field_ty: TypeId,
+    presence: bool,
 ) {
+    // `fn?: () => T` stores the same typed `Rc`, optionally.
+    let (function_ty, restored) = match mir.types.get(field_ty) {
+        Some(Type::Optional(inner, _)) if presence => {
+            (*inner, "SmeltPresence::Present(Some(smelt_origin))")
+        }
+        Some(Type::Optional(inner, _)) => (*inner, "Some(smelt_origin)"),
+        _ => (field_ty, "smelt_origin"),
+    };
     let Ok(field_ty_rendered) = FunctionEmitter::rust_type_with_scoped_type_params(
         mir,
         context,
-        field_ty,
+        function_ty,
         &TypeSubstitution::lexical(scoped_type_params),
     ) else {
         return;
@@ -549,12 +633,18 @@ fn emit_function_field_origin_restore(
     if field_ty_rendered.shape() != rust::RustShape::Callable {
         return;
     }
-    body.block(format!("if let Some(smelt_field) = object.get({key:?})"), |assign| {
+    body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
+        if presence {
+            assign.line(format!("{place} = SmeltPresence::Present(None);"));
+        }
         assign.line(
             "let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"__smelt_call\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };",
         );
+        // The storage place names the callable's type: a field inherited from a
+        // generic base is stored at the base's ABI (`Fn(&f64)` for `Fn(&T)`),
+        // not at the type this record declares it with.
         assign.line(format!(
-            "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin::<{field_ty_rendered}>(&smelt_function)) {{ result.{field_name} = smelt_origin; }}"
+            "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) {{ {place} = {restored}; }}"
         ));
     });
 }
@@ -686,7 +776,7 @@ pub(crate) fn record_field_from_unknown_expr(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only `Type::Optional` wraps the function type"
 )]
-fn erased_function_field_expr(
+pub(crate) fn erased_function_field_expr(
     mir: &Mir,
     context: &EmitContext,
     scoped_type_params: &HashSet<smelt_hir::Symbol>,

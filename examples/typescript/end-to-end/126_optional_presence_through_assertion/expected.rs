@@ -5623,6 +5623,7 @@ impl SmeltFromUnknown for Table {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Table", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "methods") { let _smelt_conv_frame = smelt_conv_enter("Table", "methods"); result.0.borrow_mut().methods = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, HandlerSet>[]", "Table", "methods"); }
         result
     }
 }

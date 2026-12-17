@@ -350,8 +350,10 @@ export function same<T>(a: T, b: T): boolean {
 /// type, so it pins `T = SmeltUnknown` at that call and the definition stays
 /// generic for every typed caller. The guarantee the old test protected (the
 /// call compiles and binds the erased value directly) holds unchanged: the
-/// call is still `identity(u)`. A union, a foreign type parameter or a
-/// projection still demotes (`generic_lifting::called_with_erased_type_param_argument`).
+/// call is still `identity(u)`. A union or a projection still
+/// demotes (`generic_lifting::called_with_erased_type_param_argument`); the
+/// caller's own type parameter pins as well
+/// (`a_callers_own_type_param_pins_the_callee`).
 /// Node parity: `generic_union_return_erased_arg`.
 #[test]
 fn erased_argument_instantiates_the_generic_at_the_carrier() {
@@ -916,8 +918,14 @@ export function maybe<T>(cb?: (value: T) => boolean): boolean {
 }
 
 #[test]
-fn callback_only_type_param_in_an_owned_callback_still_demotes() {
-    // An escaping callback is owned, so it lowers to `Rc<dyn Fn(..)>` rather than `&F{n}`.
+fn callback_only_type_param_in_a_returned_owned_callback_lifts() {
+    // An escaping callback is owned, so it lowers to `Rc<dyn Fn(..)>` rather than `&F{n}`; the
+    // closure's own parameter type still names `T`.
+    //
+    // Old requirement (2026-12-17): `T` demotes, because the callable returned at `Fn(&T)` met a
+    // caller holding the instantiated `Fn(f64)` with nothing adapting one to the other.
+    // New requirement: it lifts; the call site adapts the returned callable
+    // (`call::returned_callable_bridge`). Evidence: node-parity `overload_generics`.
     let source = source_for(
         r"
 export function keep<T>(cb: (value: T) => boolean): (value: T) => boolean {
@@ -928,8 +936,79 @@ export function keep<T>(cb: (value: T) => boolean): (value: T) => boolean {
 
     assert_eq!(
         rust_items(&source, &["sig keep"]),
-        r"fn keep(cb: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>) -> ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>"
+        r"fn keep<T: Clone + Default + 'static>(cb: ::std::rc::Rc<dyn Fn(&T) -> bool>) -> ::std::rc::Rc<dyn Fn(&T) -> bool>"
     );
+}
+
+#[test]
+fn returned_callable_is_adapted_to_the_instantiated_abi() {
+    // The generic returns `Fn(&T)`; a caller holding `(value: number) => boolean` holds `Fn(f64)`.
+    // The adapter runs once at the call, so a later call passes the number as that type takes it.
+    let source = source_for(
+        r"
+export function keep<T>(seed: T, cb: (value: T) => boolean): (value: T) => boolean {
+  return cb;
+}
+export function run(): boolean {
+  const large = keep(1, (value: number) => value > 2);
+  return large(3);
+}
+",
+    );
+    let run = rust_items(&source, &["fn run"]);
+    assert!(
+        run.contains("let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(f64) -> bool>"),
+        "{run}"
+    );
+    assert!(run.contains("(large)(3.0)"), "{run}");
+    assert!(!run.contains("SmeltUnknown"), "{run}");
+}
+
+#[test]
+fn type_param_in_a_curried_return_still_demotes() {
+    // `T` sits in a callable the returned callable returns: the call-site adapter covers the
+    // returned callable's own parameters, not one nested in its result.
+    let source = source_for(
+        r"
+export function keep<T>(cb: (value: T) => boolean): (value: T) => (other: T) => boolean {
+  return (value) => (other) => cb(value) && cb(other);
+}
+",
+    );
+
+    assert!(
+        rust_items(&source, &["sig keep"]).starts_with("fn keep(cb: "),
+        "{}",
+        rust_items(&source, &["sig keep"])
+    );
+}
+
+#[test]
+fn a_callers_own_type_param_pins_the_callee() {
+    // `same(value, other)` forwards the caller's `U`: the Rust type `U` when the caller lifts, the
+    // carrier when it does not, one definite type either way. It used to demote the callee, and
+    // with it every typed caller.
+    let source = source_for(
+        r"
+function second<T>(value: T, other: T): T {
+  return other;
+}
+export function forward<U>(value: U): U {
+  return second(value, value);
+}
+export function typed(): number {
+  return second(1, 2);
+}
+",
+    );
+
+    assert_eq!(
+        rust_items(&source, &["sig second", "sig forward"]),
+        r"fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, other: T) -> T
+
+fn forward<U: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: U) -> U"
+    );
+    assert!(!rust_items(&source, &["fn typed"]).contains("SmeltUnknown"));
 }
 
 #[test]
@@ -1272,11 +1351,14 @@ export function memo<T>(seed: T, f: (x: T) => string): () => string {
 }
 
 #[test]
-fn returned_owned_callback_type_param_demotes() {
-    // An owned callback that is also RETURNED at a type mentioning `T` keeps the erased
-    // representation: the returned value would keep the declared `Fn(&T)` ABI while the caller's
-    // local is the instantiated `Fn(f64)` (node-parity `generics_behaviour`'s `keepCallback`), and
-    // no return-side ABI bridge exists.
+fn returned_owned_callback_type_param_lifts() {
+    // An owned callback that is also RETURNED at a type mentioning `T`.
+    //
+    // Old requirement (2026-12-17): the function demotes, because the returned value keeps the
+    // declared `Fn(&T)` ABI while the caller's local is the instantiated `Fn(f64)` (node-parity
+    // `generics_behaviour`'s `keepCallback`) and no return-side ABI bridge existed.
+    // New requirement: it stays generic; the call site adapts the returned callable
+    // (`call::returned_callable_bridge`), and `keepCallback` behaves as before.
     let source = source_for(
         r"
 export function keep<T>(x: T, cb: (v: T) => boolean): (v: T) => boolean {
@@ -1287,7 +1369,7 @@ export function keep<T>(x: T, cb: (v: T) => boolean): (v: T) => boolean {
 
     assert_eq!(
         rust_items(&source, &["sig keep"]),
-        r"fn keep(x: SmeltUnknown, cb: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>) -> ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>"
+        r"fn keep<T: Clone + Default + 'static>(x: T, cb: ::std::rc::Rc<dyn Fn(&T) -> bool>) -> ::std::rc::Rc<dyn Fn(&T) -> bool>"
     );
 }
 
