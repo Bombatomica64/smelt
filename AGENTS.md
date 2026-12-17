@@ -27,6 +27,7 @@ its subagents. For runtime-compatibility failures, start from `skills/smelt-debu
 ## Type lowering
 - WE DO NOT DO SPECIAL CASES FOR CODE, everything must lower through general rules, except test functions.
 - Qualified type references preserve or resolve the full alias path, never `Namespace.Member` → `Class(Member)`.
+- `null` and `undefined`: `docs/null-and-undefined.md`.
 
 ## SmeltUnknown boundaries
 - `SmeltUnknown` is never the default internal ABI for a value with useful static shape. Order: concrete types,
@@ -35,11 +36,11 @@ its subagents. For runtime-compatibility failures, start from `skills/smelt-debu
 - A TS `unknown` that is only type-level plumbing: preserve or recover the concrete/generic shape.
 - New conversions are explicit boundary adapters (`IntoSmeltUnknown`, checked casts, guards). Never use
   `SmeltUnknown` merely to make generated Rust compile, reconcile union arms, bypass missing flow narrowing,
-  or avoid writing typed adapters.
+  or avoid typed adapters.
 
 ## SmeltUnknown enforcement
-Long-term goal: zero avoidable erasure, `docs/zero-avoidable-erasure.md`.
-Before introducing or expanding `SmeltUnknown`: document the genuine dynamic boundary in a code comment, add a
+Goal: `docs/zero-avoidable-erasure.md`.
+Before introducing or expanding `SmeltUnknown`: document the genuine dynamic boundary in a comment, add a
 regression test proving concrete types, unions, or scoped generics cannot represent it, and report any net
 increase. An avoidable fall re-snapshots in the same commit (`blocker-logs/smelt-unknown-report.md`).
 
