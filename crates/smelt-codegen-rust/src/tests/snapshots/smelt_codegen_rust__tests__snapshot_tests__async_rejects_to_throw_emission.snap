@@ -17,34 +17,32 @@ async fn smelt_test_body_test_rejects() -> Result<(), Box<dyn std::error::Error>
     let _smelt_tmp_6: bool;
     let _smelt_tmp_7: ();
     let mut did_throw: bool = false;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail())))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_2 = __smelt_value;
-    match _smelt_tmp_2.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_3: () = { let _ = __smelt_value; };
-        }
-        Err(__smelt_error) => {
-            let error = JsString::from(__smelt_error.to_string());
-    did_throw = true;
-    _smelt_tmp_4 = error.contains(&JsString::from("boom"));
-    _smelt_tmp_5 = !(_smelt_tmp_4);
-    if _smelt_tmp_5 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).rejects.toThrow(...) message failed".into())));
-    }
-        }
-    }
-        }
+    let error: JsString;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_2 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail())))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error = JsString::from(__smelt_error.as_str());
+            error = JsString::from(__smelt_error.as_str());
+            break 'smelt_try_3;
+        }
+    };
+    let _smelt_tmp_3: () = match _smelt_tmp_2.await {
+        Ok(_) => (),
+        Err(__smelt_error) => {
+            error = JsString::from(__smelt_error.to_string());
+            break 'smelt_try_3;
+        }
+    };
+    break 'smelt_catch_3;
+    }
     did_throw = true;
     _smelt_tmp_4 = error.contains(&JsString::from("boom"));
     _smelt_tmp_5 = !(_smelt_tmp_4);
     if _smelt_tmp_5 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).rejects.toThrow(...) message failed".into())));
     }
-        }
     }
     _smelt_tmp_6 = !(did_throw);
     if _smelt_tmp_6 {

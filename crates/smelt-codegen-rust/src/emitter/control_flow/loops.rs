@@ -1421,10 +1421,9 @@ impl FunctionEmitter<'_> {
                 // through its own jump, as a neutral one does.
                 let raises = next.is_empty()
                     && self.block(*block_id).is_ok_and(|block| {
-                        block
-                            .terminator
-                            .as_ref()
-                            .is_some_and(|terminator| !control_flow_successors(terminator).is_empty())
+                        block.terminator.as_ref().is_some_and(|terminator| {
+                            !control_flow_successors(terminator).is_empty()
+                        })
                     });
                 if next.is_empty() && !raises && !neutral.contains(block_id) {
                     next.push(exit);

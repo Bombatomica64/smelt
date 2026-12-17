@@ -97,9 +97,8 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
     let mut entries: Vec<CatchEntry> = Vec::new();
     let mut rejected = BlockIdSet::default();
     let live = |block: &BasicBlock| {
-        usize::try_from(block.id.0).is_ok_and(|index| {
-            index == entry || dominators.get(index).is_some_and(Option::is_some)
-        })
+        usize::try_from(block.id.0)
+            .is_ok_and(|index| index == entry || dominators.get(index).is_some_and(Option::is_some))
     };
     for block in function.blocks.iter().filter(|block| live(block)) {
         let Some(Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. }) =
@@ -117,11 +116,11 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
             }
             continue;
         }
-        let root = usize::try_from(handler.catch_block.0)
+        let dominator = usize::try_from(handler.catch_block.0)
             .ok()
             .and_then(|index| dominators.get(index).copied().flatten())
             .and_then(|index| u32::try_from(index).ok());
-        if let Some(root) = root {
+        if let Some(root) = dominator {
             entries.push(CatchEntry {
                 handler: handler.catch_block,
                 root: smelt_mir::BlockId(root),
@@ -319,10 +318,9 @@ impl LiveLocals {
 /// written after it runs.
 fn ends_in_jump(text: &str) -> bool {
     text.lines().next_back().is_some_and(|line| {
-        let line = line.trim_start();
         ["continue", "break", "return"]
             .iter()
-            .any(|jump| line.starts_with(jump))
+            .any(|jump| line.trim_start().starts_with(jump))
     })
 }
 
@@ -672,7 +670,8 @@ impl FunctionEmitter<'_> {
             if name == "_" {
                 continue;
             }
-            if self.local_uses_shared_capture_storage(local) || self.local_is_maybe_unbound(local)?
+            if self.local_uses_shared_capture_storage(local)
+                || self.local_is_maybe_unbound(local)?
             {
                 return Ok(None);
             }
@@ -765,7 +764,16 @@ impl FunctionEmitter<'_> {
             self.mark_local_declared(*local);
         }
         let emit = |buffer: &mut String| {
-            self.emit_labelled_blocks(root, start, entry, end, escapes, edges, continuation, buffer)
+            self.emit_labelled_blocks(
+                root,
+                start,
+                entry,
+                end,
+                escapes,
+                edges,
+                continuation,
+                buffer,
+            )
         };
         if let Some(join) = end
             && matches!(continuation, Continuation::InLoop { .. })

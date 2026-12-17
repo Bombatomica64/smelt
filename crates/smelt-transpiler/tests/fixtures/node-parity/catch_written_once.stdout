@@ -1,0 +1,85 @@
+fallsThrough 321 none
+handlerReturns done 6
+handlerRethrows 6
+resultsEscape 1/2
+withFinally a1 b2 c3 finally end z4
+withFinally early a1 finally early z4
+finallyOnly 1 2 cleanup past
+inClosure 3,3,9
+fallsThrough handler 0
+fallsThrough 0 failed at a
+handlerReturns code 1 after 0
+handlerRethrows -0
+escape handler undefined undefined
+resultsEscape undefined/undefined
+withFinally handler finally handled z4
+withFinally early handler finally handled z4
+finallyOnly cleanup escaped
+inClosure !1,3,9
+fallsThrough handler 1
+fallsThrough 1 failed at bb
+handlerReturns code 2 after 1
+rethrown wrapped: failed at bb
+escape handler 1 undefined
+resultsEscape 1/undefined
+withFinally a1 handler finally handled z4
+withFinally early a1 finally early z4
+finallyOnly 1 cleanup escaped
+inClosure 3,!2,9
+fallsThrough handler 21
+fallsThrough 21 failed at ccc
+handlerReturns done 6
+handlerRethrows -3
+resultsEscape 1/2
+withFinally a1 b2 handler finally code3
+withFinally early a1 finally early z4
+finallyOnly 1 2 cleanup past
+inClosure 3,3,!3
+withFinally a1 b2 c3 finally end code4
+caught AppError:negative caught RangeError:too big ok 9
+caught AppError:failed at left caught AppError:failed at right
+inLoop ab0=3 . ab1=3 . ab2=3 . | last1=5
+inLoop ab0=3 . ab1=3 . ab2=3 . | failed at skip last1=5
+inLoop failed at ab failed at ab | last1=5
+inLoop ab0=3 . failed at ab1 | last1=5
+inLoop ab0=3 . ab1=3 . ab2=3 . | failed at last failed at last | never0=6 . never1=6 . never2=6 . |
+inLoop ab0=3 . ab1=3 . ab2=3 . | last1=5
+aroundLoop 18 ef
+aroundLoop 0 <failed at ab>
+aroundLoop 7 cd<failed at cd!>
+aroundLoop 15 ef<failed at end>
+retry 1 failed at more1
+attempt 2 4 5
+retry 1 failed at try1
+retry 2 failed at try2
+retry 3 failed at more3
+attempt 4 4 5
+nested o5 i5 j4 t4 after
+nested o5 i5 j4 t4 after
+nested o5 i5 j4 t4 after
+nested outer(failed at outer) after
+nested outer(failed at outer) after
+nested outer(failed at outer) after
+nested o5 inner(failed at inner) r6 s4 t4 after
+nested o5 inner(failed at inner) outer(failed at rescue) after
+nested o5 inner(failed at inner) r6 outer(failed at save) after
+nested o5 i5 inner(failed at join) r6 s4 t4 after
+nested o5 i5 inner(failed at join) outer(failed at rescue) after
+nested o5 i5 inner(failed at join) r6 outer(failed at save) after
+nested o5 i5 j4 outer(failed at tail) after
+nested o5 i5 j4 outer(failed at tail) after
+nested o5 i5 j4 outer(failed at tail) after
+closureLoop 18
+closureLoop 1002
+closureLoop 1007
+closureLoop 1009
+awaits X2ZZZ.
+awaits [7:rejected x].
+awaits X[2:failed at yy].
+awaits X2[7:rejected zzz].
+12 1 TypeError bad 2 AppError failed at w
+branches 3+4 3+4 3+<4>
+branches 4+4 <4> 4+<4>
+branches 5+4 5+4 5+<4>
+branches <4> <4> <4>
+branches default+4 default+4 default+<4>

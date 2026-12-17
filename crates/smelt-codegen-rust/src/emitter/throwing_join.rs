@@ -12,9 +12,14 @@
 //! The rejoin point is the nearest common post-dominator of the two
 //! successors over the paths that do not `throw` (`post_dominance`): a path
 //! that throws leaves the region through its own `return Err(..)`, so a
-//! handler whose unmatched case rethrows still rejoins after its `try`. When the surrounding emission region can
-//! end an arm there, each arm is emitted only up to it and the tail once after
-//! the `match`, exactly as a structured `if`/`else` is.
+//! handler whose unmatched case rethrows still rejoins after its `try`. When
+//! the surrounding emission region can end an arm there, each arm is emitted
+//! only up to it and the tail once after the `match`, exactly as a structured
+//! `if`/`else` is.
+//!
+//! This is the shape of a `catch` block that one edge enters, and of one that
+//! `catch_region` cannot open. A `catch` block several edges enter is written
+//! once by `catch_region`, and its calls never ask for a join here.
 
 use super::*;
 use control_flow::{Continuation, RegionExit};

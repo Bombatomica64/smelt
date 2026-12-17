@@ -473,14 +473,7 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         if self.flow.catch_is_open(handler.catch_block) {
-            return self.emit_await_in_open_try(
-                future,
-                dest,
-                target,
-                handler,
-                continuation,
-                out,
-            );
+            return self.emit_await_in_open_try(future, dest, target, handler, continuation, out);
         }
         if let Some(loop_join) = self.throwing_loop_join(target, handler.catch_block, continuation)
         {
@@ -866,7 +859,7 @@ impl FunctionEmitter<'_> {
                 ty,
                 &self.render_scope(),
             )?;
-            ("__smelt_value", value.delimited().to_string())
+            ("__smelt_value", value.delimited().to_owned())
         };
         let text = format!(
             "match {}.await {{\n        Ok({pattern}) => {value},\n{}    }}",
@@ -923,9 +916,7 @@ impl FunctionEmitter<'_> {
             .exception_local
             .filter(|local| self.flow.escapes_catch(*local))
         else {
-            return Ok(format!(
-                "        {constructor}(_{close} => break {jump},\n"
-            ));
+            return Ok(format!("        {constructor}(_{close} => break {jump},\n"));
         };
         let ty = self.local_decl(binding)?.ty;
         let (value, part) = if caught == "__smelt_panic" {

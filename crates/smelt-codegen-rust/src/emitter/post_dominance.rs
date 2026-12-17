@@ -270,9 +270,11 @@ impl FunctionEmitter<'_> {
         boundaries: &[smelt_mir::BlockId],
         neutral: &BlockIdSet,
     ) -> Option<smelt_mir::BlockId> {
-        let table = immediate_post_dominators_with(self.function, &self.flow.raising_catches(), |block| {
-            matches!(block.terminator, Some(Terminator::Throw(_))) || neutral.contains(&block.id)
-        });
+        let table =
+            immediate_post_dominators_with(self.function, &self.flow.raising_catches(), |block| {
+                matches!(block.terminator, Some(Terminator::Throw(_)))
+                    || neutral.contains(&block.id)
+            });
         let join = usize::try_from(branch.0)
             .ok()
             .and_then(|index| table.get(index).copied().flatten())?;
