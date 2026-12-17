@@ -1,0 +1,42 @@
+module examples/typescript/end-to-end/210_checker_types_respelled_precisely/input.ts (ModuleId(0))
+  body BodyId(7)
+  items
+    fn keep<T> owner Module
+    fn apply<T> owner Module
+    fn tag owner Module
+    fn shout<S extends String> owner Module
+    fn tally owner Module
+    fn run owner Module
+  exprs
+    #0: fn() -> None = @5(run)
+    #1: None = call #0()
+  stmts
+    s0: #1
+
+interned types
+  t0 = T
+  t1 = List<T>
+  t2 = fn(List<T>, T) -> T
+  t3 = T
+  t4 = String
+  t5 = fn(T) -> String
+  t6 = fn(T, fn(T) -> String) -> String
+  t7 = Float
+  t8 = fn(Float) -> String
+  t9 = S
+  t10 = Unknown
+  t11 = fn(String) -> Unknown
+  t12 = List<String>
+  t13 = fn(List<String>) -> Unknown
+  t14 = None
+  t15 = fn() -> None
+  t16 = Bool
+  t17 = Dict<String, Float>
+  t18 = List<Float>
+  t19 = fn(List<T>, T) -> T
+  t20 = fn(Float) -> String
+  t21 = fn(T, fn(T) -> String) -> String
+  t22 = SmeltRecord386ec0d793bf9f3f
+  t23 = fn(String) -> String
+  t24 = fn(List<String>) -> Dict<String, Float>
+  t25 = fn() -> None

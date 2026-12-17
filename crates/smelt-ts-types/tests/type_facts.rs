@@ -111,6 +111,24 @@ export const b = probe(1);
 /// A mock keeps its implementation's signature, so a callback typed through
 /// `Parameters<F>` of that mock gets the implementation's parameter type.
 #[test]
+fn no_infer_carries_the_type_it_wraps() -> Result<(), String> {
+    // `prop` returns `NoInfer<T[K]>`; instantiated, the checker keeps the
+    // wrapper (a substitution type with an `unknown` constraint) around the
+    // concrete `number[]`. The model records the wrapped type itself.
+    let source = r#"
+declare function prop<T, K extends keyof T>(data: T, key: K): NoInfer<T[K]>;
+export const inner = prop({ inner: [1, 2] }, "inner");
+"#;
+    let facts = facts(source)?;
+    let read = type_of(&facts, source, r#"prop({ inner: [1, 2] }, "inner")"#, 0)?;
+    let TsTypeKind::Array { element, .. } = &read.kind else {
+        return Err(format!("expected number[], got {:?}", read.kind));
+    };
+    assert_eq!(kind(&facts, *element)?, &TsTypeKind::Number);
+    Ok(())
+}
+
+#[test]
 fn test_framework_mock_keeps_its_implementation_signature() -> Result<(), String> {
     let source = r#"
 import { vi } from "vitest";
