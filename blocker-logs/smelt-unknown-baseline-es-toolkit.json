@@ -1,9 +1,9 @@
 {
   "version": 1,
   "files_scanned": 744,
-  "total": 45116,
+  "total": 45115,
   "category_totals": {
-    "avoidable-erasure": 13031,
+    "avoidable-erasure": 13030,
     "legitimate-boundary": 29426,
     "runtime-prelude": 2659
   },
@@ -39140,13 +39140,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let error_N: SmeltUnknown;",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/retry_spec.rs:437"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let expected: SmeltList<SmeltUnknown>;",
       "occurrences": 1,
       "files": 1,
@@ -44026,7 +44019,7 @@
         {
           "files": "test",
           "source_files": 185,
-          "avoidable_occurrences": 7020,
+          "avoidable_occurrences": 7019,
           "records": 1318,
           "avoidable": 1102,
           "avoidable_except_explicit_any": 990,
@@ -44135,7 +44128,7 @@
         {
           "files": "test: ungrouped",
           "source_files": 185,
-          "avoidable_occurrences": 7020,
+          "avoidable_occurrences": 7019,
           "records": 1318,
           "avoidable": 1102,
           "avoidable_except_explicit_any": 990,

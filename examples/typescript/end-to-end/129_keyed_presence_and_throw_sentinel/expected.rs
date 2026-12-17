@@ -5886,7 +5886,7 @@ impl Router {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     });
-    let e: SmeltUnknown;
+    let e;
     'smelt_catch_3: {
     'smelt_try_3: {
     let _smelt_tmp_10: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
@@ -6047,7 +6047,7 @@ pub(crate) fn try_add(router: Router, method: JsString, path: JsString) -> () {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
     _smelt_tmp_4 = JsString::from("h:") + &path;
-    let e: SmeltUnknown;
+    let e;
     'smelt_catch_3: {
     'smelt_try_3: {
     let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| router.add(method.clone(), path.clone(), _smelt_tmp_4))); smelt_panic_catch_leave(); smelt_caught } {

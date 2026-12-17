@@ -1,9 +1,9 @@
 {
   "version": 1,
   "files_scanned": 76,
-  "total": 48029,
+  "total": 48024,
   "category_totals": {
-    "avoidable-erasure": 9131,
+    "avoidable-erasure": 9126,
     "legitimate-boundary": 36256,
     "runtime-prelude": 2642
   },
@@ -6716,13 +6716,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let err: SmeltUnknown;",
-      "occurrences": 4,
-      "files": 2,
-      "example": "target/compat-repos/hono/dist-smelt/src/compose.rs:155"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let middleware: SmeltList<((SmeltUnknown, SmeltUnknown), SmeltRecord<JsString, JsString>)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<((SmeltUnknown, SmeltUnknown), SmeltRecord<JsString, JsString>)> = vec![]; smelt_list_items }));",
       "occurrences": 4,
       "files": 1,
@@ -12131,13 +12124,6 @@
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/hono/dist-smelt/src/http_exception_test.rs:58"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let error: SmeltUnknown;",
-      "occurrences": 2,
-      "files": 2,
-      "example": "target/compat-repos/hono/dist-smelt/src/compose.rs:60"
     },
     {
       "category": "avoidable-erasure",
@@ -20065,6 +20051,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "let error: SmeltUnknown;",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/hono/dist-smelt/src/compose.rs:60"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "let find_allow_origin: SmeltUnknown;",
       "occurrences": 1,
       "files": 1,
@@ -22379,7 +22372,7 @@
         {
           "files": "library",
           "source_files": 51,
-          "avoidable_occurrences": 532,
+          "avoidable_occurrences": 531,
           "records": 1674,
           "avoidable": 1582,
           "avoidable_except_explicit_any": 1022,
@@ -22469,7 +22462,7 @@
         {
           "files": "test",
           "source_files": 25,
-          "avoidable_occurrences": 7418,
+          "avoidable_occurrences": 7417,
           "records": 748,
           "avoidable": 641,
           "avoidable_except_explicit_any": 640,
@@ -22552,7 +22545,7 @@
           ]
         }
       ],
-      "shared_avoidable_occurrences": 1181
+      "shared_avoidable_occurrences": 1178
     }
   }
 }
