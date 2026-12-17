@@ -4480,3 +4480,33 @@ fn catch_written_once() -> TestResult {
     }
     Ok(())
 }
+
+/// An overload whose parameter is an open bound (`unknown`, an object of
+/// methods only) instantiates the implementation at each argument's own type
+/// (`docs/design/variadic-callable-generics.md`, "Overload bodies").
+///
+/// Behaviour, against Node: the bound's methods, `typeof`, `Array.isArray`
+/// and a template over numbers, strings, booleans, a list, a bigint and
+/// `null`, which keeps the erased implementation (Rust has one absence where
+/// `typeof` tells `null` from `undefined`).
+///
+/// Type preservation, on the same source: each call reaches a body whose
+/// parameter is the argument's concrete type.
+#[test]
+fn overload_open_bounds() -> TestResult {
+    let program = verified_program("overload_open_bounds", &[])?;
+    for signature in [
+        "fn shout_at_0(value: f64, times: f64) -> JsString",
+        "fn shout_at_1(value: JsString, times: f64) -> JsString",
+        "fn kind_at_0(value: f64, loud: bool) -> JsString",
+        "fn kind_at_3(value: ::num_bigint::BigInt, loud: bool) -> JsString",
+        "fn twice_at_2(value: bool, join: JsString) -> JsString",
+        "fn twice_at_3(value: SmeltList<f64>, join: JsString) -> JsString",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

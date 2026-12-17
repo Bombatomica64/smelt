@@ -211,6 +211,14 @@ signature). That is why the checker is not optional.
      of other modules count: the declaring module is lowered with the facts of
      the whole program.
 
+   A parameter the checker resolved to an open bound (`unknown`, `{}`, an object
+   of methods only such as `{ toString(): string }`) takes the call's argument
+   type instead, as a template parameter does: the body uses only what the bound
+   promises, and each argument type is a body of its own (`shout_at_0(value:
+   f64, ..)`, `shout_at_1(value: JsString, ..)`). A `null` or `undefined`
+   argument keeps the bound, since Rust's one absence cannot answer `typeof`
+   for both.
+
    Each fixed parameter takes the signature's type, the rest parameter the TUPLE
    of the remaining ones (Rule A's tuple binding). The call calls its body like
    any function (`stdlib/item_call.rs`), unless TypeScript rejected it (a

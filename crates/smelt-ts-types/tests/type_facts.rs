@@ -639,19 +639,26 @@ export function probe<T extends Point>(point: T, items: readonly (string | numbe
     Ok(())
 }
 
+/// The module of [`overload_calls_carry_their_instantiated_signature`]
+/// declaring the overloaded `pick`.
+const OVERLOADED_LIB: &str = "export function pick<T>(xs: readonly T[], at: number): T;\n\
+    export function pick<A extends unknown[]>(...all: A): A;\n\
+    export function pick(...args: unknown[]): unknown { return args; }\n\
+    export function plain(n: number): number { return n; }\n";
+
+/// The module of [`overload_calls_carry_their_instantiated_signature`]
+/// calling it.
+const OVERLOADED_MAIN: &str = "import { pick, plain } from \"./lib.ts\";\n\
+    export const word = pick([\"a\"], 0);\n\
+    export const pair = pick(\"b\", true);\n\
+    export const all = pick(...[plain(1)]);\n";
+
 /// Each call of an overloaded function carries the overload it resolved to, the
 /// signature instantiated for it and its argument count, across modules; a call
 /// of a function without overloads carries nothing.
 #[test]
 fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
-    let lib = "export function pick<T>(xs: readonly T[], at: number): T;\n\
-               export function pick<A extends unknown[]>(...all: A): A;\n\
-               export function pick(...args: unknown[]): unknown { return args; }\n\
-               export function plain(n: number): number { return n; }\n";
-    let main = "import { pick, plain } from \"./lib.ts\";\n\
-                export const word = pick([\"a\"], 0);\n\
-                export const pair = pick(\"b\", true);\n\
-                export const all = pick(...[plain(1)]);\n";
+    let (lib, main) = (OVERLOADED_LIB, OVERLOADED_MAIN);
     let facts = analyze(vec![
         SourceInput::new("src/lib.ts", lib),
         SourceInput::new(FILE, main),
@@ -675,7 +682,11 @@ fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
 
     let word = call("pick([\"a\"], 0)")?.ok_or("no overload for the first call")?;
     assert_eq!(word.overload, declared_at(0)?, "the first overload");
-    assert_eq!(word.arguments, Some(2), "two arguments");
+    assert_eq!(
+        word.arguments.as_ref().map(Vec::len),
+        Some(2),
+        "two arguments"
+    );
     assert_eq!(
         spelled(word.signature.return_type),
         "string",
@@ -702,7 +713,7 @@ fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
     );
 
     let all = call("pick(...[plain(1)])")?.ok_or("no overload for the spread call")?;
-    assert_eq!(all.arguments, None, "a spread hides the argument count");
+    assert_eq!(all.arguments, None, "a spread hides the argument types");
     assert!(call("plain(1)")?.is_none(), "`plain` has no overloads");
     Ok(())
 }

@@ -93,8 +93,9 @@ pub struct OverloadCall {
     pub overload: (String, u32),
     /// The overload's signature, instantiated for this call.
     pub signature: model::TsSignature,
-    /// How many arguments the call passes; `None` when one is a spread.
-    pub arguments: Option<usize>,
+    /// The checker's type of each argument the call passes; `None` when one
+    /// is a spread.
+    pub arguments: Option<Vec<TsTypeId>>,
 }
 
 impl TsTypeFacts {
