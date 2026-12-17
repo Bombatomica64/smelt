@@ -2551,8 +2551,9 @@ impl FunctionEmitter<'_> {
                     // `${maybeValue}` interpolation lowers to here.
                     // `unwrap_or_default()` appended nothing.
                     format!(
-                        "&{rhs_text}.map_or_else(|| {:?}.to_owned(), |smelt_value| smelt_value.to_string())",
+                        "&{rhs_text}.map_or_else(|| {:?}.to_owned(), |smelt_value| {present})",
                         self.absent_spelling().text(),
+                        present = self.primitive_string_text("smelt_value", *inner),
                         rhs_text = rhs_text.tight(),
                     )
                 }

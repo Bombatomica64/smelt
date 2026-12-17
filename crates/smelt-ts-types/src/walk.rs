@@ -236,10 +236,13 @@ fn is_annotation_type_node(node: P<Node>) -> bool {
 /// reports the *iterated element* type, and the key of a non-shorthand
 /// object-literal property (`{ ada: 10 }`) reports the *property's* type.
 /// Shorthand properties (`{ id }`) stay: their name is also the value read.
+/// A destructuring pattern denotes the value it takes apart, which for a
+/// parameter or a nested pattern has no other expression.
 fn is_value_position(node: P<Node>) -> bool {
     (ast::is_expression_node(node)
         || node.kind() == Kind::Identifier
-        || ast::is_declaration_name(node))
+        || ast::is_declaration_name(node)
+        || ast::is_binding_pattern(node))
         && !ast::is_part_of_type_node(node)
         && !ast::is_omitted_expression(node)
         && !matches!(node.kind(), Kind::SpreadElement | Kind::SpreadAssignment)

@@ -150,6 +150,18 @@ impl ModuleBuilder<'_> {
                         "object destructuring requires an initializer",
                     ));
                 };
+                // A nested pattern has no source expression for its value: the
+                // checker types the pattern itself.
+                let pattern_span = self.span(object.span.start, object.span.end);
+                let value_span = Self::body_expr_span(body, receiver);
+                let untyped = self.ts_facts.is_some_and(|facts| {
+                    facts
+                        .type_id_at(&self.path, value_span.start, value_span.end)
+                        .is_none()
+                });
+                if untyped && let Some(expr) = body.expr_at_mut(receiver) {
+                    expr.span = pattern_span;
+                }
                 let mut omitted_keys = Vec::new();
                 for property in &object.properties {
                     // A key holding a lone surrogate has no field spelling, so it

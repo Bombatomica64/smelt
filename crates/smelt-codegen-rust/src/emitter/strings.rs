@@ -1199,6 +1199,107 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// The string form of the object `value` of type `ty`, as JavaScript's
+    /// `ToString` gives it; `None` when `ty` is not one of the modelled object
+    /// types. A Rust `String`.
+    fn object_string_text(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let text = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => {
+                Self::regexp_literal_expr(value)
+            }
+            // A typed-array VIEW stringifies as its joined elements, because
+            // `TypedArray.prototype.toString` is `Array.prototype.toString`;
+            // byte STORAGE has no elements and keeps the object tag, which for
+            // it is `[object ArrayBuffer]`.
+            Some(Type::Class { name, .. })
+                if self.stdlib_class_of_symbol(*name)?
+                    == Some(smelt_stdlib::StdlibClass::TypedArray) =>
+            {
+                value.postfix(".to_js_string()")
+            }
+            // Storage keeps the object tag, and the tag is the VALUE's class
+            // name rather than a fixed word: `SharedArrayBuffer` shares this
+            // Rust type and stringifies as `[object SharedArrayBuffer]`.
+            Some(Type::Class { name, .. })
+                if self.stdlib_class_of_symbol(*name)?
+                    == Some(smelt_stdlib::StdlibClass::ArrayBuffer) =>
+            {
+                RustExpr::atom(format!(
+                    "format!(\"[object {{}}]\", {}.class_name())",
+                    value.tight()
+                ))
+            }
+            // `URL` and `URLSearchParams` define their own `toString`: the
+            // `href` and the urlencoded query.
+            Some(Type::Class { name, .. })
+                if self.stdlib_class_of_symbol(*name)? == Some(smelt_stdlib::StdlibClass::Url) =>
+            {
+                value.postfix(".href()")
+            }
+            Some(Type::Class { name, .. })
+                if self.stdlib_class_of_symbol(*name)?
+                    == Some(smelt_stdlib::StdlibClass::UrlSearchParams) =>
+            {
+                value.postfix(".to_text()")
+            }
+            // A `DataView` has no elements to join, so it keeps its tag too.
+            Some(Type::Class { name, .. })
+                if self.stdlib_class_of_symbol(*name)?
+                    == Some(smelt_stdlib::StdlibClass::DataView) =>
+            {
+                RustExpr::chain("\"[object DataView]\".to_owned()")
+            }
+            // `Array.prototype.toString` is `join(",")`, with each element's
+            // own string form (`join_item_text`); a set and a map keep their
+            // tags, and any other object is `[object Object]`. (A class with a
+            // `toString` of its own is called by the frontend before here.)
+            Some(Type::List(item_ty)) => RustExpr::atom(format!(
+                "{items}.iter().map(|smelt_item| {{ {item} }}).collect::<Vec<String>>().join(\",\")",
+                items = list_read_expr(value).tight(),
+                item = self.join_item_text(*item_ty, 0)?,
+            )),
+            Some(Type::Tuple(_)) => RustExpr::atom(format!(
+                "{{ let smelt_item = &{value}; {item} }}",
+                value = value.tight(),
+                item = self.join_item_text(ty, 0)?,
+            )),
+            Some(Type::Set(_)) => RustExpr::chain("\"[object Set]\".to_owned()"),
+            // An object of erased values may carry its own `toString` (an
+            // object literal's method), which `ToPrimitive` calls with the
+            // object as `this` (`smelt_erased_object_to_string`).
+            Some(Type::Dict(key_ty, _))
+                if self.map_op_uses_smelt_record(ty, *key_ty)
+                    && self.dict_holds_erased_values(ty) =>
+            {
+                RustExpr::atom(format!(
+                    "smelt_erased_object_to_string(&{}.shared_object())",
+                    value.tight()
+                ))
+            }
+            Some(Type::Dict(_, _) | Type::Class { .. }) => {
+                RustExpr::chain("\"[object Object]\".to_owned()")
+            }
+            Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
+            _ => return Ok(None),
+        };
+        Ok(Some(text))
+    }
+
+    /// The string form of the boolean or number `value` of type `ty`: a number
+    /// takes JavaScript's rule (`1e+21`, `0` for `-0`), not Rust's `Display`.
+    pub(super) fn primitive_string_text(&self, value: &str, ty: TypeId) -> String {
+        let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
+        match self.mir.types.get(ty) {
+            Some(Type::Float) => format!("{number_to_string}({value})"),
+            Some(Type::Int) => format!("{number_to_string}({value} as f64)"),
+            _ => format!("{value}.to_string()"),
+        }
+    }
+
     /// [`Self::string_like_operand_expr`]'s value as a Rust `String`, except
     /// for an operand that is already a string or is erased (see there).
     pub(super) fn string_like_operand_rust_text(
@@ -1271,88 +1372,22 @@ impl FunctionEmitter<'_> {
                     self.indexes_utf16(),
                 )?)
             }
-            Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => {
-                Ok(Self::regexp_literal_expr(&self.operand_expr(operand)?))
-            }
             // A value the source spelled `null` stringifies as the WORD, not as
             // the empty string: `String(null)` is `"null"` in JavaScript and
             // `str(None)` is `"None"` in Python. `Never` is unreachable code and
             // keeps the empty placeholder.
             Some(Type::None) => Ok(RustExpr::string_literal(self.absent_spelling().null_text())),
             Some(Type::Never) => Ok(RustExpr::atom(self.text_empty())),
-            // A typed-array VIEW stringifies as its joined elements, because
-            // `TypedArray.prototype.toString` is `Array.prototype.toString`;
-            // byte STORAGE has no elements and keeps the object tag, which for
-            // it is `[object ArrayBuffer]`.
-            Some(Type::Class { name, .. })
-                if self.stdlib_class_of_symbol(*name)?
-                    == Some(smelt_stdlib::StdlibClass::TypedArray) =>
-            {
-                Ok(self.operand_expr(operand)?.postfix(".to_js_string()"))
-            }
-            // Storage keeps the object tag, and the tag is the VALUE's class
-            // name rather than a fixed word: `SharedArrayBuffer` shares this
-            // Rust type and stringifies as `[object SharedArrayBuffer]`.
-            Some(Type::Class { name, .. })
-                if self.stdlib_class_of_symbol(*name)?
-                    == Some(smelt_stdlib::StdlibClass::ArrayBuffer) =>
-            {
-                Ok(RustExpr::atom(format!(
-                    "format!(\"[object {{}}]\", {}.class_name())",
-                    self.operand_expr(operand)?.tight()
-                )))
-            }
-            // `URL` and `URLSearchParams` define their own `toString`: the
-            // `href` and the urlencoded query.
-            Some(Type::Class { name, .. })
-                if self.stdlib_class_of_symbol(*name)? == Some(smelt_stdlib::StdlibClass::Url) =>
-            {
-                Ok(self.operand_expr(operand)?.postfix(".href()"))
-            }
-            Some(Type::Class { name, .. })
-                if self.stdlib_class_of_symbol(*name)?
-                    == Some(smelt_stdlib::StdlibClass::UrlSearchParams) =>
-            {
-                Ok(self.operand_expr(operand)?.postfix(".to_text()"))
-            }
-            // A `DataView` has no elements to join, so it keeps its tag too.
-            Some(Type::Class { name, .. })
-                if self.stdlib_class_of_symbol(*name)?
-                    == Some(smelt_stdlib::StdlibClass::DataView) =>
-            {
-                Ok(RustExpr::chain("\"[object DataView]\".to_owned()"))
-            }
-            // `Array.prototype.toString` is `join(",")`, with each element's
-            // own string form (`join_item_text`); a set and a map keep their
-            // tags, and any other object is `[object Object]`. (A class with a
-            // `toString` of its own is called by the frontend before here.)
-            Some(Type::List(item_ty)) => Ok(RustExpr::atom(format!(
-                "{items}.iter().map(|smelt_item| {{ {item} }}).collect::<Vec<String>>().join(\",\")",
-                items = list_read_expr(&self.operand_expr(operand)?).tight(),
-                item = self.join_item_text(*item_ty, 0)?,
-            ))),
-            Some(Type::Tuple(_)) => Ok(RustExpr::atom(format!(
-                "{{ let smelt_item = &{value}; {item} }}",
-                value = self.operand_expr(operand)?.tight(),
-                item = self.join_item_text(self.operand_ty(operand)?, 0)?,
-            ))),
-            Some(Type::Set(_)) => Ok(RustExpr::chain("\"[object Set]\".to_owned()")),
-            // An object of erased values may carry its own `toString` (an
-            // object literal's method), which `ToPrimitive` calls with the
-            // object as `this` (`smelt_erased_object_to_string`).
-            Some(Type::Dict(key_ty, _))
-                if self.map_op_uses_smelt_record(self.operand_ty(operand)?, *key_ty)
-                    && self.dict_holds_erased_values(self.operand_ty(operand)?) =>
-            {
-                Ok(RustExpr::atom(format!(
-                    "smelt_erased_object_to_string(&{}.shared_object())",
-                    self.operand_expr(operand)?.tight()
-                )))
-            }
-            Some(Type::Dict(_, _) | Type::Class { .. }) => {
-                Ok(RustExpr::chain("\"[object Object]\".to_owned()"))
-            }
-            Some(Type::JsMap(_, _)) => Ok(RustExpr::chain("\"[object Map]\".to_owned()")),
+            Some(
+                Type::Class { .. }
+                | Type::List(_)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..),
+            ) => self
+                .object_string_text(&self.operand_expr(operand)?, self.operand_ty(operand)?)?
+                .ok_or_else(|| EmitError::new("object type without a string form")),
             // `T | null | undefined` (`Option<Option<T>>`) stringifies through
             // its erased value, whose tag says which absent word it is.
             Some(Type::Optional(..))
@@ -1417,8 +1452,9 @@ impl FunctionEmitter<'_> {
                 Ok({
                     let receiver = self.operand_expr(operand)?;
                     receiver.postfix(format!(
-                        ".map_or_else(|| {:?}.to_owned(), |smelt_value| smelt_value.to_string())",
-                        self.absent_text_of(self.operand_ty(operand)?)
+                        ".map_or_else(|| {:?}.to_owned(), |smelt_value| {present})",
+                        self.absent_text_of(self.operand_ty(operand)?),
+                        present = self.primitive_string_text("smelt_value", *inner),
                     ))
                 })
             }
@@ -1435,10 +1471,19 @@ impl FunctionEmitter<'_> {
                     ))
                 })
             }
-            // An optional whose payload is a structured value keeps the empty
-            // placeholder for the PRESENT arm — JavaScript renders a list as
-            // its joined elements and an object as `[object Object]`, neither of
-            // which this seam models yet — but the absent arm is the word.
+            Some(Type::Optional(inner, _))
+                if let Some(present) =
+                    self.object_string_text(&RustExpr::path("smelt_value"), *inner)? =>
+            {
+                Ok(self.operand_expr(operand)?.postfix(format!(
+                    ".map_or_else(|| {:?}.to_owned(), |smelt_value| {present})",
+                    self.absent_text_of(self.operand_ty(operand)?),
+                    present = present.delimited(),
+                )))
+            }
+            // An optional whose payload has no string form modelled here keeps
+            // the empty placeholder for the PRESENT arm, as the bare payload
+            // does below, but the absent arm is the word.
             Some(Type::Optional(..)) => Ok({
                 let receiver = self.operand_expr(operand)?;
                 receiver.postfix(format!(
