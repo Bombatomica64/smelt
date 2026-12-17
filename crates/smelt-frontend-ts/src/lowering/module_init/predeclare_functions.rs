@@ -704,8 +704,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let exported = binding.name.as_str().to_owned();
-            self.items.insert(exported.clone(), item);
-            self.publish_export_alias(exported, item);
+            self.items.insert(exported, item);
         }
     }
 }

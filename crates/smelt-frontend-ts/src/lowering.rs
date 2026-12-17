@@ -46,7 +46,6 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
-use crate::lowering::js_text::js_str_text;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -54,6 +53,11 @@ use std::{
 };
 use support::unknown_kind_from_typeof;
 
+pub(crate) use crate::lowering::js_text::js_str_text;
+pub(crate) use support::module_export_name;
+
+use crate::context::ModuleKey;
+use crate::module_graph::{self, ModuleRecord};
 use crate::{HirCtx, SmeltError};
 use indexmap::IndexMap;
 use oxc::allocator::Allocator;
@@ -501,6 +505,7 @@ pub fn to_hir_with_options(
             })
             .collect());
     }
+    link_module(&mut parsed.program, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
 
@@ -655,6 +660,7 @@ pub fn predeclare_type_declarations_with_facts(
             })
             .collect());
     }
+    link_module(&mut parsed.program, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
@@ -687,38 +693,60 @@ pub fn predeclare_type_declarations_with_facts(
     // `ModuleBuilder::collect_class_type_parameter_defaults`.
     builder.collect_class_type_parameter_defaults(&parsed.program);
     builder.collect_class_constructor_param_types(&parsed.program);
+    // The aliases lowered above are bindings an importer ordered before this
+    // module already names.
+    builder.publish_module_bindings();
     Ok(())
 }
 
-/// Record the module-level unique-symbol consts one TypeScript source declares
-/// (`const K = Symbol()`), crate-wide, before any module body is lowered.
-///
-/// The transpiler runs this over every source ahead of
-/// [`predeclare_type_declarations_with_path`], so a module an import cycle
-/// lowers early can still resolve `c[K]` and `get [K]()` to the member they
-/// name (see `lowering::symbol_consts`). Parse failures record nothing; the
-/// real lowering pass reports them.
-pub fn predeclare_unique_symbol_consts_with_path(
-    source: &str,
-    file_id: FileId,
+/// Record the imports and exports of the module at `path` in the module graph,
+/// and give its default export a declaration
+/// ([`module_graph::declare_default_export`]).
+fn link_module<'a>(
+    program: &mut Program<'a>,
+    allocator: &'a Allocator,
     path: &str,
     ctx: &mut HirCtx,
 ) {
-    if is_generated_declaration_file(path, source) || is_typescript_declaration_path(path) {
+    let record = ModuleRecord::collect(program, is_typescript_declaration_path(path));
+    module_graph::declare_default_export(program, &record, allocator);
+    ctx.module_graph.record(ModuleKey::of_path(path), record);
+}
+
+/// Record what one TypeScript source imports, exports and names statically,
+/// crate-wide, before any module body is lowered.
+///
+/// The transpiler runs this over every source ahead of
+/// [`predeclare_type_declarations_with_path`]: which declaration an import
+/// names ([`ModuleGraph`](crate::ModuleGraph)) and which member a module-level
+/// unique symbol is (`const K = Symbol()`, see `lowering::symbol_consts`) are
+/// fixed by the source text, so a module an import cycle lowers early has the
+/// same answers as one lowered last. Parse failures record nothing; the real
+/// lowering pass reports them.
+pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx: &mut HirCtx) {
+    if is_generated_declaration_file(path, source) {
         return;
     }
+    let declaration_file = is_typescript_declaration_path(path);
     let allocator = Allocator::default();
-    let parsed = Parser::new(
-        &allocator,
-        source,
-        SourceType::default().with_typescript(true),
-    )
-    .with_options(ParseOptions::default())
-    .parse();
+    let source_type = if declaration_file {
+        SourceType::d_ts()
+    } else {
+        SourceType::default().with_typescript(true)
+    };
+    let parsed = Parser::new(&allocator, source, source_type)
+        .with_options(ParseOptions::default())
+        .parse();
     if !parsed.diagnostics.is_empty() {
         return;
     }
-    symbol_consts::record_unique_symbol_consts(&parsed.program, file_id, path, ctx);
+    ctx.module_graph.record(
+        ModuleKey::of_path(path),
+        ModuleRecord::collect(&parsed.program, declaration_file),
+    );
+    if !declaration_file {
+        symbol_consts::record_unique_symbol_consts(&parsed.program, file_id, path, ctx);
+    }
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -886,6 +914,9 @@ pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
                     names.push(name);
                 }
             }
+            Statement::ExportDefaultDeclaration(export) => {
+                names.extend(module_graph::default_type_name(&export.declaration));
+            }
             statement => {
                 if let Some(declaration) = statement.as_declaration()
                     && let Some(name) = declared_type_name(declaration)
@@ -967,7 +998,7 @@ struct ModuleBuilder<'ctx> {
     /// Source path for module metadata.
     path: String,
     /// This module's key in the crate-wide export tables.
-    module_key: crate::context::ModuleKey,
+    module_key: ModuleKey,
     /// Whether this module is in the test tier (`is_test_tier_program`). Set
     /// before any body is lowered.
     test_tier_module: bool,
@@ -1204,16 +1235,6 @@ struct ModuleBuilder<'ctx> {
     /// See [`state::import_scope::ImportScope`] for what it does and does not
     /// guarantee about those sets.
     imports: state::import_scope::ImportScope,
-    /// Local name each renamed `export { local as exported }` specifier exports.
-    ///
-    /// Keyed by exported spelling. Re-export specifiers are collected in a
-    /// prepass that runs before statement lowering, so a fact discovered about
-    /// the local *later* (such as "this const binds the ambient global object")
-    /// has to be projected onto the exported spelling once lowering finishes;
-    /// this map is what makes that projection possible. The projection
-    /// (`record_module_exports`) consumes the module's `SignaturesDeclared`
-    /// phase token, so it cannot run before the prepasses or run twice.
-    export_renames: HashMap<String, String>,
     /// Bindings holding one of two classes; see `conditional_base`.
     conditional_bases: HashMap<String, conditional_base::ConditionalBase>,
     /// Classes lowered once per arm of such a binding; see `conditional_base`.

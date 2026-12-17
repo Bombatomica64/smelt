@@ -150,7 +150,7 @@ impl ModuleBuilder<'_> {
         let rendered = self
             .ctx
             .type_renames
-            .get(&self.path)
+            .get(&self.module_key)
             .and_then(|renames| renames.get(class_source_name))?
             .clone();
         let symbol = self.ctx.krate.symbols.intern(&rendered);

@@ -23,6 +23,7 @@ use std::{
     io,
 };
 
+use smelt_frontend_ts::ModuleKey;
 use smelt_hir::{FileId, ModuleId};
 
 use super::{
@@ -46,7 +47,7 @@ pub(super) struct ManifestSeed {
     project_sources_outside_crate: HashSet<String>,
     /// Rust-facing class names for names declared by more than one module;
     /// see `HirCtx::type_renames`.
-    type_renames: HashMap<String, HashMap<String, String>>,
+    type_renames: HashMap<ModuleKey, HashMap<String, String>>,
     /// Every top-level type name of the crate; see
     /// `HirCtx::top_level_type_names`.
     top_level_type_names: HashSet<String>,
@@ -132,13 +133,19 @@ impl SeededLowering {
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
         self.ts.decide_own_method_fields(&typescript, ts_facts);
-        // Unique-symbol consts first, for EVERY source: a class surface below
-        // may key a member by a symbol another module (possibly one ordered
-        // later in an import cycle) declares.
+        // What every module imports, exports and names statically, for EVERY
+        // source first: a surface below may name a declaration of another
+        // module, possibly one ordered later in an import cycle.
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
-                smelt_frontend_ts::predeclare_unique_symbol_consts_with_path(
+                self.ts.module_graph.resolve_imports(
+                    &path,
+                    source.resolved_imports.iter().map(|import| {
+                        (import.specifier.as_str(), import.target.display().to_string())
+                    }),
+                );
+                smelt_frontend_ts::record_module_declarations(
                     &source.source,
                     *file_id,
                     &path,
@@ -346,8 +353,12 @@ mod tests {
         let seed = ManifestSeed::scan(&[&laid], &["index".to_owned()], HashSet::new());
         let lowering = SeededLowering::new(seed).predeclare(&[&laid], &[FileId(0)], None)?;
         let path = laid.path.display().to_string();
-        let symbols = lowering.ts.predeclared_unique_symbols.get(&path);
-        if symbols.is_some_and(|names| names.contains_key("tag")) {
+        let symbols = &lowering.ts.predeclared_unique_symbols;
+        let tag = smelt_frontend_ts::QualifiedExport {
+            module: ModuleKey::of_path(&path),
+            name: "tag".to_owned(),
+        };
+        if symbols.contains_key(&tag) {
             return Ok(());
         }
         Err(format!("`tag` was not predeclared for {path}: {symbols:?}").into())

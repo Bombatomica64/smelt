@@ -15,6 +15,7 @@ use std::{
 };
 
 use serde::Serialize;
+use smelt_frontend_ts::ModuleKey;
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -906,14 +907,14 @@ fn manifest_module_identities(
 fn manifest_type_renames(
     sources: &[&ManifestSource],
     declared: &[Vec<String>],
-) -> HashMap<String, HashMap<String, String>> {
+) -> HashMap<ModuleKey, HashMap<String, String>> {
     let mut totals = HashMap::<&str, usize>::new();
     for name in declared.iter().flatten() {
         let total = totals.entry(name.as_str()).or_insert(0);
         *total = total.saturating_add(1);
     }
     let mut seen = HashMap::<&str, usize>::new();
-    let mut renames = HashMap::<String, HashMap<String, String>>::new();
+    let mut renames = HashMap::<ModuleKey, HashMap<String, String>>::new();
     for (source, names) in sources.iter().zip(declared) {
         for name in names {
             let total = totals.get(name.as_str()).copied().unwrap_or(1);
@@ -937,7 +938,7 @@ fn manifest_type_renames(
                 format!("{name}_{ordinal}")
             };
             renames
-                .entry(source.path.display().to_string())
+                .entry(ModuleKey::of_path(&source.path.display().to_string()))
                 .or_default()
                 .insert(name.clone(), rendered);
         }
@@ -945,7 +946,7 @@ fn manifest_type_renames(
     if std::env::var_os("SMELT_DEBUG_TYPE_RENAMES").is_some() {
         for (path, map) in &renames {
             for (name, rendered) in map {
-                eprintln!("[type-rename] {path}: {name} -> {rendered}");
+                eprintln!("[type-rename] {path:?}: {name} -> {rendered}");
             }
         }
     }
@@ -978,7 +979,7 @@ fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<String>>
 /// erasing to a nominal class (`HirCtx::project_sources_outside_crate`).
 ///
 /// Paths are canonicalized so they match the module keys the frontend builds
-/// for an import specifier (`resolved_module_export_keys`). A path that cannot
+/// for an import specifier. A path that cannot
 /// be canonicalized is skipped rather than compared in a second spelling: a key
 /// that never matches would only make the check silently inert.
 fn sources_outside_crate(

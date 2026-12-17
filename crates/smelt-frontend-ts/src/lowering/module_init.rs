@@ -388,8 +388,6 @@ impl ModuleBuilder<'_> {
                     }
                     self.alias_exported_function_consts(variable);
                 }
-            } else if let Statement::ExportNamedDeclaration(export) = statement {
-                self.reexport_named_declaration(export);
             } else if let Statement::ExportFromDeclaration(export) = statement {
                 self.reexport_from_declaration(export, &mut module);
             } else if let Statement::ExportAllDeclaration(export) = statement {
@@ -515,7 +513,7 @@ impl ModuleBuilder<'_> {
         }
         module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
-        self.record_module_exports(&module, signatures);
+        self.record_module_exports(signatures);
 
         self.fn_ctx = outer_fn_ctx;
         // The body needs the async runtime when it awaits, or when it starts

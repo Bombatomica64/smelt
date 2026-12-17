@@ -1191,8 +1191,11 @@ impl ModuleBuilder<'_> {
                     "dynamic import destructuring requires static keys and identifier bindings",
                 ));
             };
-            self.alias_imported_item(source, &static_name_text(imported), local.name.as_str());
-            self.imports.mark_value(local.name.as_str().to_owned());
+            let imported = static_name_text(imported);
+            let local = local.name.as_str();
+            self.imports.mark_value(local.to_owned());
+            let resolution = self.resolve_import(source, &imported);
+            self.bind_import(resolution, source, &imported, local);
         }
         Ok(())
     }

@@ -186,10 +186,7 @@ impl ModuleBuilder<'_> {
             body,
             span,
         }));
-        self.items.insert(key.clone(), item);
-        // Exported so an importer's `partial.placeholder` read resolves through the
-        // same item-visibility path as any other module const.
-        self.publish_export_alias(key, item);
+        self.items.insert(key, item);
         Ok(true)
     }
 

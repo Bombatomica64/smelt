@@ -56,8 +56,7 @@ impl ModuleBuilder<'_> {
                 self.items
                     .get(&format!("{namespace}.{member_name}"))
                     .copied()
-            })
-            .or_else(|| self.items.get(member_name).copied());
+            });
         let Some(item) = item else {
             if self.imports.is_namespace(namespace) {
                 for arg in &call.arguments {

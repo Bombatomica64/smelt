@@ -214,7 +214,6 @@ impl ModuleBuilder<'_> {
                 span,
             }));
             self.items.insert(name_text.to_owned(), item);
-            self.publish_export_alias(name_text.to_owned(), item);
             self.consts.set_literal(name_text.to_owned(), value);
             items.push(item);
         }
@@ -229,7 +228,7 @@ impl ModuleBuilder<'_> {
     /// module-level consts) still bind to a real const item. They are lowered by
     /// the same `self.expression` path a non-exported const uses, so a referenced
     /// module const is inlined rather than erroring as an unresolved literal. The
-    /// item is registered under its source name in `items`, `export_aliases`, and
+    /// item is registered under its source name in `items` and
     /// `module_globals`, and any recoverable literal-array/set collection shape is
     /// recorded so nested bodies can inline the values. Returns the new item id.
     pub(in crate::lowering) fn push_expression_const_item(
@@ -252,7 +251,6 @@ impl ModuleBuilder<'_> {
             span,
         }));
         self.items.insert(name_text.to_owned(), item);
-        self.publish_export_alias(name_text.to_owned(), item);
         self.module_globals.insert(name_text.to_owned(), ty);
         if let Some(collection) = self.const_collection_from_initializer(init, ty) {
             self.consts

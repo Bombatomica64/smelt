@@ -264,7 +264,6 @@ impl ModuleBuilder<'_> {
             span,
         }));
         self.items.insert(name_text.to_owned(), item);
-        self.publish_export_alias(name_text.to_owned(), item);
         self.module_globals.insert(name_text.to_owned(), value.ty);
         if let Some(collection) = self.const_collection_from_object_const(&value) {
             self.consts
@@ -306,7 +305,6 @@ impl ModuleBuilder<'_> {
             span,
         }));
         self.items.insert(name_text.to_owned(), item);
-        self.publish_export_alias(name_text.to_owned(), item);
         self.module_globals.insert(name_text.to_owned(), ty);
         if let Some(collection) = self.const_unknown_value_collection_from_object(object) {
             self.consts

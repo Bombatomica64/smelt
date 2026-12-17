@@ -25,7 +25,7 @@ use oxc::str::JSStr;
 /// Borrows the value when it is valid UTF-8; otherwise builds a `String` in which every lone
 /// surrogate becomes U+FFFD (identical to `String::from_utf16_lossy` on the UTF-16 encoding,
 /// because canonical WTF-8 never stores a surrogate pair as two halves).
-pub(in crate::lowering) fn js_str_text(value: JSStr<'_>) -> Cow<'_, str> {
+pub(crate) fn js_str_text(value: JSStr<'_>) -> Cow<'_, str> {
     value.as_str().map_or_else(
         || {
             Cow::Owned(

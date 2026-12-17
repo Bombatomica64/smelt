@@ -798,14 +798,15 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(member.span.start, member.span.end);
-        if let Some(value) = self.consts.literal(member_name).cloned() {
+        let qualified = format!("{namespace}.{member_name}");
+        if let Some(value) = self.consts.literal(&qualified).cloned() {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(value.literal),
                 ty: value.ty,
                 span,
             })));
         }
-        if let Some(value) = self.consts.object(member_name).cloned() {
+        if let Some(value) = self.consts.object(&qualified).cloned() {
             return Ok(Some(self.object_const_expression(
                 &value,
                 member.span.start,
@@ -818,7 +819,7 @@ impl ModuleBuilder<'_> {
             .get(namespace)
             .and_then(|members| members.get(member_name))
             .copied()
-            .or_else(|| self.items.get(member_name).copied());
+            .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
             if self.imports.is_namespace(namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
