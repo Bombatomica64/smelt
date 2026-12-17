@@ -70,6 +70,7 @@ use scan::{ScanResult, scan_files};
 
 use crate::{
     CliResult,
+    erasure_sections::FileOccurrences,
     report::{self, GatedOutcome, ReportFormat, Schema, SchemaVersion},
     source_files::discover_rust_files,
 };
@@ -92,6 +93,8 @@ pub(crate) struct UnknownReportOptions<'a> {
     /// the layout `smelt build` writes next to `src/`) or inside it is read
     /// automatically.
     pub(crate) erasure_sidecars: &'a [PathBuf],
+    /// `--group NAME=GLOB` divisions of the library and test files.
+    pub(crate) groups: &'a [(String, String)],
 }
 
 /// Classification of a single `SmeltUnknown` occurrence.
@@ -217,8 +220,12 @@ pub(crate) fn unknown_report(options: &UnknownReportOptions<'_>) -> CliResult<Ga
     let files = discover_rust_files(options.roots)?;
     let mut scan = scan_files(&files)?;
     let sidecars = discover_erasure_sidecars(options.roots, options.erasure_sidecars)?;
+    let sections =
+        crate::erasure_sections::divide(&sidecars, &file_occurrences(&scan), options.groups)?;
     if !sidecars.is_empty() {
-        scan.report.erasure = Some(crate::erasure::breakdown(&sidecars));
+        let mut breakdown = crate::erasure::breakdown(&sidecars);
+        breakdown.sections = sections;
+        scan.report.erasure = Some(breakdown);
     }
     let scanned = &scan.report;
     let baseline = match &options.baseline {
@@ -248,6 +255,17 @@ pub(crate) fn unknown_report(options: &UnknownReportOptions<'_>) -> CliResult<Ga
         rendered,
         regression: lost_coverage.or_else(|| regression.as_ref().map(regression_message)),
     })
+}
+
+/// Each scanned file's avoidable occurrences, with the source it lowers.
+fn file_occurrences(scan: &ScanResult) -> Vec<FileOccurrences<'_>> {
+    scan.avoidable_by_file
+        .iter()
+        .map(|(file, avoidable)| FileOccurrences {
+            source: scan.source_by_file.get(file).map(String::as_str),
+            avoidable: *avoidable,
+        })
+        .collect()
 }
 
 /// Load the explicit sidecars plus any found beside or inside a scanned

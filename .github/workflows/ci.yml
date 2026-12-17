@@ -808,46 +808,31 @@ jobs:
             --no-fail-fast 2>&1 | tee remeda-tests.log || true
           grep -F "test result: ok. 1789 passed; 0 failed;" remeda-tests.log
 
-      # Advisory SmeltUnknown metric: classify generated erasure and surface any
-      # rise in avoidable erasure against remeda's OWN committed baseline.
-      # Non-blocking on purpose (`|| true`) — intentional dynamic-boundary
-      # additions must never fail CI; the report is for review, and enforcement
-      # lives in AGENTS.md (## SmeltUnknown enforcement).
-      #
-      # This compared remeda's generated crate against the EXAMPLES baseline
-      # until 2026-08-23, which is not a comparison: the examples corpus is 29
-      # hand-written files with zero avoidable erasure, so every green run
-      # printed a standing "avoidable erasure rose by 25435" against a crate it
-      # had nothing to do with. A meaningless red line trains reviewers to
-      # ignore the report, which is worse than having no report.
-      - name: SmeltUnknown usage report (advisory)
+      # SmeltUnknown ratchet: classify generated erasure and BLOCK on any rise in
+      # avoidable erasure against remeda's own committed baseline (see
+      # `## SmeltUnknown enforcement` in AGENTS.md). A rise in legitimate
+      # boundaries never fails it. Runs even after a prior failure so the delta
+      # is visible in the log; an absent crate fails here too, since the report
+      # refuses a scan of no file.
+      - name: SmeltUnknown ratchet (blocking)
         if: ${{ always() }}
         run: |
-          test -f blocker-logs/smelt-unknown-baseline-remeda.json
-          if [ -d target/compat-repos/remeda/dist-smelt/src ]; then
-            target/debug/smelt smelt-unknown-report \
-              target/compat-repos/remeda/dist-smelt/src \
-              --baseline blocker-logs/smelt-unknown-baseline-remeda.json || true
-          else
-            echo "No generated Remeda crate to scan; skipping SmeltUnknown report."
-          fi
+          target/debug/smelt smelt-unknown-report target/compat-repos/remeda/dist-smelt/src \
+            --baseline blocker-logs/smelt-unknown-baseline-remeda.json \
+            --fail-on-regression
 
-      # Advisory typedness ratchet (Bun `--aot` typedness tests, oven-sh/bun#45631):
-      # how many values, property reads and calls of each remeda file reach Rust
-      # concrete, generic or erased, read from the `smelt-typedness.json` sidecar
-      # the build wrote. Non-blocking, like remeda's SmeltUnknown report; see
+      # Typedness ratchet (blocking; Bun `--aot` typedness tests,
+      # oven-sh/bun#45631): how many values, property reads and calls of each
+      # remeda file reach Rust concrete, generic or erased. No file may become
+      # less typed than its record. Reads the sidecar the build wrote next to
+      # the generated `src/`; a missing sidecar is a failure, not a skip. See
       # `## Typedness ratchet` in AGENTS.md.
-      - name: Typedness report (advisory)
+      - name: Typedness ratchet (blocking)
         if: ${{ always() }}
         run: |
-          test -f blocker-logs/typedness-baseline-remeda.json
-          if [ -f target/compat-repos/remeda/dist-smelt/smelt-typedness.json ]; then
-            target/debug/smelt typedness-report \
-              target/compat-repos/remeda/dist-smelt \
-              --baseline blocker-logs/typedness-baseline-remeda.json || true
-          else
-            echo "No remeda typedness sidecar; skipping typedness report."
-          fi
+          target/debug/smelt typedness-report target/compat-repos/remeda/dist-smelt \
+            --baseline blocker-logs/typedness-baseline-remeda.json \
+            --fail-on-regression
 
       - name: Save sccache
         if: ${{ always() }}
@@ -1108,20 +1093,22 @@ jobs:
             --baseline blocker-logs/hono-ci-baseline.json \
             --log hono-tests.log
 
-      # Advisory SmeltUnknown metric, remeda-style: a regression never blocks,
-      # but a missing blocker-logs/smelt-unknown-baseline-hono.json does, because
-      # the report would then compare against nothing.
-      - name: SmeltUnknown usage report (advisory)
+      # SmeltUnknown and typedness ratchets (blocking), as for remeda: no rise in
+      # avoidable erasure, and no Hono file less typed than its record. They run
+      # even after a prior failure, and a missing crate or sidecar fails them.
+      - name: SmeltUnknown ratchet (blocking)
         if: ${{ always() }}
         run: |
-          test -f blocker-logs/smelt-unknown-baseline-hono.json
-          if [ -d target/compat-repos/hono/dist-smelt/src ]; then
-            target/debug/smelt smelt-unknown-report \
-              target/compat-repos/hono/dist-smelt/src \
-              --baseline blocker-logs/smelt-unknown-baseline-hono.json || true
-          else
-            echo "No generated Hono crate to scan; skipping SmeltUnknown report."
-          fi
+          target/debug/smelt smelt-unknown-report target/compat-repos/hono/dist-smelt/src \
+            --baseline blocker-logs/smelt-unknown-baseline-hono.json \
+            --fail-on-regression
+
+      - name: Typedness ratchet (blocking)
+        if: ${{ always() }}
+        run: |
+          target/debug/smelt typedness-report target/compat-repos/hono/dist-smelt \
+            --baseline blocker-logs/typedness-baseline-hono.json \
+            --fail-on-regression
 
       - name: Save sccache
         if: ${{ always() }}
@@ -1241,17 +1228,18 @@ jobs:
             --log runtime-tests.log
 
       # SmeltUnknown ratchet: classify generated erasure and BLOCK on any rise in
-      # avoidable erasure against the es-toolkit corpus baseline. Unlike the
-      # advisory remeda report, this gates via `--fail-on-regression` (see
-      # `## SmeltUnknown enforcement` in AGENTS.md): es-toolkit is the ratchet
-      # corpus, so avoidable erasure may only stay equal or fall. Runs even after
-      # a prior failure so the delta is visible in the log. An absent crate fails
-      # here too: the report refuses a scan of no file.
+      # avoidable erasure against the es-toolkit corpus baseline (see
+      # `## SmeltUnknown enforcement` in AGENTS.md): it may only stay equal or
+      # fall. Runs even after a prior failure so the delta is visible in the log.
+      # An absent crate fails here too: the report refuses a scan of no file.
+      # `--group` shows `compat/` apart from the rest, which is an earlier
+      # milestone (docs/zero-avoidable-erasure.md); the gate judges the total.
       - name: SmeltUnknown ratchet (blocking)
         if: ${{ always() }}
         run: |
           target/debug/smelt smelt-unknown-report target/compat-repos/es-toolkit/dist-smelt/src \
             --baseline blocker-logs/smelt-unknown-baseline-es-toolkit.json \
+            --group 'compat=src/compat/**' \
             --fail-on-regression
 
       # Typedness ratchet (blocking): no es-toolkit file may become less typed
@@ -1262,6 +1250,7 @@ jobs:
         run: |
           target/debug/smelt typedness-report target/compat-repos/es-toolkit/dist-smelt \
             --baseline blocker-logs/typedness-baseline-es-toolkit.json \
+            --group 'compat=src/compat/**' \
             --fail-on-regression
 
       # The compile gates above print their errors where they run, but the

@@ -53,14 +53,15 @@ TYPEDNESS_BASELINES = (
     ("examples", "blocker-logs/typedness-baseline.json"),
     ("es-toolkit", "blocker-logs/typedness-baseline-es-toolkit.json"),
     ("remeda", "blocker-logs/typedness-baseline-remeda.json"),
+    ("hono", "blocker-logs/typedness-baseline-hono.json"),
 )
 
 # (corpus label, SmeltUnknown baseline file, gate wording).
 UNKNOWN_BASELINES = (
     ("examples", "blocker-logs/smelt-unknown-baseline.json", "blocking, must stay 0"),
     ("es-toolkit", "blocker-logs/smelt-unknown-baseline-es-toolkit.json", "blocking, may only fall"),
-    ("remeda", "blocker-logs/smelt-unknown-baseline-remeda.json", "advisory"),
-    ("hono", "blocker-logs/smelt-unknown-baseline-hono.json", "advisory"),
+    ("remeda", "blocker-logs/smelt-unknown-baseline-remeda.json", "blocking, may only fall"),
+    ("hono", "blocker-logs/smelt-unknown-baseline-hono.json", "blocking, may only fall"),
 )
 
 KINDS = ("values", "reads", "calls")

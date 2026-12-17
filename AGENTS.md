@@ -38,6 +38,7 @@ its subagents. For runtime-compatibility failures, start from `skills/smelt-debu
   or avoid writing typed adapters.
 
 ## SmeltUnknown enforcement
+Long-term goal: zero avoidable erasure, `docs/zero-avoidable-erasure.md`.
 Before introducing or expanding `SmeltUnknown`: document the genuine dynamic boundary in a code comment, add a
 regression test proving concrete types, unions, or scoped generics cannot represent it, and report any net
 increase. An avoidable fall re-snapshots in the same commit (`blocker-logs/smelt-unknown-report.md`).

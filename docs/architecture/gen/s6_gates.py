@@ -47,10 +47,11 @@ def build():
         ("B", "runtime ratchet: ≥ 1048 passed, only 11 pinned failures"),
         ("B", "SmeltUnknown ratchet  (smelt-unknown-baseline-es-toolkit.json)"),
         ("B", "typedness ratchet  (typedness-baseline-es-toolkit.json)")])
-    rm = job(RX, es["b"] + 14, cw, "remeda-regression", [("B", "1789 passed; 0 failed"), ("A", "SmeltUnknown report"),
-                                                       ("A", "typedness report")])
+    rm = job(RX, es["b"] + 14, cw, "remeda-regression", [("B", "1789 passed; 0 failed"), ("B", "SmeltUnknown ratchet"),
+                                                       ("B", "typedness ratchet")])
     hn = job(RX + cw + 12, es["b"] + 14, cw, "hono", [("B", "crate cargo check = 0"), ("B", "test build errors = 0,"),
-                                                    ("", "  ≥ 444 passed, 10 pinned"), ("A", "SmeltUnknown report")])
+                                                    ("", "  ≥ 444 passed, 10 pinned"), ("B", "SmeltUnknown ratchet"),
+                                                    ("B", "typedness ratchet")])
     pin = job(RX, max(rm["b"], hn["b"]) + 14, RW, "pinned test-result lines (grep -F)", [
         ("B", "radash 381 passed; 6 failed    ts-pattern 382 passed; 56 failed"),
         ("B", "date-fns 273 passed; 57 failed")])

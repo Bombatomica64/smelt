@@ -20,6 +20,7 @@ use smelt_stdlib::DiagnosticCategory;
 
 use crate::check_program::{CrossLanguageStubs, Language, ModuleGraph};
 use crate::config::Config;
+use crate::file_sections::FileKind;
 use crate::manifest::{
     ManifestSource, dependency_closure, order_manifest_sources, read_manifest_source,
 };
@@ -71,6 +72,8 @@ impl LoweredCrate {
 pub(crate) struct LoweredSources {
     /// Source text by frontend file id.
     texts: HashMap<FileId, String>,
+    /// The sources the manifest's `test-globs` selected.
+    tests: HashSet<FileId>,
 }
 
 impl LoweredSources {
@@ -82,6 +85,12 @@ impl LoweredSources {
                 .zip(sources)
                 .map(|(file_id, source)| (*file_id, source.source.clone()))
                 .collect(),
+            tests: file_ids
+                .iter()
+                .zip(sources)
+                .filter(|(_, source)| source.is_test)
+                .map(|(file_id, _)| *file_id)
+                .collect(),
         }
     }
 
@@ -90,12 +99,22 @@ impl LoweredSources {
     pub(crate) fn from_texts(texts: impl IntoIterator<Item = (FileId, String)>) -> Self {
         Self {
             texts: texts.into_iter().collect(),
+            tests: HashSet::new(),
         }
     }
 
     /// The text the file `file` was lowered from.
     pub(crate) fn text(&self, file: FileId) -> Option<&str> {
         self.texts.get(&file).map(String::as_str)
+    }
+
+    /// Whether the file `file` is a library file or a test file.
+    pub(crate) fn kind(&self, file: FileId) -> FileKind {
+        if self.tests.contains(&file) {
+            FileKind::Test
+        } else {
+            FileKind::Library
+        }
     }
 }
 
@@ -127,8 +146,9 @@ impl ManifestLowering {
         manifest_path: &Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+        let test_paths = discover_test_paths(config, manifest_dir)?;
         let root_sources = timing::measure("manifest.read_roots", || {
-            manifest_root_paths(config, manifest_dir)?
+            manifest_root_paths(config, manifest_dir, &test_paths)
                 .into_iter()
                 .map(read_manifest_source)
                 .collect::<Result<Vec<_>, _>>()
@@ -149,6 +169,7 @@ impl ManifestLowering {
             .map(|path| resolve_manifest_path(manifest_dir, path))
             .collect::<Vec<_>>();
         mark_entries(&mut sources, entry_paths.iter().cloned());
+        mark_tests(&mut sources, &test_paths);
         // Ordering cannot fail (import cycles are cut deliberately).
         let Ok(sources) = timing::measure("manifest.order_sources", || {
             Ok::<_, std::convert::Infallible>(in_dependency_order(sources))
@@ -745,7 +766,17 @@ fn mark_entries(sources: &mut [ManifestSource], entries: impl Iterator<Item = Pa
     }
 }
 
-/// Returns explicitly listed entries plus test files discovered by glob.
+/// Marks every source whose path is one of `tests` as a test file; paths compare
+/// as in [`mark_entries`].
+fn mark_tests(sources: &mut [ManifestSource], tests: &[PathBuf]) {
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let test_paths: HashSet<PathBuf> = tests.iter().map(|path| canonical(path)).collect();
+    for source in sources {
+        source.is_test = test_paths.contains(&canonical(&source.path));
+    }
+}
+
+/// Returns explicitly listed entries plus the test files discovered by glob.
 ///
 /// Any root source whose manifest-relative path matches a `[sources] exclude`
 /// glob is removed before dependency resolution. Because excluded specs are
@@ -754,17 +785,18 @@ fn mark_entries(sources: &mut [ManifestSource], entries: impl Iterator<Item = Pa
 fn manifest_root_paths(
     config: &crate::config::Config,
     manifest_dir: &Path,
-) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    test_paths: &[PathBuf],
+) -> Vec<PathBuf> {
     let mut paths = config
         .entries()
         .iter()
         .map(|path| resolve_manifest_path(manifest_dir, path))
         .collect::<Vec<_>>();
-    paths.extend(discover_test_paths(config, manifest_dir)?);
+    paths.extend_from_slice(test_paths);
     retain_included_paths(&mut paths, config.source_excludes(), manifest_dir);
     paths.sort();
     paths.dedup();
-    Ok(paths)
+    paths
 }
 
 /// The crate-level host-global override set, scanned from every TypeScript source.

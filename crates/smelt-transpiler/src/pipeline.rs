@@ -13,7 +13,7 @@ use crate::type_gate::TypeErrorPolicy;
 use crate::{
     bounds_report,
     config::{Allocator, Config, OutputKind, ReleaseProfile},
-    erasure, lowering,
+    erasure, file_sections, lowering,
     source_files::resolve_manifest_path,
     stubs, timing, typedness_report,
 };
@@ -116,8 +116,10 @@ pub(crate) fn build_rust_crate_with_erasure(
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     // Measured before emitting: a failure here must not leave a fresh crate
     // beside the previous build's typedness sidecar.
+    let files = file_sections::source_files(&krate, &sources, manifest_dir);
     let typedness = typedness_report::TypednessReport::from_programs(
         typedness_report::programs_of(&smelt_codegen_rust::measure_typedness(&mir)?, manifest_dir),
+        Some(typedness_report::test_programs(&files)),
     );
     let output_dir = resolve_manifest_path(manifest_dir, config.output_target());
     let crate_name = config.generated_crate_name();
@@ -137,7 +139,7 @@ pub(crate) fn build_rust_crate_with_erasure(
     })?;
     backend_erasures.extend(settled_erasures);
     let erasures = erasure::resolve(&krate, &sources, &backend_erasures, manifest_dir, settings);
-    erasure::write_sidecar(&output_dir, &erasures)?;
+    erasure::write_sidecar(&output_dir, &erasures, files)?;
     typedness_report::write_report_if_changed(
         &output_dir.join(typedness_report::SIDECAR_FILE_NAME),
         &typedness,

@@ -119,6 +119,7 @@ pub fn run() -> CliResult<()> {
                     output,
                 },
             retire_program,
+            group,
         } => {
             let input_paths = paths.iter().map(PathBuf::from).collect::<Vec<_>>();
             let outcome =
@@ -129,6 +130,7 @@ pub fn run() -> CliResult<()> {
                     baseline: baseline.as_deref().map(PathBuf::from),
                     update_baseline,
                     retired: &retire_program,
+                    groups: &group.groups,
                 })?;
             report::finish_gated(&outcome, output.as_deref(), fail_on_regression)?;
         }
@@ -150,6 +152,7 @@ pub fn run() -> CliResult<()> {
                     output,
                 },
             erasure: erasure_sidecars,
+            group,
         } => {
             let root_paths = roots.iter().map(PathBuf::from).collect::<Vec<_>>();
             let sidecar_paths = erasure_sidecars
@@ -162,6 +165,7 @@ pub fn run() -> CliResult<()> {
                 baseline: baseline.as_deref().map(PathBuf::from),
                 update_baseline,
                 erasure_sidecars: &sidecar_paths,
+                groups: &group.groups,
             })?;
             report::finish_gated(&outcome, output.as_deref(), fail_on_regression)?;
         }

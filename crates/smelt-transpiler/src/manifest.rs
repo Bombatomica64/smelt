@@ -33,6 +33,8 @@ pub(crate) struct ManifestSource {
     /// the file a single-file command names) rather than a module reached only
     /// by import or test discovery. Python runs an entry as `__main__`.
     pub(crate) is_entry: bool,
+    /// Whether the manifest's `test-globs` select this source.
+    pub(crate) is_test: bool,
     /// Source text read while scanning imports.
     pub(crate) source: String,
     /// Source language inferred from the file extension.
@@ -144,6 +146,7 @@ pub(crate) fn read_manifest_source(
     Ok(ManifestSource {
         path,
         is_entry: false,
+        is_test: false,
         source,
         lang,
         imports,
@@ -183,6 +186,7 @@ fn read_collected_source(
     Ok(ManifestSource {
         path,
         is_entry: false,
+        is_test: false,
         source,
         lang,
         imports,

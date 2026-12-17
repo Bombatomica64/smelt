@@ -153,12 +153,20 @@ the root `README.md`; the gating policy is in `AGENTS.md` (`## SmeltUnknown enfo
 | --- | --- | --- |
 | `smelt-unknown-baseline.json` | `examples` (the whole checked-in example tree) | `corpus` job, blocking, `--fail-on-regression` |
 | `smelt-unknown-baseline-es-toolkit.json` | es-toolkit's generated `dist-smelt/src` | `es-toolkit-regression` job, blocking, `--fail-on-regression` |
-| `smelt-unknown-baseline-remeda.json` | Remeda's generated `dist-smelt/src` | `remeda-regression` job, advisory (`\|\| true`) |
-| `smelt-unknown-baseline-hono.json` | Hono's generated `dist-smelt/src` | `hono` job, advisory (`\|\| true`) |
+| `smelt-unknown-baseline-remeda.json` | Remeda's generated `dist-smelt/src` | `remeda-regression` job, blocking, `--fail-on-regression` |
+| `smelt-unknown-baseline-hono.json` | Hono's generated `dist-smelt/src` | `hono` job, blocking, `--fail-on-regression` |
 
 All four run in CI's full mode (pushes to `main`, nightly, manual dispatch, PRs labelled
 `run-regressions`). es-toolkit, Remeda and Hono each emit a whole Rust crate, which those jobs
-build and scan. The advisory steps still fail when their baseline file is missing.
+build and scan. A missing crate or baseline file fails the step.
+
+The Remeda and Hono reports were advisory until 2026-12-17. Remeda's baseline had gone stale
+meanwhile: it recorded 15,961 avoidable occurrences and `main` measured 15,962. It was snapshotted
+in #660 from 15,959 measured on `main` plus that PR's own change. #653 (a clone and loop pass) had
+raised the count by 7: `pipe.rs` +5, where a union field read builds its entries inline as
+`Vec<(String, SmeltUnknown)>`, and `conditional.rs` +2, where a `smelt_adapter` closure over
+`&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
+remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
@@ -217,3 +225,21 @@ ones grouped by source line. The per-generated-line classification above is
 unchanged, so the three baselines keep their meaning; baselines written without
 a sidecar parse unchanged (`erasure` is optional). Reasons, classes and
 severities: `docs/erasure-reasons.md`.
+
+## Library files and test files
+
+The sidecar also names each source file the build lowered and whether the manifest's
+`[sources] test-globs` selected it as a test. With it the report adds a table with one row for
+library files and one for test files: avoidable occurrences, records, avoidable records, avoidable
+records other than `explicit-any` (the number a milestone of
+[`docs/zero-avoidable-erasure.md`](../docs/zero-avoidable-erasure.md) needs at zero), and the
+records per reason. Occurrences in generated files that come from no single source file
+(the crate root) are reported on a line of their own, so the rows add up to the total.
+
+- A file name is never used to guess the kind. A helper that only tests import, such as Remeda's
+  `packages/remeda/test/`, is a library file unless a test-glob selects it.
+- `--group NAME=GLOB` (repeatable) divides each kind by source path. The first matching group
+  wins, the remainder is `ungrouped`, and a group that matches no file is an error. CI passes
+  `--group 'compat=src/compat/**'` for es-toolkit.
+- The gate still judges the total. A sidecar without the file list (written before 2026-12-17)
+  is read as before, without the split.

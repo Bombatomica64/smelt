@@ -1227,6 +1227,7 @@ fn fixture_scan(avoidable: usize, avoidable_by_file: &[(&str, usize)]) -> ScanRe
             .iter()
             .map(|(file, count)| ((*file).to_owned(), *count))
             .collect(),
+        source_by_file: BTreeMap::new(),
     }
 }
 
@@ -1342,6 +1343,7 @@ fn update(tree: &Path, baseline: &Path) -> GatedOutcome {
         baseline: Some(baseline.to_path_buf()),
         update_baseline: true,
         erasure_sidecars: &[],
+        groups: &[],
     })
     .expect("report")
 }

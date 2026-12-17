@@ -26,6 +26,9 @@ pub(super) struct ScanResult {
     pub(super) report: UnknownReport,
     /// Avoidable-erasure occurrences keyed by displayed file path.
     pub(super) avoidable_by_file: BTreeMap<String, usize>,
+    /// The source each generated module file lowers (its header), keyed like
+    /// [`Self::avoidable_by_file`]; the crate root has none.
+    pub(super) source_by_file: BTreeMap<String, String>,
 }
 
 /// Scan every file, tallying `SmeltUnknown` occurrences per shape and category.
@@ -35,6 +38,7 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
     let mut examples: BTreeMap<ShapeKey, String> = BTreeMap::new();
     let mut category_totals: BTreeMap<String, usize> = BTreeMap::new();
     let mut avoidable_by_file: BTreeMap<String, usize> = BTreeMap::new();
+    let mut source_by_file: BTreeMap<String, String> = BTreeMap::new();
     let mut total = 0usize;
 
     // Resolve the current directory once so `file:line` examples are recorded
@@ -44,6 +48,13 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
         let text = std::fs::read_to_string(file)
             .map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
         let display = display_path(file, cwd.as_deref());
+        if let Some(source) = text
+            .lines()
+            .take_while(|line| line.starts_with("//"))
+            .find_map(|line| line.strip_prefix(smelt_codegen_rust::MODULE_SOURCE_HEADER))
+        {
+            source_by_file.insert(display.clone(), source.to_owned());
+        }
         // Track which shapes appeared in this file to count distinct files.
         let mut seen_here: std::collections::BTreeSet<ShapeKey> = std::collections::BTreeSet::new();
         let mut boundary = PreludeBoundary::of(&text);
@@ -112,6 +123,7 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
             erasure: None,
         },
         avoidable_by_file,
+        source_by_file,
     })
 }
 
