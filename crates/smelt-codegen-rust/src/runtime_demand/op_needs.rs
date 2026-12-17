@@ -414,6 +414,9 @@ impl RuntimeDemand {
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);
             }
+            Rvalue::PresentValue { .. } => {
+                self.add(Need::AbsentRead);
+            }
             Rvalue::UnknownCast { .. } | Rvalue::ErasedIterableTake { .. } => {
                 self.add(Need::Unknown);
             }

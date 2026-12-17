@@ -1533,6 +1533,7 @@ impl LoweringCtx<'_> {
                 | ExprKind::TupleIndex { .. }
                 | ExprKind::TypeAssert { .. }
                 | ExprKind::UnknownCast { .. }
+                | ExprKind::PresentValue { .. }
         ) || !self.asserted_place_root(expr_id)?
         {
             return Ok((self.lower_expr(expr_id)?, None));
@@ -1564,8 +1565,9 @@ impl LoweringCtx<'_> {
         // mutation arms replay the returned entry after the mutation statement.
         self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
-        let place_ty = if let ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } =
-            &expr.kind
+        let place_ty = if let ExprKind::TypeAssert { value }
+        | ExprKind::UnknownCast { value, .. }
+        | ExprKind::PresentValue { value, .. } = &expr.kind
         {
             Some(self.hir_expr(*value)?.ty).filter(|ty| *ty != expr.ty)
         } else {
@@ -1593,7 +1595,9 @@ impl LoweringCtx<'_> {
     fn asserted_place_root(&self, expr_id: ExprId) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         Ok(match &expr.kind {
-            ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } => {
+            ExprKind::TypeAssert { value }
+            | ExprKind::UnknownCast { value, .. }
+            | ExprKind::PresentValue { value, .. } => {
                 self.asserted_place_root(*value)?
             }
             ExprKind::Local(_)

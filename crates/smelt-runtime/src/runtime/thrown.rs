@@ -126,6 +126,23 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 // @smelt:end
 // @smelt:item-end
 
+// @smelt:item smelt_throw_absent_read when absent_read
+/// Throw the `TypeError` JavaScript throws for a read of `member` off
+/// `undefined`.
+//~ The class and message ride the panic payload itself, so a crate with no
+//~ erased values can raise it too.
+fn smelt_throw_absent_read(member: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Cannot read properties of undefined (reading '{member}')") }) }
+
+// @smelt:item-end
+
+// @smelt:item smelt_present_erased when absent_read & unknown
+/// An erased value whose member `member` is about to be read: `undefined`
+/// throws, as JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, member: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent_read(member) } value }
+
+// @smelt:item-end
+
 // @smelt:item SmeltThrown when unknown
 /// A JavaScript `throw` payload travelling Smelt's `Box<dyn Error>` channel.
 //~

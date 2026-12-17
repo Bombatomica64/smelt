@@ -170,7 +170,9 @@ impl LoweringCtx<'_> {
                     writebacks,
                 ))
             }
-            ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } => {
+            ExprKind::TypeAssert { value }
+            | ExprKind::UnknownCast { value, .. }
+            | ExprKind::PresentValue { value, .. } => {
                 self.lower_place(*value)
             }
             // The whole binding of a module-level mutable global as a write

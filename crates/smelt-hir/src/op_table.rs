@@ -612,6 +612,20 @@ macro_rules! op_group_transcribed {
                 operand: one,
             }
                 => (format!("object_to_string_tag {operand}"));
+            /// `value`, used where JavaScript needs an object: the receiver of
+            /// `value.read`, of a call through it, of an iteration.
+            ///
+            /// The frontend puts one around a value its source types as present
+            /// and that may be `undefined` at run time (a record read by a key
+            /// nothing proves present). An absent value throws the `TypeError`
+            /// JavaScript throws there; a present one is the result.
+            PresentValue {
+                /// The value that may be absent: an optional, or an erased value.
+                value: one,
+                /// The member being read, for the error's message.
+                read: [String],
+            }
+                => (format!("present {value} for {read:?}"));
             /// Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
             ///
             /// `base` is the call site's `symbol` constant. The first
