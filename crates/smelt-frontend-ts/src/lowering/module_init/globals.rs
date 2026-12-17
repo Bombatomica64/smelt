@@ -470,6 +470,25 @@ impl ModuleBuilder<'_> {
         result
     }
 
+    /// The type of a class member with no annotation, from its initializer, for
+    /// a class that is only declared; `binding` is where the checker types it.
+    ///
+    /// The initializer may read what has not lowered yet, and then only the
+    /// checker knows its type.
+    pub(in crate::lowering) fn declared_initializer_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: oxc::span::Span,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let inferred = self.infer_module_global_initializer_type(init);
+        match inferred {
+            Ok(ty) if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) => Ok(ty),
+            other => self
+                .checker_binding_type(binding.start, binding.end)
+                .map_or(other, Ok),
+        }
+    }
+
     /// Re-infer, from its initializer, the type of every unannotated module
     /// `const` that `collect_module_globals` recorded as `Unknown`.
     ///

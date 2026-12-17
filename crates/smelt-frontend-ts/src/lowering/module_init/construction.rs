@@ -63,6 +63,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             types: TypeScope::new(type_alias_fields, callable_fields, callable_object_aliases),
             current_class: None,
             static_initializer_class: None,
+            declaring_class: false,
             static_method_this: None,
             class_static_blocks: HashMap::new(),
             evaluation_statics: HashMap::new(),

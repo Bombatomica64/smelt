@@ -13,8 +13,7 @@
 //! item instead of adding another ([`ModuleBuilder::declare_item`]).
 //!
 //! A constant that folds to a literal needs no item: the literal is published. A
-//! class needs none either: its type and members are predeclared crate-wide, so
-//! importers only learn that the name is a class.
+//! class reserves its own item and one for each member (`class_shells`).
 
 use std::collections::BTreeSet;
 
@@ -38,13 +37,16 @@ impl ModuleBuilder<'_> {
     /// Declare the declarations `early` of this module for the modules that
     /// lower before it; see the module docs.
     ///
-    /// A declaration that cannot be declared here is left out. The module's own
-    /// lowering reports what is wrong with it.
+    /// # Errors
+    ///
+    /// Returns what is wrong with a class that cannot be declared. Any other
+    /// declaration that cannot is left out, and the module's own lowering reports
+    /// what is wrong with it.
     pub(in crate::lowering) fn declare_early_bindings(
         &mut self,
         program: &Program<'_>,
         early: &BTreeSet<String>,
-    ) {
+    ) -> Result<(), Vec<SmeltError>> {
         self.read_usage_facts(program);
         let ModuleFacts {
             implemented_functions,
@@ -100,44 +102,44 @@ impl ModuleBuilder<'_> {
                         self.reserve_function(id.name.as_str(), function);
                     }
                 }
-                Declaration::ClassDeclaration(class) => {
-                    if let Some(id) = &class.id
-                        && early.contains(id.name.as_str())
-                    {
-                        let key = self.export_key(id.name.as_str());
-                        self.ctx.early_classes.insert(key);
-                    }
-                }
                 _ => {}
             }
         }
+        let mut errors = Vec::new();
+        self.declare_class_shells(program, early, &mut errors);
         for (kind, name, declarator) in variables {
             self.reserve_variable(kind, name, declarator);
         }
         self.collect_type_predicate_signatures(program);
         self.publish_module_bindings(&[]);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
-    /// Add `item`, declared as `name` by this module, filling the item an import
-    /// cycle reserved for that declaration if it did.
+    /// Add `item`, declared as `name`, filling the item reserved for that
+    /// declaration when an earlier reader needed one.
     pub(in crate::lowering) fn declare_item(&mut self, name: &str, item: Item) -> ItemId {
-        let span = match &item {
-            Item::Function(function) => Some(function.span),
-            Item::MutableGlobal(global) => Some(global.span),
-            _ => None,
+        let Some(span) = reservable_span(&item) else {
+            return self.ctx.krate.push_item(item);
         };
-        if let Some(span) = span
-            && let Some(reserved) = self.reserved_item(name, span)
-            && let Some(slot) = usize::try_from(reserved.0)
-                .ok()
-                .and_then(|index| self.ctx.krate.items.get_mut(index))
+        let Some(reserved) = self.ctx.reserved_items.remove(&(span, name.to_owned())) else {
+            return self.ctx.krate.push_item(item);
+        };
+        self.replace_item(reserved, item);
+        reserved
+    }
+
+    /// Put `item` in the place of the crate's item `id`.
+    pub(super) fn replace_item(&mut self, id: ItemId, item: Item) {
+        if let Some(slot) = usize::try_from(id.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get_mut(index))
         {
             *slot = item;
-            let key = self.export_key(name);
-            self.ctx.reserved_items.remove(&key);
-            return reserved;
         }
-        self.ctx.krate.push_item(item)
     }
 
     /// The item reserved for this module's declaration of `name` at `span` and
@@ -147,13 +149,10 @@ impl ModuleBuilder<'_> {
         name: &str,
         span: smelt_hir::Span,
     ) -> Option<ItemId> {
-        let item = *self.ctx.reserved_items.get(&self.export_key(name))?;
-        let reserved = match self.item_ref(item) {
-            Item::Function(function) => function.span,
-            Item::MutableGlobal(global) => global.span,
-            _ => return None,
-        };
-        (reserved == span).then_some(item)
+        self.ctx
+            .reserved_items
+            .get(&(span, name.to_owned()))
+            .copied()
     }
 
     /// The return type the reserved function `name` was declared at, which its
@@ -178,15 +177,17 @@ impl ModuleBuilder<'_> {
 
     /// The names of this module whose reserved item is not filled yet.
     pub(super) fn reserved_names(&self) -> BTreeSet<String> {
+        let bindings = self.ctx.module_bindings.get(&self.module_key);
         self.ctx
             .early_declarations
             .get(&self.module_key)
             .into_iter()
             .flatten()
             .filter(|name| {
-                self.ctx
-                    .reserved_items
-                    .contains_key(&self.export_key(name.as_str()))
+                bindings
+                    .and_then(|items| items.get(*name))
+                    .and_then(|item| Some((reservable_span(self.item_ref(*item))?, *item)))
+                    .is_some_and(|(span, item)| self.reserved_item(name, span) == Some(item))
             })
             .cloned()
             .collect()
@@ -197,14 +198,11 @@ impl ModuleBuilder<'_> {
     pub(super) fn report_unfilled_reservations(&self, errors: &mut Vec<SmeltError>) {
         for name in self.reserved_names() {
             let span = self
-                .ctx
-                .reserved_items
-                .get(&self.export_key(name.as_str()))
-                .map(|item| match self.item_ref(*item) {
-                    Item::Function(function) => function.span,
-                    Item::MutableGlobal(global) => global.span,
-                    _ => self.span(0, 0),
-                });
+                .items
+                .get(name.as_str())
+                .copied()
+                .or_else(|| self.classes.item(&name))
+                .and_then(|item| reservable_span(self.item_ref(item)));
             errors.push(SmeltError::unsupported(
                 span.unwrap_or_else(|| self.span(0, 0)),
                 format!(
@@ -222,9 +220,15 @@ impl ModuleBuilder<'_> {
 
     /// Reserve the item `id` for the declaration `name` of this module.
     fn reserve_pushed(&mut self, name: &str, id: ItemId) {
-        let key = self.export_key(name);
-        self.ctx.reserved_items.insert(key, id);
+        self.reserve_item(name, id);
         self.items.insert(name.to_owned(), id);
+    }
+
+    /// Reserve the item `id` for the declaration of `name` it spans.
+    pub(super) fn reserve_item(&mut self, name: &str, id: ItemId) {
+        if let Some(span) = reservable_span(self.item_ref(id)) {
+            self.ctx.reserved_items.insert((span, name.to_owned()), id);
+        }
     }
 
     /// Reserve the item of a top-level function declaration.
@@ -414,5 +418,16 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }
+    }
+}
+
+/// The span that identifies the declaration `item` comes from; `None` for a kind
+/// of item nothing reserves.
+pub(super) const fn reservable_span(item: &Item) -> Option<smelt_hir::Span> {
+    match item {
+        Item::Function(function) => Some(function.span),
+        Item::MutableGlobal(global) => Some(global.span),
+        Item::Class(class) => Some(class.span),
+        Item::Const(_) | Item::Interface(_) | Item::TypeAlias(_) => None,
     }
 }

@@ -237,9 +237,9 @@ impl ModuleBuilder<'_> {
         });
         self.current_class = saved_class;
         let (body, params, required_params) = lowered?;
-        let body_id = self.ctx.krate.push_body(body);
+        let body_id = (!self.declaring_class).then(|| self.ctx.krate.push_body(body));
         let name = self.ctx.krate.symbols.intern("new");
-        Ok(self.ctx.krate.push_item(Item::Function(Function {
+        Ok(self.declare_class_member(Item::Function(Function {
             name,
             span,
             // Synthetic default constructor takes generics from the class.
@@ -250,7 +250,7 @@ impl ModuleBuilder<'_> {
             return_ty: class_ty,
             is_async: false,
             is_test: false,
-            body: Some(body_id),
+            body: body_id,
             owner: FunctionOwner::Constructor { class: class_name },
         })))
     }
@@ -357,6 +357,9 @@ impl ModuleBuilder<'_> {
         )],
         body: &mut Body,
     ) -> Result<(), SmeltError> {
+        if self.declaring_class {
+            return Ok(());
+        }
         for (field, initializer, field_ty, span) in field_initializers {
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(this_local),

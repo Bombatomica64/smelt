@@ -260,7 +260,9 @@ impl ModuleBuilder<'_> {
         let class_span = self.span(class.span.start, class.span.end);
         // One source declaration is one class item: lowering it again (test
         // setup inlined into each test) answers the item it already has.
-        if let Some((item, existing)) = self.class_item_lowered_at(class_span)
+        let shell = self.class_shell(&class_source_name, class_span).cloned();
+        if shell.is_none()
+            && let Some((item, existing)) = self.class_item_lowered_at(class_span)
             && existing == class_name
         {
             self.classes.register(class_source_name, item);
@@ -471,11 +473,16 @@ impl ModuleBuilder<'_> {
                                 // the field gets storage whose lazy initializer is
                                 // that expression, lowered once the class exists.
                                 if let Some(value) = &property.value {
-                                    let static_field = this.class_static_expression_field(
+                                    let mut static_field = this.class_static_expression_field(
                                         &class_source_name,
                                         property,
                                         value,
                                     )?;
+                                    if let Some(ty) =
+                                        Self::shell_static_type(shell.as_ref(), static_field.name)
+                                    {
+                                        static_field.ty = ty;
+                                    }
                                     static_initializers.push((static_field.name, value));
                                     source_static_fields.push(static_field);
                                     continue;
@@ -497,6 +504,12 @@ impl ModuleBuilder<'_> {
                             let name = this.property_key_symbol(&property.key)?;
                             let mut ty = if let Some(annotation) = &property.type_annotation {
                                 this.ts_type_to_hir(&annotation.type_annotation)?
+                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
+                                ty
+                            } else if this.declaring_class
+                                && let Some(value) = &property.value
+                            {
+                                this.declared_initializer_type(value, property.key.span())?
                             } else if let Some(value) = &property.value {
                                 let mut field_body = Body::new(
                                     None,
@@ -644,6 +657,10 @@ impl ModuleBuilder<'_> {
                         let name = this.intern_source_name(binding.name.as_str());
                         let ty = if let Some(annotation) = &param.type_annotation {
                             this.ts_type_to_hir(&annotation.type_annotation)?
+                        } else if this.declaring_class
+                            && let Some(default) = &param.initializer
+                        {
+                            this.declared_initializer_type(default, binding.span)?
                         } else if let Some(default) = &param.initializer {
                             let mut initializer_body = Body::new(
                                 None,
@@ -732,7 +749,7 @@ impl ModuleBuilder<'_> {
                         .to_owned();
                         let symbol =
                             this.intern_source_name(&format!("{class_source_name}_{field_text}"));
-                        let storage = this.ctx.krate.push_item(Item::MutableGlobal(
+                        let storage = this.declare_class_member(Item::MutableGlobal(
                             smelt_hir::MutableGlobalItem {
                                 name: symbol,
                                 ty: static_field.ty,
@@ -1246,7 +1263,9 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 }
-                if let Some(constructor) = constructor {
+                if let Some(constructor) = constructor
+                    && !this.declaring_class
+                {
                     this.prepend_materialized_initializer_calls(
                         constructor,
                         &instance_initializers,
@@ -1271,7 +1290,7 @@ impl ModuleBuilder<'_> {
                     .filter_map(|imp| this.implements_reference(imp).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 this.inject_error_marker_fields(base, class_span, &mut fields);
-                let item = this.ctx.krate.push_item(Item::Class(Class {
+                let class_item = Item::Class(Class {
                     name: class_name,
                     span: this.span(class.span.start, class.span.end),
                     kind: if class.r#abstract {
@@ -1294,7 +1313,8 @@ impl ModuleBuilder<'_> {
                     extra_bases: Vec::new(),
                     statics_of: None,
                     own_methods,
-                }));
+                });
+                let item = this.declare_item(&class_source_name, class_item);
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(
                         evaluation,
@@ -1310,6 +1330,9 @@ impl ModuleBuilder<'_> {
         self.lowering_evaluation_statics = saved_evaluation;
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
+        if self.declaring_class {
+            return Ok(item);
+        }
         self.validate_implements(item)?;
         // A per-evaluation class declared at module level (it extends a
         // class a function returns) keeps its frame in a module global.

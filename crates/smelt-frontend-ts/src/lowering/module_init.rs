@@ -8,6 +8,7 @@
 //! module-exit async drain.
 
 mod binding_usage;
+mod class_shells;
 mod const_collections;
 mod const_items;
 mod construction;

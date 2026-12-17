@@ -161,9 +161,6 @@ impl ModuleBuilder<'_> {
     /// and a rest parameter.
     fn adopt_declaration_facts(&mut self, declared: &QualifiedExport, local: &str) {
         let local = local.to_owned();
-        if self.ctx.early_classes.contains(declared) && !self.classes.contains(&local) {
-            self.classes.declare_imported(local.clone());
-        }
         if let Some(value) = self.ctx.object_consts.get(declared).cloned() {
             self.consts.set_object(local.clone(), value);
         }

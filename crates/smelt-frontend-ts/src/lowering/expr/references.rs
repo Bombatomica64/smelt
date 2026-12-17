@@ -411,16 +411,6 @@ impl ModuleBuilder<'_> {
                     blocker.to_owned(),
                 ));
             }
-            // A class an import cycle lowers later has no statics to read yet,
-            // like a class declared further down in the same module.
-            if self.imports.is_value(name) && self.classes.is_known(name) {
-                return Err(SmeltError::unsupported(
-                    self.span(start, end),
-                    format!(
-                        "class `{name}` is read as a value through an import cycle by a module evaluated before the one that declares it, which is not lowered yet"
-                    ),
-                ));
-            }
             if self.imports.is_value(name) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "imported value");
                 return self.module_global_expression(name, ty, start, end, body);

@@ -331,10 +331,10 @@ pub struct HirCtx {
     /// The declarations a module lowered before their own module imports, set by
     /// [`Self::find_early_declarations`]; see `lowering::module_init::import_cycles`.
     pub(crate) early_declarations: HashMap<ModuleKey, BTreeSet<String>>,
-    /// The item reserved for an early declaration, until its own module fills it.
-    pub(crate) reserved_items: HashMap<QualifiedExport, ItemId>,
-    /// The early declarations that are classes.
-    pub(crate) early_classes: HashSet<QualifiedExport>,
+    /// The item reserved for a declaration read before it lowers, or for a member
+    /// of a class read so, by source span and name, until the declaration's own
+    /// lowering fills it (`ModuleBuilder::declare_item`).
+    pub(crate) reserved_items: HashMap<(Span, String), ItemId>,
     /// The literal an early constant folds to.
     pub(crate) const_literals: ExportTable<ConstLiteral>,
     /// The declaration files whose declarations are globals of the program, in
@@ -655,7 +655,6 @@ impl HirCtx {
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
-            early_classes: HashSet::new(),
             const_literals: Published::default(),
             ambient_modules: indexmap::IndexSet::new(),
             unchecked_generic_returns: HashSet::new(),

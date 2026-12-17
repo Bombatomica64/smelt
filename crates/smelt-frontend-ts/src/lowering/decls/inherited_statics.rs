@@ -103,28 +103,22 @@ impl ModuleBuilder<'_> {
                 .intern(Type::Optional(ty, smelt_hir::Absence::Undefined))
         };
         let own_name = self.intern_synthesized_name(&format!("{class_text}__smelt_own_{spelling}"));
-        let own = self
-            .ctx
-            .krate
-            .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                name: own_name,
-                ty: bool_ty,
-                init: smelt_hir::MutableGlobalInit::Literal(Literal::Bool(false)),
-                visibility: Visibility::Public,
-                span,
-            }));
+        let own = self.declare_class_member(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+            name: own_name,
+            ty: bool_ty,
+            init: smelt_hir::MutableGlobalInit::Literal(Literal::Bool(false)),
+            visibility: Visibility::Public,
+            span,
+        }));
         let shadow_name =
             self.intern_synthesized_name(&format!("{class_text}__smelt_shadow_{spelling}"));
-        let shadow = self
-            .ctx
-            .krate
-            .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                name: shadow_name,
-                ty: shadow_ty,
-                init: smelt_hir::MutableGlobalInit::Literal(Literal::Undefined),
-                visibility: Visibility::Public,
-                span,
-            }));
+        let shadow = self.declare_class_member(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+            name: shadow_name,
+            ty: shadow_ty,
+            init: smelt_hir::MutableGlobalInit::Literal(Literal::Undefined),
+            visibility: Visibility::Public,
+            span,
+        }));
         let getter = self.inherited_static_getter(
             class_name, &spelling, base_field, own, shadow, shadow_ty, span,
         )?;
@@ -189,10 +183,8 @@ impl ModuleBuilder<'_> {
             })?;
         body.push_stmt(Stmt::Return(Some(inherited)));
         let body = self.ctx.krate.push_body(body);
-        Ok(self
-            .ctx
-            .krate
-            .push_item(Item::Function(smelt_hir::Function {
+        Ok(
+            self.declare_class_member(Item::Function(smelt_hir::Function {
                 name,
                 span,
                 type_params: Vec::new(),
@@ -207,7 +199,8 @@ impl ModuleBuilder<'_> {
                     class: class_name,
                     method: name,
                 },
-            })))
+            })),
+        )
     }
 
     /// `static __smelt_set_x(value: T): T { shadow = value; own = true; return value; }`
@@ -271,28 +264,26 @@ impl ModuleBuilder<'_> {
         });
         body.push_stmt(Stmt::Return(Some(answer)));
         let body = self.ctx.krate.push_body(body);
-        self.ctx
-            .krate
-            .push_item(Item::Function(smelt_hir::Function {
-                name,
+        self.declare_class_member(Item::Function(smelt_hir::Function {
+            name,
+            span,
+            type_params: Vec::new(),
+            params: vec![Param {
+                name: value_symbol,
+                local: value_local,
+                ty,
                 span,
-                type_params: Vec::new(),
-                params: vec![Param {
-                    name: value_symbol,
-                    local: value_local,
-                    ty,
-                    span,
-                }],
-                rest: None,
-                required_params: None,
-                return_ty: ty,
-                is_async: false,
-                is_test: false,
-                body: Some(body),
-                owner: smelt_hir::FunctionOwner::ClassStaticMethod {
-                    class: class_name,
-                    method: name,
-                },
-            }))
+            }],
+            rest: None,
+            required_params: None,
+            return_ty: ty,
+            is_async: false,
+            is_test: false,
+            body: Some(body),
+            owner: smelt_hir::FunctionOwner::ClassStaticMethod {
+                class: class_name,
+                method: name,
+            },
+        }))
     }
 }

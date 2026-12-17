@@ -694,7 +694,8 @@ fn parse_module<'a>(
 ///
 /// # Errors
 ///
-/// Returns the parse errors of `source`.
+/// Returns the parse errors of `source`, and the errors of a class of it that
+/// cannot be declared.
 pub fn declare_early_bindings(
     source: &str,
     file_id: FileId,
@@ -718,8 +719,7 @@ pub fn declare_early_bindings(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     let mut builder = module_builder(source, file_id, path, ctx, options);
     builder.read_program_facts(&program);
-    builder.declare_early_bindings(&program, &early);
-    Ok(())
+    builder.declare_early_bindings(&program, &early)
 }
 
 /// The builder that lowers the module at `path`, with what the checker and the
@@ -1156,6 +1156,9 @@ struct ModuleBuilder<'ctx> {
     /// A static METHOD does not set this: its `this` is the receiver of the
     /// call, which may be a subclass.
     static_initializer_class: Option<String>,
+    /// Whether the class being lowered is only declared: its members get items
+    /// with signatures and no bodies (`module_init::class_shells`).
+    declaring_class: bool,
     /// The class (registry key and symbol) whose STATIC METHOD body is being
     /// lowered, when its `this` is the receiver class of the call: a
     /// non-generic class with module-global statics. `this.count`,
