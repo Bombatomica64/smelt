@@ -1803,10 +1803,21 @@ impl FunctionEmitter<'_> {
                 erased = erased.tight()
             )));
         }
+        // `value.constructor` is the class that built the value, which a
+        // static type does not fix (a `Blob` may be a `File`), and no struct
+        // stores: the value's erased view carries it (a program class's
+        // class value, a host class's constructor), as it does for a value
+        // erased from the start. Answering `null` made a typed
+        // `cloned.constructor === Blob` false.
         if smelt_stdlib::typescript_field_rule(self.symbol_source_name(field)?)
             == Some(smelt_stdlib::FieldRule::TsConstructor)
         {
-            return Ok(self.null_value()?);
+            let base_text = self.local_value(base)?;
+            let erased = self.erase_rendered(&base_text.cloned_value(), base_ty)?;
+            return Ok(RustExpr::chain(format!(
+                "smelt_get_unknown_field(&{erased}, \"constructor\")",
+                erased = erased.tight()
+            )));
         }
         // `.apply` / `.call` / `.bind` on a callable-interface value are
         // Function.prototype methods on the *underlying callable*, not

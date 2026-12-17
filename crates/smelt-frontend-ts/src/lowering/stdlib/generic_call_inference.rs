@@ -7,9 +7,9 @@ use smelt_hir::{Body, FunctionType, Type, TypeParamDef};
 use std::collections::HashMap;
 
 /// Whether the checker's result of a call may bind a callee's type parameter
-/// (by name) the arguments left open.
+/// (by name), given what the arguments bound it to (`None`: nothing).
 pub(in crate::lowering) type Bindable<'a> =
-    &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol) -> bool;
+    &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol, Option<smelt_hir::TypeId>) -> bool;
 
 impl ModuleBuilder<'_> {
     /// Instantiate a generic METHOD's declared result type for one call.
@@ -132,7 +132,8 @@ impl ModuleBuilder<'_> {
     /// parameters name that the arguments leave open; so for a definition whose
     /// signature has no erased part, which keeps its parameters. One with an
     /// erased part may erase a parameter no argument holds: only one a passed
-    /// argument holds outside a function type is bound so.
+    /// argument holds outside a function type, and left open
+    /// ([`Self::argument_left_open`]), is bound so.
     /// `orDefault<T>(value: any, fallback?: T): T` called without `fallback`
     /// answers the `undefined` it is given, and a `T` only a callback's
     /// parameters spell is the erased `T` of a demoted definition.
@@ -152,18 +153,19 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, _| {
             params
                 .iter()
                 .any(|param| builder.mentions_type_param_named(*param, name))
         };
-        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
-            params
-                .iter()
-                .take(args.len())
-                .any(|param| builder.type_param_in_value_position(*param, name))
+        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, bound| {
+            builder.argument_left_open(bound)
+                && params
+                    .iter()
+                    .take(args.len())
+                    .any(|param| builder.type_param_in_value_position(*param, name))
         };
-        let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol| true;
+        let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol, _| true;
         let bindable: (Bindable<'_>, Bindable<'_>) =
             if checked || self.signature_keeps_its_type_params(params, return_ty) {
                 (&named, &any)
@@ -200,6 +202,16 @@ impl ModuleBuilder<'_> {
         let result = self.widened_call_type(resolved, substituted);
         let span = self.span(call.span.start, call.span.end);
         self.call_result_shaped_by_checker(result, call, span)
+    }
+
+    /// Whether the arguments of a call left a type parameter they bound to
+    /// `bound` open: nothing bound it, or only an erased value did. One an
+    /// argument bound to a shape of its own (`items`' record, erased only in
+    /// its field values) keeps that shape: the definition it is passed to
+    /// answers the same value, and the checker's spelling of the type may
+    /// lower to another representation of it.
+    pub(in crate::lowering) fn argument_left_open(&self, bound: Option<smelt_hir::TypeId>) -> bool {
+        bound.is_none_or(|bound| self.ctx.krate.types.get(bound) == Some(&Type::Unknown))
     }
 
     /// Whether a generic definition declared as `params` returning `return_ty`
@@ -292,7 +304,7 @@ impl ModuleBuilder<'_> {
         }
         for name in type_params.iter().map(|param| param.name) {
             if let Some(bound) = named.get(&name).copied()
-                && bindable(self, name)
+                && bindable(self, name, substitutions.get(&name).copied())
                 && !self.type_mentions_unknown(bound)
                 && !self.mentions_type_params(bound, type_params)
             {
@@ -447,7 +459,7 @@ impl ModuleBuilder<'_> {
                 substitutions.get(&param.name).is_none_or(|bound| {
                     self.type_mentions_unknown(*bound)
                         || self.mentions_type_params(*bound, type_params)
-                }) && bindable(self, param.name)
+                }) && bindable(self, param.name, substitutions.get(&param.name).copied())
             })
             .map(|param| param.name)
             .collect::<Vec<_>>();

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14574,
+      "concrete": 14548,
       "generic": 469,
-      "erased": 6513
+      "erased": 6542
     },
     "reads": {
       "concrete": 388,
@@ -12,9 +12,9 @@
       "erased": 935
     },
     "calls": {
-      "concrete": 2324,
+      "concrete": 2320,
       "generic": 77,
-      "erased": 1051
+      "erased": 1055
     }
   },
   "test_files": [
@@ -1584,9 +1584,9 @@
     },
     "src/array/orderBy.spec.ts": {
       "values": {
-        "concrete": 119,
+        "concrete": 105,
         "generic": 0,
-        "erased": 17
+        "erased": 31
       },
       "reads": {
         "concrete": 0,
@@ -1594,9 +1594,9 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 7,
+        "concrete": 5,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       }
     },
     "src/array/orderBy.ts": {
@@ -1890,9 +1890,9 @@
     },
     "src/array/sortBy.spec.ts": {
       "values": {
-        "concrete": 90,
+        "concrete": 76,
         "generic": 0,
-        "erased": 23
+        "erased": 37
       },
       "reads": {
         "concrete": 0,
@@ -1900,9 +1900,9 @@
         "erased": 4
       },
       "calls": {
-        "concrete": 7,
+        "concrete": 5,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       }
     },
     "src/array/sortBy.ts": {
@@ -9047,7 +9047,7 @@
     },
     "src/function/flow.spec.ts": {
       "values": {
-        "concrete": 100,
+        "concrete": 102,
         "generic": 4,
         "erased": 50
       },
@@ -9081,7 +9081,7 @@
     },
     "src/function/flowRight.spec.ts": {
       "values": {
-        "concrete": 66,
+        "concrete": 67,
         "generic": 4,
         "erased": 40
       },
@@ -10118,9 +10118,9 @@
     },
     "src/object/cloneDeepWith.spec.ts": {
       "values": {
-        "concrete": 86,
+        "concrete": 85,
         "generic": 0,
-        "erased": 90
+        "erased": 91
       },
       "reads": {
         "concrete": 7,

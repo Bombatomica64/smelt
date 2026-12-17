@@ -4385,3 +4385,17 @@ fn telemetry_batch() -> TestResult {
         format!("read primitive fields through the tagged record:\n{tally}"),
     )
 }
+
+/// `value.constructor` on a statically typed value (a host `Blob`, `File` or
+/// `Date`, a program class) reads the class that built it, as on an erased
+/// value; it once answered `null` whenever the value had a static type.
+#[test]
+fn constructor_of_typed_values() -> TestResult {
+    let name = "constructor_of_typed_values";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    ensure(
+        program.contains("let blob: SmeltBlob") && program.contains("let date: SmeltDate"),
+        format!("the receivers keep their static types:\n{program}"),
+    )
+}

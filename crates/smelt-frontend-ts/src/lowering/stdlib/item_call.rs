@@ -328,10 +328,10 @@ impl ModuleBuilder<'_> {
                 (
                     declared,
                     (
-                        &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+                        &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, _| {
                             builder.mentions_type_param_named(declared, name)
                         },
-                        &|_: &ModuleBuilder<'_>, _: smelt_hir::Symbol| true,
+                        &|_: &ModuleBuilder<'_>, _: smelt_hir::Symbol, _| true,
                     ),
                 ),
                 (call, resolved),
@@ -645,12 +645,14 @@ impl ModuleBuilder<'_> {
         let passed = call.arguments.len();
         self.bind_from_checker_result(
             callee_type_params,
-            &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol| {
+            &|builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, bound| {
                 params.iter().enumerate().any(|(index, param)| {
                     if keeps {
                         builder.mentions_type_param_named(*param, name)
                     } else {
-                        index < passed && builder.type_param_in_value_position(*param, name)
+                        index < passed
+                            && builder.argument_left_open(bound)
+                            && builder.type_param_in_value_position(*param, name)
                     }
                 })
             },

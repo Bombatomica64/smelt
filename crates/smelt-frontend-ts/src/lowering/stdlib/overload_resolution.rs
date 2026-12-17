@@ -253,16 +253,12 @@ impl ModuleBuilder<'_> {
                         self.ctx.krate.types.get(list).cloned()
                     && let Type::Function(given) = &actual_ty
                     && given.rest.is_none()
-                    && given.params.len() >= index =>
+                    && let Some(listed) = given.params.get(index..) =>
             {
                 for (part, instance) in function.params.iter().zip(&given.params).take(index) {
                     self.collect_instance_bindings(*part, *instance, bindings);
                 }
-                let tuple = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Tuple(given.params[index..].to_vec()));
+                let tuple = self.ctx.krate.types.intern(Type::Tuple(listed.to_vec()));
                 bindings.entry(name).or_insert(tuple);
                 self.collect_instance_bindings(function.return_ty, given.return_ty, bindings);
             }

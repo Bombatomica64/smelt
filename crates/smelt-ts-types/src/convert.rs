@@ -509,16 +509,17 @@ impl<'checker> Converter<'checker> {
         let Some(&rest) = signature.parameters().last() else {
             return declared;
         };
-        let leading = signature.parameters().len() - 1;
+        let leading = signature.parameters().len().saturating_sub(1);
         let rest_ty = self.checker.get_type_of_symbol_exported(rest);
         let rest_id = self.convert(rest_ty);
         match self.kind_of_converted(rest_id) {
             Some(TsTypeKind::Tuple { elements, .. }) => declared.max(
-                leading
-                    + elements
+                leading.saturating_add(
+                    elements
                         .iter()
                         .take_while(|element| element.kind == TsTupleElementKind::Required)
                         .count(),
+                ),
             ),
             _ => declared,
         }
