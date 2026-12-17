@@ -197,6 +197,10 @@ fn bound_class_statement<'s, 'a>(
 
 /// The `const alias = Name` a statement declares, and nothing else: the
 /// binding and the name it copies.
+///
+/// A type the declaration gives the alias (`const C: any = Box`, `Box as
+/// any`) makes it another value to the program, read the way that type is
+/// read, so such a constant is not an alias.
 fn aliased_class_statement<'s, 'a>(
     statement: &'s Statement<'a>,
 ) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
@@ -216,7 +220,10 @@ fn aliased_class_statement<'s, 'a>(
     let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
         return None;
     };
-    match declarator.init.as_ref()?.get_inner_expression() {
+    if declarator.type_annotation.is_some() {
+        return None;
+    }
+    match declarator.init.as_ref()?.without_parentheses() {
         Expression::Identifier(name) => Some((binding, name)),
         _ => None,
     }
