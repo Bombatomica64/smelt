@@ -367,9 +367,8 @@ impl FunctionEmitter<'_> {
             out.push_str(&self.throwing_dest_predeclaration(dest, attempt.dest_type.as_deref())?);
             self.mark_local_declared(dest);
         }
-        let (subject, failing_arm) = self.settled_match(attempt, handler)?;
-        out.push_str(&subject);
-        out.push_str("        Ok(__smelt_value) => {\n");
+        let (success_head, failure_head) = self.match_heads(attempt, handler)?;
+        out.push_str(&success_head);
         let value = attempt.value.delimited();
         if hoist_dest || self.flow.escapes_catch(dest) {
             out.push_str(&format!("            {name} = {value};\n"));
@@ -398,7 +397,7 @@ impl FunctionEmitter<'_> {
         // the E0425 in `top-level-try-await-tail.md` (in git history). The same
         // snapshot-per-arm rule the closure emitter already follows.
         __smelt_arm_declared.reset();
-        out.push_str(&failing_arm);
+        out.push_str(&failure_head);
         if let Some(exception_local) = handler.exception_local {
             self.mark_local_declared(exception_local);
         }
@@ -435,22 +434,23 @@ impl FunctionEmitter<'_> {
         let binding = handler
             .exception_local
             .filter(|local| self.flow.escapes_catch(*local));
-        let place = match binding {
-            Some(local) => Some(self.assignment_place_expr(&Place::Local(local))?),
-            None => None,
-        };
         let mut arms = String::new();
-        for failure in self.failing_arms(attempt, binding)? {
-            let pattern = &failure.pattern;
-            arms.push_str(&match (&place, &failure.caught) {
-                (Some(place), Some(caught)) => format!(
-                    "        {pattern} => {{\n{}            {} = {};\n            break {jump};\n        }}\n",
+        if let Some(local) = binding {
+            let place = self.assignment_place_expr(&Place::Local(local))?;
+            for failure in self.failing_arms(attempt, local)? {
+                arms.push_str(&format!(
+                    "        {} => {{\n{}            {} = {};\n            break {jump};\n        }}\n",
+                    failure.pattern,
                     failure.message,
                     place.delimited(),
-                    caught.delimited()
-                ),
-                (None, _) | (_, None) => format!("        {pattern} => break {jump},\n"),
-            });
+                    failure.caught.delimited()
+                ));
+            }
+        } else {
+            arms.push_str(&format!(
+                "        {} => break {jump},\n",
+                attempt.failures.any_failure_pattern()
+            ));
         }
         let text = RustExpr::loose(format!(
             "match {} {{\n        {} => {},\n{arms}    }}",
@@ -479,42 +479,45 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
-    /// The text of `attempt`'s `match` before its `Ok` arm, and the head of
-    /// its one `Err` arm, which binds the `catch` parameter.
+    /// The text opening `attempt`'s `match` and its success arm, and the text
+    /// opening its one failing arm, which binds the `catch` parameter.
     ///
-    /// A call with two failure channels is settled into one `Result` first, so
-    /// the `catch` block has one arm to stand in.
-    fn settled_match(
+    /// A call whose two failure channels give the parameter its value in two
+    /// ways is settled into one `Result` first, so the `catch` block has one
+    /// arm to stand in.
+    fn match_heads(
         &self,
         attempt: &Attempt,
         handler: smelt_mir::ExceptionHandler,
     ) -> Result<(String, String), EmitError> {
-        let binding = match handler.exception_local {
-            Some(local) => Some((local, self.local_name(local)?)),
-            None => None,
+        let opening = |subject: &str, success: &str| {
+            format!("    match {subject} {{\n        {success} => {{\n")
         };
-        let failures = self.failing_arms(attempt, handler.exception_local)?;
-        if let [failure] = failures.as_slice() {
-            let bound = match (&binding, &failure.caught) {
-                (Some((local, name)), Some(caught)) => self
-                    .exception_binding_expr(*local, name, caught)
-                    .into_string(),
-                (None, _) | (_, None) => String::new(),
-            };
+        let result = attempt.result.delimited();
+        let success = attempt.failures.success_pattern();
+        let Some(binding) = handler.exception_local else {
             return Ok((
-                format!("    match {} {{\n", attempt.result.delimited()),
+                opening(result, success),
+                format!("        {} => {{\n", attempt.failures.any_failure_pattern()),
+            ));
+        };
+        let name = self.local_name(binding)?;
+        let failures = self.failing_arms(attempt, binding)?;
+        if let [failure] = failures.as_slice() {
+            return Ok((
+                opening(result, success),
                 format!(
-                    "        {} => {{\n{}{bound}",
-                    failure.pattern, failure.message
+                    "        {} => {{\n{}{}",
+                    failure.pattern,
+                    failure.message,
+                    self.exception_binding_expr(binding, &name, &failure.caught)
+                        .delimited()
                 ),
             ));
         }
         let mut arms = String::new();
         for failure in &failures {
-            let caught = failure
-                .caught
-                .as_ref()
-                .map_or("()", |caught| caught.delimited());
+            let caught = failure.caught.delimited();
             arms.push_str(&if failure.message.is_empty() {
                 format!("        {} => Err({caught}),\n", failure.pattern)
             } else {
@@ -524,57 +527,41 @@ impl FunctionEmitter<'_> {
                 )
             });
         }
-        let arm_head = match binding {
-            None => "        Err(()) => {\n".to_owned(),
-            Some((local, name)) if self.is_local_declared(local) => {
-                format!("        Err(__smelt_error) => {{\n            {name} = __smelt_error;\n")
-            }
-            Some((_, name)) => format!("        Err({name}) => {{\n"),
-        };
         Ok((
             format!(
-                "    let smelt_outcome = match {} {{\n        {} => Ok(__smelt_value),\n{arms}    }};\n    match smelt_outcome {{\n",
-                attempt.result.delimited(),
-                attempt.failures.success_pattern(),
+                "    let smelt_outcome = match {result} {{\n        {success} => Ok(__smelt_value),\n{arms}    }};\n{}",
+                opening("smelt_outcome", "Ok(__smelt_value)")
             ),
-            arm_head,
+            if self.is_local_declared(binding) {
+                format!("        Err(__smelt_error) => {{\n            {name} = __smelt_error;\n")
+            } else {
+                format!("        Err({name}) => {{\n")
+            },
         ))
     }
 
-    /// The failing arms of `attempt`, each with the value a `catch` parameter
+    /// The failing arms of `attempt`, each with the value the `catch` parameter
     /// `binding` holds for it.
     fn failing_arms(
         &self,
         attempt: &Attempt,
-        binding: Option<LocalId>,
+        binding: LocalId,
     ) -> Result<Vec<FailingArm>, EmitError> {
-        let ty = match binding {
-            Some(local) => Some(self.local_decl(local)?.ty),
-            None => None,
+        let ty = self.local_decl(binding)?.ty;
+        let error = |pattern: &str| -> Result<FailingArm, EmitError> {
+            Ok(FailingArm {
+                pattern: pattern.to_owned(),
+                message: String::new(),
+                caught: self.caught_error_value(ty, &RustExpr::path("__smelt_error"))?,
+            })
         };
-        let mut arms = Vec::new();
-        if attempt.failures != Failures::Panic {
-            let (open, close) = if attempt.failures == Failures::ErrorOrPanic {
-                ("Ok(Err(", "))")
-            } else {
-                ("Err(", ")")
-            };
-            arms.push(match ty {
-                Some(ty) => FailingArm {
-                    pattern: format!("{open}__smelt_error{close}"),
-                    message: String::new(),
-                    caught: Some(self.caught_error_value(ty, &RustExpr::path("__smelt_error"))?),
-                },
-                None => FailingArm::unread(format!("{open}_{close}")),
-            });
-        }
-        if attempt.failures != Failures::Error {
-            arms.push(match ty {
-                Some(ty) => self.panic_arm(ty)?,
-                None => FailingArm::unread("Err(_)".to_owned()),
-            });
-        }
-        Ok(arms)
+        Ok(match attempt.failures {
+            Failures::Error => vec![error("Err(__smelt_error)")?],
+            Failures::Panic => vec![self.panic_arm(ty)?],
+            Failures::ErrorOrPanic => {
+                vec![error("Ok(Err(__smelt_error))")?, self.panic_arm(ty)?]
+            }
+        })
     }
 
     /// The arm of a caught panic, with the value a `catch` binding of type
@@ -597,16 +584,14 @@ impl FunctionEmitter<'_> {
                 return Ok(FailingArm {
                     pattern: "Err(__smelt_panic)".to_owned(),
                     message: String::new(),
-                    caught: Some(crate::thrown::caught_panic_error_value_expr(
-                        "__smelt_panic",
-                    )),
+                    caught: crate::thrown::caught_panic_error_value_expr("__smelt_panic"),
                 });
             }
             _ => {
                 return Ok(FailingArm {
                     pattern: "Err(_)".to_owned(),
                     message: String::new(),
-                    caught: Some(self.default_value(ty)?),
+                    caught: self.default_value(ty)?,
                 });
             }
         };
@@ -616,7 +601,7 @@ impl FunctionEmitter<'_> {
                 "            let __smelt_error = {};\n",
                 crate::thrown::caught_panic_message_expr("__smelt_panic").delimited()
             ),
-            caught: Some(from_message),
+            caught: from_message,
         })
     }
 
@@ -758,6 +743,14 @@ impl Failures {
             Self::ErrorOrPanic => "Ok(Ok(__smelt_value))",
         }
     }
+
+    /// The pattern of every failure, binding nothing.
+    const fn any_failure_pattern(self) -> &'static str {
+        match self {
+            Self::Error | Self::Panic => "Err(_)",
+            Self::ErrorOrPanic => "Ok(Err(_)) | Err(_)",
+        }
+    }
 }
 
 /// One failing arm of an [`Attempt`].
@@ -766,19 +759,8 @@ struct FailingArm {
     pattern: String,
     /// The statement computing the panic's message, when `caught` reads it.
     message: String,
-    /// The caught value at the type of the `catch` binding, if there is one.
-    caught: Option<RustExpr>,
-}
-
-impl FailingArm {
-    /// An arm whose caught value nothing reads.
-    const fn unread(pattern: String) -> Self {
-        Self {
-            pattern,
-            message: String::new(),
-            caught: None,
-        }
-    }
+    /// The caught value at the type of the `catch` binding.
+    caught: RustExpr,
 }
 
 /// `call` run where a panic is caught, answering `Result<T, payload>`.
