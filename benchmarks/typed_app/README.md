@@ -28,7 +28,7 @@ its inputs and uses enums and integer keys where the app's types allow it.
 
 Process CPU time in µs per call, median (min–max) of
 [five rotated rounds](observations.jsonl) in fresh processes: 500 ms warm-up,
-3 s measured. Node 22.22.2, Bun 1.4.5 standalone, rustc 1.99.1 without LTO,
+3 s measured. Smelt at `8b23377f4`, Node 22.22.2, Bun 1.4.5 standalone, rustc 1.99.1 without LTO,
 Ryzen 7 PRO 8700GE, a shared host with load 7–45. That load explains ranges of
 up to 2×. The last columns divide the medians; "–" means the ranges overlap,
 so that comparison is inconclusive.
