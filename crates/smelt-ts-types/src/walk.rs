@@ -35,6 +35,7 @@ pub(crate) struct CollectedTypes {
     /// The evolved type of each evolving-array variable, keyed by its
     /// declaration name; see [`EvolvingArrays`].
     pub(crate) evolved_arrays: FileTypes,
+    pub(crate) calls: HashMap<SpanKey, (smelt_ts_model::model::TsSignature, usize)>,
 }
 
 /// The evolved types of one evolving array's reads, in source order.
@@ -167,12 +168,26 @@ pub(crate) fn collect_file_types(
         values: HashMap::new(),
         type_nodes: HashMap::new(),
         evolved_arrays: HashMap::new(),
+        calls: HashMap::new(),
     };
     let text = file.text();
     let mut evolving = EvolvingArrays::new(text);
     let mut work: Vec<P<Node>> = vec![file.as_node()];
     while let Some(node) = work.pop() {
         evolving.declare(node);
+        proto_dump_call(converter, text, node);
+        if node.kind() == Kind::CallExpression && std::env::var_os("SMELT_PROTO").is_some()
+            && let Some(key) = span_key(text, node)
+        {
+            let signature = converter.checker().get_resolved_signature_exported(node);
+            let index = signature.declaration().and_then(|declaration| {
+                declaration.symbol()?.declarations().iter()
+                    .filter(|other| other.kind() == declaration.kind() && other.body().is_none())
+                    .position(|other| *other == declaration)
+            }).unwrap_or(usize::MAX);
+            let converted = converter.signature(signature);
+            collected.calls.insert(key, (converted, index));
+        }
         if let Some(key) = span_key(text, node) {
             if is_value_position(node) && !collected.values.contains_key(&key) {
                 let ty = converter.checker().get_type_at_location(node);
@@ -268,4 +283,61 @@ fn push_children_in_order(node: P<Node>, work: &mut Vec<P<Node>>) {
     });
     children.reverse();
     work.append(&mut children);
+}
+
+/// PROTOTYPE: append one TSV line per call, with the checker's resolved signature.
+fn proto_dump_call(converter: &mut Converter<'_>, text: &str, node: P<Node>) {
+    use std::io::Write as _;
+    let Ok(path) = std::env::var("SMELT_PROTO_SIGS") else { return };
+    if node.kind() != Kind::CallExpression { return }
+    let Some((start, end)) = span_key(text, node) else { return };
+    let signature = converter.checker().get_resolved_signature_exported(node);
+    let caller = crate::convert::location_of(node).map_or(String::new(), |at| at.file);
+    let Some(declaration) = signature.declaration() else { return };
+    let Some(at) = crate::convert::location_of(declaration) else { return };
+    let mut siblings = 0;
+    let mut index = 0;
+    let mut has_body = declaration.body().is_some();
+    if let Some(symbol) = declaration.symbol() {
+        for &other in symbol.declarations() {
+            if other.kind() != declaration.kind() { continue }
+            if other.body().is_some() { has_body = true; continue }
+            if other == declaration { index = siblings; }
+            siblings += 1;
+        }
+    }
+    let generic = signature.target().is_some_and(|t| !t.type_parameters().is_empty());
+    let printed = converter.checker().signature_to_string_ex(signature, None, tsrs_checker::TypeFormatFlags::NoTruncation, None);
+    let converted = converter.signature(signature);
+    let mut roots: Vec<_> = converted.parameters.iter().map(|p| p.ty).collect();
+    roots.push(converted.return_type);
+    let mut flags = std::collections::BTreeSet::new();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = roots.pop() {
+        if !seen.insert(id) { continue }
+        match converter.kind_of_converted(id) {
+            Some(TsTypeKind::Any) => { flags.insert("any".to_owned()); }
+            Some(TsTypeKind::Unknown) => { flags.insert("unknown".to_owned()); }
+            Some(TsTypeKind::TypeParameter { name, .. }) => { flags.insert(format!("T:{name}")); }
+            Some(TsTypeKind::Deferred(_)) => { flags.insert("deferred".to_owned()); }
+            Some(TsTypeKind::Truncated) => { flags.insert("truncated".to_owned()); }
+            Some(TsTypeKind::Array { element, .. }) => roots.push(*element),
+            Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => roots.extend(members),
+            Some(TsTypeKind::Tuple { elements, .. }) => roots.extend(elements.iter().map(|e| e.ty)),
+            Some(TsTypeKind::Named { type_arguments, .. }) => roots.extend(type_arguments),
+            Some(TsTypeKind::Object(object)) => {
+                roots.extend(object.properties.iter().map(|p| p.ty));
+                for s in &object.call_signatures { roots.extend(s.parameters.iter().map(|p| p.ty)); roots.push(s.return_type); }
+            }
+            _ => {}
+        }
+    }
+    let at_ty = converter.checker().get_type_at_location(node);
+    let at_text = converter.checker().type_to_string_exported(at_ty).replace(['\n','\t'], " ");
+    let generic_result = converter.checker().get_signatures_of_type_exported(at_ty, tsrs_checker::SignatureKind::Call).iter().any(|s| !s.type_parameters().is_empty());
+    let name = declaration.symbol().map_or(String::new(), |s| s.name().to_owned());
+    let flags = flags.into_iter().collect::<Vec<_>>().join(",");
+    if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(out, "{caller}\t{start}\t{end}\t{}\t{}\t{name}\t{index}\t{siblings}\t{has_body}\t{generic}\t{flags}\t{generic_result}\t{at_text}\t{}", at.file, at.start, printed.replace(['\n','\t'], " "));
+    }
 }

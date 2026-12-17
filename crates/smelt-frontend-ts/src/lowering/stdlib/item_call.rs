@@ -78,6 +78,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let name = callee_ident.name.as_str();
         let mut rest = self.declared_rest_param(call, name, callee);
+        if let Some((item, signature)) = self.proto_instantiation(call, name, callee) {
+            return self.overload_body_call(call, callee_ident, item, &signature, body);
+        }
         let selected_overload = self.item_call_overload(call, name, callee, body)?;
         if let Some(signature) = &selected_overload
             && let Some(overload_body) = signature.body
@@ -183,6 +186,139 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
         }))
+    }
+
+    /// PROTOTYPE: the body lowered for this call's resolved signature.
+    fn proto_instantiation(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        name: &str,
+        callee: &ItemCallee,
+    ) -> Option<(smelt_hir::ItemId, OverloadSignature)> {
+        let pass = crate::proto::with(|state| state.pass)?;
+        self.functions.overloads(name).filter(|o| !o.is_empty())?;
+        let (file, symbol) = match self.item_ref(callee.item) {
+            Item::Function(function) => (function.span.file.0, function.name),
+            _ => return None,
+        };
+        let records = self.ctx.krate.erasures.len();
+        let resolved = self.proto_signature(call, name);
+        self.ctx.krate.erasures.truncate(records);
+        let decl = crate::proto::decl(file, symbol);
+        let line = |outcome: &str| format!("CALL\t{}\t{}\t{name}\t{outcome}", call.span.start, decl.0);
+        let sig = match resolved {
+            Ok(sig) => sig,
+            Err(reason) => { crate::proto::with(|state| state.log.push(line(&reason))); return None; }
+        };
+        crate::proto::with(|state| {
+            let wanted = state.requests.entry(decl).or_default();
+            if !wanted.contains(&sig) { wanted.push(sig.clone()); }
+        });
+        if pass < 2 { return None; }
+        let found = crate::proto::with(|state| state.bodies.get(&(decl, sig.clone())).cloned()).flatten();
+        crate::proto::with(|state| state.log.push(line(&match &found {
+            Some(Ok(_)) => "typed".to_owned(),
+            Some(Err(reason)) => reason.clone(),
+            None => "not requested in time".to_owned(),
+        })));
+        let item = found?.ok()?;
+        let count = sig.0.len();
+        Some((item, OverloadSignature {
+            type_params: Vec::new(), params: sig.0, param_lengths: vec![None; count], rest: None, min_rest: 0,
+            required_params: None, return_ty: sig.1, deferred_return: None, is_async: false,
+            param_names: vec![None; count], body: Some(item),
+        }))
+    }
+
+    /// PROTOTYPE: the resolved signature of `call` at its argument count, in HIR types.
+    ///
+    /// The declared overload with its type parameters bound once, from every
+    /// position of the checker's instantiation that HIR can spell.
+    fn proto_signature(&mut self, call: &oxc::ast::ast::CallExpression<'_>, name: &str) -> Result<crate::proto::Sig, String> {
+        use smelt_ts_model::TsTypeKind;
+        if Self::call_has_spread_arguments(call) { return Err("spread argument".to_owned()); }
+        if self.call_suppresses_type_errors(call) { return Err("suppressed type error".to_owned()); }
+        let facts = self.ts_facts.ok_or("no facts")?;
+        let (start, end) = (call.span.start, call.span.end);
+        let (signature, index) = facts.call_signatures.get(self.path.as_str()).and_then(|f| f.get(&(start, end))).ok_or("no resolved signature")?;
+        let declared = self.functions.overloads(name).and_then(|o| o.get(*index)).cloned().ok_or("overload index")?;
+        let mut pairs = Vec::new();
+        let last = signature.parameters.len().saturating_sub(1);
+        for index in 0..call.arguments.len() {
+            let ty = if signature.has_rest && index >= last {
+                let rest = signature.parameters[last].ty;
+                match facts.types.get(rest).map(|ty| &ty.kind) {
+                    Some(TsTypeKind::Array { element, .. }) => *element,
+                    Some(TsTypeKind::Tuple { elements, .. }) => elements.get(index - last).or(elements.last()).ok_or("rest tuple")?.ty,
+                    _ => return Err("rest shape".to_owned()),
+                }
+            } else {
+                signature.parameters.get(index).ok_or("extra argument")?.ty
+            };
+            let slot = match declared.rest {
+                Some(rest) if index >= rest => declared.params.get(rest).and_then(|ty| match self.ctx.krate.types.get(*ty) {
+                    Some(Type::List(item)) => Some(*item),
+                    Some(Type::Tuple(items)) => items.get(index - rest).copied(),
+                    _ => None,
+                }),
+                _ => declared.params.get(index).copied(),
+            };
+            pairs.push((slot.ok_or("declared parameter")?, ty));
+        }
+        let at = facts.type_id_at(&self.path, start, end).ok_or("no call type")?;
+        pairs.push((declared.return_ty, at));
+        let mut bindings = HashMap::new();
+        let mut spelled = Vec::new();
+        for (slot, ty) in &pairs {
+            let found = if self.mentions_type_params(*slot, &declared.type_params) || self.type_mentions_unknown(*slot) {
+                self.proto_type(*ty, start, end, "")
+            } else { Ok(*slot) };
+            // A list parameter given a tuple: its element is the union of the tuple's.
+            let found = found.map(|found| match (self.ctx.krate.types.get(*slot), self.ctx.krate.types.get(found).cloned()) {
+                (Some(Type::List(_)), Some(Type::Tuple(mut items))) if !items.is_empty() => {
+                    let mut seen = Vec::new();
+                    items.retain(|item| !seen.contains(item) && { seen.push(*item); true });
+                    let item = if let [only] = items.as_slice() { *only } else { self.ctx.krate.types.intern(Type::Union(items)) };
+                    self.ctx.krate.types.intern(Type::List(item))
+                }
+                _ => found,
+            });
+            if let Ok(found) = found { self.collect_instance_bindings(*slot, found, &mut bindings); }
+            spelled.push(found);
+        }
+        let mut types = Vec::new();
+        let count = pairs.len();
+        for (index, ((slot, _), spelled)) in pairs.iter().zip(spelled).enumerate() {
+            let what = if index + 1 == count { "return" } else { "param" };
+            let substituted = self.substitute_type_params(*slot, &bindings);
+            let closed = !self.type_mentions_unknown(substituted) && !self.mentions_type_params(substituted, &declared.type_params);
+            types.push(if closed { substituted } else { spelled.map_err(|e| format!("{what}{e}"))? });
+        }
+        let result = types.pop().ok_or("no return")?;
+        if matches!(self.ctx.krate.types.get(result), Some(Type::Never)) { return Err("return is never".to_owned()); }
+        // No adapter converts a list at `return` into a union of tuple shapes.
+        if let Some(Type::Union(arms)) = self.ctx.krate.types.get(result)
+            && arms.iter().any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Tuple(_)))) {
+            return Err("return is a union of tuples".to_owned());
+        }
+        Ok((types, result))
+    }
+
+    /// PROTOTYPE: a checker type as HIR, refusing an erased one.
+    fn proto_type(&mut self, id: smelt_ts_model::TsTypeId, start: u32, end: u32, what: &str) -> Result<smelt_hir::TypeId, String> {
+        let facts = self.ts_facts.ok_or("no facts")?;
+        let kind = facts.types.get(id).map(|ty| format!("{:?}", ty.kind)).unwrap_or_default();
+        let kind = kind.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_owned();
+        let ty = self.proto_respell(facts, id, start, end).ok_or_else(|| format!("{what} not expressible: {kind}"))?;
+        if self.type_mentions_unknown(ty) { return Err(format!("{what} holds unknown")); }
+        if std::env::var_os("SMELT_PROTO_WIDEN").is_some()
+            && let Some(Type::Tuple(items)) = self.ctx.krate.types.get(ty).cloned()
+                        && let Some(first) = items.first().copied()
+            && items.iter().all(|item| *item == first)
+        {
+            return Ok(self.ctx.krate.types.intern(Type::List(first)));
+        }
+        Ok(ty)
     }
 
     /// Whether a `@ts-expect-error` / `@ts-ignore` covers `call` or one of

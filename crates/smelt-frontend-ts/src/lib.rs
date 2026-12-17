@@ -55,6 +55,7 @@ mod context;
 mod error;
 mod ident;
 mod lowering;
+pub mod proto;
 mod program_facts;
 #[doc(hidden)]
 pub mod test_support;

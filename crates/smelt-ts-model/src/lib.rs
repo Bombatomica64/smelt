@@ -72,6 +72,8 @@ pub struct TsTypeFacts {
     /// Per input path, the final type of each evolving-array variable
     /// (`const xs = []` grown by pushes), keyed by its declaration name.
     evolved_arrays: HashMap<String, FileTypes>,
+    /// PROTOTYPE: resolved signature of each call.
+    pub call_signatures: HashMap<String, HashMap<SpanKey, (model::TsSignature, usize)>>,
 }
 
 impl TsTypeFacts {
@@ -89,6 +91,7 @@ impl TsTypeFacts {
             by_span,
             type_nodes,
             evolved_arrays: HashMap::new(),
+            call_signatures: HashMap::new(),
         }
     }
 

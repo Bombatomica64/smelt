@@ -1337,3 +1337,25 @@ fn read_caller_local(target: &mut Target<'_>, local: LocalId, ty: TypeId) -> Opt
     });
     Some(inner)
 }
+
+/// PROTOTYPE: what keeps `body` erased.
+#[must_use]
+pub fn proto_why(krate: &Crate, body: BodyId) -> Vec<String> {
+    let mut why = Vec::new();
+    let Some(body) = krate.bodies.get(body.0 as usize) else { return vec!["gone".into()] };
+    let Some(reached) = Reached::of(body) else { return vec!["dangling".into()] };
+    for expr in &reached.exprs {
+        let node = &body.exprs[expr.0 as usize];
+        if let ExprKind::Call { callee, .. } = &node.kind
+            && let Some(ExprKind::Item(item)) = body.exprs.get(callee.0 as usize).map(|e| &e.kind)
+            && let Some(Item::Function(f)) = krate.items.get(item.0 as usize)
+        {
+            why.push(format!("call {}", krate.symbols.get(f.name).unwrap_or("?")));
+        }
+        if mentions_unknown(krate, node.ty) {
+            let text = format!("{:?}", node.kind);
+            why.push(text.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("").to_owned());
+        }
+    }
+    why.sort(); why.dedup(); why
+}

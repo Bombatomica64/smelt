@@ -107,6 +107,13 @@ impl SeededLowering {
         Self { ts }
     }
 
+    /// PROTOTYPE: keep the ids an earlier lowering interned.
+    pub(super) fn proto_seed(&mut self, earlier: &smelt_hir::Crate) {
+        self.ts.krate.types = earlier.types.clone();
+        self.ts.krate.symbols = earlier.symbols.clone();
+        self.ts.krate.names = earlier.names.clone();
+    }
+
     /// Predeclare type aliases and class method surfaces across the TypeScript manifest.
     ///
     /// This gives strongly connected import components the same declaration

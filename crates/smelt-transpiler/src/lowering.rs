@@ -401,10 +401,15 @@ pub(crate) struct ReadyLowering {
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    earlier: Option<&smelt_hir::Crate>,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
-    let lowering = SeededLowering::new(seed).predeclare(&ordered, &run.file_ids, ts_facts)?;
+    let mut seeded = SeededLowering::new(seed);
+    if let Some(earlier) = earlier {
+        seeded.proto_seed(earlier);
+    }
+    let lowering = seeded.predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
 
@@ -413,11 +418,39 @@ fn lower_run(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
+    let mut earlier: Option<LoweredCrate> = None;
+    let passes = if std::env::var_os("SMELT_PROTO").is_some() { 2 } else { 1 };
+    if passes > 1 {
+        *smelt_frontend_ts::proto::STATE.lock().unwrap() = Some(Default::default());
+    }
+    for pass in 1..passes {
+        smelt_frontend_ts::proto::with(|state| state.pass = pass);
+        earlier = Some(lower_run_once(run, inputs, earlier.as_ref().map(|lowered| &lowered.krate))?);
+    }
+    smelt_frontend_ts::proto::with(|state| { state.pass = passes; state.log.clear(); });
+    let result = lower_run_once(run, inputs, earlier.as_ref().map(|lowered| &lowered.krate));
+    if let Some(path) = std::env::var_os("SMELT_PROTO") {
+        smelt_frontend_ts::proto::with(|state| {
+            let mut text = state.log.join("\n");
+            for ((decl, sig), outcome) in &state.bodies {
+                text.push_str(&format!("\nBODY\t{decl:?}\t{sig:?}\t{outcome:?}"));
+            }
+            std::fs::write(path, text)
+        });
+    }
+    result
+}
+
+fn lower_run_once(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+    earlier: Option<&smelt_hir::Crate>,
+) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     timing::measure("manifest.frontend_lower", || {
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs.ts_facts)?;
+        } = prepare_run(run, inputs.ts_facts, earlier)?;
         let mut modules = Vec::new();
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
             let module = lowering
@@ -484,7 +517,7 @@ impl ReadyLowering {
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.ts_check.facts.as_ref())?;
+        } = prepare_run(&self.run, self.ts_check.facts.as_ref(), None)?;
         let inputs = self.module_inputs();
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();

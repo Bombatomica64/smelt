@@ -64,6 +64,10 @@ impl ModuleBuilder<'_> {
         name_text: &str,
         implementation: &Function,
     ) {
+        if crate::proto::with(|_| ()).is_some() {
+            self.proto_lower_instantiations(function, name_text, implementation);
+            return;
+        }
         if !self.implementation_takes_overload_bodies(function, implementation) {
             return;
         }
@@ -94,6 +98,54 @@ impl ModuleBuilder<'_> {
             .set_overloads(name_text.to_owned(), with_bodies.clone());
         let key = self.export_key(name_text);
         self.ctx.overloads.write().insert(key, with_bodies);
+    }
+
+    /// PROTOTYPE: one body per instantiation the calls asked for.
+    fn proto_lower_instantiations(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name_text: &str,
+        implementation: &Function,
+    ) {
+        let decl = crate::proto::decl(self.file_id.0, implementation.name);
+        let wanted = crate::proto::with(|state| {
+            (state.pass > 1).then(|| state.requests.get(&decl).cloned()).flatten()
+        }).flatten().unwrap_or_default();
+        for (index, sig) in wanted.into_iter().enumerate() {
+            let fixed = function.params.items.len();
+            let count = sig.0.len();
+            let simple = function.type_parameters.is_none() && !function.r#async && !function.generator
+                && function.params.items.iter().all(|p| matches!(p.pattern, BindingPattern::BindingIdentifier(_)))
+                && !Self::function_reads_arguments(function);
+            let outcome = if !simple {
+                Err("implementation shape".to_owned())
+            } else if count < fixed || (count > fixed && function.params.rest.is_none()) {
+                Err("argument count".to_owned())
+            } else {
+                let overload = OverloadSignature {
+                    type_params: Vec::new(), params: sig.0.clone(), param_lengths: vec![None; count],
+                    rest: None, min_rest: 0, required_params: None, return_ty: sig.1,
+                    deferred_return: None, is_async: false, param_names: vec![None; count], body: None,
+                };
+                let erasures = self.ctx.krate.erasures.len();
+                let lowered = self.lower_function_declaration(function, name_text, Some(&overload));
+                let outcome = match lowered {
+                    Err(error) => Err(format!("lower: {error:?}").chars().take(260).collect()),
+                    Ok(lowered) => match self.settled_overload_body(lowered.function) {
+                        None => Err("body erased".to_owned()),
+                        Some(mut kept) => {
+                            kept.name = self.intern_source_name(&format!("{name_text}_at_{index}"));
+                            let item = self.ctx.krate.push_item(Item::Function(kept));
+                            self.overload_body_items.push(item);
+                            Ok(item)
+                        }
+                    },
+                };
+                self.ctx.krate.erasures.truncate(erasures);
+                outcome
+            };
+            crate::proto::with(|state| { state.lowered += 1; state.bodies.insert((decl, sig), outcome); });
+        }
     }
 
     /// Lower the body of overload number `index` into a new function item.
@@ -148,6 +200,10 @@ impl ModuleBuilder<'_> {
             || self.type_holds_erased_part(lowered.return_ty)
             || !self.type_params_inferable_from_arguments(&lowered);
         if erased {
+            let why = smelt_hir::static_calls::proto_why(&self.ctx.krate, body);
+            let sig = lowered.params.iter().any(|p| self.type_holds_erased_part(p.ty)) || self.type_holds_erased_part(lowered.return_ty);
+            let name = self.ctx.krate.symbols.get(lowered.name).unwrap_or("?").to_owned();
+            crate::proto::with(|state| state.log.push(format!("ERASED\t{name}\t0\tsig={sig} {why:?}")));
             if let Some(slot) = usize::try_from(body.0)
                 .ok()
                 .and_then(|index| self.ctx.krate.bodies.get_mut(index))

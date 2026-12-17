@@ -1362,6 +1362,15 @@ impl ModuleBuilder<'_> {
 
     /// Re-spells checker type `id` in this scope and lowers it; `None` for a
     /// type that is dynamic or unevaluated at the top or cannot be spelled.
+    pub(in crate::lowering) fn proto_respell(
+        &mut self, facts: &TsTypeFacts, id: TsTypeId, start: u32, end: u32,
+    ) -> Option<TypeId> {
+        if matches!(facts.types.get(id).map(|ty| &ty.kind), Some(TsTypeKind::Void | TsTypeKind::Undefined)) {
+            return Some(self.ctx.krate.types.intern(smelt_hir::Type::None));
+        }
+        self.respell_and_lower_spelling(facts, id, start, end, true)
+    }
+
     fn respell_and_lower(
         &mut self,
         facts: &TsTypeFacts,
