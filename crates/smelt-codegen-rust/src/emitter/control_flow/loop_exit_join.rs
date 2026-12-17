@@ -266,7 +266,10 @@ impl FunctionEmitter<'_> {
             if let Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } =
                 terminator
             {
-                results.push(*dest);
+                // A result declared ahead of an open `try` is assigned here.
+                if !self.flow.escapes_catch(*dest) {
+                    results.push(*dest);
+                }
                 // A `catch` binding not declared yet is bound (`let`) in the
                 // call's `Err` arm; a declared one (a `finally`'s pending
                 // throw) is only assigned there.

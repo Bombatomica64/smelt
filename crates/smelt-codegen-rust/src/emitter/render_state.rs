@@ -237,6 +237,11 @@ pub(super) struct AnalysisCaches {
     /// Immediate post-dominator of every block of this function CFG over the
     /// paths that do not `throw`, computed on first use (see `post_dominance`).
     pub(super) post_dominators_past_throws: RefCell<Option<Vec<Option<smelt_mir::BlockId>>>>,
+    /// The function's `catch` blocks and where their labelled blocks open
+    /// (see `catch_region`).
+    pub(super) catch_entries: std::cell::OnceCell<Vec<super::catch_region::CatchEntry>>,
+    /// The locals live at the start of each block (see `catch_region`).
+    pub(super) live_locals: std::cell::OnceCell<super::catch_region::LiveLocals>,
     /// Whether each local asked about so far may be read before it is
     /// assigned (`FunctionEmitter::local_may_be_used_before_assignment`): the
     /// answer walks the CFG from the entry, and several emission decisions ask

@@ -57,6 +57,9 @@ impl FunctionEmitter<'_> {
         if self.local_is_vec_list(dest) {
             call_text = call_text.into_vec_elements();
         }
+        if self.assign_escaping_result(dest, &call_text, out)? {
+            return Ok(());
+        }
         let mutability = if self.local_binding_needs_mut(dest) {
             "mut "
         } else {
@@ -125,6 +128,9 @@ impl FunctionEmitter<'_> {
         ));
         let source_ty = self.awaited_output_ty(future)?;
         let value = self.rendered_at_type(&raw_value, source_ty, local.ty, &self.render_scope())?;
+        if self.assign_escaping_result(dest, &value, out)? {
+            return Ok(());
+        }
         if matches!(
             self.mir.types.get(local.ty),
             Some(Type::Future(_) | Type::Function(_))
@@ -155,6 +161,17 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if self.flow.catch_is_open(handler.catch_block) {
+            return self.emit_call_in_open_try(
+                callee,
+                args,
+                dest,
+                target,
+                handler,
+                continuation,
+                out,
+            );
+        }
         if let Some(loop_join) = self.throwing_loop_join(target, handler.catch_block, continuation)
         {
             let mut buffered = String::new();
@@ -249,6 +266,7 @@ impl FunctionEmitter<'_> {
         let hoist_dest = joined_tail.is_some_and(|tail| {
             !self.is_local_declared(dest) && self.join_tail_reads_local(tail, dest)
         });
+        let assigns_dest = hoist_dest || self.flow.escapes_catch(dest);
         let rendered = self.rendered_call(callee, args, Some(local.ty))?;
         if !rendered.propagates() {
             // A native `async fn` call is wrapped in `SmeltFuture` here exactly
@@ -270,7 +288,8 @@ impl FunctionEmitter<'_> {
                 self.mark_local_declared(dest);
             }
             out.push_str(&format!(
-                "    match {{ smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {call_text})); smelt_panic_catch_leave(); smelt_caught }} {{\n", call_text = call_text.delimited()
+                "    match {} {{\n",
+                panic_guarded(&call_text).delimited()
             ));
             out.push_str("        Ok(__smelt_value) => {\n");
             let mutability = if self.local_binding_needs_mut(dest) {
@@ -278,25 +297,8 @@ impl FunctionEmitter<'_> {
             } else {
                 ""
             };
-            // A fully-erased callee returns its future/handle at the erased item
-            // type (e.g. `SmeltFuture<SmeltUnknown>`) while a specialized call
-            // site declares a concrete `Future<T>`. Coerce the caught value from
-            // the call's actual emitted type to the destination so a later
-            // `await` yields `T` directly; when they already match,
-            // `rendered_at_type` returns the value unchanged. A function-typed
-            // destination is moved as it is unless the call emits another
-            // callable shape: an erased callee returns `SmeltErasedFunction`
-            // where the call site holds a typed callable (radash
-            // `tryit(func)(cb)` inside a `try`), which is adapted.
-            let function_kept = matches!(self.mir.types.get(local.ty), Some(Type::Function(_)))
-                && self.rendered_type(self.call_emitted_source_ty(callee, args, local.ty)?)?
-                    == self.rendered_type(local.ty)?;
-            let value_text = if function_kept {
-                RustExpr::path("__smelt_value")
-            } else {
-                self.call_result_at(&RustExpr::path("__smelt_value"), callee, args, local.ty)?
-            };
-            if hoist_dest {
+            let value_text = self.infallible_result_value(callee, args, local.ty)?;
+            if assigns_dest {
                 out.push_str(&format!(
                     "            {name} = {value_text};\n",
                     value_text = value_text.delimited()
@@ -332,27 +334,7 @@ impl FunctionEmitter<'_> {
             if let Some(exception_local) = handler.exception_local {
                 let exception_name = self.local_name(exception_local)?;
                 let exception_decl = self.local_decl(exception_local)?;
-                let value = match self.mir.types.get(exception_decl.ty) {
-                    Some(Type::String) => RustExpr::chain("JsString::from(__smelt_error.as_str())"),
-                    Some(Type::PyStr) => RustExpr::path("__smelt_error"),
-                    // The recovered panic is presented through the shared
-                    // exception-payload record, built by
-                    // `caught_panic_error_value_expr`; see
-                    // `runtime/thrown.rs` for why this is a real
-                    // dynamic boundary rather than avoidable erasure.
-                    // The class comes from the panic payload, not a hard-coded
-                    // `Error`: a `URIError` routed through the panic channel
-                    // must still answer `error.name === 'URIError'`. See
-                    // `runtime/thrown.rs`.
-                    Some(Type::Unknown) => {
-                        crate::thrown::caught_panic_error_value_expr("__smelt_panic")
-                    }
-                    // A panic is an error the runtime raised without a Python class.
-                    _ if self.is_py_exception_type(exception_decl.ty) => {
-                        RustExpr::atom("SmeltPyException::from_message(__smelt_error)")
-                    }
-                    _ => self.default_value(exception_decl.ty)?,
-                };
+                let (value, _) = self.caught_panic_value(exception_decl.ty)?;
                 out.push_str(
                     self.exception_binding_expr(exception_local, &exception_name, &value)
                         .as_str(),
@@ -378,24 +360,6 @@ impl FunctionEmitter<'_> {
         }
         let suspends = rendered.suspends();
         let raw_call = rendered.into_call();
-        // `__smelt_value` below is the value the EMITTED call produced, so it
-        // is coerced from the type that call evaluates to, not from the
-        // callee's DECLARED return (Seam 3, `emitter::seam_assertions`): a
-        // generic callee monomorphized at this call site (`firstK<T>(..): T[]`
-        // called with numbers) evaluates to `SmeltList<f64>` where the declared
-        // return renders `SmeltList<SmeltUnknown>`. A call that suspends runs
-        // in place, so its value is the settled one, not the future.
-        let source_ty = match self.call_emitted_source_ty(callee, args, local.ty)? {
-            emitted if suspends => match self.mir.types.get(emitted) {
-                Some(Type::Future(settled))
-                    if !matches!(self.mir.types.get(local.ty), Some(Type::Future(_))) =>
-                {
-                    *settled
-                }
-                _ => emitted,
-            },
-            emitted => emitted,
-        };
         let name = self.local_name(dest)?;
         let dest_type_text = if matches!(
             self.mir.types.get(local.ty),
@@ -409,30 +373,18 @@ impl FunctionEmitter<'_> {
             out.push_str(&self.throwing_dest_predeclaration(dest, dest_type_text.as_deref())?);
             self.mark_local_declared(dest);
         }
-        if suspends {
-            // The call awaits, so it runs in place: its `Result` is the error
-            // channel, and the panic arm below is never taken.
-            out.push_str(&format!(
-                "    match {{ let smelt_caught: ::std::result::Result<_, Box<dyn ::std::any::Any + Send>> = Ok({raw_call}); smelt_caught }} {{\n", raw_call = raw_call.delimited()
-            ));
-        } else {
-            out.push_str(&format!(
-                "    match {{ smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {raw_call})); smelt_panic_catch_leave(); smelt_caught }} {{\n", raw_call = raw_call.delimited()
-            ));
-        }
+        out.push_str(&format!(
+            "    match {} {{\n",
+            fallible_guarded(&raw_call, suspends).delimited()
+        ));
         out.push_str("        Ok(Ok(__smelt_value)) => {\n");
-        let value_text = self.rendered_at_type(
-            &RustExpr::path("__smelt_value"),
-            source_ty,
-            local.ty,
-            &self.render_scope(),
-        )?;
+        let value_text = self.fallible_result_value(callee, args, local.ty, suspends)?;
         let mutability = if self.local_binding_needs_mut(dest) {
             "mut "
         } else {
             ""
         };
-        if hoist_dest {
+        if assigns_dest {
             out.push_str(&format!(
                 "            {name} = {value_text};\n",
                 value_text = value_text.delimited()
@@ -485,22 +437,7 @@ impl FunctionEmitter<'_> {
         if let Some(exception_local) = handler.exception_local {
             let exception_name = self.local_name(exception_local)?;
             let exception_decl = self.local_decl(exception_local)?;
-            let value = match self.mir.types.get(exception_decl.ty) {
-                Some(Type::String) => RustExpr::chain("JsString::from(__smelt_error.as_str())"),
-                Some(Type::PyStr) => RustExpr::path("__smelt_error"),
-                // Same exception-payload record as the sibling call terminator;
-                // see `runtime/thrown.rs`.
-                // Same class-preserving recovery as the sibling call
-                // terminator; see `runtime/thrown.rs`.
-                Some(Type::Unknown) => {
-                    crate::thrown::caught_panic_error_value_expr("__smelt_panic")
-                }
-                // A panic is an error the runtime raised without a Python class.
-                _ if self.is_py_exception_type(exception_decl.ty) => {
-                    RustExpr::atom("SmeltPyException::from_message(__smelt_error)")
-                }
-                _ => self.default_value(exception_decl.ty)?,
-            };
+            let (value, _) = self.caught_panic_value(exception_decl.ty)?;
             out.push_str(
                 self.exception_binding_expr(exception_local, &exception_name, &value)
                     .as_str(),
@@ -535,6 +472,16 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if self.flow.catch_is_open(handler.catch_block) {
+            return self.emit_await_in_open_try(
+                future,
+                dest,
+                target,
+                handler,
+                continuation,
+                out,
+            );
+        }
         if let Some(loop_join) = self.throwing_loop_join(target, handler.catch_block, continuation)
         {
             let mut buffered = String::new();
@@ -626,6 +573,7 @@ impl FunctionEmitter<'_> {
         let hoist_dest = joined_tail.is_some_and(|tail| {
             !self.is_local_declared(dest) && self.join_tail_reads_local(tail, dest)
         });
+        let assigns_dest = hoist_dest || self.flow.escapes_catch(dest);
         let future_text = self.await_operand_expr(future)?;
         let name = self.local_name(dest)?;
         let dest_type_text = if matches!(
@@ -668,7 +616,7 @@ impl FunctionEmitter<'_> {
             )?
             .into_string()
         };
-        if hoist_dest {
+        if assigns_dest {
             out.push_str(&format!("            {name} = {value_text};\n"));
         } else if let Some(type_text) = &dest_type_text {
             out.push_str(&format!(
@@ -723,6 +671,290 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
+    /// Assign the result of a call or `await` to `dest` when `dest` is
+    /// declared ahead of an open `try` (`catch_region`), and answer whether it
+    /// was: a `let` here would shadow the declaration the `catch` block and
+    /// the code after the `try` read.
+    fn assign_escaping_result(
+        &self,
+        dest: LocalId,
+        value: &RustExpr,
+        out: &mut String,
+    ) -> Result<bool, EmitError> {
+        if !self.flow.escapes_catch(dest) {
+            return Ok(false);
+        }
+        let place = self.assignment_place_expr(&Place::Local(dest))?;
+        out.push_str(&format!(
+            "    {} = {};\n",
+            place.delimited(),
+            value.delimited()
+        ));
+        self.mark_local_declared(dest);
+        Ok(true)
+    }
+
+    /// The caught `__smelt_value` of an infallible call, at the destination's
+    /// type.
+    ///
+    /// A fully-erased callee returns its future/handle at the erased item
+    /// type (e.g. `SmeltFuture<SmeltUnknown>`) while a specialized call site
+    /// declares a concrete `Future<T>`. Coerce the caught value from the
+    /// call's actual emitted type to the destination so a later `await` yields
+    /// `T` directly; when they already match, `rendered_at_type` returns the
+    /// value unchanged. A function-typed destination is moved as it is unless
+    /// the call emits another callable shape: an erased callee returns
+    /// `SmeltErasedFunction` where the call site holds a typed callable
+    /// (radash `tryit(func)(cb)` inside a `try`), which is adapted.
+    fn infallible_result_value(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let value = RustExpr::path("__smelt_value");
+        let function_kept = matches!(self.mir.types.get(dest_ty), Some(Type::Function(_)))
+            && self.rendered_type(self.call_emitted_source_ty(callee, args, dest_ty)?)?
+                == self.rendered_type(dest_ty)?;
+        if function_kept {
+            return Ok(value);
+        }
+        self.call_result_at(&value, callee, args, dest_ty)
+    }
+
+    /// The caught `__smelt_value` of a fallible call, at the destination's
+    /// type.
+    ///
+    /// It is the value the EMITTED call produced, so it is coerced from the
+    /// type that call evaluates to, not from the callee's DECLARED return
+    /// (Seam 3, `emitter::seam_assertions`): a generic callee monomorphized at
+    /// this call site (`firstK<T>(..): T[]` called with numbers) evaluates to
+    /// `SmeltList<f64>` where the declared return renders
+    /// `SmeltList<SmeltUnknown>`. A call that suspends runs in place, so its
+    /// value is the settled one, not the future.
+    fn fallible_result_value(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        dest_ty: TypeId,
+        suspends: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let emitted = self.call_emitted_source_ty(callee, args, dest_ty)?;
+        let source_ty = match self.mir.types.get(emitted) {
+            Some(Type::Future(settled))
+                if suspends && !matches!(self.mir.types.get(dest_ty), Some(Type::Future(_))) =>
+            {
+                *settled
+            }
+            _ => emitted,
+        };
+        self.rendered_at_type(
+            &RustExpr::path("__smelt_value"),
+            source_ty,
+            dest_ty,
+            &self.render_scope(),
+        )
+    }
+
+    /// The value a `catch` binding of type `ty` holds for a caught panic, from
+    /// `__smelt_error` (the panic's message) or `__smelt_panic` (its payload).
+    ///
+    /// An `unknown` binding recovers the thrown value itself: the class comes
+    /// from the payload, not a hard-coded `Error`, so a `URIError` routed
+    /// through the panic channel still answers `error.name === 'URIError'`.
+    /// See `runtime/thrown.rs` for why that record is a real dynamic boundary
+    /// rather than avoidable erasure.
+    fn caught_panic_value(&self, ty: TypeId) -> Result<(RustExpr, PanicPart), EmitError> {
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::String) => (
+                RustExpr::chain("JsString::from(__smelt_error.as_str())"),
+                PanicPart::Message,
+            ),
+            Some(Type::PyStr) => (RustExpr::path("__smelt_error"), PanicPart::Message),
+            Some(Type::Unknown) => (
+                crate::thrown::caught_panic_error_value_expr("__smelt_panic"),
+                PanicPart::Payload,
+            ),
+            // A panic is an error the runtime raised without a Python class.
+            _ if self.is_py_exception_type(ty) => (
+                RustExpr::atom("SmeltPyException::from_message(__smelt_error)"),
+                PanicPart::Message,
+            ),
+            _ => (self.default_value(ty)?, PanicPart::Nothing),
+        })
+    }
+
+    /// A throwing call inside the labelled block of its `try`
+    /// (`catch_region`): a `match` answering the value, whose failing arms
+    /// store the caught one and leave the block.
+    fn emit_call_in_open_try(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        dest: LocalId,
+        target: smelt_mir::BlockId,
+        handler: smelt_mir::ExceptionHandler,
+        continuation: &Continuation<'_>,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let ty = self.local_decl(dest)?.ty;
+        let dest_type = if matches!(
+            self.mir.types.get(ty),
+            Some(Type::Function(_) | Type::Future(_))
+        ) {
+            None
+        } else {
+            Some(self.call_dest_type(callee, dest, ty)?)
+        };
+        let rendered = self.rendered_call(callee, args, Some(ty))?;
+        let panic_arm = self.leave_try_arm("Err", "__smelt_panic", handler)?;
+        let text = if rendered.propagates() {
+            let suspends = rendered.suspends();
+            let value = self.fallible_result_value(callee, args, ty, suspends)?;
+            format!(
+                "match {} {{\n        Ok(Ok(__smelt_value)) => {},\n{}{panic_arm}    }}",
+                fallible_guarded(&rendered.into_call(), suspends).delimited(),
+                value.delimited(),
+                self.leave_try_arm("Ok(Err", "__smelt_error", handler)?,
+            )
+        } else {
+            // A native `async fn` call is wrapped in `SmeltFuture`, as at a
+            // plain call destination.
+            let call = self.wrap_native_async_call_expr(callee, rendered.into_call())?;
+            format!(
+                "match {} {{\n        Ok(__smelt_value) => {},\n{panic_arm}    }}",
+                panic_guarded(&call).delimited(),
+                self.infallible_result_value(callee, args, ty)?.delimited(),
+            )
+        };
+        self.bind_in_open_try(dest, dest_type.as_deref(), &RustExpr::loose(text), out)?;
+        self.emit_continuation(target, continuation, out)
+    }
+
+    /// An `await` inside the labelled block of its `try`; see
+    /// [`Self::emit_call_in_open_try`].
+    fn emit_await_in_open_try(
+        &self,
+        future: &Operand,
+        dest: LocalId,
+        target: smelt_mir::BlockId,
+        handler: smelt_mir::ExceptionHandler,
+        continuation: &Continuation<'_>,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let ty = self.local_decl(dest)?.ty;
+        let future_text = self.await_operand_expr(future)?;
+        let is_unit = self.mir.types.get(ty) == Some(&Type::None);
+        let dest_type = if matches!(
+            self.mir.types.get(ty),
+            Some(Type::Future(_) | Type::Function(_))
+        ) {
+            None
+        } else if is_unit {
+            Some("()".to_owned())
+        } else {
+            Some(self.rendered_type(ty)?.into_string())
+        };
+        // A `void` destination discards the settled value.
+        let (pattern, value) = if is_unit {
+            ("_", "()".to_owned())
+        } else {
+            let source_ty = self.awaited_output_ty(future)?;
+            let value = self.rendered_at_type(
+                &RustExpr::path("__smelt_value"),
+                source_ty,
+                ty,
+                &self.render_scope(),
+            )?;
+            ("__smelt_value", value.delimited().to_string())
+        };
+        let text = format!(
+            "match {}.await {{\n        Ok({pattern}) => {value},\n{}    }}",
+            future_text.tight(),
+            self.leave_try_arm("Err", "__smelt_error", handler)?,
+        );
+        self.bind_in_open_try(dest, dest_type.as_deref(), &RustExpr::loose(text), out)?;
+        self.emit_continuation(target, continuation, out)
+    }
+
+    /// `let dest: T = value;`, or the assignment when `dest` is declared ahead
+    /// of the open `try`.
+    fn bind_in_open_try(
+        &self,
+        dest: LocalId,
+        dest_type: Option<&str>,
+        value: &RustExpr,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        if self.assign_escaping_result(dest, value, out)? {
+            return Ok(());
+        }
+        let name = self.local_name(dest)?;
+        let mutability = if self.local_binding_needs_mut(dest) {
+            "mut "
+        } else {
+            ""
+        };
+        let annotation = dest_type.map_or_else(String::new, |text| format!(": {text}"));
+        out.push_str(&format!(
+            "    let {mutability}{name}{annotation} = {};\n",
+            value.delimited()
+        ));
+        self.mark_local_declared(dest);
+        Ok(())
+    }
+
+    /// One failing arm of a throwing terminator inside the labelled block of
+    /// its `try`: store the caught value in the `catch` binding, when the
+    /// `catch` block reads it, and leave the block.
+    ///
+    /// `caught` names what the arm binds: `__smelt_error` from the error
+    /// channel, `__smelt_panic` from the panic one; `constructor` is the
+    /// pattern around it (`Err`, or `Ok(Err` for a fallible call's error).
+    fn leave_try_arm(
+        &self,
+        constructor: &str,
+        caught: &str,
+        handler: smelt_mir::ExceptionHandler,
+    ) -> Result<String, EmitError> {
+        let close = ")".repeat(constructor.matches('(').count().saturating_add(1));
+        let jump = flow_state::try_label(handler.catch_block);
+        let Some(binding) = handler
+            .exception_local
+            .filter(|local| self.flow.escapes_catch(*local))
+        else {
+            return Ok(format!(
+                "        {constructor}(_{close} => break {jump},\n"
+            ));
+        };
+        let ty = self.local_decl(binding)?.ty;
+        let (value, part) = if caught == "__smelt_panic" {
+            self.caught_panic_value(ty)?
+        } else {
+            let value = self.caught_error_value(ty, &RustExpr::path(caught))?;
+            (value, PanicPart::Payload)
+        };
+        let message = if part == PanicPart::Message {
+            format!(
+                "            let __smelt_error = {};\n",
+                crate::thrown::caught_panic_message_expr(caught).delimited()
+            )
+        } else {
+            String::new()
+        };
+        let pattern = if part == PanicPart::Nothing {
+            "_"
+        } else {
+            caught
+        };
+        Ok(format!(
+            "        {constructor}({pattern}{close} => {{\n{message}            {} = {};\n            break {jump};\n        }}\n",
+            self.assignment_place_expr(&Place::Local(binding))?
+                .delimited(),
+            value.delimited()
+        ))
+    }
+
     /// The statement binding a `catch` parameter to the caught `value`.
     ///
     /// A catch parameter that is already declared — predeclared at function
@@ -743,4 +975,37 @@ impl FunctionEmitter<'_> {
             ))
         }
     }
+}
+
+/// What a `catch` binding's value is built from in a panic arm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PanicPart {
+    /// The panic's message.
+    Message,
+    /// The payload itself.
+    Payload,
+    /// Neither: the binding's type holds no caught value.
+    Nothing,
+}
+
+/// `call` run where a panic is caught, answering `Result<T, payload>`.
+fn panic_guarded(call: &RustExpr) -> RustExpr {
+    RustExpr::atom(format!(
+        "{{ smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {})); smelt_panic_catch_leave(); smelt_caught }}",
+        call.delimited()
+    ))
+}
+
+/// A fallible `call` answering `Result<Result<T, error>, payload>`.
+///
+/// A call that awaits (`suspends`) runs in place: its `Result` is the error
+/// channel, and the panic arm is never taken.
+fn fallible_guarded(call: &RustExpr, suspends: bool) -> RustExpr {
+    if suspends {
+        return RustExpr::atom(format!(
+            "{{ let smelt_caught: ::std::result::Result<_, Box<dyn ::std::any::Any + Send>> = Ok({}); smelt_caught }}",
+            call.delimited()
+        ));
+    }
+    panic_guarded(call)
 }

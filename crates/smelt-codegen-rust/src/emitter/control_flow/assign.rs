@@ -49,7 +49,8 @@ impl FunctionEmitter<'_> {
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)
                 || (matches!(self.local_decl(*local)?.kind, LocalKind::Temp)
-                    && !self.mutable_locals.contains(local)))
+                    && !self.mutable_locals.contains(local)
+                    && !self.flow.escapes_catch(*local)))
         {
             let decl = self.local_decl(*local)?;
             let name = self.local_name(*local)?;
