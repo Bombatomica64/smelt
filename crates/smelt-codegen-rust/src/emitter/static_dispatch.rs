@@ -343,7 +343,7 @@ impl FunctionEmitter<'_> {
                         )?;
                         match target {
                             StaticStoreTarget::Global(global) => {
-                                format!("{};", self.global_store_text(global, &value)?)
+                                format!("{};", self.global_store_text(global, &value))
                             }
                             StaticStoreTarget::Inherited(entry) => format!(
                                 "let _ = {};",
@@ -616,7 +616,7 @@ impl FunctionEmitter<'_> {
                                 self.global_store_text(
                                     global,
                                     &RustExpr::path("smelt_value").cloned_value()
-                                )?
+                                )
                             ),
                             Some(StaticStoreTarget::Inherited(entry)) => format!(
                                 "let _ = {};",

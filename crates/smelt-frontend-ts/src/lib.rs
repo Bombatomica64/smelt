@@ -73,8 +73,8 @@ pub use context::{
 pub use error::SmeltError;
 pub use ident::camel_to_snake;
 pub use lowering::{
-    ConstCollection, ConstLiteral, EnumFacts, FrontendOptions, InterfaceHeritageRef, RestParam, SourceTrust,
-    ambient_test_globals, declare_early_bindings, modeled_module_declarations,
+    ConstCollection, ConstLiteral, EnumFacts, FrontendOptions, InterfaceHeritageRef, RestParam,
+    SourceTrust, ambient_test_globals, declare_early_bindings, modeled_module_declarations,
     predeclare_type_declarations_with_facts, predeclare_type_declarations_with_path,
     record_module_declarations, scan_declared_type_names, scan_sets_integrity_levels,
     scan_written_host_globals, to_hir, to_hir_with_options, to_hir_with_path,

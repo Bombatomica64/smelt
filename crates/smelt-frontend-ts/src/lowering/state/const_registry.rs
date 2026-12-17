@@ -183,7 +183,7 @@ impl ConstRegistry {
 mod tests {
     use super::ConstRegistry;
     use crate::ObjectConst;
-    use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts};
+    use crate::lowering::{ConstCollection, ConstLiteral};
     use smelt_hir::{Literal, TypeId};
 
     /// Build a folded string literal constant.

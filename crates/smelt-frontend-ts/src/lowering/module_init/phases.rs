@@ -170,6 +170,7 @@ impl ModuleBuilder<'_> {
         item_reads.extend(self.specifier_exported_names(program));
         // So does a module an import cycle lowered before this one.
         item_reads.extend(self.reserved_names());
+        self.collect_declared_slots(program, &item_reads, module);
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
         // The bindings only a test module's tests and hooks read: their slot

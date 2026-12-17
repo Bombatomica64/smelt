@@ -1076,6 +1076,9 @@ struct ModuleBuilder<'ctx> {
     /// initializer resolve to those values, as TypeScript's constant enum
     /// expressions do (`decls/enums.rs`).
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
+    /// Whether the statements being lowered are the module body's own, which run
+    /// once, and not a replay of them in a test.
+    in_module_body: bool,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a

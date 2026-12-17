@@ -12,6 +12,7 @@ mod class_shells;
 mod const_collections;
 mod const_items;
 mod construction;
+mod declared_slots;
 mod forward_arrows;
 mod globals;
 mod identity_slots;
@@ -421,6 +422,7 @@ impl ModuleBuilder<'_> {
         ) {
             errors.push(error);
         }
+        self.in_module_body = true;
         for statement in &program.body {
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
@@ -492,6 +494,8 @@ impl ModuleBuilder<'_> {
                 errors.push(error);
             }
         }
+
+        self.in_module_body = false;
 
         // A module-scope `fn.prop = value` claimed onto a function-typed *local*
         // is only ever restored by a callable-interface coercion; nothing else

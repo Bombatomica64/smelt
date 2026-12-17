@@ -255,8 +255,9 @@ impl FunctionEmitter<'_> {
     /// Emit a store into a mutable global's thread-local cell.
     ///
     /// The stored value is hoisted to a temporary so the block evaluates to the
-    /// stored value, letting `++`/`+=` compose as expressions. Copy primitives
-    /// use `Cell::set`; strings replace the `RefCell<String>` contents.
+    /// stored value, letting `++`/`+=` compose as expressions. `LocalKey::set`
+    /// does not run the cell's lazy initializer, so a store before the first
+    /// read does not evaluate it.
     ///
     /// The value is STORED at the global's declared type and the block's result
     /// is then produced at `dest_ty`, which are not always the same type. In
@@ -282,42 +283,24 @@ impl FunctionEmitter<'_> {
             dest_ty,
             &self.render_scope(),
         )?;
-        if Self::global_uses_copy_cell(self.mir.types.get(ty)) {
-            Ok(RustExpr::atom(format!(
-                "{{ let smelt_global_value = {value_text}; {name}.with(|smelt_value| smelt_value.set(smelt_global_value)); {result_text} }}",
-                value_text = value_text.delimited(),
-                result_text = result_text.delimited()
-            )))
+        let stored = if Self::global_uses_copy_cell(self.mir.types.get(ty)) {
+            "smelt_global_value"
         } else {
-            Ok(RustExpr::atom(format!(
-                "{{ let smelt_global_value = {value_text}; {name}.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); {result_text} }}",
-                value_text = value_text.delimited(),
-                result_text = result_text.delimited()
-            )))
-        }
+            "smelt_global_value.clone()"
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_global_value = {value_text}; {name}.set({stored}); {result_text} }}",
+            value_text = value_text.delimited(),
+            result_text = result_text.delimited()
+        )))
     }
 
     /// The statement storing the rendered `value` (already at the global's
     /// type) into mutable global `global`'s thread-local cell; the same store
     /// [`Self::global_set_expr`] emits.
-    pub(super) fn global_store_text(
-        &self,
-        global: u32,
-        value: &RustExpr,
-    ) -> Result<String, EmitError> {
+    pub(super) fn global_store_text(&self, global: u32, value: &RustExpr) -> String {
         let name = crate::globals::global_static_name(self.mir, global);
-        let ty = self.global_ty(global)?;
-        Ok(if Self::global_uses_copy_cell(self.mir.types.get(ty)) {
-            format!(
-                "{name}.with(|smelt_cell| smelt_cell.set({value}))",
-                value = value.delimited()
-            )
-        } else {
-            format!(
-                "{name}.with(|smelt_cell| *smelt_cell.borrow_mut() = {value})",
-                value = value.delimited()
-            )
-        })
+        format!("{name}.set({value})", value = value.delimited())
     }
 
     /// Emit a write *through* a mutable global into its `thread_local!` cell.

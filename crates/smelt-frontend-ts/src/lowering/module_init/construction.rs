@@ -102,6 +102,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             receiver_frames: Vec::new(),
             kept_receivers: Vec::new(),
             enum_folding_scope: None,
+            in_module_body: false,
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             uniform_literal_lowering: super::super::UniformLiteralLowering::Dictionary,

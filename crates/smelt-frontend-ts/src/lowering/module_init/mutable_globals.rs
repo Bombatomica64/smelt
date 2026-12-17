@@ -20,8 +20,7 @@ impl ModuleBuilder<'_> {
     /// [`MutatedNameCollector`] scan). Lifted bindings register a HIR item so
     /// reads lower to `GlobalGet` and writes to `GlobalSet`; the item is added
     /// to the module's item list so exported globals are visible cross-module.
-    /// The current rules are enforced here with named blocker errors: a declaration
-    /// with no initializer is a blocker; a non-literal initializer is recorded as
+    /// The current rules are enforced here with named blocker errors: a non-literal initializer is recorded as
     /// `Pending` when the binding carries a type annotation and is a blocker
     /// without one; a nested write (`x[a][b] = v`) is a blocker only for a
     /// non-`Copy` global; and writes through a binding lift it.
@@ -445,6 +444,11 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let name = binding.name.as_str();
+            // A binding without an initializer has its slot already
+            // (`declared_slots`).
+            let Some(init) = &declarator.init else {
+                continue;
+            };
             if !mutated.contains(name) {
                 continue;
             }
@@ -452,25 +456,14 @@ impl ModuleBuilder<'_> {
             // initializer is a call or class construction keeps its existing
             // path (`collect_class_value_globals` owns class instances).
             if is_const
-                && !declarator.init.as_ref().is_some_and(|init| {
-                    matches!(
-                        init.without_parentheses(),
-                        Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
-                    )
-                })
+                && !matches!(
+                    init.without_parentheses(),
+                    Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+                )
             {
                 continue;
             }
             let span = self.span(binding.span.start, binding.span.end);
-            let Some(init) = &declarator.init else {
-                // `let x;` with no initializer is `undefined`, which has no
-                // type to give the cell. Left as a blocker rather than guessed.
-                errors.push(SmeltError::unsupported(
-                    span,
-                    "module-level mutable binding initializer must be a literal for now",
-                ));
-                continue;
-            };
             // A literal initializer is stored inline. Anything else is an
             // EXPRESSION that has to run, and it cannot be lowered here: this
             // pass runs before imports and function items are resolvable (see

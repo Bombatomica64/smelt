@@ -470,8 +470,9 @@ impl ModuleBuilder<'_> {
         result
     }
 
-    /// The type of a class member with no annotation, from its initializer, for
-    /// a class that is only declared; `binding` is where the checker types it.
+    /// The type of a declaration with no annotation, from its initializer, for
+    /// one that is only declared yet; `binding` is the name the checker types
+    /// (`export default f()` has none, so the initializer's own type is asked).
     ///
     /// The initializer may read what has not lowered yet, and then only the
     /// checker knows its type.
@@ -485,6 +486,10 @@ impl ModuleBuilder<'_> {
             Ok(ty) if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) => Ok(ty),
             other => self
                 .checker_binding_type(binding.start, binding.end)
+                .or_else(|| {
+                    let span = init.without_parentheses().span();
+                    self.checker_binding_type(span.start, span.end)
+                })
                 .map_or(other, Ok),
         }
     }

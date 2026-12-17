@@ -970,8 +970,7 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         };
-        if let Some(value) =
-            folding.or_else(|| self.enum_member_literal(&member.object, property))
+        if let Some(value) = folding.or_else(|| self.enum_member_literal(&member.object, property))
         {
             return Ok(value);
         }

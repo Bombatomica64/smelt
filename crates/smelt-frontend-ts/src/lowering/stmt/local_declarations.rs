@@ -556,6 +556,12 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            // A pattern the module body stores in module slots is not evaluated
+            // again where a test replays the declaration.
+            let stored_pattern = self.is_stored_pattern(declarator);
+            if stored_pattern && !self.in_module_body {
+                continue;
+            }
             // A `const Foo = function () { … }` binding recognized as a
             // constructor function was already synthesized into a class during
             // the block prepass; its declarator contributes no runtime binding.
@@ -830,6 +836,9 @@ impl ModuleBuilder<'_> {
             }
             for update in deferred_updates {
                 body.push_stmt_to_block(block, update);
+            }
+            if stored_pattern {
+                self.store_declared_slots(declarator, body, block);
             }
         }
         Ok(())

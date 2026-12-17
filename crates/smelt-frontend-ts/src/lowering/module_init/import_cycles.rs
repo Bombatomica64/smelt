@@ -76,7 +76,7 @@ impl ModuleBuilder<'_> {
             })
             .filter_map(|(kind, declarator)| match &declarator.id {
                 BindingPattern::BindingIdentifier(binding)
-                    if early.contains(binding.name.as_str()) =>
+                    if early.contains(binding.name.as_str()) && declarator.init.is_some() =>
                 {
                     Some((kind, binding.name.as_str(), declarator))
                 }
@@ -92,6 +92,14 @@ impl ModuleBuilder<'_> {
             .collect::<BTreeSet<_>>();
         for declaration in declarations {
             match declaration {
+                Declaration::VariableDeclaration(variable) => {
+                    for (declarator, binding) in self.declared_slot_bindings(program, variable) {
+                        if early.contains(binding.name.as_str()) {
+                            let item = self.declare_declared_slot(declarator, binding);
+                            self.reserve_pushed(binding.name.as_str(), item);
+                        }
+                    }
+                }
                 Declaration::FunctionDeclaration(function)
                     if !function.declare
                         && !is_implemented_overload_signature(function, &implemented_functions) =>
@@ -294,16 +302,19 @@ impl ModuleBuilder<'_> {
             // A class expression names a class, not a value of one.
             Expression::ClassExpression(_) => {}
             _ => {
-                let Some(inferred) = self.module_globals.get(name).copied() else {
-                    return;
-                };
                 // An initializer that reads a module lowered later infers nothing
                 // here; the checker knows its type.
-                let ty = match self.ctx.krate.types.get(inferred) {
-                    Some(Type::Unknown) => self
-                        .checker_binding_type(binding.span.start, binding.span.end)
-                        .unwrap_or(inferred),
-                    _ => inferred,
+                let inferred = self
+                    .module_globals
+                    .get(name)
+                    .copied()
+                    .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)));
+                let Some(ty) = hint
+                    .or(inferred)
+                    .or_else(|| self.declared_initializer_type(init, binding.span).ok())
+                    .or_else(|| self.module_globals.get(name).copied())
+                else {
+                    return;
                 };
                 let symbol = self.intern_source_name(name);
                 let span = self.span(binding.span.start, binding.span.end);

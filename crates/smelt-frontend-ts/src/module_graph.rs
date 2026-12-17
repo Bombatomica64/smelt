@@ -685,7 +685,11 @@ pub(crate) fn default_type_name(declaration: &ExportDefaultDeclarationKind<'_>) 
 /// * `const f = ..; export { f }`, and `export default f` of it, is
 ///   `export const f = ..`.
 ///
-/// An initializer that runs code keeps its statement (`const x = f()`, and
+/// A declaration with several declarators becomes one for each, which evaluate in
+/// the same order.
+///
+/// A declarator that evaluates something where it stands
+/// ([`evaluates_in_place`]) keeps its statement (`const x = f()`, and
 /// `const default = f()` for `export default f()`), because it runs there, once,
 /// in source order; [`ModuleRecord::exported_bindings`] then makes the binding a
 /// module slot (`collect_module_bindings`). Spans are kept.
@@ -696,8 +700,26 @@ pub(crate) fn export_declarations<'a>(
 ) {
     let builder = AstBuilder::new(allocator);
     let exported = record.exported_bindings();
+    split_exported_declarations(program, &exported, allocator);
     for statement in &mut program.body {
         let (span, declaration) = match statement {
+            Statement::ExportDeclaration(export)
+                if matches!(
+                    &export.declaration,
+                    Declaration::VariableDeclaration(variable)
+                        if !variable.declare
+                            && !variable.declarations.iter().all(initializes_its_binding)
+                ) =>
+            {
+                let span = export.span;
+                let Declaration::VariableDeclaration(variable) = &mut export.declaration else {
+                    continue;
+                };
+                (
+                    span,
+                    Declaration::VariableDeclaration(take_variable(variable, allocator)),
+                )
+            }
             Statement::ExportDefaultDeclaration(export) => {
                 // A module binding is declared, and so exported, elsewhere.
                 if matches!(
@@ -720,30 +742,15 @@ pub(crate) fn export_declarations<'a>(
             Statement::VariableDeclaration(variable)
                 if exports_every_binding(variable, &exported) =>
             {
-                let placeholder = VariableDeclaration::new(
-                    variable.span,
-                    variable.kind,
-                    ArenaVec::new_in(&allocator),
-                    false,
-                    &builder,
-                );
                 (
                     variable.span,
-                    Declaration::VariableDeclaration(ArenaBox::new_in(
-                        std::mem::replace(&mut **variable, placeholder),
-                        &allocator,
-                    )),
+                    Declaration::VariableDeclaration(take_variable(variable, allocator)),
                 )
             }
             _ => continue,
         };
         if let Declaration::VariableDeclaration(variable) = declaration {
-            *statement = if variable
-                .declarations
-                .iter()
-                .filter_map(|declarator| declarator.init.as_ref())
-                .any(runs_code)
-            {
+            *statement = if variable.declarations.iter().any(evaluates_in_place) {
                 Statement::VariableDeclaration(variable)
             } else {
                 Statement::ExportDeclaration(ArenaBox::new_in(
@@ -762,6 +769,102 @@ pub(crate) fn export_declarations<'a>(
             &allocator,
         ));
     }
+}
+
+/// Make each declarator of a module-level declaration that binds an exported name
+/// its own declaration.
+fn split_exported_declarations<'a>(
+    program: &mut Program<'a>,
+    exported: &IndexSet<String>,
+    allocator: &'a Allocator,
+) {
+    let builder = AstBuilder::new(allocator);
+    let splits = |variable: &VariableDeclaration<'_>| {
+        !variable.declare
+            && variable.declarations.len() > 1
+            && variable
+                .declarations
+                .iter()
+                .flat_map(|declarator| declarator.id.get_binding_identifiers())
+                .any(|binding| exported.contains(binding.name.as_str()))
+    };
+    let any = program.body.iter().any(|statement| match statement {
+        Statement::VariableDeclaration(variable) => splits(variable),
+        Statement::ExportDeclaration(export) => matches!(&export.declaration,
+            Declaration::VariableDeclaration(variable) if splits(variable)),
+        _ => false,
+    });
+    if !any {
+        return;
+    }
+    let body = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
+    for statement in body {
+        let (variable, is_export) = match statement {
+            Statement::VariableDeclaration(variable) if splits(&variable) => (variable, false),
+            Statement::ExportDeclaration(export)
+                if matches!(&export.declaration,
+                Declaration::VariableDeclaration(variable) if splits(variable)) =>
+            {
+                let Declaration::VariableDeclaration(variable) = export.unbox().declaration else {
+                    continue;
+                };
+                (variable, true)
+            }
+            other => {
+                program.body.push(other);
+                continue;
+            }
+        };
+        let variable = variable.unbox();
+        for declarator in variable.declarations {
+            let span = declarator.span;
+            let mut declarations = ArenaVec::new_in(&allocator);
+            declarations.push(declarator);
+            let single = ArenaBox::new_in(
+                VariableDeclaration::new(span, variable.kind, declarations, false, &builder),
+                &allocator,
+            );
+            program.body.push(if is_export {
+                Statement::ExportDeclaration(ArenaBox::new_in(
+                    ExportDeclaration::new(
+                        span,
+                        Declaration::VariableDeclaration(single),
+                        &builder,
+                    ),
+                    &allocator,
+                ))
+            } else {
+                Statement::VariableDeclaration(single)
+            });
+        }
+    }
+}
+
+/// `variable`, with an empty declaration left in its place.
+fn take_variable<'a>(
+    variable: &mut VariableDeclaration<'a>,
+    allocator: &'a Allocator,
+) -> ArenaBox<'a, VariableDeclaration<'a>> {
+    let placeholder = VariableDeclaration::new(
+        variable.span,
+        variable.kind,
+        ArenaVec::new_in(&allocator),
+        false,
+        &AstBuilder::new(allocator),
+    );
+    ArenaBox::new_in(std::mem::replace(variable, placeholder), &allocator)
+}
+
+/// Whether `declarator` does something where it stands that a module must do
+/// there: it runs code, takes a value apart, or leaves the binding `undefined`
+/// for a later assignment.
+fn evaluates_in_place(declarator: &VariableDeclarator<'_>) -> bool {
+    !initializes_its_binding(declarator) || declarator.init.as_ref().is_some_and(runs_code)
+}
+
+/// Whether `declarator` gives one name an initializer of its own.
+fn initializes_its_binding(declarator: &VariableDeclarator<'_>) -> bool {
+    matches!(declarator.id, BindingPattern::BindingIdentifier(_)) && declarator.init.is_some()
 }
 
 /// Whether evaluating `expression` can run code of the program: a call, a
@@ -797,16 +900,18 @@ impl<'a> oxc::ast_visit::Visit<'a> for RunsCode {
     }
 }
 
-/// Whether `variable` declares only initialized names that are all `exported`.
+/// Whether `variable` declares only names that are all `exported`.
 ///
-/// `export` applies to a whole declaration, so one that also declares a private
-/// name stays as written, and so does a destructuring pattern.
+/// `export` applies to a whole declaration, so a pattern that also binds a
+/// private name stays as written.
 fn exports_every_binding(variable: &VariableDeclaration<'_>, exported: &IndexSet<String>) -> bool {
     !variable.declare
         && variable.declarations.iter().all(|declarator| {
-            declarator.init.is_some()
-                && matches!(&declarator.id, BindingPattern::BindingIdentifier(binding)
-                    if exported.contains(binding.name.as_str()))
+            declarator
+                .id
+                .get_binding_identifiers()
+                .iter()
+                .all(|binding| exported.contains(binding.name.as_str()))
         })
 }
 
