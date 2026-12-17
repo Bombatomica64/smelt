@@ -35,14 +35,24 @@ export const { first, second } = { first: 8, second: 9 };
 export const [head, ...rest] = [10, 11, 12];
 export let pending: number;
 export let total = 0, label = "sum";
+interface Holder {
+  n: number;
+}
+export let holder: Holder;
 export function add(n: number): number {
   total += n;
   pending = total;
+  holder = { n: total };
+  holder.n++;
   return total;
 }
 export default class {
   static tag = "anon";
   name = "default";
+}
+export let pick = (n: number): number => n + 1;
+export function swap(): void {
+  pick = (n: number): number => n * 10;
 }
 export function report(): string {
   return tally();

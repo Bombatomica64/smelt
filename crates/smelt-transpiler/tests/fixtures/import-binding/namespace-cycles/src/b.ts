@@ -6,6 +6,8 @@ export function tally(): string {
   ns.Counter.count = 20;
   const made = ns.Counter.make();
   ns.add(3);
+  const before = ns.pick(1);
+  ns.swap();
   return [
     ns.Counter.count,
     made.step,
@@ -26,6 +28,9 @@ export function tally(): string {
     rest.length,
     ns.total,
     ns.pending,
+    ns.holder.n,
+    before,
+    ns.pick(1),
     label,
     Anon.tag,
     new Anon().name,

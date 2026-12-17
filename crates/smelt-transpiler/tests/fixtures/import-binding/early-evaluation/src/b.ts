@@ -1,6 +1,14 @@
 import { N, LIST, count, Tree, v, o, f, E, NS } from "./a.ts";
 
 export const bLog: string[] = [];
+export function readK(): string {
+  try {
+    return `${o.k}`;
+  } catch (error) {
+    return (error as Error).name;
+  }
+}
+bLog.push(`b readK early: ${readK()}`);
 function failed(name: string, error: unknown): void {
   const e = error as Error;
   bLog.push(`b ${name}: ${e.name}: ${e.message}`);

@@ -1,4 +1,4 @@
-import { bLog, bLate } from "./b.ts";
+import { bLog, bLate, readK } from "./b.ts";
 import { cLog, cLate } from "./c.ts";
 
 export const N = 3;
@@ -22,5 +22,5 @@ export function logs(): string {
   return [...bLog, ...cLog].join("\n");
 }
 export function lateReads(): string {
-  return [N, LIST.length, count, Tree.n, v, o.k, E.A, NS.x, bLate(), cLate()].join(" ");
+  return [N, LIST.length, count, Tree.n, v, o.k, E.A, NS.x, readK(), bLate(), cLate()].join(" ");
 }
