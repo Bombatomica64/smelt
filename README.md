@@ -315,6 +315,7 @@ Repository layout outside `crates/`:
 - [`CONTEXT.md`](CONTEXT.md): the vocabulary the code uses. The IRs are documented on their types, in `crates/smelt-hir` and `crates/smelt-mir`.
 - [`specs/check-pipeline.md`](specs/check-pipeline.md), [`specs/python-type-checking-with-ty.md`](specs/python-type-checking-with-ty.md): what runs before lowering.
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
+- [`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md): the long-term goal of zero avoidable `SmeltUnknown`, with its milestones.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md), [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): build-time specialization.
 - [`specs/config.md`](specs/config.md), [`specs/cli.md`](specs/cli.md): `Smelt.toml` and the CLI.
