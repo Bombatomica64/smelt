@@ -65,7 +65,7 @@ Counts are from the generated `smelt-typedness.json`, per source file.
 
 | Functions the app calls | Binding in the generated Rust |
 | --- | --- |
-| remeda: all 12 (`uniqueBy`, `partition`, `indexBy`, `sumBy`, `groupBy`, `sortBy`, `difference`, `pipe`, `entries`, `map`, `take`, and the data-last forms) | erased `fn(SmeltList<SmeltUnknown>)`; `sales.ts` has 53 of 118 values and 15 of 24 calls erased |
+| remeda: all 11 (`uniqueBy`, `partition`, `indexBy`, `sumBy`, `groupBy`, `sortBy`, `difference`, `pipe`, `entries`, `map`, `take`, and the data-last forms) | erased `fn(SmeltList<SmeltUnknown>)`; `sales.ts` has 53 of 118 values and 15 of 24 calls erased |
 | es-toolkit `uniqBy`, `groupBy`, `sumBy`, `partition`, `countBy`, `keyBy`, `difference`, `intersection` | typed generic body, 0 erased values |
 | es-toolkit `orderBy`, `sortBy` | erased, 16 of 30 values |
 
