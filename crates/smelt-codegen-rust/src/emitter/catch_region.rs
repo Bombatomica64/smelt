@@ -489,10 +489,18 @@ impl FunctionEmitter<'_> {
         RegionEdges { falls, jumps }
     }
 
-    /// The block the code after the `try` starts at: the nearest block `J`
-    /// such that the code from `root` and from the `catch` block on, up to
-    /// `J`, is disjoint from the code after `J`, and leaves the region only
-    /// through `J`, a jump, a `return` or a `throw`.
+    /// The block the code after the `try` starts at: a block `J` such that
+    /// the code from `root` and from the `catch` block on, up to `J`, is
+    /// disjoint from the code after `J`, and leaves the region only through
+    /// `J`, a jump, a `return` or a `throw`.
+    ///
+    /// Several blocks can qualify: the tail of a `try` body after its last
+    /// throwing call, or the arm of an early `return`, can be moved out too.
+    /// The one the source writes after the `try` is the block lowering
+    /// allocates for it, before the `catch` block and every block of the
+    /// `try` body; failing that, a block the `catch` block reaches as well, so
+    /// that code is not written twice. Any choice runs the same blocks in the
+    /// same order.
     ///
     /// `None` when there is none: the `try` or its `catch` runs to the end of
     /// the region around it, and everything up to that end goes inside.
@@ -503,23 +511,36 @@ impl FunctionEmitter<'_> {
         edges: &RegionEdges,
         predecessors: &[Vec<smelt_mir::BlockId>],
     ) -> Option<smelt_mir::BlockId> {
-        // Breadth first from the root along normal edges, so the first answer
-        // is the nearest one.
-        let mut queue = std::collections::VecDeque::from([root]);
+        let mut candidates = Vec::new();
+        let mut pending = vec![root];
         let mut queued = BlockIdSet::default();
         queued.insert(root);
         queued.insert(handler);
-        while let Some(block) = queue.pop_front() {
+        while let Some(block) = pending.pop() {
+            if block != root && self.closes_region(root, handler, block, edges, predecessors) {
+                // Every later candidate lies behind this one.
+                candidates.push(block);
+                continue;
+            }
             for next in self.successors_of(block) {
                 if !edges.contains(next) && queued.insert(next) {
-                    queue.push_back(next);
+                    pending.push(next);
                 }
             }
-            if block != root && self.closes_region(root, handler, block, edges, predecessors) {
-                return Some(block);
-            }
         }
-        None
+        candidates.sort_by_key(|block| block.0);
+        if let Some(first) = candidates.first().filter(|block| block.0 < handler.0) {
+            return Some(*first);
+        }
+        let boundaries = edges.all();
+        candidates.into_iter().find(|block| {
+            self.block_reaches_target_avoiding(
+                handler,
+                *block,
+                &boundaries,
+                &mut BlockIdSet::default(),
+            )
+        })
     }
 
     /// Whether `end` separates the region from the code after it (see

@@ -159,7 +159,7 @@ impl FunctionEmitter<'_> {
             else {
                 continue;
             };
-            for successor in control_flow_successors(terminator) {
+            for successor in self.continuing_successors(terminator) {
                 if !body.contains(&successor)
                     && !boundaries.contains(&successor)
                     && !exits.contains(&successor)
@@ -303,7 +303,7 @@ impl FunctionEmitter<'_> {
             }
             if let Some(terminator) = &block.terminator {
                 terminator.read_locals(|read| reads |= results.contains(&read));
-                after.extend(control_flow_successors(terminator));
+                after.extend(self.continuing_successors(terminator));
             }
             if reads {
                 return true;

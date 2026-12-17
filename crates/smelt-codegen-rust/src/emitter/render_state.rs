@@ -235,8 +235,10 @@ pub(super) struct AnalysisCaches {
     /// do not each rescan every block.
     pub(super) local_write_index: std::cell::OnceCell<local_analysis::LocalWriteIndex>,
     /// Immediate post-dominator of every block of this function CFG over the
-    /// paths that do not `throw`, computed on first use (see `post_dominance`).
-    pub(super) post_dominators_past_throws: RefCell<Option<Vec<Option<smelt_mir::BlockId>>>>,
+    /// paths that do not `throw`, per set of `try` bodies being emitted,
+    /// computed on first use (see `post_dominance`).
+    pub(super) post_dominators_past_throws:
+        RefCell<HashMap<Vec<smelt_mir::BlockId>, Vec<Option<smelt_mir::BlockId>>>>,
     /// The function's `catch` blocks and where their labelled blocks open
     /// (see `catch_region`).
     pub(super) catch_entries: std::cell::OnceCell<Vec<super::catch_region::CatchEntry>>,
