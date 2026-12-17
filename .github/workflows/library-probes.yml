@@ -3,7 +3,8 @@ name: Library Probes
 # Daily transpile probes against pinned third-party TypeScript/Python libraries.
 # Tracks how far Smelt can transpile real-world "bug libraries" over time and
 # writes the result to blocker-logs/library-probes.md. This is independent of
-# the regression CI; it never fails the build, it just refreshes the report.
+# the regression CI and gates no pull request. It fails only when a library
+# could not be measured (`degenerate_probes` in scripts/probe_libraries.py).
 
 permissions:
   contents: write
@@ -38,6 +39,12 @@ jobs:
         with:
           shared-key: build
 
+      # `smelt` runs a library's definition-time Python in a sandbox; without one
+      # the probe would report the runner's gap as the library's blocker. The
+      # pinned Node also installs remeda's dependencies, as in ci.yml.
+      - name: Install test tools
+        uses: ./.github/actions/setup-test-tools
+
       # The probe script reads $SMELT_BIN.
       - name: Get smelt binary (prebuilt only if it matches this commit)
         uses: ./.github/actions/smelt-binary
@@ -50,14 +57,17 @@ jobs:
       # of this step checked out into `target/library-probes` and skipped the
       # clone whenever `<dest>/.git` existed, so from 2026-08-07 it silently
       # skipped all 12 clones and the probe published an all-failed report.
+      # Libraries ci.yml gates are also prepared as it prepares them.
       - name: Check out probed libraries at pinned refs
         run: |
           python3 scripts/checkout_probe_libraries.py \
             --config .github/compat/libraries.json \
             --work-dir "$RUNNER_TEMP/library-probes"
 
-      # Fails without touching the report if any library is missing or scans
-      # zero files, so a broken probe never auto-commits over real measurements.
+      # Fails without touching the report if any library is missing or was not
+      # measured (no sources, no report from smelt, or a failure with neither an
+      # abort site nor a blocker), so a broken probe never auto-commits over real
+      # measurements.
       - name: Run probes and generate report
         run: |
           python3 scripts/probe_libraries.py \

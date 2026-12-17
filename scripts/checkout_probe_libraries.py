@@ -13,6 +13,11 @@ brought the `.git` directories back but not the source trees -- so from
 auto-committed a report claiming every library failed to transpile. Checking for
 `.git` alone cannot tell a real checkout from that husk.
 
+A library the CI regression jobs also transpile is then prepared the way they
+prepare it (`ci_corpus.prepare`), so the probe and the gate measure the same
+sources. Until 2026-12 it was not, and the probe reported date-fns as failing on
+specs the gate drops, while the gate passed.
+
 Usage:
     python3 scripts/checkout_probe_libraries.py \
         --config .github/compat/libraries.json \
@@ -20,6 +25,9 @@ Usage:
 """
 from __future__ import annotations
 import argparse, json, os, shutil, subprocess, sys
+from pathlib import Path
+
+import ci_corpus
 
 
 def head_sha(dest: str) -> str | None:
@@ -57,6 +65,15 @@ def checkout(dest: str, lib: dict) -> None:
     subprocess.run(["git", "-C", dest, "checkout", lib["ref"]], check=True)
 
 
+def prepare(dest: str, lib: dict) -> None:
+    """Make `dest` ready to probe, starting from the pinned sources."""
+    # Undoes the edits of an earlier preparation of a reused checkout.
+    subprocess.run(["git", "-C", dest, "checkout", "--quiet", "--force", "HEAD", "--", "."],
+                   check=True)
+    if lib["name"] in ci_corpus.LIBRARIES:
+        ci_corpus.prepare(lib["name"], Path(dest))
+
+
 def main() -> int:
     """Clone or reuse each configured library checkout; return 1 if any stays unusable."""
     ap = argparse.ArgumentParser()
@@ -71,6 +88,7 @@ def main() -> int:
         dest = os.path.join(args.work_dir, lib["name"])
         if is_usable(dest, lib):
             print(f">> {lib['name']}: reusing checkout at {lib['ref'][:12]}", file=sys.stderr)
+            prepare(dest, lib)
             continue
         print(f">> {lib['name']}: cloning {lib['repo']} @ {lib['ref'][:12]}", file=sys.stderr)
         checkout(dest, lib)
@@ -81,6 +99,8 @@ def main() -> int:
             failed.append(lib["name"])
             print(f"!! {lib['name']}: checkout is not at {lib['ref']} with populated "
                   f"roots {lib['roots']} after cloning", file=sys.stderr)
+            continue
+        prepare(dest, lib)
 
     if failed:
         print(f"!! unusable checkouts: {', '.join(failed)}", file=sys.stderr)
