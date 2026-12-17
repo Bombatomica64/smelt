@@ -6425,7 +6425,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", _smelt_tmp_61); };
     _smelt_tmp_63 = JsString::new() + &JsString::from(relative.href());
     let _ = { println!("{}", _smelt_tmp_63); };
-    let error: SmeltUnknown;
+    let error;
     'smelt_catch_24: {
     'smelt_try_24: {
     let _smelt_tmp_65: SmeltUrl = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(&JsString::from("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
@@ -6453,7 +6453,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone())); };
     }
     }
-    let error_1: SmeltUnknown;
+    let error_1;
     'smelt_catch_32: {
     'smelt_try_32: {
     let _smelt_tmp_69: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, JsString::from("::")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {

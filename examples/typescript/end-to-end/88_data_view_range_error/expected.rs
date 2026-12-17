@@ -5510,7 +5510,7 @@ pub(crate) fn read_wide(target: SmeltDataView, width: f64) -> JsString {
     let _smelt_tmp_11: bool;
     let _smelt_tmp_12: JsString;
     _smelt_tmp_3 = width == 2.0;
-    let error: SmeltUnknown;
+    let error;
     'smelt_try_2: {
     if _smelt_tmp_3 {
     let _smelt_tmp_4: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target, SmeltTypedArrayKind::Uint16, (0.0) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {

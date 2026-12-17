@@ -6311,7 +6311,7 @@ pub(crate) async fn caught() -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_9: SmeltRegExp;
     let mut _smelt_tmp_11: JsString;
     let mut seen: JsString = JsString::from("none");
-    let err: SmeltUnknown;
+    let err;
     'smelt_catch_3: {
     'smelt_try_3: {
     let _smelt_tmp_3: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| prepare(1.0))); smelt_panic_catch_leave(); smelt_caught } {

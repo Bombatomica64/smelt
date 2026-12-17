@@ -630,6 +630,7 @@ impl FunctionEmitter<'_> {
         root: smelt_mir::BlockId,
         escapes: &HashSet<LocalId>,
         boundaries: &[smelt_mir::BlockId],
+        caught: Option<LocalId>,
     ) -> Result<Option<(String, Vec<LocalId>)>, EmitError> {
         let mut undeclared: Vec<LocalId> = escapes
             .iter()
@@ -666,10 +667,20 @@ impl FunctionEmitter<'_> {
             } else {
                 ""
             };
-            text.push_str(&format!(
-                "    let {mutability}{name}: {}{seed};\n",
-                self.local_declaration_type(local, ty)?
-            ));
+            // An `unknown` `catch` binding is the exception payload: every
+            // failing arm assigns it through a boundary adapter of the error
+            // channel (`smelt_thrown_value`, `smelt_panic_error_value`), whose
+            // type the declaration takes. It is the line a per-arm `let` of
+            // the same value used to be, split in two.
+            let annotation = if seed.is_empty()
+                && caught == Some(local)
+                && self.mir.types.get(ty) == Some(&Type::Unknown)
+            {
+                String::new()
+            } else {
+                format!(": {}", self.local_declaration_type(local, ty)?)
+            };
+            text.push_str(&format!("    let {mutability}{name}{annotation}{seed};\n"));
             declared.push(local);
         }
         Ok(Some((text, declared)))
@@ -728,7 +739,7 @@ impl FunctionEmitter<'_> {
         let mut boundaries = edges.all();
         boundaries.extend(end);
         let Some((declarations, declared)) =
-            self.escape_declarations(root.id, &escapes, &boundaries)?
+            self.escape_declarations(root.id, &escapes, &boundaries, entry.exception_local)?
         else {
             return Ok(false);
         };
