@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
                 }
             }
             ValueBinding::Enum(enum_binding) => {
-                if let Some(expr) = self.enum_object_value(enum_binding.name(), start, end, body) {
+                if let Some(expr) = self.enum_object_value(&enum_binding, start, end, body) {
                     return Ok(expr);
                 }
             }
@@ -272,31 +272,7 @@ impl ModuleBuilder<'_> {
             if let Some(item) = self.items.get(name).copied()
                 && let Item::Const(const_item) = self.item_ref(item).clone()
             {
-                // An object-valued const item is one object: see `identity_slots`.
-                // A value whose source annotation is itself erased
-                // (`unknown[]`) keeps its per-read rebuild (see the known gap
-                // in `identity_slots`); the item's own type cannot tell, as a
-                // folded literal may lower to an erased record whatever its
-                // annotation (a date-fns `Locale`).
-                let source_erased =
-                    crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
-                        .is_some_and(|text| {
-                            self.ctx
-                                .source_erased_consts
-                                .contains(&(const_item.span.file, text.to_owned()))
-                        });
-                if self.has_reference_identity(const_item.ty) && !source_erased {
-                    let span = self.span(start, end);
-                    return self.identity_slot_read(
-                        IdentitySlotKey::Item(item),
-                        name,
-                        Some(const_item.ty),
-                        span,
-                        body,
-                        |this, init| this.const_item_expression(&const_item, start, end, init),
-                    );
-                }
-                return self.const_item_expression(&const_item, start, end, body);
+                return self.const_item_value_read(item, &const_item, name, start, end, body);
             }
             if let Some(item) = self.items.get(name).copied()
                 && matches!(self.item_ref(item), Item::Function(_))
@@ -400,7 +376,7 @@ impl ModuleBuilder<'_> {
             // the gap is a host surface Smelt should grow.
             // A module namespace used as a value is the struct of its
             // exports (`lowering::namespace_value`).
-            if self.imports.is_namespace(name)
+            if self.names_import_namespace(name)
                 && let Some(expr) = self.namespace_value_expression(name, start, end, body)?
             {
                 return Ok(expr);
@@ -411,7 +387,7 @@ impl ModuleBuilder<'_> {
                     blocker.to_owned(),
                 ));
             }
-            if self.imports.is_value(name) {
+            if self.names_import_value(name) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "imported value");
                 return self.module_global_expression(name, ty, start, end, body);
             }
@@ -442,7 +418,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::for_unresolved_name(
                 self.span(start, end),
                 name,
-                format!("unresolved identifier `{name}`"),
+                format!("unresolved identifier `{}`", self.spelled(start, end, name)),
             ));
         };
         if body.local_at(local).is_none() {
@@ -1917,10 +1893,48 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// A value read of the const item `item`, named `name`: its shared slot
+    /// when the value is an object (see `identity_slots`), else the
+    /// initializer.
+    ///
+    /// A value whose source annotation is itself erased (`unknown[]`) keeps its
+    /// per-read rebuild (see the known gap in `identity_slots`); the item's own
+    /// type cannot tell, as a folded literal may lower to an erased record
+    /// whatever its annotation (a date-fns `Locale`).
+    pub(in crate::lowering) fn const_item_value_read(
+        &mut self,
+        item: smelt_hir::ItemId,
+        const_item: &ConstItem,
+        name: &str,
+        start: u32,
+        end: u32,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let source_erased =
+            crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
+                .is_some_and(|text| {
+                    self.ctx
+                        .source_erased_consts
+                        .contains(&(const_item.span.file, text.to_owned()))
+                });
+        if self.has_reference_identity(const_item.ty) && !source_erased {
+            let span = self.span(start, end);
+            return self.identity_slot_read(
+                IdentitySlotKey::Item(item),
+                name,
+                Some(const_item.ty),
+                span,
+                body,
+                |this, init| this.const_item_expression(const_item, start, end, init),
+            );
+        }
+        self.const_item_expression(const_item, start, end, body)
+    }
+
     /// A value read of the object constant `name`: its shared slot when the
     /// constant is a module-level object (see `identity_slots`), else the
     /// recreated literal.
-    fn object_const_value_read(
+    pub(in crate::lowering) fn object_const_value_read(
         &mut self,
         name: &str,
         value: &crate::ObjectConst,
@@ -2571,6 +2585,19 @@ impl ModuleBuilder<'_> {
             body: None,
             owner: FunctionOwner::Module,
         }))
+    }
+
+    /// The source text from `start` to `end`, which a message quotes rather
+    /// than `name`, the name it was lowered as: a member of a namespace or a
+    /// class expression is lowered by a path no source spells (`L.1.D`).
+    pub(in crate::lowering) fn spelled(&self, start: u32, end: u32, name: &str) -> String {
+        usize::try_from(start)
+            .ok()
+            .zip(usize::try_from(end).ok())
+            .and_then(|(start, end)| self.source.get(start..end))
+            .filter(|text| !text.is_empty())
+            .unwrap_or(name)
+            .to_owned()
     }
 
     /// Create a Span from byte offsets.

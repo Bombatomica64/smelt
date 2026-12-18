@@ -202,7 +202,7 @@ fn source_module_spelling(name: &str) -> String {
 /// Date-fns has source modules such as `Setter.ts` that also define `Setter`,
 /// so declaring them through an internal identifier avoids double emission
 /// collisions while keeping `Setter.rs` as the artifact file.
-fn generated_source_module_ident(file_stem: &str) -> String {
+pub(crate) fn generated_source_module_ident(file_stem: &str) -> String {
     // The emitter's prefix plus a stem unique in the crate: unique itself.
     format!("__smelt_module_{file_stem}")
 }

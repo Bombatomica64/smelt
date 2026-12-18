@@ -44,6 +44,7 @@ use std::collections::HashSet;
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::checker_types::same_file;
 use crate::lowering::support::visibility;
 use oxc::ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
 use oxc::span::GetSpan;
@@ -74,7 +75,11 @@ fn level_name(name: &str, depth: usize) -> String {
 
 /// The statics frame of one per-evaluation class.
 #[derive(Debug, Clone)]
-pub(in crate::lowering) struct EvaluationStatics {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) struct EvaluationStatics {
     /// The owner class's symbol.
     pub(in crate::lowering) owner: smelt_hir::Symbol,
     /// The source name the class is bound to inside its own scope (`Box`),
@@ -109,6 +114,8 @@ pub(in crate::lowering) struct EvaluationStatics {
     /// The class declaration's source range, which the checker names as the
     /// declaration of the class's constructor type (`typeof Box`).
     pub(in crate::lowering) declared_at: (u32, u32),
+    /// The path of the module the class is declared in.
+    pub(in crate::lowering) declared_in: String,
     /// The bindings of the enclosing body the class's members read or write,
     /// each kept in a frame field (see "Captures" below).
     pub(in crate::lowering) captures: Vec<CapturedBinding>,
@@ -241,11 +248,13 @@ impl ModuleBuilder<'_> {
             depth,
             inherited: Vec::new(),
             declared_at: (class.span.start, class.span.end),
+            declared_in: self.path.clone(),
             captures,
         };
-        self.evaluation_statics
+        self.ctx
+            .evaluation_statics
             .insert(class_name, evaluation.clone());
-        self.evaluation_frames.insert(frame, class_name);
+        self.ctx.evaluation_frames.insert(frame, class_name);
         Some(evaluation)
     }
 
@@ -268,7 +277,7 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        if self.evaluation_statics.is_empty() {
+        if self.ctx.evaluation_statics.is_empty() {
             return None;
         }
         let facts = self.ts_facts?;
@@ -279,9 +288,12 @@ impl ModuleBuilder<'_> {
             _ => return None,
         };
         let declaration = symbol.declaration.as_ref()?;
-        self.evaluation_statics.values().find_map(|evaluation| {
+        self.ctx.evaluation_statics.values().find_map(|evaluation| {
             let (start, end) = evaluation.declared_at;
-            (start <= declaration.start && declaration.end <= end).then_some(evaluation.owner)
+            (same_file(&declaration.file, &evaluation.declared_in)
+                && start <= declaration.start
+                && declaration.end <= end)
+                .then_some(evaluation.owner)
         })
     }
 
@@ -820,6 +832,11 @@ impl ModuleBuilder<'_> {
             .classes
             .fields(&base.frame_text)
             .cloned()
+            // The base may be declared in another module.
+            .or_else(|| {
+                self.class_by_symbol(base.frame)
+                    .map(|frame| frame.fields.clone())
+            })
             .unwrap_or_default()
             .into_iter()
             .filter(|field| field.visibility != Visibility::Hidden)
@@ -1498,7 +1515,7 @@ impl ModuleBuilder<'_> {
         let Item::Class(owner) = self.item_ref(item) else {
             return Ok(None);
         };
-        let Some(evaluation) = self.evaluation_statics.get(&owner.name).cloned() else {
+        let Some(evaluation) = self.ctx.evaluation_statics.get(&owner.name).cloned() else {
             return Ok(None);
         };
         let span = self.span(class.span.start, class.span.end);
@@ -1664,7 +1681,7 @@ impl ModuleBuilder<'_> {
             return Ok(());
         };
         let owner = owner.name;
-        let Some(evaluation) = self.evaluation_statics.get(&owner).cloned() else {
+        let Some(evaluation) = self.ctx.evaluation_statics.get(&owner).cloned() else {
             return Ok(());
         };
         let span = self.span(class.span.start, class.span.end);
@@ -1679,7 +1696,8 @@ impl ModuleBuilder<'_> {
                 visibility: Visibility::Private,
                 span,
             }));
-        self.module_class_frames
+        self.ctx
+            .module_class_frames
             .insert(owner, (global, evaluation.frame_ty));
         let ctx = self.nested_fn_ctx(
             crate::lowering::state::fn_ctx::BodyKind::Method,
@@ -1724,7 +1742,7 @@ impl ModuleBuilder<'_> {
         let Item::Class(owner) = self.item_ref(item) else {
             return;
         };
-        let Some(&(global, _)) = self.module_class_frames.get(&owner.name) else {
+        let Some(&(global, _)) = self.ctx.module_class_frames.get(&owner.name) else {
             return;
         };
         let span = owner.span;
@@ -1743,7 +1761,7 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
     ) -> Option<smelt_hir::Symbol> {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Class { name, .. }) => self.evaluation_frames.get(name).copied(),
+            Some(Type::Class { name, .. }) => self.ctx.evaluation_frames.get(name).copied(),
             _ => None,
         }
     }
@@ -1781,7 +1799,7 @@ impl ModuleBuilder<'_> {
                 owner,
             )));
         }
-        if self.evaluation_frames.is_empty()
+        if self.ctx.evaluation_frames.is_empty()
             || !matches!(
                 self.resolve_value(name),
                 crate::lowering::resolve::ValueBinding::Module
@@ -1847,6 +1865,7 @@ impl ModuleBuilder<'_> {
         let type_params = match &owner_class {
             Some(class) => class.type_params.clone(),
             None => self
+                .ctx
                 .evaluation_statics
                 .get(&owner)
                 .map(|evaluation| evaluation.type_params.clone())
@@ -1877,6 +1896,7 @@ impl ModuleBuilder<'_> {
             Expression::ThisExpression(_)
         ) && type_params.is_empty()
             && let Some(depth) = self
+                .ctx
                 .evaluation_statics
                 .get(&owner)
                 .map(|evaluation| evaluation.depth)

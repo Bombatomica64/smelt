@@ -4,7 +4,9 @@
 use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::lowering::state::const_registry::ConstRegexp;
-use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
+use oxc::ast::ast::{
+    BindingIdentifier, BindingPattern, Declaration, Expression, Program, Statement,
+};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Item, Type};
 use std::collections::{HashMap, HashSet};
@@ -199,7 +201,7 @@ impl ModuleBuilder<'_> {
                         || Self::object_const_initializer(init).is_some())
                 {
                     let ty = self
-                        .infer_module_global_initializer_type(init)
+                        .infer_module_global_literal_type(init, binding)
                         .unwrap_or_else(|_| {
                             let span = self.span(init.span().start, init.span().end);
                             self.erase_at(
@@ -226,7 +228,7 @@ impl ModuleBuilder<'_> {
                     && !matches!(init, Expression::ArrowFunctionExpression(_))
                 {
                     let ty = self
-                        .infer_module_global_initializer_type(init)
+                        .infer_module_global_literal_type(init, binding)
                         .unwrap_or_else(|_| {
                             let span = self.span(init.span().start, init.span().end);
                             self.erase_at(
@@ -423,6 +425,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type of the unannotated constant `binding`: the one TypeScript
+    /// inferred, when the literal it holds lowers as that record
+    /// (`checker_literal_binding_type`), as the binding's own declaration takes
+    /// it, else its initializer's.
+    pub(super) fn infer_module_global_literal_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: &BindingIdentifier<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if let Some(ty) = self.checker_literal_binding_type(binding.span.start, binding.span.end) {
+            return Ok(ty);
+        }
+        self.infer_module_global_initializer_type(init)
+    }
+
     /// Infer the type of a top-level constant initializer for later test-body reads.
     ///
     /// The initializer is lowered into a scratch body only to read its type,
@@ -451,6 +468,30 @@ impl ModuleBuilder<'_> {
             .map(|expr| Self::expr_ty(&body, expr));
         self.roll_back_to(mark, &mut body);
         result
+    }
+
+    /// The type of a declaration with no annotation, from its initializer, for
+    /// one that is only declared yet; `binding` is the name the checker types
+    /// (`export default f()` has none, so the initializer's own type is asked).
+    ///
+    /// The initializer may read what has not lowered yet, and then only the
+    /// checker knows its type.
+    pub(in crate::lowering) fn declared_initializer_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: oxc::span::Span,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let inferred = self.infer_module_global_initializer_type(init);
+        match inferred {
+            Ok(ty) if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) => Ok(ty),
+            other => self
+                .checker_binding_type(binding.start, binding.end)
+                .or_else(|| {
+                    let span = init.without_parentheses().span();
+                    self.checker_binding_type(span.start, span.end)
+                })
+                .map_or(other, Ok),
+        }
     }
 
     /// Re-infer, from its initializer, the type of every unannotated module

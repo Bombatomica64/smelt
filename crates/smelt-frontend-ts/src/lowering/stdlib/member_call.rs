@@ -971,7 +971,7 @@ impl ModuleBuilder<'_> {
         };
         let dispatch = match receiver_this {
             Some(receiver_class) => Some((None, receiver_class)),
-            None if !own_static && matches!(receiver, Expression::Identifier(_)) => {
+            None if !own_static && !matches!(receiver, Expression::ThisExpression(_)) => {
                 Some((Some(named_class), named_class))
             }
             None => None,
@@ -1118,15 +1118,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class a `Class.staticMethod(..)` receiver names: a bare class
-    /// identifier no local shadows, or `this` inside a static field
-    /// initializer (`ModuleBuilder::static_initializer_this`).
+    /// identifier no local shadows, a class read through a namespace import
+    /// (`ns.C`), or `this` inside a static field initializer
+    /// (`ModuleBuilder::static_initializer_this`).
     fn static_method_receiver_class(&self, object: &Expression<'_>) -> Option<String> {
         match object {
             Expression::Identifier(object) => {
                 (!self.scope.is_bound(object.name.as_str())).then(|| object.name.to_string())
             }
             Expression::ThisExpression(_) => self.static_initializer_this(),
-            _ => None,
+            _ => self.namespace_class_path(object),
         }
     }
 

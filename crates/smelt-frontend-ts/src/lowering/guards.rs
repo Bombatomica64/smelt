@@ -50,13 +50,32 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = Self::expr_ty(body, value);
+        if let Some(path) = self.namespace_class_path(target) {
+            if !self.instanceof_supported_left_operand(value_ty) {
+                return Err(SmeltError::unsupported(
+                    self.span(value_span.start, value_span.end),
+                    "TypeScript instanceof requires a concrete class-typed left operand",
+                ));
+            }
+            let class = self.resolve_type_reference_symbol(&path);
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::InstanceOf {
+                    value,
+                    class,
+                    rebound: false,
+                },
+                ty,
+                span: self.span(span.start, span.end),
+            }));
+        }
         if let Expression::StaticMemberExpression(member) = target
             && (self
                 .namespace_member_name(member)
-                .is_some_and(|(namespace, _)| self.imports.is_namespace(namespace))
+                .is_some_and(|(namespace, _)| self.names_import_namespace(&namespace))
                 || matches!(
                     &member.object,
-                    Expression::Identifier(object) if self.imports.is_value(object.name.as_str())
+                    Expression::Identifier(object) if self.names_import_value(object.name.as_str())
                 ))
         {
             let ty = self.ctx.krate.types.intern(Type::Bool);
@@ -195,7 +214,7 @@ impl ModuleBuilder<'_> {
             // valid nominal target even though its final HIR item is inserted
             // only after all of its methods have been emitted.
             && !self.classes.is_known(class_text)
-            && !self.imports.is_value(class_text)
+            && !self.names_import_value(class_text)
             // A class named from inside its own members (`input instanceof
             // Some` in a method of a block-local `Some`) is the class being
             // lowered, nominal before its item is inserted; a block-local class
@@ -272,7 +291,7 @@ impl ModuleBuilder<'_> {
             scoped
         } else {
             let aliased = self.classes.alias_target(class_text).to_owned();
-            self.intern_type_name(&aliased)
+            self.resolve_type_reference_symbol(&aliased)
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(body.push_expr(Expr {

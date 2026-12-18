@@ -2211,7 +2211,7 @@ fn module_program_relative(module_path: &str) -> String {
 }
 
 /// Whether the checker's program `file` is the module at `module_path`.
-fn same_file(file: &str, module_path: &str) -> bool {
+pub(in crate::lowering) fn same_file(file: &str, module_path: &str) -> bool {
     program_relative(file) == module_program_relative(module_path)
 }
 

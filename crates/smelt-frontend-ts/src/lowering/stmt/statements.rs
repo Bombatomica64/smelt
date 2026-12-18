@@ -168,7 +168,11 @@ impl ModuleBuilder<'_> {
             None
         };
         let lowered = self.with_erasure_anchor(anchor, |this| {
-            this.with_stmt_block(block, |this| this.statement_in_sink(statement, body, block))
+            this.with_stmt_block(block, |this| {
+                this.with_statement_reads_checked(statement, body, block, |this, body| {
+                    this.statement_in_sink(statement, body, block)
+                })
+            })
         });
         if loops {
             self.switch_break_label = enclosing_switch;
@@ -632,9 +636,31 @@ impl ModuleBuilder<'_> {
                     .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
                 lowered
             }
+            // A value namespace of the module is resolved already
+            // (`module_shapes`): what is left names a declaration of another
+            // module.
+            Statement::TSImportEqualsDeclaration(import) => Err(SmeltError::unsupported(
+                self.statement_span(statement),
+                match &import.module_reference {
+                    oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
+                        "`import {} = require(..)` is not lowered yet: use an `import` declaration",
+                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
+                    ),
+                    _ => format!(
+                        "`import {} = ...` of a namespace another module declares is not lowered yet",
+                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
+                    ),
+                },
+            )),
             _ => Err(SmeltError::unsupported(
                 self.statement_span(statement),
-                format!("statement kind is not lowered yet: {statement:?}"),
+                format!(
+                    "statement kind `{}` is not lowered yet",
+                    format!("{statement:?}")
+                        .split(['(', ' ', '{'])
+                        .next()
+                        .unwrap_or_default()
+                ),
             )),
         }
     }
@@ -942,37 +968,6 @@ impl ModuleBuilder<'_> {
             return false;
         };
         matches!(&await_expr.argument, Expression::ImportExpression(_))
-    }
-
-    /// Evaluate `export default <expression>` in the module body.
-    ///
-    /// A name, a function, a class or a literal runs no code when evaluated, so
-    /// only an expression that can have effects is lowered.
-    pub(in crate::lowering) fn export_default_statement(
-        &mut self,
-        export: &oxc::ast::ast::ExportDefaultDeclaration<'_>,
-        body: &mut Body,
-    ) -> Result<(), SmeltError> {
-        let Some(expression) = export.declaration.as_expression() else {
-            return Ok(());
-        };
-        if matches!(
-            peel(expression, Wrappers::Parens),
-            Expression::Identifier(_)
-                | Expression::ArrowFunctionExpression(_)
-                | Expression::FunctionExpression(_)
-                | Expression::ClassExpression(_)
-                | Expression::NullLiteral(_)
-                | Expression::BooleanLiteral(_)
-                | Expression::NumericLiteral(_)
-                | Expression::StringLiteral(_)
-        ) {
-            return Ok(());
-        }
-        let block = body.root;
-        self.with_stmt_block(block, |this| {
-            this.expression_statement(expression, export.span, body, block)
-        })
     }
 
     /// Lower a statement in the current scope.

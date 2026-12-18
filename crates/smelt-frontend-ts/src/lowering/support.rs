@@ -1,8 +1,8 @@
 //! Shared pure support functions for TypeScript lowering.
 
 use super::{
-    ConstItem, ConstLiteral, Declaration, ExprKind, HashMap, HashSet, Item, ModuleExportName,
-    Program, PropertyKey, Statement, TSAccessibility, UnknownKind, Visibility,
+    ConstItem, ConstLiteral, Declaration, ExprKind, HashSet, ModuleExportName, Program,
+    PropertyKey, Statement, TSAccessibility, UnknownKind, Visibility,
 };
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_text;
@@ -19,19 +19,6 @@ pub(super) fn arrow_block_statements<'a>(
     arrow
         .get_function_body()
         .map_or_else(|| [].as_slice(), |block| block.statements.as_slice())
-}
-
-/// Return an item's original source name when available.
-pub(super) fn item_name<'a>(krate: &'a smelt_hir::Crate, item: &Item) -> Option<&'a str> {
-    let symbol = match item {
-        Item::Function(function) => function.name,
-        Item::Class(class) => class.name,
-        Item::Interface(interface) => interface.name,
-        Item::TypeAlias(alias) => alias.name,
-        Item::Const(const_item) => const_item.name,
-        Item::MutableGlobal(global_item) => global_item.name,
-    };
-    source_spelling(krate, symbol)
 }
 
 /// The source spelling of `symbol`: the name recorded for it, else its rendering.
@@ -54,27 +41,6 @@ pub(super) fn unknown_kind_from_typeof(kind: &str) -> Option<UnknownKind> {
         "object" => Some(UnknownKind::Object),
         "function" => Some(UnknownKind::Function),
         _ => None,
-    }
-}
-
-/// Insert an item into the visible lookup tables under a source-level name.
-pub(super) fn insert_visible_item(
-    items: &mut HashMap<String, smelt_hir::ItemId>,
-    classes: &mut HashMap<String, smelt_hir::ItemId>,
-    interfaces: &mut HashMap<String, smelt_hir::ItemId>,
-    name: &str,
-    item_id: smelt_hir::ItemId,
-    item: &Item,
-) {
-    items.insert(name.to_owned(), item_id);
-    match item {
-        Item::Class(_) => {
-            classes.insert(name.to_owned(), item_id);
-        }
-        Item::Interface(_) => {
-            interfaces.insert(name.to_owned(), item_id);
-        }
-        Item::Function(_) | Item::TypeAlias(_) | Item::Const(_) | Item::MutableGlobal(_) => {}
     }
 }
 
@@ -124,7 +90,11 @@ pub(super) fn is_static_property_key(key: &PropertyKey<'_>) -> bool {
 }
 
 /// Extract the source text represented by a module export name.
-pub(super) fn module_export_name(name: &ModuleExportName<'_>) -> String {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph reads it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn module_export_name(name: &ModuleExportName<'_>) -> String {
     match name {
         ModuleExportName::IdentifierName(ident) => ident.name.as_str().to_owned(),
         ModuleExportName::IdentifierReference(ident) => ident.name.as_str().to_owned(),

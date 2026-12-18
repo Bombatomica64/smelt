@@ -168,7 +168,7 @@ impl ModuleBuilder<'_> {
             }
             item
         } else {
-            self.ctx.krate.push_item(Item::Function(function_item))
+            self.declare_item(name_text, Item::Function(function_item))
         };
         self.items.insert(name_text.to_owned(), item);
         if let Some(rest) = rest {
@@ -278,7 +278,7 @@ impl ModuleBuilder<'_> {
                 Some(this.ctx.krate.types.intern(Type::None))
             } else {
                 match this.function_return_type_annotation_or_overload(function, name_text) {
-                    Ok(value) => value,
+                    Ok(value) => value.or_else(|| this.body_return_type(function, name_text)),
                     Err(error) => {
                         return Err(error);
                     }

@@ -3,10 +3,12 @@
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::resolve::ValueBinding;
 use crate::lowering::{
     BinOp, BinaryOperator, Body, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
     PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
 };
+use crate::module_graph::runs_code;
 use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, PropertyLookup};
 
@@ -441,7 +443,7 @@ impl ModuleBuilder<'_> {
         if let Expression::Identifier(receiver_ident) = &receiver_expr
             && !matches!(
                 self.resolve_value(receiver_ident.name.as_str()),
-                crate::lowering::resolve::ValueBinding::Local(_)
+                ValueBinding::Local(_)
             )
             && let Some(object_const) = self.consts.object(receiver_ident.name.as_str()).cloned()
         {
@@ -800,29 +802,47 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(member.span.start, member.span.end);
-        if let Some(value) = self.consts.literal(member_name).cloned() {
+        let qualified = format!("{namespace}.{member_name}");
+        // A class or an enum is the value its own name reads, and so is a
+        // namespace nested in this one (`M.Shown`), as an import of it is.
+        if self.names_import_namespace(&qualified)
+            || matches!(
+                self.resolve_value(&qualified),
+                ValueBinding::Class | ValueBinding::Enum(_)
+            )
+        {
+            return self
+                .identifier_expression(&qualified, member.span.start, member.span.end, body)
+                .map(Some);
+        }
+        if let Some(value) = self.consts.literal(&qualified).cloned() {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(value.literal),
                 ty: value.ty,
                 span,
             })));
         }
-        if let Some(value) = self.consts.object(member_name).cloned() {
-            return Ok(Some(self.object_const_expression(
-                &value,
-                member.span.start,
-                member.span.end,
-                body,
-            )));
+        // A member read is the binding's one value, as a read of its own name
+        // is: an object is the same object at every read.
+        if let Some(value) = self.consts.object(&qualified).cloned() {
+            return self
+                .object_const_value_read(
+                    &qualified,
+                    &value,
+                    member.span.start,
+                    member.span.end,
+                    body,
+                )
+                .map(Some);
         }
         let item = self
             .object_namespaces
-            .get(namespace)
+            .get(&namespace)
             .and_then(|members| members.get(member_name))
             .copied()
-            .or_else(|| self.items.get(member_name).copied());
+            .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
-            if self.imports.is_namespace(namespace) {
+            if self.names_import_namespace(&namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
                 return Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
@@ -842,8 +862,10 @@ impl ModuleBuilder<'_> {
                 member.span.end,
                 body,
             )?)),
-            Item::Const(const_item) => Ok(Some(self.const_item_expression(
+            Item::Const(const_item) => Ok(Some(self.const_item_value_read(
+                item,
                 &const_item,
+                &qualified,
                 member.span.start,
                 member.span.end,
                 body,
@@ -899,9 +921,9 @@ impl ModuleBuilder<'_> {
         // not shadowed by a local. Folding to the instance answer said
         // `typeof Foo === "object"`, and a `typeof X === "function"` guard over
         // a class value took its no-constructor branch.
-        if let Expression::Identifier(identifier) = &unary.argument
-            && !self.scope.is_bound(identifier.name.as_str())
-            && self.classes.is_known(identifier.name.as_str())
+        if let Some(path) = self.module_binding_path(&unary.argument)
+            && !self.scope.is_bound(&path)
+            && self.classes.is_known(&path)
         {
             let ty = self.ctx.krate.types.intern(Type::String);
             return Ok(body.push_expr(Expr {
@@ -950,6 +972,14 @@ impl ModuleBuilder<'_> {
         // and the primitive arms of `switch (typeof a)` dead (see es-toolkit
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
+            // Naming the type does not make the operand's effects go away.
+            if body
+                .expr_at(operand)
+                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
+                || runs_code(&unary.argument)
+            {
+                self.push_stmt_to_sink(body, Stmt::Expr(operand));
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,

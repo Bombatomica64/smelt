@@ -173,13 +173,13 @@ impl ModuleBuilder<'_> {
         let mut reads = Self::collect_hoisted_body_reads(program, test_module);
         let mut declarators: Vec<(&str, &Expression<'_>)> = Vec::new();
         for statement in &program.body {
-            let variable = match statement {
-                Statement::VariableDeclaration(variable) => variable,
+            let (variable, is_item) = match statement {
+                Statement::VariableDeclaration(variable) => (variable, false),
                 Statement::ExportDeclaration(export) => {
                     let Declaration::VariableDeclaration(variable) = &export.declaration else {
                         continue;
                     };
-                    variable
+                    (variable, true)
                 }
                 _ => continue,
             };
@@ -190,6 +190,10 @@ impl ModuleBuilder<'_> {
                 if let BindingPattern::BindingIdentifier(binding) = &declarator.id
                     && let Some(init) = &declarator.init
                 {
+                    // An exported constant is an item of its own.
+                    if is_item {
+                        reads.extend(Self::expression_free_names(init));
+                    }
                     declarators.push((binding.name.as_str(), init));
                 }
             }
@@ -245,6 +249,26 @@ impl ModuleBuilder<'_> {
             }
         }
         names
+    }
+
+    /// The names the module's exported variable declarations bind.
+    pub(super) fn exported_variable_names(program: &Program<'_>) -> HashSet<String> {
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) if !variable.declare => {
+                        Some(&variable.declarations)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|declarator| declarator.id.get_binding_identifiers())
+            .map(|binding| binding.name.to_string())
+            .collect()
     }
 
     /// Fold each never-mutated module `let`/`var` with a literal initializer

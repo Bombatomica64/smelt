@@ -526,7 +526,13 @@ impl ModuleBuilder<'_> {
         // A block-local arrow or predicate-typed binding narrows its callers'
         // arguments exactly like a top-level one (see `type_predicates`).
         self.register_variable_type_predicates(decl);
+        // The loop body leaves through `continue`s, so a declarator's bindings
+        // are marked initialized when the next declarator starts.
+        let mut evaluated = None;
         for declarator in &decl.declarations {
+            if let Some(done) = evaluated.replace(declarator) {
+                self.mark_declarator_evaluated(done, body);
+            }
             if self.conditional_base_declarator(declarator, body, block)? {
                 continue;
             }
@@ -556,6 +562,12 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            // A pattern the module body stores in module slots is not evaluated
+            // again where a test replays the declaration.
+            let stored_pattern = self.is_stored_pattern(declarator);
+            if stored_pattern && !self.in_module_body() {
+                continue;
+            }
             // A `const Foo = function () { … }` binding recognized as a
             // constructor function was already synthesized into a class during
             // the block prepass; its declarator contributes no runtime binding.
@@ -581,7 +593,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some(owner) = owner
-                    && let Some(evaluation) = self.evaluation_statics.get_mut(&owner)
+                    && let Some(evaluation) = self.ctx.evaluation_statics.get_mut(&owner)
                     && evaluation.binding.is_none()
                 {
                     evaluation.binding = Some(name.to_owned());
@@ -831,6 +843,12 @@ impl ModuleBuilder<'_> {
             for update in deferred_updates {
                 body.push_stmt_to_block(block, update);
             }
+            if stored_pattern {
+                self.store_declared_slots(declarator, body, block);
+            }
+        }
+        if let Some(done) = evaluated {
+            self.mark_declarator_evaluated(done, body);
         }
         Ok(())
     }
@@ -1228,8 +1246,11 @@ impl ModuleBuilder<'_> {
                     "dynamic import destructuring requires static keys and identifier bindings",
                 ));
             };
-            self.alias_imported_item(source, &static_name_text(imported), local.name.as_str());
-            self.imports.mark_value(local.name.as_str().to_owned());
+            let imported = static_name_text(imported);
+            let local = local.name.as_str();
+            self.imports.mark_value(local.to_owned());
+            let resolution = self.resolve_import(source, &imported);
+            self.bind_import(resolution, source, &imported, local);
         }
         Ok(())
     }

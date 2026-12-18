@@ -23,7 +23,8 @@ use std::{
     io,
 };
 
-use smelt_hir::{FileId, ModuleId};
+use smelt_frontend_ts::ModuleKey;
+use smelt_hir::{FileId, Item, ModuleId};
 
 use super::{
     ManifestDiagnostic, SourceLang, manifest_declared_type_names, manifest_diagnostics,
@@ -46,7 +47,7 @@ pub(super) struct ManifestSeed {
     project_sources_outside_crate: HashSet<String>,
     /// Rust-facing class names for names declared by more than one module;
     /// see `HirCtx::type_renames`.
-    type_renames: HashMap<String, HashMap<String, String>>,
+    type_renames: HashMap<ModuleKey, HashMap<String, String>>,
     /// Every top-level type name of the crate; see
     /// `HirCtx::top_level_type_names`.
     top_level_type_names: HashSet<String>,
@@ -132,13 +133,22 @@ impl SeededLowering {
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
         self.ts.decide_own_method_fields(&typescript, ts_facts);
-        // Unique-symbol consts first, for EVERY source: a class surface below
-        // may key a member by a symbol another module (possibly one ordered
-        // later in an import cycle) declares.
+        // What every module imports, exports and names statically, for EVERY
+        // source first: a surface below may name a declaration of another
+        // module, possibly one ordered later in an import cycle.
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
-                smelt_frontend_ts::predeclare_unique_symbol_consts_with_path(
+                self.ts.module_graph.resolve_imports(
+                    &path,
+                    source.resolved_imports.iter().map(|import| {
+                        (
+                            import.specifier.as_str(),
+                            import.target.display().to_string(),
+                        )
+                    }),
+                );
+                smelt_frontend_ts::record_module_declarations(
                     &source.source,
                     *file_id,
                     &path,
@@ -146,6 +156,38 @@ impl SeededLowering {
                 );
             }
         }
+        let mut early = HashMap::<_, Vec<_>>::new();
+        for (importer, module) in self
+            .ts
+            .find_early_declarations(typescript_paths.iter().map(|(path, _)| path.as_str()))
+        {
+            let declared = sources
+                .iter()
+                .zip(file_ids)
+                .find(|(source, _)| source.path.display().to_string() == module);
+            if let Some((source, file_id)) = declared {
+                early
+                    .entry(importer)
+                    .or_default()
+                    .push(((*source).clone(), *file_id));
+            }
+        }
+        // A read can run before what it reads is initialized through an import
+        // cycle, and also within one module: a call its evaluation makes before
+        // a declaration the called function reads.
+        for (source, file_id) in sources.iter().zip(file_ids) {
+            if source.lang.is_typescript() {
+                let path = source.path.display().to_string();
+                smelt_frontend_ts::record_module_references(
+                    &source.source,
+                    *file_id,
+                    &path,
+                    &mut self.ts,
+                );
+            }
+        }
+        self.ts
+            .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
@@ -167,6 +209,7 @@ impl SeededLowering {
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState::default(),
+            early,
         })
     }
 }
@@ -182,15 +225,75 @@ pub(super) struct ModuleInputs<'input> {
     pub(super) check: &'input crate::type_gate::CheckReport,
 }
 
+/// The categorized diagnostics of the TypeScript module at `path`.
+fn frontend_diagnostics(
+    path: &str,
+    source: &str,
+    file_id: FileId,
+    errors: &[smelt_frontend_ts::SmeltError],
+) -> Vec<ManifestDiagnostic> {
+    manifest_diagnostics(
+        path,
+        source,
+        errors.iter().map(|e| {
+            (
+                e.category,
+                e.code,
+                e.message.clone(),
+                (e.span.file == file_id).then_some(e.span.start),
+            )
+        }),
+    )
+}
+
+/// The inputs the frontend lowers the module `source` with.
+fn frontend_options<'input>(
+    source: &'input ManifestSource,
+    path: &str,
+    inputs: ModuleInputs<'input>,
+) -> smelt_frontend_ts::FrontendOptions<'input> {
+    smelt_frontend_ts::FrontendOptions {
+        specialization: inputs.specialization.typescript(),
+        excluded_modules: &source.excluded_imports,
+        ts_facts: inputs.ts_facts,
+        trust: inputs.check.typescript_trust(path),
+    }
+}
+
 /// A predeclared lowering context that lowers manifest files one at a time.
 pub(super) struct PredeclaredLowering {
     /// TypeScript frontend context; owns the shared HIR crate between files.
     ts: smelt_frontend_ts::HirCtx,
     /// Python cross-file accumulators.
     py: PyLoweringState,
+    /// The modules declared early (an import cycle), by the path of the module
+    /// that first reads them; see [`Self::declare_early_bindings`].
+    early: HashMap<String, Vec<(ManifestSource, FileId)>>,
 }
 
 impl PredeclaredLowering {
+    /// Declare what an import cycle makes the module at `importer` read from
+    /// modules that lower later. Runs right before that module lowers, so the
+    /// declarations may name everything lowered by then.
+    fn declare_early_bindings(
+        &mut self,
+        importer: &str,
+        inputs: ModuleInputs<'_>,
+    ) -> Result<(), Vec<ManifestDiagnostic>> {
+        for (source, file_id) in self.early.remove(importer).unwrap_or_default() {
+            let path = source.path.display().to_string();
+            smelt_frontend_ts::declare_early_bindings(
+                &source.source,
+                file_id,
+                &path,
+                &mut self.ts,
+                frontend_options(&source, &path, inputs),
+            )
+            .map_err(|errors| frontend_diagnostics(&path, &source.source, file_id, &errors))?;
+        }
+        Ok(())
+    }
+
     /// The HIR crate lowered so far.
     pub(super) const fn krate(&self) -> &smelt_hir::Crate {
         &self.ts.krate
@@ -223,31 +326,16 @@ impl PredeclaredLowering {
         let file_string = source.path.display().to_string();
         match source.lang {
             SourceLang::TypeScript | SourceLang::TypeScriptDeclaration => {
+                self.declare_early_bindings(&file_string, inputs)?;
                 smelt_frontend_ts::to_hir_with_options(
                     &source.source,
                     file_id,
                     &file_string,
                     &mut self.ts,
-                    smelt_frontend_ts::FrontendOptions {
-                        specialization: inputs.specialization.typescript(),
-                        excluded_modules: &source.excluded_imports,
-                        ts_facts: inputs.ts_facts,
-                        trust: inputs.check.typescript_trust(&file_string),
-                    },
+                    frontend_options(source, &file_string, inputs),
                 )
                 .map_err(|errors| {
-                    manifest_diagnostics(
-                        &file_string,
-                        &source.source,
-                        errors.iter().map(|e| {
-                            (
-                                e.category,
-                                e.code,
-                                e.message.clone(),
-                                (e.span.file == file_id).then_some(e.span.start),
-                            )
-                        }),
-                    )
+                    frontend_diagnostics(&file_string, &source.source, file_id, &errors)
                 })
             }
             SourceLang::Python | SourceLang::PythonDeclaration => {
@@ -269,9 +357,52 @@ impl PredeclaredLowering {
                     module_namespaces,
                     enum_members,
                 };
+                if let Ok(module) = &outcome {
+                    self.publish_python_module(*module, &file_string);
+                }
                 outcome
             }
         }
+    }
+}
+
+impl PredeclaredLowering {
+    /// Publish the top-level names of the Python module `module`, lowered from
+    /// `path`, so a TypeScript import of them binds through that module.
+    fn publish_python_module(&mut self, module: ModuleId, path: &str) {
+        let krate = &self.ts.krate;
+        let Some(lowered) = usize::try_from(module.0)
+            .ok()
+            .and_then(|index| krate.modules.get(index))
+        else {
+            return;
+        };
+        let own = lowered.items.iter().filter_map(|id| {
+            let name = match krate.items.get(usize::try_from(id.0).ok()?)? {
+                Item::Function(function) => function.name,
+                Item::Class(class) => class.name,
+                Item::Interface(interface) => interface.name,
+                Item::TypeAlias(alias) => alias.name,
+                Item::Const(constant) => constant.name,
+                Item::MutableGlobal(global) => global.name,
+            };
+            Some((name, *id))
+        });
+        // `from .impl import twice` makes `twice` a name of this module too.
+        let named = lowered
+            .reexports
+            .iter()
+            .copied()
+            .chain(own)
+            .filter_map(|(name, id)| {
+                let spelling = krate
+                    .symbols
+                    .source(name)
+                    .or_else(|| krate.symbols.get(name))?;
+                Some((spelling.to_owned(), id))
+            })
+            .collect::<Vec<_>>();
+        self.ts.publish_foreign_module(path, named);
     }
 }
 
@@ -346,8 +477,12 @@ mod tests {
         let seed = ManifestSeed::scan(&[&laid], &["index".to_owned()], HashSet::new());
         let lowering = SeededLowering::new(seed).predeclare(&[&laid], &[FileId(0)], None)?;
         let path = laid.path.display().to_string();
-        let symbols = lowering.ts.predeclared_unique_symbols.get(&path);
-        if symbols.is_some_and(|names| names.contains_key("tag")) {
+        let symbols = &lowering.ts.predeclared_unique_symbols;
+        let tag = smelt_frontend_ts::QualifiedExport {
+            module: ModuleKey::of_path(&path),
+            name: "tag".to_owned(),
+        };
+        if symbols.contains_key(&tag) {
             return Ok(());
         }
         Err(format!("`tag` was not predeclared for {path}: {symbols:?}").into())

@@ -1052,8 +1052,16 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
         let target = self.simple_assignment_target_expr(&update.argument, body)?;
+        // A record read that may miss its key, and a place that may hold
+        // `undefined`, count in `number` as `try_global_update_expression`
+        // does: `ToNumber(undefined)` is `NaN`.
         let current = self.current_number_value(target, body);
-        let one_ty = Self::expr_ty(body, target);
+        let current = if current == target {
+            Self::optional_number_operand_in(&self.ctx.krate.types, target, body)
+        } else {
+            current
+        };
+        let one_ty = Self::expr_ty(body, current);
         let one = body.push_expr(Expr {
             kind: ExprKind::Literal(self.unit_step_literal(one_ty)),
             ty: one_ty,

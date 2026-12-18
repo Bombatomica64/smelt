@@ -755,7 +755,7 @@ impl ModuleBuilder<'_> {
         if matches!(
             &member.object,
             Expression::Identifier(object)
-                if self.imports.is_namespace(object.name.as_str())
+                if self.names_import_namespace(object.name.as_str())
         ) {
             return Ok(None);
         }

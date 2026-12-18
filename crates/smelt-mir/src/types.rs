@@ -1353,4 +1353,14 @@ pub enum BuiltinFn {
     /// so a typed list it is a live view of sees them too; rebinding the
     /// receiver to a new array would leave every other handle on the old one.
     ErasedListWriteBack,
+    /// Throw a new error of a builtin class through the panic channel, which
+    /// every `try` around a call catches (`catch_unwind`), instead of the
+    /// error channel. Arguments: the class name and the message, as string
+    /// constants.
+    ///
+    /// The function it is in keeps its signature: no `Result`, so neither it
+    /// nor any caller gets an error channel only for a throw no valid program
+    /// reaches (the check of a binding read before it is initialized,
+    /// `lowering::early_reads` in the TypeScript frontend).
+    PanicThrow,
 }

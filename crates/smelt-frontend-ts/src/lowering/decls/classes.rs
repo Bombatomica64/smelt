@@ -150,7 +150,7 @@ impl ModuleBuilder<'_> {
         let rendered = self
             .ctx
             .type_renames
-            .get(&self.path)
+            .get(&self.module_key)
             .and_then(|renames| renames.get(class_source_name))?
             .clone();
         let symbol = self.ctx.krate.symbols.intern(&rendered);
@@ -260,7 +260,9 @@ impl ModuleBuilder<'_> {
         let class_span = self.span(class.span.start, class.span.end);
         // One source declaration is one class item: lowering it again (test
         // setup inlined into each test) answers the item it already has.
-        if let Some((item, existing)) = self.class_item_lowered_at(class_span)
+        let shell = self.class_shell(&class_source_name, class_span).cloned();
+        if shell.is_none()
+            && let Some((item, existing)) = self.class_item_lowered_at(class_span)
             && existing == class_name
         {
             self.classes.register(class_source_name, item);
@@ -306,7 +308,7 @@ impl ModuleBuilder<'_> {
                 // of the subclass extends a different base and inherits that
                 // base's statics (`decls::evaluation_statics`, "Subclasses").
                 let base_evaluation =
-                    base.and_then(|base| this.evaluation_statics.get(&base).cloned());
+                    base.and_then(|base| this.ctx.evaluation_statics.get(&base).cloned());
                 if let Some(base_name) = base {
                     this.classes.set_base(
                         class_text.to_owned(),
@@ -471,11 +473,16 @@ impl ModuleBuilder<'_> {
                                 // the field gets storage whose lazy initializer is
                                 // that expression, lowered once the class exists.
                                 if let Some(value) = &property.value {
-                                    let static_field = this.class_static_expression_field(
+                                    let mut static_field = this.class_static_expression_field(
                                         &class_source_name,
                                         property,
                                         value,
                                     )?;
+                                    if let Some(ty) =
+                                        Self::shell_static_type(shell.as_ref(), static_field.name)
+                                    {
+                                        static_field.ty = ty;
+                                    }
                                     static_initializers.push((static_field.name, value));
                                     source_static_fields.push(static_field);
                                     continue;
@@ -497,6 +504,12 @@ impl ModuleBuilder<'_> {
                             let name = this.property_key_symbol(&property.key)?;
                             let mut ty = if let Some(annotation) = &property.type_annotation {
                                 this.ts_type_to_hir(&annotation.type_annotation)?
+                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
+                                ty
+                            } else if this.declaring_class()
+                                && let Some(value) = &property.value
+                            {
+                                this.declared_initializer_type(value, property.key.span())?
                             } else if let Some(value) = &property.value {
                                 let mut field_body = Body::new(
                                     None,
@@ -644,6 +657,10 @@ impl ModuleBuilder<'_> {
                         let name = this.intern_source_name(binding.name.as_str());
                         let ty = if let Some(annotation) = &param.type_annotation {
                             this.ts_type_to_hir(&annotation.type_annotation)?
+                        } else if this.declaring_class()
+                            && let Some(default) = &param.initializer
+                        {
+                            this.declared_initializer_type(default, binding.span)?
                         } else if let Some(default) = &param.initializer {
                             let mut initializer_body = Body::new(
                                 None,
@@ -732,7 +749,7 @@ impl ModuleBuilder<'_> {
                         .to_owned();
                         let symbol =
                             this.intern_source_name(&format!("{class_source_name}_{field_text}"));
-                        let storage = this.ctx.krate.push_item(Item::MutableGlobal(
+                        let storage = this.declare_class_member(Item::MutableGlobal(
                             smelt_hir::MutableGlobalItem {
                                 name: symbol,
                                 ty: static_field.ty,
@@ -829,7 +846,7 @@ impl ModuleBuilder<'_> {
                     let inherited =
                         this.evaluation_inherited_fields(evaluation, &frame_fields, class_span);
                     frame_fields.extend(inherited);
-                    this.evaluation_statics
+                    this.ctx.evaluation_statics
                         .insert(evaluation.owner, evaluation.clone());
                     this.lowering_evaluation_statics = Some(evaluation.clone());
                     let frame_sigs = this.evaluation_static_method_signatures(&class.body.body)?;
@@ -1246,7 +1263,9 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 }
-                if let Some(constructor) = constructor {
+                if let Some(constructor) = constructor
+                    && !this.declaring_class()
+                {
                     this.prepend_materialized_initializer_calls(
                         constructor,
                         &instance_initializers,
@@ -1271,7 +1290,7 @@ impl ModuleBuilder<'_> {
                     .filter_map(|imp| this.implements_reference(imp).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 this.inject_error_marker_fields(base, class_span, &mut fields);
-                let item = this.ctx.krate.push_item(Item::Class(Class {
+                let class_item = Item::Class(Class {
                     name: class_name,
                     span: this.span(class.span.start, class.span.end),
                     kind: if class.r#abstract {
@@ -1294,7 +1313,8 @@ impl ModuleBuilder<'_> {
                     extra_bases: Vec::new(),
                     statics_of: None,
                     own_methods,
-                }));
+                });
+                let item = this.declare_item(&class_source_name, class_item);
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(
                         evaluation,
@@ -1310,6 +1330,9 @@ impl ModuleBuilder<'_> {
         self.lowering_evaluation_statics = saved_evaluation;
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
+        if self.declaring_class() {
+            return Ok(item);
+        }
         self.validate_implements(item)?;
         // A per-evaluation class declared at module level (it extends a
         // class a function returns) keeps its frame in a module global.
@@ -1408,8 +1431,8 @@ impl ModuleBuilder<'_> {
                         "class extends currently requires a direct base class identifier or imported namespace member",
                     ));
                 };
-                if !self.imports.is_value(object.name.as_str())
-                    && !self.imports.is_namespace(object.name.as_str())
+                if !self.names_import_value(object.name.as_str())
+                    && !self.names_import_namespace(object.name.as_str())
                 {
                     return Err(SmeltError::unsupported(
                         self.span(super_class.span().start, super_class.span().end),
@@ -1417,6 +1440,12 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 format!("{}.{}", object.name, member.property.name)
+            }
+            Expression::CallExpression(_) => {
+                return Err(SmeltError::unsupported(
+                    self.span(super_class.span().start, super_class.span().end),
+                    "a class whose base class is computed by a call is not supported yet, unless the statics of the returned class read the variables of the called function",
+                ));
             }
             _ => {
                 return Err(SmeltError::unsupported(
@@ -1435,7 +1464,7 @@ impl ModuleBuilder<'_> {
         // requiring an `Object` class item that Smelt does not synthesize. A
         // user-declared class or value import literally named `Object` shadows
         // the global and is handled through the normal declared-base path below.
-        if name == "Object" && !self.classes.contains(name) && !self.imports.is_value(name) {
+        if name == "Object" && !self.classes.contains(name) && !self.names_import_value(name) {
             return Ok((None, Vec::new()));
         }
         // An `extends` clause names a TYPE, so it resolves like every other type
@@ -1474,7 +1503,7 @@ impl ModuleBuilder<'_> {
             || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
         if !allowed_builtin
             && !self.classes.contains(name)
-            && !self.imports.is_value(name)
+            && !self.names_import_value(name)
             && !name.contains('.')
         {
             return Err(SmeltError::unsupported(

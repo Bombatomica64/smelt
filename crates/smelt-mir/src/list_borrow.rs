@@ -1303,7 +1303,8 @@ impl<'mir> Analysis<'mir> {
         match builtin {
             BuiltinFn::ConsoleLog { .. }
             | BuiltinFn::ConsoleWrite
-            | BuiltinFn::ConsoleErrorWrite => {}
+            | BuiltinFn::ConsoleErrorWrite
+            | BuiltinFn::PanicThrow => {}
             BuiltinFn::ErasedListWriteBack => {
                 for arg in args {
                     Self::mutate(frame, arg, effect);
