@@ -385,12 +385,13 @@ label.
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
 | `smelt-runtime` | 37.34% | 44.97% | 44.95% |
-| `smelt-specialize` | 71.73% | 79.88% | 62.68% |
+| `smelt-specialize` | 71.73% | 79.85% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 84.32% | 83.34% | 72.87% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
 | `smelt-ts-types` | 88.16% | 91.75% | 86.02% |
 <!-- COVERAGE:END -->
+
 
 
 
