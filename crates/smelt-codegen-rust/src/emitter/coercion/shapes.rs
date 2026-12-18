@@ -462,8 +462,8 @@ impl FunctionEmitter<'_> {
         // before the source's rest, whose fixed parameters a list could not
         // fill.
         if let Some((rest, element)) = self.trailing_rest_element(source_function) {
-            let target_rest = self.trailing_rest_element(target_function);
-            if target_rest.is_some_and(|(target_rest, _)| target_rest < rest) {
+            let target_list = self.trailing_rest_element(target_function);
+            if target_list.is_some_and(|(list_index, _)| list_index < rest) {
                 return false;
             }
             return self
@@ -472,8 +472,8 @@ impl FunctionEmitter<'_> {
                     .params
                     .iter()
                     .enumerate()
-                    .all(|(index, target_param)| match target_rest {
-                        Some((target_rest, target_element)) if index == target_rest => {
+                    .all(|(index, target_param)| match target_list {
+                        Some((list_index, target_element)) if index == list_index => {
                             self.can_render_dict_value_as(target_element, element)
                         }
                         _ => {

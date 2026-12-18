@@ -387,13 +387,16 @@ impl FunctionEmitter<'_> {
         // source binds is the same argument list JavaScript would bind.
         if let Some((rest, element)) = source_rest
             && index == rest
-            && let Some((target_rest, target_element)) =
-                self.trailing_rest_element(target_function)
+            && let Some((target_rest, target_element)) = self.trailing_rest_element(target_function)
             && target_rest >= rest
         {
-            let fixed = (rest..target_rest)
-                .map(|target_index| {
-                    let target_param = target_function.params[target_index];
+            let fixed = target_function
+                .params
+                .iter()
+                .enumerate()
+                .take(target_rest)
+                .skip(rest)
+                .map(|(target_index, &target_param)| {
                     let base = if self.param_passed_by_mut_ref(target_function, target_index)
                         || self.callback_param_is_shared_reference(
                             target_function,
