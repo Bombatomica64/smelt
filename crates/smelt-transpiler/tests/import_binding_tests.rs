@@ -1005,9 +1005,15 @@ fn exported_bindings_are_initialized_once() -> TestResult {
     // and the entry module's own `stamp`) is that binding: the alias and the
     // declaration's name read ONE typed slot, whichever name created it.
     for (names, ty) in [
-        (["OBJ", "O2"], "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        (
+            ["OBJ", "O2"],
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
-        (["STAMP", "STAMPED"], "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        (
+            ["STAMP", "STAMPED"],
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
     ] {
         let slots = text
             .lines()
