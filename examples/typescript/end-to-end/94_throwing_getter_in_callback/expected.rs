@@ -5112,11 +5112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _smelt_tmp_16: JsString = __smelt_value;
     caught = JsString::from("no throw");
         }
-        Ok(Err(__smelt_error)) => {
-    caught = JsString::from("threw");
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
+        Ok(Err(_)) | Err(_) => {
     caught = JsString::from("threw");
         }
     }

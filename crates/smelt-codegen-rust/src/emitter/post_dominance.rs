@@ -85,8 +85,14 @@ impl BlockSet {
 /// has no successor at all, so it constrains no predecessor, and a block whose
 /// non-throwing paths all meet at `J` is post-dominated by `J`. That is where a
 /// `catch` handler whose unmatched case rethrows rejoins its `try`.
-pub(super) fn immediate_post_dominators(function: &MirFunction) -> Vec<Option<smelt_mir::BlockId>> {
-    immediate_post_dominators_with(function, |block| {
+///
+/// Neither does an edge into one of `open_catches`, the `catch` blocks of the
+/// `try` bodies being emitted: it is written as a jump (`catch_region`).
+fn immediate_post_dominators(
+    function: &MirFunction,
+    open_catches: &[smelt_mir::BlockId],
+) -> Vec<Option<smelt_mir::BlockId>> {
+    immediate_post_dominators_with(function, open_catches, |block| {
         matches!(block.terminator, Some(Terminator::Throw(_)))
     })
 }
@@ -102,6 +108,7 @@ pub(super) fn immediate_post_dominators(function: &MirFunction) -> Vec<Option<sm
 )]
 fn immediate_post_dominators_with(
     function: &MirFunction,
+    open_catches: &[smelt_mir::BlockId],
     neutral: impl Fn(&BasicBlock) -> bool,
 ) -> Vec<Option<smelt_mir::BlockId>> {
     let blocks = function.blocks.len();
@@ -111,15 +118,18 @@ fn immediate_post_dominators_with(
         .blocks
         .iter()
         .map(|block| {
-            let mut next = block
+            let all = block
                 .terminator
                 .as_ref()
                 .map(control_flow::control_flow_successors)
-                .unwrap_or_default()
+                .unwrap_or_default();
+            let raises = !all.is_empty() && all.iter().all(|id| open_catches.contains(id));
+            let mut next = all
                 .into_iter()
+                .filter(|id| !open_catches.contains(id))
                 .filter_map(|id| usize::try_from(id.0).ok().filter(|index| *index < blocks))
                 .collect::<Vec<_>>();
-            if next.is_empty() && !neutral(block) {
+            if next.is_empty() && !raises && !neutral(block) {
                 next.push(exit);
             }
             next
@@ -183,14 +193,22 @@ fn immediate_post_dominators_with(
 
 impl FunctionEmitter<'_> {
     /// The immediate post-dominator of `block` over the paths that do not
-    /// `throw` (see [`immediate_post_dominators`]); computed once per
-    /// function and cached.
+    /// `throw`, into an open `try`'s `catch` included (see
+    /// [`immediate_post_dominators`]); computed once per function and set of
+    /// open `try` bodies, and cached.
     pub(super) fn immediate_post_dominator_past_throws(
         &self,
         block: smelt_mir::BlockId,
     ) -> Option<smelt_mir::BlockId> {
         let mut cache = self.caches.post_dominators_past_throws.borrow_mut();
-        let table = cache.get_or_insert_with(|| immediate_post_dominators(self.function));
+        let open_catches = self.flow.raising_catches();
+        let table = match cache.entry(open_catches) {
+            std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
+            std::collections::hash_map::Entry::Vacant(free) => {
+                let table = immediate_post_dominators(self.function, free.key());
+                free.insert(table)
+            }
+        };
         usize::try_from(block.0)
             .ok()
             .and_then(|index| table.get(index).copied().flatten())
@@ -252,9 +270,11 @@ impl FunctionEmitter<'_> {
         boundaries: &[smelt_mir::BlockId],
         neutral: &BlockIdSet,
     ) -> Option<smelt_mir::BlockId> {
-        let table = immediate_post_dominators_with(self.function, |block| {
-            matches!(block.terminator, Some(Terminator::Throw(_))) || neutral.contains(&block.id)
-        });
+        let table =
+            immediate_post_dominators_with(self.function, &self.flow.raising_catches(), |block| {
+                matches!(block.terminator, Some(Terminator::Throw(_)))
+                    || neutral.contains(&block.id)
+            });
         let join = usize::try_from(branch.0)
             .ok()
             .and_then(|index| table.get(index).copied().flatten())?;
@@ -307,7 +327,7 @@ impl FunctionEmitter<'_> {
             self.block(block_id)
                 .ok()
                 .and_then(|block| block.terminator.as_ref())
-                .map(control_flow::control_flow_successors)
+                .map(|terminator| self.continuing_successors(terminator))
                 .unwrap_or_default()
         };
         let is_exit = |block_id: smelt_mir::BlockId| {
@@ -422,7 +442,7 @@ impl FunctionEmitter<'_> {
                     let count = reached_by.entry(block_id).or_default();
                     *count = count.saturating_add(1);
                 }
-                pending.extend(control_flow::control_flow_successors(terminator));
+                pending.extend(self.continuing_successors(terminator));
             }
         }
         reached_by
