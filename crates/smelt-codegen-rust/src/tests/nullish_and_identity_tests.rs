@@ -142,7 +142,7 @@ export function methodOf(greeter: Greeter): unknown {
     assert_eq!(
         rust_fn(&source, "method_of"),
         r#"fn method_of(greeter: Greeter) -> SmeltUnknown {
-return ({ let smelt_receiver = greeter.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.greet()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Greeter::greet")); SmeltUnknown::Function(smelt_method) }).clone();
+return ({ let smelt_receiver = greeter.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.greet()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Greeter::greet")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone();
 }"#
     );
 }

@@ -237,6 +237,24 @@ fn callback_parameter(mir: &Mir, ty: TypeId) -> Option<&FunctionType> {
     }
 }
 
+/// The `Function.prototype.length` of a class method read as a value.
+///
+/// Rule (ECMA-262 `FunctionLength`): the count of formal parameters before the
+/// first default or rest parameter, fixed when the method is defined; reading
+/// it off an instance (`k.m`) and passing the value on never changes it. The
+/// receiver is no formal parameter. A method taken as a value is an erased
+/// adapter linked to the method's canonical identity, so the length is
+/// recorded on that identity, where every handle to the value reads it.
+pub(crate) fn method_length(function: &MirFunction) -> usize {
+    function.required_params.unwrap_or_else(|| {
+        function
+            .rest
+            .map_or(function.params.len().saturating_sub(1), |rest| {
+                rest.saturating_sub(1)
+            })
+    })
+}
+
 /// The prelude expression yielding the canonical identity of one class method.
 ///
 /// A method reference read off an instance has to capture its receiver to stay
@@ -489,8 +507,10 @@ fn erased_callable_adapter(
     };
     Ok(RustExpr::atom(format!(
         "{{ let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new({body}); \
-         smelt_link_function_identity_key(&smelt_method, {identity_key}); SmeltUnknown::Function(smelt_method) }}",
-        identity_key = identity_key.delimited()
+         smelt_link_function_identity_key(&smelt_method, {identity_key}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}",
+        identity_key = identity_key.delimited(),
+        register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+        length = method_length(function)
     )))
 }
 

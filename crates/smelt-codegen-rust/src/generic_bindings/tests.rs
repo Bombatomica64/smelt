@@ -44,6 +44,7 @@ fn function_with_params(
             .map(|index| LocalId(u32::try_from(index).expect("test parameter count")))
             .collect(),
         rest: None,
+        required_params: None,
         return_ty,
         locals: param_types
             .iter()

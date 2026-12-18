@@ -5026,3 +5026,27 @@ fn arity_dispatch_unfolded() -> TestResult {
     )?;
     Ok(())
 }
+
+/// `Function.length` (ECMA-262 `FunctionLength`) is fixed when the function is
+/// created, so it holds through every handle: a class method read as a value
+/// (`k.m`, `k.withDefault`; it read `0`), a callable parameter a closure
+/// captures (`() => f.length` did not compile: the capture of an enclosing
+/// closure's owned parameter was read as a borrowed `&dyn Fn`), and a function
+/// stored through an erased-rest record slot keeps its identity (`box.f ===
+/// plain` answered `false`). Type preservation, on the same source: the
+/// captured parameters stay the typed erased-call handle, never `SmeltUnknown`.
+#[test]
+fn function_length_residuals() -> TestResult {
+    let program = verified_program("function_length_residuals", &[])?;
+    for signature in [
+        "fn len(f: SmeltErasedFunction) -> f64",
+        "fn counter(f: SmeltErasedFunction) -> ::std::rc::Rc<dyn Fn() -> f64>",
+        "|closure_arg_0: SmeltErasedFunction| -> ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
