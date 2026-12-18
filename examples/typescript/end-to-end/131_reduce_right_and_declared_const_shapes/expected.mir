@@ -168,7 +168,7 @@ fn main (FuncId(7)) -> None
     %30 = string_join move %29, ","
     %31 = call @console_log(move %30) -> bb13
   bb13:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Dict<String, Float>
   locals

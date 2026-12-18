@@ -91,5 +91,6 @@ interned types
   t2 = Optional<String>
   t3 = Float
   t4 = Optional<Float>
-  t5 = fn(String, Optional<String>) -> String
+  t5 = None
   t6 = fn(String, Optional<String>) -> String
+  t7 = fn(String, Optional<String>) -> String

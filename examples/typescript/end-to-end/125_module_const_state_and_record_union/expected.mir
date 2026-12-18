@@ -87,7 +87,7 @@ fn main (FuncId(3)) -> None
     %17 = json_stringify move %16
     %18 = call @console_log(move %15, move %17) -> bb5
   bb5:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Dict<String, String | List<String>>
   locals

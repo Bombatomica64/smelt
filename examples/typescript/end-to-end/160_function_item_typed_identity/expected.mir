@@ -79,7 +79,7 @@ fn main (FuncId(3)) -> None throws
     %17 = closure_call copy %0.field1("e", "t")
     %18 = call @console_log(move %13, move %15, move %17) -> bb4
   bb4:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

@@ -7,7 +7,7 @@ fn nudge (FuncId(0)) -> None
   bb0:
     %1 = copy %0.field1 + 1.0
     %0.field1 = move %1
-    return none
+    return undefined
 
 fn remember (FuncId(1)) -> Dict<String, Float>
   locals
@@ -62,7 +62,7 @@ fn main_ (FuncId(2)) -> None
     %15 = global_get #0
     %16 = call @console_log(copy %2.field1, copy %0.field1, copy %15.field1) -> bb8
   bb8:
-    return none
+    return undefined
 
 fn smelt_global_init__last__1 (FuncId(3)) -> Dict<String, Float>
   locals
@@ -79,5 +79,5 @@ fn main (FuncId(4)) -> None
     %0 = global_get #0
     %1 = call fn2() -> bb1
   bb1:
-    return none
+    return undefined
 

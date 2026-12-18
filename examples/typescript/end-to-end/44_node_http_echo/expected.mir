@@ -101,7 +101,7 @@ async fn main (FuncId(0)) -> None throws
   bb11:
     %41 = async_exit_drain()
     %42 = await move %41
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -118,7 +118,7 @@ closure ClosureId(0) -> None
     %4 = emitter_on copy %0 "data" move %3
     %5 = closure ClosureId(2) [copy %2, copy %0, copy %1]
     %6 = emitter_on copy %0 "end" move %5
-    return none
+    return undefined
 
 closure ClosureId(1) -> None
   locals
@@ -129,7 +129,7 @@ closure ClosureId(1) -> None
   bb0:
     %3 = copy %1 + move %0
     %1 = move %3
-    return none
+    return undefined
 
 closure ClosureId(2) -> None
   locals
@@ -180,7 +180,7 @@ closure ClosureId(2) -> None
     %19 = {"method": move %10, "url": move %11, "body": copy %0, "status": move %14, "sentType": move %16, "kept": move %18}
     %20 = json_stringify move %19
     %21 = server_response_end copy %2 move %20
-    return none
+    return undefined
 
 closure ClosureId(3) -> None
   locals
@@ -188,5 +188,5 @@ closure ClosureId(3) -> None
   bb0:
     %0 = call @console_log("listening") -> bb1
   bb1:
-    return none
+    return undefined
 

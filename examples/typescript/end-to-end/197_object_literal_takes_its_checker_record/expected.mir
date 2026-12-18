@@ -103,7 +103,7 @@ fn aliases_share_the_record (FuncId(1)) -> None
     %11 = json_stringify move %2
     %12 = call @console_log(move %11) -> bb3
   bb3:
-    return none
+    return undefined
 
 fn main (FuncId(2)) -> None
   locals
@@ -165,7 +165,7 @@ fn main (FuncId(2)) -> None
   bb9:
     %22 = call @console_log(move %20, move %21) -> bb10
   bb10:
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -182,5 +182,5 @@ closure ClosureId(0) -> None
     %4 = copy %3.field21 + 1.0
     %2.field21 = move %4
     %0.field23 = move %2
-    return none
+    return undefined
 

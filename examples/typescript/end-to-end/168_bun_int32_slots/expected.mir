@@ -353,5 +353,5 @@ fn main (FuncId(6)) -> None
     %66 = primitive_cast_float move %65
     %67 = call @console_log(move %63, move %66) -> bb21
   bb21:
-    return none
+    return undefined
 

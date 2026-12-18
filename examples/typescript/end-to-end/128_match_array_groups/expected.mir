@@ -119,7 +119,7 @@ fn describe (FuncId(1)) -> None
     %21 = string_join move %20, ","
     %22 = call @console_log(move %13, move %16, move %21) -> bb4
   bb3:
-    return none
+    return undefined
   bb4:
     %23 = copy %1
     %24 = move %23
@@ -160,7 +160,7 @@ fn describe (FuncId(1)) -> None
   bb12:
     goto bb7
   bb13:
-    return none
+    return undefined
 
 fn digits (FuncId(2)) -> String
   locals
@@ -317,7 +317,7 @@ fn main (FuncId(5)) -> None
   bb13:
     %18 = call @console_log(move %13, move %15, move %17) -> bb14
   bb14:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

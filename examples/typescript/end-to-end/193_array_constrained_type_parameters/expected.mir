@@ -132,7 +132,7 @@ fn main (FuncId(2)) -> None
   bb11:
     %32 = call @console_log(move %29) -> bb12
   bb12:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

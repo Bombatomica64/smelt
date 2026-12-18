@@ -219,5 +219,5 @@ fn main (FuncId(0)) -> None throws
   bb42:
     %89 = call @console_log(move %86) -> bb43
   bb43:
-    return none
+    return undefined
 

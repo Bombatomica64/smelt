@@ -62,7 +62,7 @@ async fn run (FuncId(2)) -> None
   bb7:
     %15 = call @console_log(move %14) -> bb8
   bb8:
-    return none
+    return undefined
 
 async fn main (FuncId(3)) -> None throws
   locals
@@ -76,5 +76,5 @@ async fn main (FuncId(3)) -> None throws
     %1 = await move %0
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 

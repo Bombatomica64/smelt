@@ -155,7 +155,7 @@ fn main (FuncId(0)) -> None
     %64 = move %63 == move %0
     %65 = call @console_log(move %64) -> bb20
   bb20:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

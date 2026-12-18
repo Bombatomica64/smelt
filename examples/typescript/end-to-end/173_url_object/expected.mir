@@ -45,7 +45,7 @@ fn move_through_alias (FuncId(2)) -> None
     %1 = copy %0
     %2 = url_Set(Pathname) copy %0, "/moved"
     %3 = url_Set(Hash) move %0, ""
-    return none
+    return undefined
 
 fn main (FuncId(3)) -> None throws
   locals
@@ -229,7 +229,7 @@ fn main (FuncId(3)) -> None throws
   bb30:
     %69 = call @url_set_href(copy %0, "::") -> bb33 unwind bb32
   bb31:
-    return none
+    return undefined
   bb32:
     %71 = instanceof move %3, class16
     %72 = url_Get(Pathname) move %0

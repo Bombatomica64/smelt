@@ -74,5 +74,5 @@ fn main (FuncId(0)) -> None
     %29 = string_search "x", move %28
     %30 = call @console_log(move %24, move %25, move %27, move %29) -> bb9
   bb9:
-    return none
+    return undefined
 

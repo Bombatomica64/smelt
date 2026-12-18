@@ -76,7 +76,7 @@ fn main (FuncId(0)) -> None
     %14 = copy %14 + 1
     goto bb3
   bb6:
-    return none
+    return undefined
   bb7:
     %20 = copy %3
     %21 = -1.0

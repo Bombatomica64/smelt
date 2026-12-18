@@ -95,7 +95,7 @@ fn main (FuncId(0)) -> None
     %34 = move %33?.[0.0]
     %35 = call @console_log(move %34) -> bb15
   bb14:
-    return none
+    return undefined
   bb15:
     %36 = copy %10
     %37 = copy %36.field9

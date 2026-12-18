@@ -149,7 +149,7 @@ fn main (FuncId(5)) -> None
     %42 = list_reduce move %6, 0.0, move %41
     %43 = call @console_log(move %42) -> bb12
   bb12:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

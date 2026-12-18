@@ -70,3 +70,11 @@ console.log(erasedNull(null), erasedNull(), erasedNull("a"), erasedNull({}));
 const holder = { a: undefined };
 const erasedHolder: unknown = holder;
 console.log(holder, JSON.stringify(holder), typeof (erasedHolder as Record<string, unknown>).a);
+
+// A record whose one member is `null` holds `null`, and one whose member is
+// `null | undefined` holds whichever was written (remeda's `mergeDeep` test).
+const nullHolder = { foo: null };
+const eitherHolder: { foo: null | undefined } = { foo: null };
+const erasedNullHolder: unknown = nullHolder;
+console.log(nullHolder, JSON.stringify(nullHolder), eitherHolder, eitherHolder.foo === null);
+console.log((erasedNullHolder as Record<string, unknown>).foo === null);

@@ -8,5 +8,5 @@ fn main (FuncId(0)) -> None
     %1 = copy %0
     %2 = call @console_log(move %0) -> bb1
   bb1:
-    return none
+    return undefined
 

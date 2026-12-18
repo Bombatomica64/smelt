@@ -23,3 +23,5 @@ undefined
 undefined
 null undefined string object
 { a: undefined } {} undefined
+{ foo: null } {"foo":null} { foo: null } true
+true

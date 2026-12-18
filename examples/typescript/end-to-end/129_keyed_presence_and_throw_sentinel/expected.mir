@@ -24,7 +24,7 @@ fn try_add (FuncId(0)) -> None
     %4 = "h:" + copy %2
     %5 = call fn6(move %0, copy %1, copy %2, move %4) -> bb4 unwind bb3
   bb2:
-    return none
+    return undefined
   bb3:
     %7 = instanceof copy %3, class0
     switch move %7 ? bb6 : bb7
@@ -145,7 +145,7 @@ fn insert (FuncId(2)) -> None throws
     throw symbol("Symbol()@237")
   bb15:
     %2.field5 = true
-    return none
+    return undefined
 
 fn new (FuncId(3)) -> TrieNode
   locals
@@ -181,7 +181,7 @@ fn #insert_path (FuncId(4)) -> None throws
     %5 = copy %4 != none
     switch move %5 ? bb4 : bb5
   bb2:
-    return none
+    return undefined
   bb3:
     %12 = copy %3 == symbol("Symbol()@237")
     switch move %12 ? bb9 : bb10
@@ -334,7 +334,7 @@ fn add (FuncId(6)) -> None throws
     %43 = move %42 + move %2
     %44 = list_push copy %41, move %43
     %0.field14 = move %41
-    return none
+    return undefined
   bb14:
     %34 = copy %0.field13
     %35 = present copy %34[copy %1] else "Cannot read properties of undefined"
@@ -401,7 +401,7 @@ fn main (FuncId(8)) -> None
     %11 = json_stringify copy %1.field13
     %12 = call @console_log(move %11) -> bb8
   bb8:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

@@ -48,5 +48,5 @@ fn main (FuncId(2)) -> None
     %10 = copy %1.field1 * 2.0
     %11 = call @console_log(move %9, move %10) -> bb4
   bb4:
-    return none
+    return undefined
 

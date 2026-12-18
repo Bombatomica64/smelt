@@ -116,7 +116,7 @@ fn main (FuncId(3)) -> None throws
   bb6:
     %10 = call @console_log(move %8, move %9) -> bb7
   bb7:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float throws
   locals

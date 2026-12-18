@@ -165,7 +165,7 @@ fn main (FuncId(6)) -> None
     %26 = closure_call move %25("c", 302.0, "x")
     %27 = call @console_log(move %22, move %24, move %26) -> bb9
   bb9:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

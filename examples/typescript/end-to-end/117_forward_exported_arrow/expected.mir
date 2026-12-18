@@ -85,5 +85,5 @@ async fn main (FuncId(6)) -> None throws
   bb6:
     %7 = async_exit_drain()
     %8 = await move %7
-    return none
+    return undefined
 

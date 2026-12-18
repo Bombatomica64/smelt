@@ -9,7 +9,7 @@ fn add (FuncId(0)) -> None
     %2 = copy %0.field7
     %2[copy %1] = true
     %0.field7 = move %2
-    return none
+    return undefined
 
 fn keep (FuncId(1)) -> List<String>
   locals
@@ -82,7 +82,7 @@ fn main (FuncId(4)) -> None
     %12 = "labelled: " + move %11
     %13 = call @console_log(move %12) -> bb7
   bb7:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

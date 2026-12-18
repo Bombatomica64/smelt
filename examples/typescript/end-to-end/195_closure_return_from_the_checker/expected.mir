@@ -71,7 +71,7 @@ async fn main_ (FuncId(1)) -> None
     %27 = json_stringify copy %4[1.0]
     %28 = call @console_log(move %25, move %26, move %27) -> bb4
   bb4:
-    return none
+    return undefined
 
 async fn main (FuncId(2)) -> None throws
   locals
@@ -85,7 +85,7 @@ async fn main (FuncId(2)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 
 closure ClosureId(0) -> Future<Dict<String, Float>>
   locals

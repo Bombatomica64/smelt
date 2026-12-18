@@ -289,5 +289,5 @@ fn main (FuncId(7)) -> None throws
   bb31:
     %38 = call @console_log(move %37) -> bb32
   bb32:
-    return none
+    return undefined
 

@@ -49,7 +49,8 @@ impl LoweringCtx<'_> {
         } else if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
             self.terminate(Terminator::Return(Operand::Move(Place::Local(LocalId(0)))))?;
         } else {
-            self.terminate(Terminator::Return(Self::valueless_return_operand()))?;
+            let operand = self.valueless_return_operand()?;
+            self.terminate(Terminator::Return(operand))?;
         }
 
         Ok(self.finish())
@@ -65,19 +66,24 @@ impl LoweringCtx<'_> {
         }
     }
 
-    /// The operand a value-less `return` yields.
+    /// The operand a value-less `return` yields: the source language's own
+    /// absent value.
     ///
     /// Falling off the end of a JavaScript function — or a bare `return;` —
-    /// evaluates to `undefined`, never `null` (Python's is `None`, its one
-    /// absent value, which is the same `Constant::Undefined`). The return
-    /// type then decides the Rust value: `()` for `void`, `None` for an
-    /// optional, the erased `undefined` tag for `unknown`. es-toolkit's
-    /// `cloneDeepWith` guards its customizer with
+    /// evaluates to `undefined`, never `null`; Python's is `None`, its one
+    /// absent value, which is the same absence (`Constant::absence`) spelled
+    /// as Python spells it. The return type then decides the Rust value: `()`
+    /// for `void`, `None` for an optional, the erased `undefined` tag for
+    /// `unknown`. es-toolkit's `cloneDeepWith` guards its customizer with
     /// `if (cloned !== undefined) return cloned;`, so a customizer that falls
     /// through must answer `undefined`, and a `T | null | undefined` function
     /// that falls through must not answer `null`.
-    const fn valueless_return_operand() -> Operand {
-        Operand::Const(Constant::Undefined)
+    fn valueless_return_operand(&self) -> Result<Operand, LowerError> {
+        let span = self.hir_block(self.body.root)?.span;
+        Ok(Operand::Const(match self.source_language(span) {
+            smelt_hir::Language::TypeScript => Constant::Undefined,
+            smelt_hir::Language::Python => Constant::None,
+        }))
     }
 
     /// Lowers all statements in a HIR block.
@@ -323,7 +329,7 @@ impl LoweringCtx<'_> {
                 self.lower_return(lowered_operand)
             }
             HirStmt::Return(None) => {
-                let lowered_operand = Self::valueless_return_operand();
+                let lowered_operand = self.valueless_return_operand()?;
                 self.lower_return(lowered_operand)
             }
             HirStmt::If {

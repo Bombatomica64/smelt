@@ -29,7 +29,7 @@ async fn main (FuncId(1)) -> None throws
   bb2:
     %7 = async_exit_drain()
     %8 = await move %7
-    return none
+    return undefined
 
 closure ClosureId(0) -> Future<String>
   locals

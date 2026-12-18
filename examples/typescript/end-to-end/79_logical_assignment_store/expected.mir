@@ -374,5 +374,5 @@ fn main (FuncId(1)) -> None
     %141 = "or truthy: " + move %140
     %142 = call @console_log(move %141) -> bb39
   bb39:
-    return none
+    return undefined
 

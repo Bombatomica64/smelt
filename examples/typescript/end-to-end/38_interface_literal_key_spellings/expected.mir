@@ -131,5 +131,5 @@ fn main (FuncId(2)) -> None
   bb21:
     %29 = call @console_log(move %26) -> bb22
   bb22:
-    return none
+    return undefined
 

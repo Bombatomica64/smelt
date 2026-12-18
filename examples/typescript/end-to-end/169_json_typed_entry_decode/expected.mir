@@ -107,7 +107,7 @@ async fn read_bodies (FuncId(4)) -> None
   bb2:
     %11 = call @console_log(move %10) -> bb3
   bb3:
-    return none
+    return undefined
 
 async fn main (FuncId(5)) -> None throws
   locals
@@ -217,7 +217,7 @@ async fn main (FuncId(5)) -> None throws
     %42 = await move %41
     %43 = async_exit_drain()
     %44 = await move %43
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

@@ -45,7 +45,7 @@ fn insert (FuncId(1)) -> None throws
     %6 = copy %0.field7
     %6[copy %1] = move %2
     %0.field7 = move %6
-    return none
+    return undefined
 
 fn has (FuncId(2)) -> String
   locals
@@ -99,5 +99,5 @@ fn main (FuncId(4)) -> None throws
     %5 = "receiver: " + move %4
     %6 = call @console_log(move %5) -> bb5
   bb5:
-    return none
+    return undefined
 

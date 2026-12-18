@@ -199,7 +199,7 @@ fn assert_raw (FuncId(8)) -> None throws
     %3 = unknown_cast move %2 as t11
     throw move %3
   bb2:
-    return none
+    return undefined
 
 fn asserted (FuncId(9)) -> Float throws
   locals
@@ -370,7 +370,7 @@ fn main (FuncId(14)) -> None throws
   bb32:
     %37 = call @console_log(move %36) -> bb33
   bb33:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

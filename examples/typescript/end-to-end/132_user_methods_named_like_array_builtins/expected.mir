@@ -525,7 +525,7 @@ fn main (FuncId(28)) -> None
     %73 = string_join move %72, "-"
     %74 = call @console_log(move %70, move %73) -> bb43
   bb43:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

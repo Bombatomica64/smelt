@@ -38,7 +38,7 @@ fn add (FuncId(2)) -> None
     %2 = copy %0.field17
     %3 = list_push copy %2, move %1
     %0.field17 = move %2
-    return none
+    return undefined
 
 fn tally (FuncId(3)) -> String
   locals
@@ -214,5 +214,5 @@ fn main (FuncId(11)) -> None
     %31 = "typeof instance: " + "object"
     %32 = call @console_log(move %31) -> bb19
   bb19:
-    return none
+    return undefined
 
