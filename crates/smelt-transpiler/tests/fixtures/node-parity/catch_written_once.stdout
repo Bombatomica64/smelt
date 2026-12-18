@@ -94,3 +94,13 @@ branches 4+4 <4> 4+<4>
 branches 5+4 5+4 5+<4>
 branches <4> <4> <4>
 branches default+4 default+4 default+<4>
+jumpNames 1 ok 5 6 7 8
+jumpNames 97 ok 5 6 7 -1
+jumpNames 98 ok 5 6 -1 -1
+jumpNames 99 ok 5 -1 -1 -1
+jumpNames 100 caught 0
+jumpNamesInClosure ok 2 3 | caught 99 | caught -1
+jumpNamesInLoop 1/2;caught;caught;caught;
+jumpNamesAsync 1 ok 2 3
+jumpNamesAsync 60 caught 61
+jumpNamesAsync 99 caught -1

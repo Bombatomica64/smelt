@@ -314,16 +314,6 @@ impl LiveLocals {
     }
 }
 
-/// Whether `text` ends with a jump statement at its own level, so nothing
-/// written after it runs.
-fn ends_in_jump(text: &str) -> bool {
-    text.lines().next_back().is_some_and(|line| {
-        ["continue", "break", "return"]
-            .iter()
-            .any(|jump| line.trim_start().starts_with(jump))
-    })
-}
-
 /// The blocks around a `catch` region that emission does not walk through.
 struct RegionEdges {
     /// Blocks where the enclosing walk ends by writing nothing: control falls
@@ -845,13 +835,10 @@ impl FunctionEmitter<'_> {
         self.emit_region_start(root, start, &inner, &mut body)?;
         // The `try` body falls out of its block where the walk ends without a
         // jump; it must then step over the `catch` block.
+        // Under a loop continuation the loop's back edge is written as
+        // `continue` (`innermost_continue`), a jump like the open loops'
+        // boundaries in `edges.jumps`, so it is not an end.
         let mut ends = edges.falls.clone();
-        if let Continuation::InLoop {
-            continue_target, ..
-        } = continuation
-        {
-            ends.push(*continue_target);
-        }
         ends.extend(end);
         let mut avoid: Vec<smelt_mir::BlockId> = edges
             .jumps
@@ -860,17 +847,25 @@ impl FunctionEmitter<'_> {
             .filter(|jump| !ends.contains(jump))
             .collect();
         avoid.push(entry.handler);
-        let falls = !ends_in_jump(&body)
-            && self.successors_of(root.id).into_iter().any(|successor| {
-                ends.iter().any(|target| {
-                    self.block_reaches_target_avoiding(
-                        successor,
-                        *target,
-                        &avoid,
-                        &mut BlockIdSet::default(),
-                    )
-                })
-            });
+        if let Continuation::InLoop {
+            continue_target, ..
+        } = continuation
+        {
+            avoid.push(*continue_target);
+        }
+        // Whether the body can run to its end is a fact of the control-flow
+        // graph, never of the text written for it: a path from the root to
+        // one of `ends` that meets no jump and not the `catch` block.
+        let falls = self.successors_of(root.id).into_iter().any(|successor| {
+            ends.iter().any(|target| {
+                self.block_reaches_target_avoiding(
+                    successor,
+                    *target,
+                    &avoid,
+                    &mut BlockIdSet::default(),
+                )
+            })
+        });
         region.leave_try(falls);
         scope.reset();
         let mut handler = String::new();
