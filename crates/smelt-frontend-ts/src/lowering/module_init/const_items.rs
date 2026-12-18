@@ -4,7 +4,9 @@
 use super::super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::peel::{Wrappers, peel};
-use crate::module_graph::runs_code;
+use crate::context::QualifiedExport;
+use crate::module_graph::{ExportResolution, ExportTarget, runs_code};
+use crate::module_shapes::aliased_name;
 use oxc::ast::ast::{BindingPattern, Expression};
 use smelt_hir::{Body, ConstItem, Expr, ExprKind, Item};
 
@@ -40,6 +42,11 @@ impl ModuleBuilder<'_> {
             // through, or one read before its declaration) is its slot: its
             // initializer runs once, as the slot's lazy initializer, and it
             // emits no const item.
+            // A second name of a class nobody can read before it exists is the
+            // class: importers resolve it to the class itself (`module_graph`).
+            if self.names_class_in_time(binding.name.as_str()) {
+                continue;
+            }
             if self.chooses_class(init) {
                 return Err(
                     self.class_choice_outside_module_body(binding.name.as_str(), declarator.span)
@@ -231,6 +238,64 @@ impl ModuleBuilder<'_> {
             items.push(item);
         }
         Ok(items)
+    }
+
+    /// Whether this module's export `alias` is a second name of a class
+    /// (`export const K2 = Klass`, `Klass` declared here or imported).
+    ///
+    /// The alias is the class whenever it is read: JavaScript throws a
+    /// `ReferenceError` for a read of `K2` before its declaration runs, and one
+    /// that can run that early (an import cycle, or a call the module makes
+    /// before the declaration) is checked against the declaration's marker
+    /// (`module_graph::early_reads`), which a read of the class needs no more.
+    fn names_class_in_time(&self, alias: &str) -> bool {
+        self.class_named_in_time(alias).is_some()
+    }
+
+    /// The class this module's export `alias` is a second name of; see
+    /// [`Self::names_class_in_time`].
+    fn class_named_in_time(&self, alias: &str) -> Option<QualifiedExport> {
+        let ExportResolution::Found(ExportTarget::Binding(class)) =
+            self.ctx.module_graph.resolve_export(&self.module_key, alias)
+        else {
+            return None;
+        };
+        (class.name != alias && self.classes_named(&class)).then_some(class)
+    }
+
+    /// Each `export const Alias = Imported` of `program` that is a second name
+    /// of a class of another module (`module_shapes::aliased_name`), with that
+    /// class.
+    pub(in crate::lowering) fn imported_class_aliases(
+        &self,
+        program: &oxc::ast::ast::Program<'_>,
+    ) -> Vec<(String, QualifiedExport)> {
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                oxc::ast::ast::Statement::ExportDeclaration(export) => match &export.declaration {
+                    oxc::ast::ast::Declaration::VariableDeclaration(variable) => {
+                        aliased_name(variable)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .filter_map(|(binding, _)| {
+                let alias = binding.name.to_string();
+                let class = self.class_named_in_time(&alias)?;
+                (class.module != self.module_key).then_some((alias, class))
+            })
+            .collect()
+    }
+
+    /// Whether `declared` is a class.
+    fn classes_named(&self, declared: &QualifiedExport) -> bool {
+        self.ctx
+            .module_graph
+            .module(&declared.module)
+            .is_some_and(|record| record.declares_class(&declared.name))
     }
 
     /// Whether `init` evaluates to one class or another (`on ? A : B`), which

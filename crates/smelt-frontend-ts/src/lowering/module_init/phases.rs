@@ -127,6 +127,11 @@ impl ModuleBuilder<'_> {
         for path in namespaces {
             self.imports.mark_namespace(path);
         }
+        // An exported second name of an imported class is the class, read
+        // as an import of it is (`names_class_in_time`).
+        for (alias, class) in self.imported_class_aliases(program) {
+            self.bind_declaration(&class, &alias);
+        }
         ImportsRead { _sealed: () }
     }
 

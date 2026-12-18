@@ -19,14 +19,15 @@
 //! number, `items.map(format)`): then it stands before the smallest expression
 //! that evaluates the name whatever happens.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, ChainElement, ChainExpression, Class,
-    ConditionalExpression, Declaration, Expression, IdentifierReference, LogicalExpression,
+    ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression, IdentifierReference, LogicalExpression,
     Statement,
 };
 use oxc::ast_visit::{Visit, walk};
+use oxc::span::GetSpan;
 use oxc::syntax::scope::ScopeFlags;
 use smelt_hir::{
     BlockId, Body, Expr, ExprId, ExprKind, Function, FunctionOwner, Item, ItemId, Literal,
@@ -36,16 +37,26 @@ use smelt_hir::{
 use super::ModuleBuilder;
 use crate::SmeltError;
 use crate::context::QualifiedExport;
-use crate::module_graph::{EarlyRead, Uninitialized};
+use crate::module_graph::{DEFAULT_EXPORT, EarlyRead, Uninitialized};
 
 impl ModuleBuilder<'_> {
-    /// The early reads that evaluating what `visit` visits makes, whatever
-    /// happens, in source order.
-    fn certain_early_reads(&self, visit: impl FnOnce(&mut CertainReads<'_>)) -> Vec<u32> {
+    /// The early reads that evaluating what `visit` visits, which spans
+    /// `span`, makes whatever happens, in source order.
+    fn certain_early_reads(
+        &self,
+        span: oxc::span::Span,
+        visit: impl FnOnce(&mut CertainReads<'_>),
+    ) -> Vec<u32> {
         let Some(early) = self.ctx.early_reads.reads.get(&self.module_key) else {
             // Most modules have none.
             return Vec::new();
         };
+        // Only what contains an early read is walked, so lowering every
+        // expression of a body walks each node once per enclosing expression
+        // that contains a read, not once per enclosing expression.
+        if early.range(span.start..span.end).next().is_none() {
+            return Vec::new();
+        }
         let mut certain = CertainReads {
             early,
             found: Vec::new(),
@@ -61,7 +72,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         lower: impl FnOnce(&mut Self, &mut Body) -> Result<ExprId, SmeltError>,
     ) -> Result<ExprId, SmeltError> {
-        let reads = self.certain_early_reads(|certain| certain.visit_expression(expression));
+        let reads = self.certain_early_reads(expression.span(), |certain| {
+            certain.visit_expression(expression);
+        });
         if reads.is_empty() {
             return lower(self, body);
         }
@@ -85,7 +98,9 @@ impl ModuleBuilder<'_> {
             Statement::ExpressionStatement(_)
             | Statement::VariableDeclaration(_)
             | Statement::ClassDeclaration(_) => {
-                self.certain_early_reads(|certain| certain.visit_statement(statement))
+                self.certain_early_reads(statement.span(), |certain| {
+                    certain.visit_statement(statement);
+                })
             }
             _ => Vec::new(),
         };
@@ -148,7 +163,7 @@ impl ModuleBuilder<'_> {
             return;
         };
         let span = self.statement_span(statement);
-        for read in self.certain_early_reads(|certain| certain.visit_class(class)) {
+        for read in self.certain_early_reads(class.span, |certain| certain.visit_class(class)) {
             self.check_early_read(read, span, body, body.root);
         }
     }
@@ -398,7 +413,7 @@ impl ModuleBuilder<'_> {
 /// that is evaluated later, or only sometimes.
 struct CertainReads<'r> {
     /// The early reads of the module.
-    early: &'r HashMap<u32, EarlyRead>,
+    early: &'r BTreeMap<u32, EarlyRead>,
     /// Where each one found starts.
     found: Vec<u32>,
 }
@@ -461,6 +476,12 @@ impl<'a> Visit<'a> for CertainReads<'_> {
 
 /// The values the top-level `statement` declares.
 fn declared_names(statement: &Statement<'_>) -> Vec<String> {
+    // `export default name` declares the default export, a copy of `name`.
+    if let Statement::ExportDefaultDeclaration(export) = statement
+        && let ExportDefaultDeclarationKind::Identifier(_) = &export.declaration
+    {
+        return vec![DEFAULT_EXPORT.to_owned()];
+    }
     let declaration = match statement {
         Statement::ExportDeclaration(export) => Some(&export.declaration),
         other => other.as_declaration(),

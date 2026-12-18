@@ -15,12 +15,14 @@
 //! A constant that folds to a literal needs no item: the literal is published. A
 //! class reserves its own item and one for each member (`class_shells`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, Declaration, Expression, Function as FunctionNode,
     Program, Statement, VariableDeclarationKind, VariableDeclarator,
 };
+use oxc::ast_visit::{Visit, walk};
+use oxc::syntax::scope::ScopeFlags;
 use smelt_hir::{
     ErasureReason, Function, FunctionOwner, Item, ItemId, MutableGlobalInit, MutableGlobalItem,
     Param, Type, Visibility,
@@ -113,6 +115,7 @@ impl ModuleBuilder<'_> {
         self.declare_constructor_function_shells(program, early, &mut errors);
         self.reserve_function_statics(program);
         let (reassigned, _, _) = Self::collect_all_mutated_names(program);
+        let typed_by_body = functions_typed_by_body(program);
         for (_, name, declarator) in variables {
             // A binding nothing reassigns is lowered as a constant, and one
             // that is reassigned holds a value whatever it starts as.
@@ -121,7 +124,9 @@ impl ModuleBuilder<'_> {
             } else {
                 VariableDeclarationKind::Const
             };
-            self.reserve_variable(kind, name, declarator);
+            if let Some(error) = self.reserve_variable(kind, name, declarator, &typed_by_body) {
+                errors.push(error);
+            }
         }
         self.collect_type_predicate_signatures(program);
         self.publish_module_bindings(&[]);
@@ -274,16 +279,20 @@ impl ModuleBuilder<'_> {
 
     /// Declare an early variable: the function it names or holds, the literal it
     /// folds to, or else a module slot.
+    ///
+    /// `typed_by_body` are the functions of the module whose return type only
+    /// their body gives, which this early pass has not lowered.
     fn reserve_variable(
         &mut self,
         kind: VariableDeclarationKind,
         name: &str,
         declarator: &VariableDeclarator<'_>,
-    ) {
+        typed_by_body: &HashSet<String>,
+    ) -> Option<SmeltError> {
         let (Some(init), BindingPattern::BindingIdentifier(binding)) =
             (&declarator.init, &declarator.id)
         else {
-            return;
+            return None;
         };
         if kind == VariableDeclarationKind::Const {
             if let Some(target) = Self::bare_identifier_initializer(init)
@@ -291,16 +300,16 @@ impl ModuleBuilder<'_> {
                 && matches!(self.item_ref(item), Item::Function(_))
             {
                 self.items.insert(name.to_owned(), item);
-                return;
+                return None;
             }
             if let Some(literal) = self.consts.literal(name).cloned() {
                 self.publish_export(|ctx| &mut ctx.const_literals, name, literal);
-                return;
+                return None;
             }
         }
         // The module's own lowering refuses it, as an import.
         if self.chooses_class(init) {
-            return;
+            return None;
         }
         let hint = declarator
             .type_annotation
@@ -334,19 +343,38 @@ impl ModuleBuilder<'_> {
             // A class expression names a class, not a value of one.
             Expression::ClassExpression(_) => {}
             _ => {
-                // An initializer that reads a module lowered later infers nothing
-                // here; the checker knows its type.
-                let inferred = self
+                // The slot's type, in order: the annotation, the checker's, then
+                // what the frontend infers from the initializer.
+                let known = |this: &Self, ty: smelt_hir::TypeId| {
+                    !matches!(this.ctx.krate.types.get(ty), Some(Type::Unknown))
+                };
+                let checked = self
                     .module_globals
                     .get(name)
                     .copied()
-                    .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)));
-                let Some(ty) = hint
-                    .or(inferred)
-                    .or_else(|| self.declared_initializer_type(init, binding.span).ok())
-                    .or_else(|| self.module_globals.get(name).copied())
-                else {
-                    return;
+                    .filter(|ty| known(self, *ty));
+                let inferred = self.declared_initializer_type(init, binding.span).ok();
+                let ty = hint
+                    .or(checked)
+                    .or_else(|| inferred.filter(|ty| known(self, *ty)));
+                // With none of them, the type is erased where the binding's own
+                // type is (`export const _ = any` of an erased `any`), which the
+                // module's own lowering gives it as well. One a function body of
+                // the module gives (`export let o = make()`) is not erased
+                // there, and the modules lowered before would read it as
+                // another type.
+                let ty = match ty {
+                    Some(ty) => Some(ty),
+                    None if calls_any(init, typed_by_body) => None,
+                    None => inferred.or_else(|| self.module_globals.get(name).copied()),
+                };
+                let Some(ty) = ty else {
+                    return Some(SmeltError::unsupported(
+                        self.span(binding.span.start, binding.span.end),
+                        format!(
+                            "`{name}` is read through an import cycle by a module lowered before this one, which cannot know its type yet (a function body of this module gives it): give it a type annotation"
+                        ),
+                    ));
                 };
                 let symbol = self.intern_source_name(name);
                 let span = self.span(binding.span.start, binding.span.end);
@@ -362,6 +390,7 @@ impl ModuleBuilder<'_> {
                 );
             }
         }
+        None
     }
 
     /// The body-less function item of an arrow constant, with the signature its
@@ -473,5 +502,72 @@ pub(super) const fn reservable_span(item: &Item) -> Option<smelt_hir::Span> {
         Item::Class(class) => Some(class.span),
         Item::Const(constant) => Some(constant.span),
         Item::Interface(_) | Item::TypeAlias(_) => None,
+    }
+}
+
+/// The functions `program` declares at top level whose return type only their
+/// body gives: no annotation states it.
+fn functions_typed_by_body(program: &Program<'_>) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for statement in &program.body {
+        let declaration = match statement {
+            Statement::ExportDeclaration(export) => Some(&export.declaration),
+            other => other.as_declaration(),
+        };
+        match declaration {
+            Some(Declaration::FunctionDeclaration(function)) if function.return_type.is_none() => {
+                names.extend(function.id.as_ref().map(|id| id.name.to_string()));
+            }
+            Some(Declaration::VariableDeclaration(variable)) => {
+                for declarator in &variable.declarations {
+                    let untyped = declarator.type_annotation.is_none()
+                        && match declarator.init.as_ref().map(Expression::without_parentheses) {
+                            Some(Expression::ArrowFunctionExpression(arrow)) => {
+                                arrow.return_type.is_none()
+                            }
+                            Some(Expression::FunctionExpression(function)) => {
+                                function.return_type.is_none()
+                            }
+                            _ => false,
+                        };
+                    if untyped && let Some(binding) = declarator.id.get_binding_identifier() {
+                        names.insert(binding.name.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Whether evaluating `expression` calls or constructs one of the functions
+/// `names` by name. A function or class in it calls them when it is called.
+fn calls_any(expression: &Expression<'_>, names: &HashSet<String>) -> bool {
+    let mut found = CallsAny { names, found: false };
+    found.visit_expression(expression);
+    found.found
+}
+
+/// The visitor behind [`calls_any`].
+struct CallsAny<'n> {
+    /// The names looked for.
+    names: &'n HashSet<String>,
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> Visit<'a> for CallsAny<'_> {
+    fn visit_function(&mut self, _: &FunctionNode<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_class(&mut self, _: &oxc::ast::ast::Class<'a>) {}
+
+    fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
+        if let Expression::Identifier(callee) = call.callee.without_parentheses() {
+            self.found |= self.names.contains(callee.name.as_str());
+        }
+        walk::walk_call_expression(self, call);
     }
 }

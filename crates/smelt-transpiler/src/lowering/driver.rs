@@ -172,22 +172,22 @@ impl SeededLowering {
                     .push(((*source).clone(), *file_id));
             }
         }
-        // Without an import cycle every module is evaluated after what it reads.
-        if !early.is_empty() {
-            for (source, file_id) in sources.iter().zip(file_ids) {
-                if source.lang.is_typescript() {
-                    let path = source.path.display().to_string();
-                    smelt_frontend_ts::record_module_references(
-                        &source.source,
-                        *file_id,
-                        &path,
-                        &mut self.ts,
-                    );
-                }
+        // A read can run before what it reads is initialized through an import
+        // cycle, and also within one module: a call its evaluation makes before
+        // a declaration the called function reads.
+        for (source, file_id) in sources.iter().zip(file_ids) {
+            if source.lang.is_typescript() {
+                let path = source.path.display().to_string();
+                smelt_frontend_ts::record_module_references(
+                    &source.source,
+                    *file_id,
+                    &path,
+                    &mut self.ts,
+                );
             }
-            self.ts
-                .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
         }
+        self.ts
+            .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();

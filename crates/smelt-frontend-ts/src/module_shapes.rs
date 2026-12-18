@@ -34,7 +34,7 @@ use oxc::ast::ast::{
     BindingPattern, BindingProperty, Class, ClassElement, ClassType, Declaration,
     ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierReference,
     MemberExpression, ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
-    TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSTypeName,
+    TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType, TSTypeName,
     VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
@@ -200,7 +200,8 @@ fn bound_class_statement<'s, 'a>(
 ///
 /// A type the declaration gives the alias (`const C: any = Box`, `Box as
 /// any`) makes it another value to the program, read the way that type is
-/// read, so such a constant is not an alias.
+/// read, so such a constant is not an alias; `typeof Base`, the type of a
+/// class, keeps it one.
 fn aliased_class_statement<'s, 'a>(
     statement: &'s Statement<'a>,
 ) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
@@ -212,6 +213,14 @@ fn aliased_class_statement<'s, 'a>(
         },
         _ => return None,
     };
+    aliased_name(variable)
+}
+
+/// The `const alias = Name` `variable` declares, and nothing else: the binding
+/// and the name it copies; see [`aliased_class_statement`].
+pub(crate) fn aliased_name<'s, 'a>(
+    variable: &'s VariableDeclaration<'a>,
+) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
     let ([declarator], VariableDeclarationKind::Const) =
         (variable.declarations.as_slice(), variable.kind)
     else {
@@ -220,7 +229,13 @@ fn aliased_class_statement<'s, 'a>(
     let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
         return None;
     };
-    if declarator.type_annotation.is_some() {
+    // `typeof Base` is the type of a class itself: the constant still names
+    // the class it holds.
+    if declarator
+        .type_annotation
+        .as_ref()
+        .is_some_and(|annotation| !matches!(annotation.type_annotation, TSType::TSTypeQuery(_)))
+    {
         return None;
     }
     match declarator.init.as_ref()?.without_parentheses() {

@@ -38,14 +38,14 @@ use oxc::ast::ast::{
     VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
-use oxc::span::Span;
+use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::AssignmentOperator;
 use oxc::syntax::scope::ScopeFlags;
 
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::{js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
-use crate::module_shapes::{ModuleShapes, split_declarations};
+use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
 
 /// The name a module exports its default under, and the name an anonymous
 /// default export is declared by: no source binding can be spelled `default`.
@@ -108,6 +108,18 @@ pub struct ModuleRecord {
     /// The constants that name what another name names (`const Alias = Tree`), by
     /// the constant.
     aliases: IndexMap<String, String>,
+    /// Where the evaluation of each top-level `let`, `const`, `var`, class,
+    /// enum and namespace of the module ends, which initializes it.
+    initialized_at: HashMap<String, u32>,
+    /// Where each top-level class declaration of the module stands: a read of
+    /// the class's name inside it reads the class's own binding, which the
+    /// class body sees initialized.
+    class_spans: HashMap<String, (u32, u32)>,
+    /// The binding `export default <name>` copies, which the default export is
+    /// a binding of its own of, set once where the statement stands.
+    default_copy: Option<String>,
+    /// The top-level `let`s and `var`s of the module.
+    reassignable: HashSet<String>,
     /// Whether this is a declaration file with no import or export: its
     /// declarations are globals of the whole program.
     ambient: bool,
@@ -177,11 +189,21 @@ pub(crate) struct EarlyRead {
 #[derive(Debug, Default)]
 pub(crate) struct EarlyReads {
     /// The early reads of each module, by where their first name starts.
-    pub(crate) reads: HashMap<ModuleKey, HashMap<u32, EarlyRead>>,
+    pub(crate) reads: HashMap<ModuleKey, BTreeMap<u32, EarlyRead>>,
     /// The bindings of each module that some early read finds uninitialized.
     pub(crate) bindings: HashMap<ModuleKey, BTreeSet<String>>,
     /// Each `var` of a module that some early read reads, which finds `undefined`.
     pub(crate) vars: HashMap<ModuleKey, BTreeSet<String>>,
+}
+
+/// Whether resolving an export goes on from a constant that is a second name
+/// of a class (`export const Alias = Tree`) to the class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Aliases {
+    /// To the class: what the name is.
+    Follow,
+    /// Not: the binding the name reads, which has its own initialization.
+    Stop,
 }
 
 /// What a dotted name a module spells names.
@@ -302,7 +324,7 @@ impl ModuleGraph {
             return Some(ExportResolution::Found(record.own_target(module, local)));
         }
         let import = record.imports.get(local)?;
-        Some(self.resolve_request(module, import, &mut HashSet::new()))
+        Some(self.resolve_request(module, import, Aliases::Follow, &mut HashSet::new()))
     }
 
     /// The declaration the imported name `path` names in `module`: a binding
@@ -340,7 +362,7 @@ impl ModuleGraph {
 
     /// What the module `module` exports as `name`; see the module docs.
     pub(crate) fn resolve_export(&self, module: &ModuleKey, name: &str) -> ExportResolution {
-        self.resolve_export_in(module, name, &mut HashSet::new())
+        self.resolve_export_in(module, name, Aliases::Follow, &mut HashSet::new())
     }
 
     /// [`Self::resolve_export`], with the requests already made on the way
@@ -350,6 +372,7 @@ impl ModuleGraph {
         &self,
         module: &ModuleKey,
         name: &str,
+        aliases: Aliases,
         asked: &mut HashSet<QualifiedExport>,
     ) -> ExportResolution {
         let request = QualifiedExport {
@@ -364,17 +387,31 @@ impl ModuleGraph {
         }
         match record.exports.get(name) {
             Some(ExportEntry::Local(local)) => {
-                if let Some(import) = record.imports.get(local) {
-                    return self.resolve_request(module, import, asked);
+                if aliases == Aliases::Stop
+                    && name == DEFAULT_EXPORT
+                    && record.default_copy.as_ref() == Some(local)
+                {
+                    // `export default f` reads as `f`, but the binding is
+                    // initialized where the statement stands.
+                    return ExportResolution::Found(ExportTarget::Binding(QualifiedExport {
+                        module: module.clone(),
+                        name: DEFAULT_EXPORT.to_owned(),
+                    }));
                 }
+                if let Some(import) = record.imports.get(local) {
+                    return self.resolve_request(module, import, aliases, asked);
+                }
+                let class = match aliases {
+                    Aliases::Follow => self.aliased_class(module, local, asked),
+                    Aliases::Stop => None,
+                };
                 return ExportResolution::Found(
-                    self.aliased_class(module, local)
-                        .unwrap_or_else(|| record.own_target(module, local)),
+                    class.unwrap_or_else(|| record.own_target(module, local)),
                 );
             }
             Some(ExportEntry::Member(target)) => return ExportResolution::Found(target.clone()),
             Some(ExportEntry::From(import)) => {
-                return self.resolve_request(module, import, asked);
+                return self.resolve_request(module, import, aliases, asked);
             }
             None => {}
         }
@@ -392,7 +429,7 @@ impl ModuleGraph {
                 }
                 continue;
             };
-            match self.resolve_export_in(&target, name, asked) {
+            match self.resolve_export_in(&target, name, aliases, asked) {
                 ExportResolution::Ambiguous => return ExportResolution::Ambiguous,
                 ExportResolution::Missing => {}
                 ExportResolution::OutsideCrate => {
@@ -413,7 +450,12 @@ impl ModuleGraph {
 
     /// The class the constant `local` of `module` is a second name of
     /// (`export const Alias = Tree`): importing the constant imports the class.
-    fn aliased_class(&self, module: &ModuleKey, local: &str) -> Option<ExportTarget> {
+    fn aliased_class(
+        &self,
+        module: &ModuleKey,
+        local: &str,
+        asked: &mut HashSet<QualifiedExport>,
+    ) -> Option<ExportTarget> {
         let record = self.modules.get(module)?;
         let mut name = local;
         let mut seen = HashSet::new();
@@ -427,7 +469,7 @@ impl ModuleGraph {
             return None;
         }
         let target = match record.imports.get(name) {
-            Some(import) => match self.resolve_request(module, import, &mut HashSet::new()) {
+            Some(import) => match self.resolve_request(module, import, Aliases::Follow, asked) {
                 ExportResolution::Found(target) => target,
                 _ => return None,
             },
@@ -448,13 +490,14 @@ impl ModuleGraph {
         &self,
         module: &ModuleKey,
         import: &ImportRequest,
+        aliases: Aliases,
         asked: &mut HashSet<QualifiedExport>,
     ) -> ExportResolution {
         let Some(target) = self.resolve_specifier(module, &import.specifier) else {
             return ExportResolution::OutsideCrate;
         };
         match &import.name {
-            ImportedName::Named(name) => self.resolve_export_in(&target, name, asked),
+            ImportedName::Named(name) => self.resolve_export_in(&target, name, aliases, asked),
             ImportedName::Namespace => ExportResolution::Found(ExportTarget::Namespace(target)),
         }
     }
@@ -502,7 +545,7 @@ impl ModuleGraph {
                 .iter()
                 .filter(|(local, _)| !record.type_only_imports.contains(*local))
                 .filter_map(|(_, import)| {
-                    match self.resolve_request(importer, import, &mut HashSet::new()) {
+                    match self.resolve_request(importer, import, Aliases::Follow, &mut HashSet::new()) {
                         ExportResolution::Found(target) => Some(target),
                         _ => None,
                     }
@@ -567,9 +610,12 @@ impl ModuleGraph {
             .map(|(index, module)| (module, index))
             .collect::<HashMap<_, _>>();
         let mut found = EarlyReads::default();
-        // What an earlier module reaches finds at least as much uninitialized, so
-        // following a declaration once is enough.
-        let mut followed = HashSet::new();
+        // Each declaration followed, with the earliest moment it was reached at:
+        // a module's place in `order` and the place in its source of the
+        // top-level read that reached it. What is reached earlier finds at least
+        // as much uninitialized, so it is followed again only from an earlier
+        // moment.
+        let mut followed = HashMap::<QualifiedExport, (usize, u32)>::new();
         for (index, module) in order.iter().enumerate() {
             let Some(own) = references.get(module) else {
                 continue;
@@ -577,17 +623,29 @@ impl ModuleGraph {
             let mut pending = own
                 .evaluation
                 .iter()
-                .map(|read| (module.clone(), read))
+                .map(|read| (module.clone(), read, read.start))
                 .collect::<Vec<_>>();
-            while let Some((reader, read)) = pending.pop() {
+            while let Some((reader, read, origin)) = pending.pop() {
                 let Some(target) = self.read_target(&reader, &read.path) else {
                     continue;
                 };
-                let reached = match target {
+                let reached: Vec<QualifiedExport> = match target {
                     ReadTarget::Binding(declared, members) => {
-                        let is_later = position
+                        // A later module is not evaluated yet, and the module
+                        // being evaluated has not reached what it declares after
+                        // the statement making the read.
+                        let is_later = (position
                             .get(&declared.module)
-                            .is_some_and(|declaring| *declaring > index);
+                            .is_some_and(|declaring| *declaring > index)
+                            || (declared.module == *module
+                                && self.modules.get(module).is_some_and(|record| {
+                                    record.initializes_after(&declared.name, origin)
+                                })))
+                            // A class's body reads its own binding.
+                            && !(reader == declared.module
+                                && self.modules.get(&reader).is_some_and(|record| {
+                                    record.inside_class(&declared.name, read.start)
+                                }));
                         if is_later && self.is_var(&declared) {
                             // Reading a member off it throws a TypeError until
                             // its declaration runs, which the marker tells.
@@ -630,7 +688,8 @@ impl ModuleGraph {
                                 .insert(read.start, early);
                             continue;
                         }
-                        vec![declared]
+                        let copied = self.copied_binding(&declared);
+                        std::iter::once(declared).chain(copied).collect()
                     }
                     ReadTarget::Namespace(namespace) => self
                         .namespace_exports(&namespace)
@@ -645,10 +704,18 @@ impl ModuleGraph {
                     let reads = references
                         .get(&declared.module)
                         .and_then(|declaring| declaring.deferred.get(&declared.name));
-                    if followed.insert(declared.clone())
+                    let moment = (index, origin);
+                    if followed
+                        .get(&declared)
+                        .is_none_or(|earliest| moment < *earliest)
                         && let Some(reads) = reads
                     {
-                        pending.extend(reads.iter().map(|next| (declared.module.clone(), next)));
+                        followed.insert(declared.clone(), moment);
+                        pending.extend(
+                            reads
+                                .iter()
+                                .map(|next| (declared.module.clone(), next, origin)),
+                        );
                     }
                 }
             }
@@ -656,13 +723,52 @@ impl ModuleGraph {
         found
     }
 
+    /// The binding `declared` holds the value of, read where `declared` is: the
+    /// class a second name of a class names, and what `export default <name>`
+    /// copies.
+    fn copied_binding(&self, declared: &QualifiedExport) -> Option<QualifiedExport> {
+        let record = self.modules.get(&declared.module)?;
+        let target = match record.default_copy.as_ref() {
+            Some(local)
+                if declared.name == DEFAULT_EXPORT
+                    && record.exports.get(DEFAULT_EXPORT)
+                        == Some(&ExportEntry::Local(local.clone())) =>
+            {
+                match record.imports.get(local) {
+                    Some(import) => match self.resolve_request(
+                        &declared.module,
+                        import,
+                        Aliases::Follow,
+                        &mut HashSet::new(),
+                    ) {
+                        ExportResolution::Found(target) => target,
+                        _ => return None,
+                    },
+                    None => record.own_target(&declared.module, local),
+                }
+            }
+            _ => self.aliased_class(&declared.module, &declared.name, &mut HashSet::new())?,
+        };
+        match target {
+            ExportTarget::Binding(copied) => Some(copied),
+            ExportTarget::Namespace(_) => None,
+        }
+    }
+
     /// What the dotted name `path` names in `module`.
     fn read_target(&self, module: &ModuleKey, path: &str) -> Option<ReadTarget> {
         let record = self.modules.get(module)?;
         let mut segments = path.split('.');
         let first = segments.next()?;
-        let mut target = if record.imports.contains_key(first) {
-            match self.resolve_binding(module, first)? {
+        let mut target = if let Some(import) = record
+            .imports
+            .get(first)
+            .filter(|_| !record.is_namespace(first))
+        {
+            // The binding the module reads, which may be a second name of a
+            // class: a read of it before its declaration throws even when the
+            // class exists.
+            match self.resolve_request(module, import, Aliases::Stop, &mut HashSet::new()) {
                 ExportResolution::Found(target) => target,
                 _ => return None,
             }
@@ -796,13 +902,15 @@ impl ModuleRecord {
         for statement in &program.body {
             module_syntax |= statement.is_module_declaration();
             record.collect_statement(statement, &mut declared);
+            record.collect_initialization(statement);
         }
         record.ambient = declaration_file && !module_syntax;
         record.collect_shapes(shapes, &mut declared);
-        // `export default process` names no binding of the module: it exports
-        // the value, as any other expression does.
+        // `export default process` names no binding of the module, and
+        // `export default count` of a `let` or `var` names one that can change
+        // after: each exports the value, as any other expression does.
         if let Some(ExportEntry::Local(local)) = record.exports.get_mut(DEFAULT_EXPORT)
-            && !declared.contains(local)
+            && (!declared.contains(local) || record.reassignable.contains(local))
             && !record.imports.contains_key(local)
         {
             DEFAULT_EXPORT.clone_into(local);
@@ -921,6 +1029,81 @@ impl ModuleRecord {
             .collect()
     }
 
+    /// Record where each binding `statement` declares is initialized.
+    fn collect_initialization(&mut self, statement: &Statement<'_>) {
+        let declaration = match statement {
+            Statement::ExportDeclaration(export) => Some(&export.declaration),
+            other => other.as_declaration(),
+        };
+        match declaration {
+            Some(Declaration::VariableDeclaration(variable)) => {
+                for declarator in &variable.declarations {
+                    for binding in declarator.id.get_binding_identifiers() {
+                        self.initialized_at
+                            .insert(binding.name.to_string(), declarator.span.end);
+                    }
+                }
+            }
+            Some(Declaration::FunctionDeclaration(_)) => {}
+            Some(Declaration::ClassDeclaration(class)) => {
+                if let Some(id) = &class.id {
+                    self.initialized_at
+                        .insert(id.name.to_string(), statement.span().end);
+                    self.class_spans
+                        .insert(id.name.to_string(), (class.span.start, class.span.end));
+                }
+            }
+            None => {
+                if let Statement::ExportDefaultDeclaration(export) = statement
+                    && !matches!(
+                        export.declaration,
+                        ExportDefaultDeclarationKind::FunctionDeclaration(_)
+                    )
+                {
+                    self.initialized_at
+                        .insert(DEFAULT_EXPORT.to_owned(), statement.span().end);
+                    if let ExportDefaultDeclarationKind::ClassDeclaration(class) =
+                        &export.declaration
+                        && let Some(id) = &class.id
+                    {
+                        self.initialized_at
+                            .insert(id.name.to_string(), statement.span().end);
+                        self.class_spans
+                            .insert(id.name.to_string(), (class.span.start, class.span.end));
+                    }
+                }
+            }
+            Some(declared) => {
+                if let Some(id) = declared.id() {
+                    self.initialized_at
+                        .entry(id.name.to_string())
+                        .or_insert_with(|| statement.span().end);
+                }
+            }
+        }
+    }
+
+    /// Whether the place `at` of the module's source is inside the declaration
+    /// of its class `name`, where `name` is the class's own binding.
+    fn inside_class(&self, name: &str, at: u32) -> bool {
+        self.class_spans
+            .get(name)
+            .is_some_and(|(start, end)| (*start..*end).contains(&at))
+    }
+
+    /// Whether the evaluation of the module initializes its binding `name` (or
+    /// the namespace a dotted `name` starts with) after the place `at` of its
+    /// source.
+    fn initializes_after(&self, name: &str, at: u32) -> bool {
+        let first = name.split('.').next().unwrap_or(name);
+        self.initialized_at.get(first).is_some_and(|end| at < *end)
+    }
+
+    /// Whether the module declares a class named `name` at top level.
+    pub(crate) fn declares_class(&self, name: &str) -> bool {
+        self.classes.contains(name)
+    }
+
     /// Whether the module declares a type named `name` at top level.
     pub(crate) fn declares_type(&self, name: &str) -> bool {
         self.types.contains(name)
@@ -1001,7 +1184,10 @@ impl ModuleRecord {
             }
             Statement::ExportDefaultDeclaration(export) => {
                 let local = match &export.declaration {
-                    ExportDefaultDeclarationKind::Identifier(binding) => binding.name.as_str(),
+                    ExportDefaultDeclarationKind::Identifier(binding) => {
+                        self.default_copy = Some(binding.name.to_string());
+                        binding.name.as_str()
+                    }
                     declaration => {
                         let name = default_declaration_name(declaration);
                         declared.push(name.to_owned());
@@ -1035,7 +1221,20 @@ impl ModuleRecord {
     fn collect_declaration(&mut self, declaration: &Declaration<'_>, declared: &mut Vec<String>) {
         let (name, is_type) = match declaration {
             Declaration::VariableDeclaration(variable) => {
+                if let Some((binding, target)) = aliased_name(variable) {
+                    self.aliases
+                        .insert(binding.name.to_string(), target.name.to_string());
+                }
                 for declarator in &variable.declarations {
+                    if variable.kind != VariableDeclarationKind::Const {
+                        self.reassignable.extend(
+                            declarator
+                                .id
+                                .get_binding_identifiers()
+                                .into_iter()
+                                .map(|binding| binding.name.to_string()),
+                        );
+                    }
                     if variable.kind == VariableDeclarationKind::Var {
                         self.vars.extend(
                             declarator
@@ -1044,13 +1243,6 @@ impl ModuleRecord {
                                 .into_iter()
                                 .map(|binding| binding.name.to_string()),
                         );
-                    }
-                    if variable.kind == VariableDeclarationKind::Const
-                        && let Some(binding) = declarator.id.get_binding_identifier()
-                        && let Some(Expression::Identifier(target)) = &declarator.init
-                    {
-                        self.aliases
-                            .insert(binding.name.to_string(), target.name.to_string());
                     }
                     declared.extend(
                         declarator
@@ -1166,7 +1358,9 @@ pub(crate) fn export_declarations<'a>(
                         if !variable.declare
                             && variable.declarations.iter().any(|declarator| {
                                 !initializes_its_binding(declarator)
-                                    || declarator.init.as_ref().is_some_and(&reads_early)
+                                    || declarator.init.as_ref().is_some_and(|init| {
+                                        reads_early(init) || reads_any(init, &record.reassignable)
+                                    })
                             })
                 ) =>
             {
@@ -1210,7 +1404,8 @@ pub(crate) fn export_declarations<'a>(
         };
         if let Declaration::VariableDeclaration(variable) = declaration {
             *statement = if variable.declarations.iter().any(|declarator| {
-                evaluates_in_place(declarator) || declarator.init.as_ref().is_some_and(&reads_early)
+                evaluates_in_place(declarator, record)
+                    || declarator.init.as_ref().is_some_and(&reads_early)
             }) {
                 Statement::VariableDeclaration(variable)
             } else {
@@ -1314,10 +1509,42 @@ fn take_variable<'a>(
 }
 
 /// Whether `declarator` does something where it stands that a module must do
-/// there: it runs code, takes a value apart, or leaves the binding `undefined`
-/// for a later assignment.
-fn evaluates_in_place(declarator: &VariableDeclarator<'_>) -> bool {
-    !initializes_its_binding(declarator) || declarator.init.as_ref().is_some_and(runs_code)
+/// there: it runs code, takes a value apart, leaves the binding `undefined` for
+/// a later assignment, or reads a `let` or `var` of the module, whose value
+/// later may not be the one the binding was initialized with.
+fn evaluates_in_place(declarator: &VariableDeclarator<'_>, record: &ModuleRecord) -> bool {
+    !initializes_its_binding(declarator)
+        || declarator.init.as_ref().is_some_and(|init| {
+            runs_code(init) || reads_any(init, &record.reassignable)
+        })
+}
+
+/// Whether evaluating `expression` reads one of the module bindings `names`.
+/// What a function or class in it reads is read when it is called.
+fn reads_any(expression: &Expression<'_>, names: &HashSet<String>) -> bool {
+    let mut found = ReadsAny { names, found: false };
+    oxc::ast_visit::Visit::visit_expression(&mut found, expression);
+    found.found
+}
+
+/// The visitor behind [`reads_any`].
+struct ReadsAny<'n> {
+    /// The names looked for.
+    names: &'n HashSet<String>,
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for ReadsAny<'_> {
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_class(&mut self, _: &Class<'a>) {}
+
+    fn visit_identifier_reference(&mut self, reference: &IdentifierReference<'a>) {
+        self.found |= self.names.contains(reference.name.as_str());
+    }
 }
 
 /// Whether `declarator` gives one name an initializer of its own.

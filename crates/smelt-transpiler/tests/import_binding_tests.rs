@@ -392,6 +392,128 @@ fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
     Ok(())
 }
 
+/// Copies of a class and of a binding: `export const K2 = Klass` of an
+/// imported class beside `export { Klass as K3 }`, constants naming classes
+/// after code ran (one typed `typeof Base`), and `export default count`, which
+/// copies the `let` once where it stands while `export { count as default }`
+/// is the binding itself.
+#[test]
+fn copies_of_classes_and_bindings() -> TestResult {
+    verify("class-copies", &["build"], |_| Ok(()))
+}
+
+/// A module that calls into a module importing it, before and after the
+/// declarations that module reads: a `const`, a copy of a class and
+/// `export default f` throw a `ReferenceError` until their statement ran, as
+/// in Node.
+#[test]
+fn reads_while_the_declaring_module_runs() -> TestResult {
+    verify("own-evaluation", &["build"], |_| Ok(()))
+}
+
+/// A copy of a class read through an import cycle before the copying module
+/// ran throws a `ReferenceError`, whichever module the cycle runs first; read
+/// later, it is the class.
+#[test]
+fn copy_of_a_class_read_early_through_an_import_cycle() -> TestResult {
+    verify("copy-cycles", &["build"], |_| Ok(()))
+}
+
+/// Two constants that copy each other through an import cycle, typed and
+/// untyped (a type error, TS7022, lowered anyway; resolving it used to
+/// overflow the stack), build, and running them throws the `ReferenceError`
+/// Node throws.
+#[test]
+fn constants_copying_each_other_through_an_import_cycle() -> TestResult {
+    for (annotation, arguments) in [
+        (": object", ["build"].as_slice()),
+        ("", ["build", "--allow-type-errors"].as_slice()),
+    ] {
+        let project = project("copy-cycles", ImportOrder::Written)?;
+        let root = project.path();
+        for (file, text) in [
+            (
+                "src/main.ts",
+                "import { A } from \"./m1.ts\";\nconsole.log(A);\n".to_owned(),
+            ),
+            (
+                "src/m1.ts",
+                format!("import {{ B }} from \"./m2.ts\";\nexport const A{annotation} = B;\n"),
+            ),
+            (
+                "src/m2.ts",
+                format!("import {{ A }} from \"./m1.ts\";\nexport const B{annotation} = A;\n"),
+            ),
+        ] {
+            fs::write(root.join(file), text)?;
+        }
+        smelt_in(root, arguments)?;
+        let Err(error) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
+            return Err(format!("`const A{annotation} = B` ran without an error").into());
+        };
+        ensure(
+            error
+                .to_string()
+                .contains("ReferenceError: Cannot access 'A' before initialization"),
+            format!("`const A{annotation} = B`: {error}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A binding read through an import cycle by a module lowered before its own
+/// gets the type the annotation, the checker or its initializer gives it, never
+/// an erased one: a call of a function whose return type only its body says is
+/// refused with the annotation it needs, and typed with it.
+#[test]
+fn binding_read_early_through_an_import_cycle_needs_a_known_type() -> TestResult {
+    for (annotation, refused) in [("", true), (": { x: number; list: number[] }", false)] {
+        let project = project("copy-cycles", ImportOrder::Written)?;
+        let root = project.path();
+        for (file, text) in [
+            ("src/main.ts", "import \"./a.ts\";\n".to_owned()),
+            (
+                "src/a.ts",
+                format!(
+                    "import {{ show }} from \"./b.ts\";\nfunction make() {{ return {{ x: 1, list: [1, 2] }}; }}\nexport let o{annotation} = make();\nconsole.log(show());\n"
+                ),
+            ),
+            (
+                "src/b.ts",
+                "import { o } from \"./a.ts\";\nexport function show(): number { return o.list.length + o.x; }\n"
+                    .to_owned(),
+            ),
+        ] {
+            fs::write(root.join(file), text)?;
+        }
+        let built = smelt_in(root, &["build"]);
+        if refused {
+            let Err(error) = built else {
+                return Err("`export let o = make()` was accepted".into());
+            };
+            ensure(
+                error.to_string().contains(
+                    "`o` is read through an import cycle by a module lowered before this one, which cannot know its type yet (a function body of this module gives it): give it a type annotation",
+                ),
+                format!("`export let o = make()`: {error}"),
+            )?;
+            continue;
+        }
+        built?;
+        let rust = GeneratedSources::read(root)?;
+        ensure(
+            !rust.text("src/b.ts")?.contains("SmeltUnknown"),
+            format!("`o` is read erased\n{}", rust.text("src/b.ts")?),
+        )?;
+        ensure_eq(
+            &cargo_run_manifest(&root.join("dist/Cargo.toml"))?,
+            &"3\n".to_owned(),
+            "annotated `o`",
+        )?;
+    }
+    Ok(())
+}
+
 /// Two Python modules that define the same name, imported from TypeScript. The
 /// TypeScript checker does not resolve a Python module, hence the flag.
 #[test]
