@@ -404,13 +404,14 @@ test("distinct keys never share a group", () => {
   expect(groups["a"].join(",")).toBe("1,3");
   expect(groups["b"].join(",")).toBe("2");
 });
-test("pushing under an absent key creates that group", () => {
-  // Smelt gives an index read a total lowering: a missing entry reads as the
-  // value type's default rather than `undefined`. The fused push has to keep
-  // that, which is the insert branch of the entry accessor.
+test("pushing under an absent key throws and creates nothing", () => {
+  // Corrected expectation. Old requirement: a missing entry read as the value
+  // type's default, so the push created the group. New requirement, as in
+  // Node: the missing entry is `undefined`, and calling `push` on it throws a
+  // TypeError. The fused push must not insert the group before it throws.
   const groups: Record<string, number[]> = {};
-  groups["fresh"].push(7);
-  expect(groups["fresh"].join(",")).toBe("7");
+  expect(() => { groups["fresh"].push(7); }).toThrow("Cannot read properties of undefined");
+  expect(Object.keys(groups).length).toBe(0);
 });
 test("a named group binding still observes its own pushes", () => {
   // A user binding is NOT fused — it keeps the copy-out/copy-back form — so both

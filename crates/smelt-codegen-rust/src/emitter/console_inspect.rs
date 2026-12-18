@@ -881,6 +881,21 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             )));
         }
+        // A number takes the console's own formatter, as a bare argument does.
+        if absent != AbsentSpelling::None
+            && let Some(Type::Int | Type::Float) = self.mir.types.get(ty)
+        {
+            let width = if matches!(self.mir.types.get(ty), Some(Type::Int)) {
+                " as f64"
+            } else {
+                ""
+            };
+            return Ok(RustExpr::chain(format!(
+                "{fn_name}(*{value_text}{width})",
+                fn_name = smelt_stdlib::runtime_symbols::number_text::CONSOLE_NUMBER_FN,
+                value_text = value_text.delimited()
+            )));
+        }
         if matches!(
             self.mir.types.get(ty),
             Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::PyStr | Type::Unknown)

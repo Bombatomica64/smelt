@@ -82,6 +82,8 @@ interned types
   t19 = Int
   t20 = fn(String, Int, List<String>) -> Bool
   t21 = Optional<None>
-  t22 = RegExp
-  t23 = Float
-  t24 = fn(Router, String, String) -> None
+  t22 = Optional<Dict<String, List<String>>>
+  t23 = Optional<List<String>>
+  t24 = RegExp
+  t25 = Float
+  t26 = fn(Router, String, String) -> None

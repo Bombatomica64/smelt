@@ -1,0 +1,55 @@
+4undefined4
+a falsefalsefalse1objectfalse1
+b falsetruetrue-objectfalsed
+zz truefalsetrue-undefinedtrued
+a 1
+b 1
+zz 1
+{"a":"undefined","b":"2","c":"null"}
+{"a":2,"b":3}
+{"odd":[1,3],"even":[2]}
+or2 F
+orIs false
+nc2 false
+or2 F
+orIs false
+nc2 false
+or2 undefined
+orIs true
+nc2 false
+or2 undefined
+orIs true
+nc2 true
+or2 F
+orIs false
+nc2 false
+orP A
+orPT A
+ncP A
+andP A
+tern A
+ternU false
+orP A
+orPT A
+ncP A
+andP none
+tern threw true
+ternU true
+orP threw true
+orPT none
+ncP threw true
+andP none
+tern threw true
+ternU true
+callBound p!
+callBang p!
+callBound threw true
+callBang threw true
+a&amp;bundefined
+[null,null] 2 1
+len 5
+len0 threw true
+viaGeneric 1,o
+viaGeneric threw true
+wide Q
+obj 0

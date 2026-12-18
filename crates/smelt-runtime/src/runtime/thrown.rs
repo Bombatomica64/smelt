@@ -126,6 +126,23 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 // @smelt:end
 // @smelt:item-end
 
+// @smelt:item smelt_throw_absent when absent_read
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+//~ The class and message ride the panic payload itself, so a crate with no
+//~ erased values can raise it too.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
+// @smelt:item-end
+
+// @smelt:item smelt_present_erased when absent_read & unknown
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
+// @smelt:item-end
+
 // @smelt:item SmeltThrown when unknown
 /// A JavaScript `throw` payload travelling Smelt's `Box<dyn Error>` channel.
 //~

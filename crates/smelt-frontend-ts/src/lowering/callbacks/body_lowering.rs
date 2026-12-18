@@ -14,6 +14,7 @@ use crate::lowering::{
     ForStatementLeft, FunctionType, HashMap, HashSet, LocalDecl, ModuleBuilder, ObjectPropertyKind,
     Param, SimpleAssignmentTarget, SmeltError, Span, Statement, Stmt, Type,
 };
+use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 /// The body form of a callback lowered through a real HIR closure body.
 ///
@@ -712,7 +713,7 @@ impl ModuleBuilder<'_> {
                     let value = closure_body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty,
-                        span: param_span,
+                        span: self.span(pattern.span().start, pattern.span().end),
                     });
                     let root = closure_body.root;
                     self.binding_declaration(

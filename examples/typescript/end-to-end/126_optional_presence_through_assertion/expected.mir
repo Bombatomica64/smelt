@@ -133,7 +133,7 @@ fn main (FuncId(4)) -> None
     %36 temp: HandlerParamsSet
     %37 temp: Dict<String, String>
     %38 temp: Dict<String, String>
-    %39 temp: Dict<String, String>
+    %39 temp: Optional<String>
     %40 temp: None
   bb0:
     %5 = call fn2() -> bb1
@@ -200,8 +200,8 @@ fn main (FuncId(4)) -> None
     %38 = copy %4.field14
     %38["k"] = "v"
     %4.field14 = move %38
-    %39 = copy %4.field14
-    %40 = call @console_log(copy %4.field2, copy %4.field3, copy %39["k"]) -> bb19
+    %39 = copy %4.field14?.["k"]
+    %40 = call @console_log(copy %4.field2, copy %4.field3, move %39) -> bb19
   bb19:
     return none
 

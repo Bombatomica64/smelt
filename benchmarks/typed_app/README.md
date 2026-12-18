@@ -101,19 +101,20 @@ the crate-wide name table, which `visible_items` (`construction.rs:153`) fills b
 iterating a hash map. Rule: an import binds through the module its specifier resolved
 to, and never through a bare name.
 
-**2. A missing key read from a library's record throws.** remeda's `indexBy` returns an
-erased record; a name bound to a read of it takes the checker's type `Product`, which
-omits `undefined`, so the read converts first and the test folds to `false`.
+**2. A missing key read from a library's record threw (fixed).** remeda's `indexBy`
+returns an erased record; a name bound to a read of it took the checker's type
+`Product`, which omits `undefined`, so the read converted first and the test folded to
+`false`.
 
 ```ts
 const bySku = indexBy(products, product => product.sku);
 const product = bySku["missing"];
-if (product === undefined) return -1; // Node: -1   Smelt: expected Product, got undefined
+if (product === undefined) return -1; // -1, as in Node
 ```
 
-`checker_typed_erased_binding` (`stmt/destructuring.rs:747`). Rule: a computed read of a
-record stays optional whatever the checker says. `priceOrders` has this code and passes
-only because item 2 below leaves `Product` unresolved there.
+A read of a record by a key not known to be present is now `Option<Product>`, for typed
+and erased records alike (`crates/smelt-frontend-ts/src/lowering/record_reads.rs`; parity
+tests `missing_record_key*`).
 
 ## Worklist
 

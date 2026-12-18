@@ -6022,7 +6022,8 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
 pub(crate) fn pick(node_params: SmeltRecord<JsString, JsString>, params: Option<SmeltRecord<JsString, JsString>>, key: JsString) -> JsString {
     let _smelt_tmp_3: Option<JsString> = params.as_ref().and_then(|_smelt_value| _smelt_value.get(&key.clone()));
     let _smelt_tmp_4: Option<JsString> = match node_params.get(&key) { Some(smelt_value) => Some(smelt_value), None => _smelt_tmp_3 };
-    return _smelt_tmp_4.clone().unwrap_or_else(|| JsString::new());
+    let _smelt_tmp_5: JsString = _smelt_tmp_4.unwrap_or(JsString::from("undefined"));
+    return _smelt_tmp_5;
 }
 
 pub(crate) fn pick_or(node_params: SmeltRecord<JsString, JsString>, key: JsString) -> JsString {

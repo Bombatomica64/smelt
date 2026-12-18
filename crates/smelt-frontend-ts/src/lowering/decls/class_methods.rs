@@ -1063,7 +1063,7 @@ impl ModuleBuilder<'_> {
                         let value = body.push_expr(Expr {
                             kind: ExprKind::Local(local),
                             ty,
-                            span: this.span(method.span.start, method.span.end),
+                            span: this.span(pattern.span().start, pattern.span().end),
                         });
                         if let Err(error) = this.binding_declaration(
                             pattern,

@@ -22,6 +22,18 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        // Destructuring a missing record entry throws, as any other use of it as
+        // an object does.
+        let value = match pattern {
+            BindingPattern::ObjectPattern(_) => value.map(|value| {
+                let message = "Cannot destructure 'undefined' as it is undefined.";
+                self.present_value(value, message.to_owned(), body)
+            }),
+            BindingPattern::ArrayPattern(_) => value.map(|value| {
+                self.present_value(value, "undefined is not iterable".to_owned(), body)
+            }),
+            _ => value,
+        };
         match pattern {
             BindingPattern::BindingIdentifier(binding) => {
                 // An erased binding (no type, or an erased derived type from a
@@ -101,6 +113,10 @@ impl ModuleBuilder<'_> {
                     mutable,
                     span: self.span(binding.span.start, binding.span.end),
                 });
+                if let Some(initializer) = typed_value {
+                    let declaration = self.span(binding.span.start, binding.span.end);
+                    self.record_absent_local(declaration, initializer, body);
+                }
                 if typed_value
                     .is_some_and(|expr_id| self.expression_is_known_date_value(expr_id, body))
                     || self.type_is_known_date_value(ty)
@@ -134,6 +150,18 @@ impl ModuleBuilder<'_> {
                         "object destructuring requires an initializer",
                     ));
                 };
+                // A nested pattern has no source expression for its value: the
+                // checker types the pattern itself.
+                let pattern_span = self.span(object.span.start, object.span.end);
+                let value_span = Self::body_expr_span(body, receiver);
+                let untyped = self.ts_facts.is_some_and(|facts| {
+                    facts
+                        .type_id_at(&self.path, value_span.start, value_span.end)
+                        .is_none()
+                });
+                if untyped && let Some(expr) = body.expr_at_mut(receiver) {
+                    expr.span = pattern_span;
+                }
                 let mut omitted_keys = Vec::new();
                 for property in &object.properties {
                     // A key holding a lone surrogate has no field spelling, so it
@@ -144,15 +172,13 @@ impl ModuleBuilder<'_> {
                         if keyed_at_runtime {
                             let index = self.property_key_index_expression(&property.key, body)?;
                             let ty = self.dynamic_field_type(Self::expr_ty(body, receiver));
-                            (
+                            let read = body.push_expr(Expr {
+                                kind: ExprKind::Index { receiver, index },
                                 ty,
-                                body.push_expr(Expr {
-                                    kind: ExprKind::Index { receiver, index },
-                                    ty,
-                                    span: self.span(property.span.start, property.span.end),
-                                }),
-                                index,
-                            )
+                                span: self.span(property.span.start, property.span.end),
+                            });
+                            let read = self.record_lookup(read, body);
+                            (Self::expr_ty(body, read), read, index)
                         } else {
                             let field = self.property_key_symbol(&property.key)?;
                             let omitted_key =
@@ -201,13 +227,14 @@ impl ModuleBuilder<'_> {
                                     span: self.span(property.span.start, property.span.end),
                                 })
                             } else {
-                                body.push_expr(Expr {
+                                let read = body.push_expr(Expr {
                                     kind: ExprKind::Field { receiver, field },
                                     ty,
                                     span: self.span(property.span.start, property.span.end),
-                                })
+                                });
+                                self.record_lookup(read, body)
                             };
-                            (ty, extracted, omitted_key)
+                            (Self::expr_ty(body, extracted), extracted, omitted_key)
                         };
                     omitted_keys.push(omitted_key);
                     self.binding_declaration(
@@ -786,6 +813,14 @@ impl ModuleBuilder<'_> {
             return value;
         };
         let span = self.span(binding.span.start, binding.span.end);
+        // A record read by a key nothing proves present may be `undefined`,
+        // which the checker's type leaves out: the conversion keeps it
+        // (`lowering::record_reads`).
+        let checked = if self.record_read_may_miss(body, value) {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, checked)
+        } else {
+            checked
+        };
         let erased = if erased_inner {
             let unknown =
                 self.unknown_type(crate::lowering::erasure::NotNewErasure::ErasedUpstream);

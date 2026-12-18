@@ -1,0 +1,36 @@
+kinds X
+len 1
+u 1
+kinds yz
+len 2
+u undefined
+kinds threw true
+len threw true
+u undefined
+a b+c u a b+c2 d- n a 2.0 null
+a&amp;bundefined a&amp;b<
+undefined undefined
+f1 x
+f2 x
+f3 x
+f4 x
+f1 2.0
+f2 2.0
+f3 2
+f4 2
+f1 null
+f2 2
+f3 1-2-3
+f4 1/2/3
+f1 undef
+f2 threw true
+f3 u
+f4 u
+FTFTFTFTTF F F T T 0 0 1 0
+a F true d
+b T false x
+1
+c T false []
+0
+zz F true d
+1 5

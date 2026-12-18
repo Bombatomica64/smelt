@@ -73,7 +73,7 @@ fn add (FuncId(2)) -> None
     goto bb2
   bb2:
     %11 = copy %0.field8
-    %12 = copy %11[copy %4]
+    %12 = present copy %11[copy %4] else "Cannot read properties of undefined (reading 'push')"
     %0.field8 = copy %11
     %13 = list_push copy %12, move %3
     %11[copy %4] = move %12

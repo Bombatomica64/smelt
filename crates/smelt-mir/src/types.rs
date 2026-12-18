@@ -997,9 +997,10 @@ macro_rules! define_rvalue {
             Use(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///
-            /// Neither the old nor the new group is copied, and a key that is
-            /// absent is inserted with the value type's default first, so this
-            /// is `groups.entry(key).or_default().push(item)`. `entry` always
+            /// Neither the old nor the new group is copied. `absent` says what a
+            /// missing key does: without a message the key is inserted with the
+            /// value type's default first, so this is
+            /// `groups.entry(key).or_default().push(item)`. `entry` always
             /// reads a [`Place::Index`] into a dict; it is an operand so that a
             /// walk sees the base and key like any other projected read.
             DictEntryPush {
@@ -1007,6 +1008,9 @@ macro_rules! define_rvalue {
                 entry: Operand,
                 /// Item to append.
                 item: Operand,
+                /// The message of the `TypeError` a missing key throws
+                /// ([`Rvalue::PresentValue`]), or `None` to insert a default.
+                absent: Option<String>,
             },
             /// Suspend the current generator and expose a value to its caller.
             GeneratorYield {

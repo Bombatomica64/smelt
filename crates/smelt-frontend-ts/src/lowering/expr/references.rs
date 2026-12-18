@@ -532,6 +532,33 @@ impl ModuleBuilder<'_> {
                 span: self.span(start, end),
             }));
         }
+        // A record lookup whose value is a union, narrowed to fewer arms that
+        // may still be absent (`lowering::record_reads`): the arms are projected
+        // out of the present value.
+        if ty != base_ty
+            && self.holds_record_lookup(body, local)
+            && let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
+            && ty != inner
+        {
+            if !matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
+                return Ok(Self::projected_optional_arm(
+                    local,
+                    inner,
+                    ty,
+                    self.span(start, end),
+                    body,
+                ));
+            }
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = base_ty;
+            }
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: local_expr },
+                ty,
+                span: self.span(start, end),
+            }));
+        }
         // Narrowing an OPTIONAL UNION local to one CONCRETE arm takes two
         // steps, and only both together are a value the backend can operate on.
         // `string | File | undefined` narrowed to `File`, the shape a `FormData`

@@ -23,8 +23,9 @@ fn longest (FuncId(1)) -> Float
     %4 temp: usize
     %5 temp: usize
     %6 temp: Bool
-    %7 temp: Float
+    %7 temp: String
     %8 temp: Float
+    %9 temp: Float
   bb0:
     %1 = 0.0
     %3 = dict_for_in_keys copy %0
@@ -36,8 +37,9 @@ fn longest (FuncId(1)) -> Float
     switch move %6 ? bb2 : bb4
   bb2:
     %2 = copy %3[copy %4]
-    %7 = len copy %0[copy %2]
-    %1 = numeric_max move %1, move %7
+    %7 = present copy %0[copy %2] else "Cannot read properties of undefined (reading 'length')"
+    %8 = len move %7
+    %1 = numeric_max move %1, move %8
     goto bb3
   bb3:
     %4 = copy %4 + 1
@@ -71,10 +73,12 @@ closure ClosureId(0) -> String
     %1 user record: Dict<String, String>
     %2 temp: String
     %3 temp: String
-    %4 temp: String
+    %4 temp: Optional<String>
+    %5 temp: String
   bb0:
     %2 = "" + copy %0
     %3 = move %2 + "="
-    %4 = move %3 + copy %1[copy %0]
-    return move %4
+    %4 = copy %1?.[move %0]
+    %5 = move %3 + move %4
+    return move %5
 

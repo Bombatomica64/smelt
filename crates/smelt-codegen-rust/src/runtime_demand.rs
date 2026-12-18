@@ -67,6 +67,8 @@ declare_needs! {
     PrimSet,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The `TypeError` of a member read on an absent value (`PresentValue`).
+    AbsentRead,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -470,6 +472,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
+    (Need::AbsentRead, &[Need::PanicRoute]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,

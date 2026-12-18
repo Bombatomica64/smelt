@@ -47,6 +47,7 @@ impl ModuleBuilder<'_> {
         self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(program);
         self.presence_widened_bindings =
             super::presence_tested_locals::presence_tested_keyed_bindings(program);
+        self.collect_object_positions(program);
         let any_written = super::any_written_locals::any_written_bindings(program);
         self.any_written_bindings = any_written.bindings;
         self.any_written_returns = any_written.returning_functions;

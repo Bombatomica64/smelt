@@ -9,7 +9,9 @@ fn double (FuncId(0)) -> None
     %3 temp: usize
     %4 temp: usize
     %5 temp: Bool
-    %6 temp: Float
+    %6 temp: Optional<Float>
+    %7 temp: Float
+    %8 temp: Float
   bb0:
     %2 = dict_keys copy %0
     %3 = 0
@@ -20,8 +22,10 @@ fn double (FuncId(0)) -> None
     switch move %5 ? bb2 : bb4
   bb2:
     %1 = copy %2[copy %3]
-    %6 = copy %0[copy %1] * 2.0
-    %0[copy %1] = move %6
+    %6 = copy %0?.[copy %1]
+    %7 = move %6 ?? NaN
+    %8 = move %7 * 2.0
+    %0[copy %1] = move %8
     goto bb3
   bb3:
     %3 = copy %3 + 1
@@ -32,11 +36,19 @@ fn double (FuncId(0)) -> None
 fn widen (FuncId(1)) -> Float
   locals
     %0 param sizes: Dict<String, Float>
-    %1 temp: Float
+    %1 temp: Optional<Float>
+    %2 temp: Float
+    %3 temp: Float
+    %4 temp: Optional<Float>
+    %5 temp: Float
   bb0:
-    %1 = copy %0["width"] + 1.0
-    %0["width"] = move %1
-    return copy %0["width"]
+    %1 = copy %0?.["width"]
+    %2 = move %1 ?? NaN
+    %3 = move %2 + 1.0
+    %0["width"] = move %3
+    %4 = move %0?.["width"]
+    %5 = move %4 ?? NaN
+    return move %5
 
 fn keep (FuncId(2)) -> None
   locals
@@ -68,23 +80,27 @@ fn main_ (FuncId(4)) -> None
     %7 temp: None
     %8 temp: None
     %9 temp: Dict<String, Float>
-    %10 temp: Dict<String, Float>
-    %11 temp: None
-    %12 temp: Dict<String, Float>
-    %13 temp: Float
-    %14 temp: None
-    %15 temp: None
-    %16 temp: String
-    %17 temp: Dict<String, Float>
-    %18 temp: String
+    %10 temp: Optional<Float>
+    %11 temp: Dict<String, Float>
+    %12 temp: Optional<Float>
+    %13 temp: None
+    %14 temp: Dict<String, Float>
+    %15 temp: Optional<Float>
+    %16 temp: Float
+    %17 temp: Float
+    %18 temp: None
     %19 temp: None
-    %20 temp: None
-    %21 temp: Margin
-    %22 temp: None
+    %20 temp: String
+    %21 temp: Dict<String, Float>
+    %22 temp: String
     %23 temp: None
-    %24 temp: Size
-    %25 temp: None
+    %24 temp: None
+    %25 temp: Margin
     %26 temp: None
+    %27 temp: None
+    %28 temp: Size
+    %29 temp: None
+    %30 temp: None
   bb0:
     %0 = {"width": 2.0, "height": 3.0}
     %4 = call fn0(copy %0) -> bb1
@@ -99,32 +115,36 @@ fn main_ (FuncId(4)) -> None
   bb5:
     %0.field2 = 40.0
     %9 = global_get #0
-    %10 = global_get #0
-    %11 = call @console_log(copy %9["height"], copy %10["width"]) -> bb6
+    %10 = move %9?.["height"]
+    %11 = global_get #0
+    %12 = move %11?.["width"]
+    %13 = call @console_log(move %10, move %12) -> bb6
   bb6:
-    %12 = global_get #0
-    %13 = copy %12["height"] + 2.0
-    global0["height"] = move %13
-    %14 = call @console_log(copy %0.field2) -> bb7
+    %14 = global_get #0
+    %15 = move %14?.["height"]
+    %16 = move %15 ?? NaN
+    %17 = move %16 + 2.0
+    global0["height"] = move %17
+    %18 = call @console_log(copy %0.field2) -> bb7
   bb7:
-    %15 = call fn3(copy %0) -> bb8
+    %19 = call fn3(copy %0) -> bb8
   bb8:
-    %16 = json_stringify copy %0
-    %17 = global_get #0
-    %18 = json_stringify move %17
-    %19 = call @console_log(copy %0.field1, move %16, move %18) -> bb9
+    %20 = json_stringify copy %0
+    %21 = global_get #0
+    %22 = json_stringify move %21
+    %23 = call @console_log(copy %0.field1, move %20, move %22) -> bb9
   bb9:
-    %20 = call @console_log(copy %0) -> bb10
+    %24 = call @console_log(copy %0) -> bb10
   bb10:
     %1 = {"top": 1.0, "left": 2.0}
-    %22 = call fn0(copy %1) -> bb11
+    %26 = call fn0(copy %1) -> bb11
   bb11:
-    %23 = call @console_log(copy %1.field4, copy %1.field5) -> bb12
+    %27 = call @console_log(copy %1.field4, copy %1.field5) -> bb12
   bb12:
     %2 = {"width": 1.0, "height": 1.0}
-    %25 = call fn0(copy %2) -> bb13
+    %29 = call fn0(copy %2) -> bb13
   bb13:
-    %26 = call @console_log(move %2, copy %0.field1) -> bb14
+    %30 = call @console_log(move %2, copy %0.field1) -> bb14
   bb14:
     return none
 

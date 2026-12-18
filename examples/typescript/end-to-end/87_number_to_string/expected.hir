@@ -121,5 +121,6 @@ interned types
   t2 = String
   t3 = Dict<String, Float>
   t4 = None
-  t5 = Unknown
-  t6 = List<String>
+  t5 = Optional<Float>
+  t6 = Unknown
+  t7 = List<String>

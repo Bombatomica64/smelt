@@ -26,6 +26,16 @@
 //! [`Rvalue::DictEntryPush`] is that mutation; the Rust backend renders it through
 //! the container's entry accessor.
 //!
+//! A receiver asserted present (`Rvalue::PresentValue`, JavaScript's `TypeError`
+//! for a missing key) copies the entry out with that check:
+//!
+//! ```text
+//! %tmp = present copy %dict[copy %key] else "..."
+//! ```
+//!
+//! It fuses the same way, and the mutation carries the message
+//! ([`Rvalue::DictEntryPush`]'s `absent`).
+//!
 //! # Correctness
 //!
 //! The rewrite only fires on the exact copy-out/mutate/copy-back triple the
@@ -53,7 +63,7 @@
 
 use smelt_hir::{Type, TypeInterner};
 
-use crate::{LocalId, Mir, MirFunction, Place, Rvalue, Statement};
+use crate::{LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
 
 use super::Pass;
 
@@ -94,6 +104,9 @@ fn run_function(function: &mut MirFunction, types: &TypeInterner) -> bool {
 
 /// Find the triples that may be fused, in program order.
 ///
+/// The order inside one block is by statement, so that fusing from the last one
+/// back leaves the earlier positions valid.
+///
 /// Overlapping candidates cannot occur: a triple's middle statement is a
 /// mutation and its outer statements are the copies of one single-assignment
 /// temporary, so no statement can belong to two triples.
@@ -121,8 +134,35 @@ fn triple_is_fusable(
     let [
         Statement::Assign {
             dest: alias,
-            value: Rvalue::Use(read_source),
+            value:
+                Rvalue::Use(read_source)
+                | Rvalue::PresentValue {
+                    value: read_source, ..
+                },
         },
+        mutation,
+        write_back,
+    ] = statements
+    else {
+        return false;
+    };
+    mutation_is_fusable(
+        function,
+        types,
+        (*alias, read_source),
+        [mutation, write_back],
+    )
+}
+
+/// Whether `statements` mutate and copy back the alias copied out of
+/// `read_source`, under the guards of the module docs.
+fn mutation_is_fusable(
+    function: &MirFunction,
+    types: &TypeInterner,
+    (alias, read_source): (LocalId, &Operand),
+    statements: [&Statement; 2],
+) -> bool {
+    let [
         Statement::Assign {
             value: Rvalue::ListPush { list, item },
             ..
@@ -151,25 +191,25 @@ fn triple_is_fusable(
     if read_base != write_base || read_index != write_index {
         return false;
     }
-    if list.local() != Some(*alias) || write_source.local() != Some(*alias) {
+    if list.local() != Some(alias) || write_source.local() != Some(alias) {
         return false;
     }
-    if !function.is_temp(*alias) {
+    if !function.is_temp(alias) {
         return false;
     }
-    if item.reads_local(*alias) {
+    if item.reads_local(alias) {
         return false;
     }
     // The index operand is re-evaluated at the mutation site instead of the
     // copy-out site. It must not read the alias, which the copy-out has only
     // just defined.
-    if read_index.reads_local(*alias) {
+    if read_index.reads_local(alias) {
         return false;
     }
-    if function.assignment_count(*alias) != 1 || function.read_count(*alias) != 2 {
+    if function.assignment_count(alias) != 1 || function.read_count(alias) != 2 {
         return false;
     }
-    dict_entry_types_match(function, types, *read_base, *alias)
+    dict_entry_types_match(function, types, *read_base, alias)
 }
 
 /// Whether `base` is a dict whose value type is exactly the alias's list type.
@@ -191,21 +231,25 @@ fn dict_entry_types_match(
     matches!(types.get(base_decl.ty), Some(Type::Dict(_, value)) if *value == alias_decl.ty)
 }
 
-/// Delete the copy-out and copy-back, retargeting the mutation at the place.
+/// Delete the copy-out (with its presence check) and the copy-back, retargeting
+/// the mutation at the place.
 fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
     let Some(block) = function.blocks.get_mut(fusion.block) else {
         return;
     };
     let push_index = fusion.start.saturating_add(1);
-    let write_back_index = fusion.start.saturating_add(2);
-    let Some(Statement::Assign {
-        value: Rvalue::Use(source),
-        ..
-    }) = block.statements.get(fusion.start)
-    else {
-        return;
+    let write_back_index = push_index.saturating_add(1);
+    let (entry, absent) = match block.statements.get(fusion.start) {
+        Some(Statement::Assign {
+            value: Rvalue::Use(source),
+            ..
+        }) => (source.clone(), None),
+        Some(Statement::Assign {
+            value: Rvalue::PresentValue { value, message },
+            ..
+        }) => (value.clone(), Some(message.clone())),
+        _ => return,
     };
-    let entry = source.clone();
     let Some(Statement::Assign { value, .. }) = block.statements.get_mut(push_index) else {
         return;
     };
@@ -213,7 +257,11 @@ fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
         return;
     };
     let item = item.clone();
-    *value = Rvalue::DictEntryPush { entry, item };
+    *value = Rvalue::DictEntryPush {
+        entry,
+        item,
+        absent,
+    };
     block.statements.remove(write_back_index);
     block.statements.remove(fusion.start);
 }

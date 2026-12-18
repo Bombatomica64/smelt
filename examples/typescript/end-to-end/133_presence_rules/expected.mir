@@ -61,10 +61,12 @@ fn pick (FuncId(1)) -> String
     %2 param key: String
     %3 temp: Optional<String>
     %4 temp: Optional<String>
+    %5 temp: String
   bb0:
     %3 = move %1?.[copy %2]
     %4 = copy %0[copy %2] ?? move %3
-    return move %4
+    %5 = move %4 ?? "undefined"
+    return move %5
 
 fn pick_or (FuncId(2)) -> String
   locals

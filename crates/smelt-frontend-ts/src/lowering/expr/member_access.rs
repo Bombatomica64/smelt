@@ -159,7 +159,7 @@ impl ModuleBuilder<'_> {
             && !call
                 .arguments
                 .iter()
-                .any(|arg| matches!(arg, oxc::ast::ast::Argument::SpreadElement(_)))
+                .any(|arg| matches!(arg, Argument::SpreadElement(_)))
             && args.len() >= rest_index
         {
             let rest_items = args.split_off(rest_index);
@@ -960,11 +960,16 @@ impl ModuleBuilder<'_> {
             }));
         }
         let ty = field_ty;
-        Ok(body.push_expr(Expr {
+        let read = body.push_expr(Expr {
             kind: ExprKind::Field { receiver, field },
             ty,
             span: self.span(member.span.start, member.span.end),
-        }))
+        });
+        Ok(if is_assignment_target {
+            read
+        } else {
+            self.record_lookup(read, body)
+        })
     }
 
     /// Read `done` or `value` off an iterator result, the two members of that
@@ -1992,30 +1997,12 @@ impl ModuleBuilder<'_> {
             }));
         }
         let ty = self.index_type(access_receiver_ty)?;
-        if matches!(
-            self.ctx.krate.types.get(access_receiver_ty),
-            Some(Type::Dict(_, _))
-        ) && matches!(
-            self.ctx.krate.types.get(ty),
-            Some(Type::Class { .. } | Type::Tuple(_))
-        ) {
-            // A missing key is `undefined`. For an OBJECT value (an instance, a
-            // tuple) there is no falsy stand-in: a fabricated default would be
-            // truthy and make `!record[k]` constantly false, so the read keeps
-            // its absence as `Optional`. A plain `record[k][i]` on it is then a
-            // presence assertion (see the tuple arm above).
-            let ty = self.optional_chain_result_type(ty);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Index { receiver, index },
-                ty,
-                span: self.span(member.span.start, member.span.end),
-            }));
-        }
-        Ok(body.push_expr(Expr {
+        let read = body.push_expr(Expr {
             kind: ExprKind::Index { receiver, index },
             ty,
             span: self.span(member.span.start, member.span.end),
-        }))
+        });
+        Ok(self.record_lookup(read, body))
     }
 
     /// Lower `receiver[KEY]` as a member read when `KEY` names a static member.

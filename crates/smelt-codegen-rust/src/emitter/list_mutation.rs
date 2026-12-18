@@ -26,11 +26,13 @@ impl FunctionEmitter<'_> {
     /// Converts `dict[key].push(item)` through the entry to Rust text: the stored
     /// list is mutated through the container's entry accessor, which is what a
     /// hand-written Rust port does (`groups.entry(key).or_default().push(x)`) and
-    /// which copies neither the old nor the new group.
+    /// which copies neither the old nor the new group. With a message in
+    /// `absent`, a missing key throws that `TypeError` instead of being inserted.
     pub(super) fn dict_entry_push_expr(
         &self,
         entry: &Operand,
         item: &Operand,
+        absent: Option<&str>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let (Operand::Copy(Place::Index { base, index, .. })
@@ -64,7 +66,10 @@ impl FunctionEmitter<'_> {
         } else {
             self.value_at_type(index.as_ref(), entry_key_ty)?
         };
-        let default_value = self.default_value(entry_ty)?;
+        let default_value = match absent {
+            Some(message) => RustExpr::atom(format!("smelt_throw_absent({message:?})")),
+            None => self.default_value(entry_ty)?,
+        };
         let item_text = self.value_at_type(item, *item_ty)?;
         let result = if returns_length {
             "smelt_slot.len() as f64"

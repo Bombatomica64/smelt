@@ -27,9 +27,10 @@ interned types
   t6 = fn() -> None
   t7 = Unknown
   t8 = List<String>
-  t9 = Bool
-  t10 = Size
-  t11 = fn(Dict<String, Float>) -> None
-  t12 = fn(Dict<String, Float>) -> Float
-  t13 = Margin
-  t14 = fn() -> None
+  t9 = Optional<Float>
+  t10 = Bool
+  t11 = Size
+  t12 = fn(Dict<String, Float>) -> None
+  t13 = fn(Dict<String, Float>) -> Float
+  t14 = Margin
+  t15 = fn() -> None

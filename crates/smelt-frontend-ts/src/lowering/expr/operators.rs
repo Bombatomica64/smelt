@@ -310,7 +310,9 @@ impl ModuleBuilder<'_> {
         let Some(non_null_ty) = self.non_nullish_type(value_ty) else {
             return value;
         };
-        if non_null_ty == value_ty {
+        // `record[key]!` evaluates to `undefined` for a missing key: `!` is
+        // type-only, and the later use decides (`lowering::record_reads`).
+        if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
         body.push_expr(Expr {
@@ -1079,7 +1081,16 @@ impl ModuleBuilder<'_> {
         if kinds.any || kinds.count() > 1 {
             return crossing;
         }
-        if kinds.object {
+        // `null` and `undefined` are loosely equal, so a test against either one
+        // stays the presence test: a strict one tells them apart.
+        let against_nullish = [lhs, rhs].iter().any(|ty| {
+            self.ctx
+                .krate
+                .types
+                .get(*ty)
+                .is_some_and(Type::is_bare_absent)
+        });
+        if kinds.object && !against_nullish {
             return objects;
         }
         same_kind

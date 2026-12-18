@@ -414,6 +414,12 @@ impl RuntimeDemand {
             Rvalue::SetPrototypeOf { .. } => {
                 self.add(Need::SetPrototypeOf);
             }
+            Rvalue::PresentValue { .. }
+            | Rvalue::DictEntryPush {
+                absent: Some(_), ..
+            } => {
+                self.add(Need::AbsentRead);
+            }
             Rvalue::UnknownCast { .. } | Rvalue::ErasedIterableTake { .. } => {
                 self.add(Need::Unknown);
             }

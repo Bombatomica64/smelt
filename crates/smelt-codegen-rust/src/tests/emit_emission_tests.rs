@@ -2352,6 +2352,10 @@ export function countBy<T, K extends PropertyKey>(
 /// this the lvalue fell through to the field READ expression, which is not an
 /// lvalue at all (E0070), and the read spelled a field of the handle rather than
 /// of its interior (E0609).
+///
+/// `slot` holds a record read by an unproven key, so the unwrap throws
+/// JavaScript's `TypeError`. Old requirement: a Rust `expect` panic for the
+/// write, and an absent result for the read.
 #[test]
 fn a_field_write_through_an_optional_receiver_unwraps_in_place() {
     let source = source_for(
@@ -2374,7 +2378,11 @@ console.log(label({}, 'a', 'x'));
 
     let body = emitted_function_body(&source, "fn label(");
     assert!(
-        body.contains("expect(\"optional value was absent after narrowing\")"),
+        body.matches(
+            "slot.unwrap_or_else(|| smelt_throw_absent(\"Cannot read properties of undefined (reading 'label')\"))"
+        )
+        .count()
+            == 2,
         "the receiver is unwrapped where `tsc` proved it present: {body}"
     );
     assert!(
@@ -2382,7 +2390,7 @@ console.log(label({}, 'a', 'x'));
         "the write goes through the reference class's handle: {body}"
     );
     assert!(
-        body.contains("_smelt_value.0.borrow().label.clone()"),
+        body.contains(".0.borrow().label.clone()"),
         "so does the read through the optional receiver: {body}"
     );
     assert!(
