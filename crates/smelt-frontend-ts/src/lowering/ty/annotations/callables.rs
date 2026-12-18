@@ -105,6 +105,11 @@ impl ModuleBuilder<'_> {
         // is just the declared `params`. oxc keeps `this_param` separate from
         // `params.items`, so erasing it here needs no further filtering.
         let _ = &function.this_param;
+        if self.hoisted_return_signatures.contains(&function.span.start) {
+            // Its type parameters are its declaration's
+            // (`push_hoisted_return_type_params`).
+            return self.callable_parts_to_hir(&function.params, &function.return_type);
+        }
         self.callable_type_to_hir(
             function.type_parameters.as_deref(),
             &function.params,
@@ -158,8 +163,58 @@ impl ModuleBuilder<'_> {
         return_type: &oxc::ast::ast::TSTypeAnnotation<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
         self.push_closure_type_parameter_scope(type_parameters)?;
+        let result = self.callable_parts_to_hir(params, return_type);
+        self.pop_type_parameter_scope();
+        result
+    }
+
+    /// Take the type parameters of a generic function type the declaration
+    /// returns (`take(n: number): <T>(array: readonly T[]) => T[]`) as the
+    /// declaration's own, in its type-parameter scope (the innermost, which
+    /// the caller pushed), and return their definitions for the caller to
+    /// append to its own; empty when the return is no generic function type.
+    ///
+    /// The returned closure is one `Rc<dyn Fn ..>`, which cannot be generic,
+    /// so read as a callable type its parameters would resolve to their
+    /// constraints. TypeScript defers them to where the value is used, and
+    /// that use fixes them once per call of the declaration (the checker's
+    /// instance there, `TsTypeFacts::consumed_instance_type_id_at`), so they
+    /// are the declaration's: a hand port writes
+    /// `fn take<T>(n: f64) -> Rc<dyn Fn(&SmeltList<T>) -> SmeltList<T>>`.
+    /// Lowering the return annotation afterwards resolves its names in that
+    /// scope ([`Self::function_type_to_hir`]).
+    pub(in crate::lowering) fn push_hoisted_return_type_params(
+        &mut self,
+        return_type: Option<&oxc::ast::ast::TSTypeAnnotation<'_>>,
+    ) -> Result<Vec<smelt_hir::TypeParamDef>, SmeltError> {
+        let Some(TSType::TSFunctionType(function)) =
+            return_type.map(|annotation| &annotation.type_annotation)
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(type_parameters) = function.type_parameters.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let signature = crate::lowering::ty::element_params::FunctionSignature {
+            params: &function.params,
+            return_type: Some(&function.return_type),
+            body: None,
+        };
+        let hoisted = self.push_function_type_parameter_scope(Some(type_parameters), signature)?;
+        self.types.merge_param_scope_into_enclosing();
+        self.hoisted_return_signatures.insert(function.span.start);
+        Ok(hoisted)
+    }
+
+    /// The function type of `params` and `return_type`, in the type-parameter
+    /// scope the caller set up.
+    fn callable_parts_to_hir(
+        &mut self,
+        params: &oxc::ast::ast::FormalParameters<'_>,
+        return_type: &oxc::ast::ast::TSTypeAnnotation<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
         let mut lowered_params = Vec::new();
-        let result = (|| {
+        {
             for param in &params.items {
                 let param_ty = param
                     .type_annotation
@@ -213,9 +268,7 @@ impl ModuleBuilder<'_> {
                 is_async: false,
                 may_throw: false,
             })))
-        })();
-        self.pop_type_parameter_scope();
-        result
+        }
     }
 
     /// Count the leading required parameters of an oxc callable signature.

@@ -246,7 +246,10 @@ impl ModuleBuilder<'_> {
         // path of the signature and body lowering; the lowered `TypeParamDef`s
         // survive on the item.
         let (mut type_params, assertion_return, predicate_return, declared_return_ty, lowered) = self
-            .with_function_type_parameter_scope(function.type_parameters.as_deref().filter(|_| overload.is_none()), crate::lowering::ty::element_params::FunctionSignature::of_function(function), |this, type_params| {
+            .with_function_type_parameter_scope(function.type_parameters.as_deref().filter(|_| overload.is_none()), crate::lowering::ty::element_params::FunctionSignature::of_function(function), |this, mut type_params| {
+            if overload.is_none() {
+                type_params.extend(this.push_hoisted_return_type_params(function.return_type.as_deref())?);
+            }
             let assertion_return = match function
                 .return_type
                 .as_ref()

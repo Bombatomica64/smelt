@@ -192,6 +192,20 @@ the `any` boundary, like any argument passed to an `any` parameter. Before, the 
 the callee's own uninstantiated `T`, a type parameter leaking into the caller (`#1: T = []` in the
 HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
 
+Instantiating an overload that returns a generic function (`take(n): <T>(array: T) => T[number][]`)
+at the instance its value is used at lowered Remeda's avoidable erasure from 12,631 to 12,512, and
+its erased values and calls by 138 and 107. es-toolkit's fell from 12,742 to 12,717 and its erased
+values by 15, because an argument is no longer typed by a bare type parameter of its callee
+(`apply(["x"], f)` built `["x"]` as an `A`, which demoted `apply` at every call). Both libraries'
+baselines were re-snapshotted with it. Remeda's legitimate boundaries rose by 649
+(48,722 -> 49,371), for two reasons, and no erasure moved into ordinary data flow for either. First,
+each data-last call (`mean()`, `times(fn)`) now reaches a typed body, whose typed function value is
+converted where it enters `pipe`'s erased list of operations: `mean_at_2()` returns
+`Rc<dyn Fn(&SmeltList<f64>) -> Option<f64>>` where `mean_870()` returned a `SmeltUnknown` outright.
+Second, a plain function returning a generic function (`identity(): <T>(x: T) => T`) is still
+erased, because Rust codegen binds a callee's generics from its arguments only, and its value is
+converted at the typed parameter it now reaches (`times_at_3`).
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14548,
+      "concrete": 14563,
       "generic": 469,
-      "erased": 6542
+      "erased": 6527
     },
     "reads": {
       "concrete": 388,
@@ -12,9 +12,9 @@
       "erased": 935
     },
     "calls": {
-      "concrete": 2320,
+      "concrete": 2322,
       "generic": 77,
-      "erased": 1055
+      "erased": 1053
     }
   },
   "test_files": [
@@ -10339,9 +10339,9 @@
     },
     "src/object/merge.spec.ts": {
       "values": {
-        "concrete": 112,
+        "concrete": 118,
         "generic": 0,
-        "erased": 86
+        "erased": 80
       },
       "reads": {
         "concrete": 0,
@@ -11784,9 +11784,9 @@
     },
     "src/promise/allKeyed.spec.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 39,
         "generic": 0,
-        "erased": 37
+        "erased": 28
       },
       "reads": {
         "concrete": 0,
@@ -11794,9 +11794,9 @@
         "erased": 3
       },
       "calls": {
-        "concrete": 0,
+        "concrete": 2,
         "generic": 0,
-        "erased": 9
+        "erased": 7
       }
     },
     "src/promise/allKeyed.ts": {

@@ -192,6 +192,59 @@ export const bound = take(5);
     Ok(())
 }
 
+/// An overload returning a generic function (`take(n): <T>(array: readonly
+/// T[]) => T[]`) is resolved to that generic signature; the call's return is
+/// the instance the value takes where it is consumed, and stays generic where
+/// nothing consumes it.
+#[test]
+fn overload_call_returns_the_instance_its_value_is_consumed_at() -> Result<(), String> {
+    let source = r#"
+export function take<T>(array: readonly T[], n: number): T[];
+export function take(n: number): <T>(array: readonly T[]) => T[];
+export function take(...args: readonly unknown[]): unknown { return args; }
+declare function apply<A, B>(data: A, f: (input: A) => B): B;
+export const passed = apply([1, 2], take(1));
+export const called = take(2)(["a"]);
+export const bound = take(3);
+"#;
+    let facts = facts(source)?;
+    let return_of = |needle: &str| {
+        let (start, end) = span_of(source, needle, 0)?;
+        let call = facts
+            .overload_call(FILE, start, end)
+            .ok_or_else(|| format!("no overload call at `{needle}`"))?;
+        kind(&facts, call.signature.return_type).cloned()
+    };
+    let array_return = |needle: &str| -> Result<TsTypeKind, String> {
+        let TsTypeKind::Object(object) = return_of(needle)? else {
+            return Err(format!("`{needle}` does not return a function type"));
+        };
+        let [signature] = object.call_signatures.as_slice() else {
+            return Err(format!("`{needle}` returns no single signature"));
+        };
+        if !signature.type_parameters.is_empty() {
+            return Err(format!("`{needle}` still returns a generic signature"));
+        }
+        let TsTypeKind::Array { element, .. } = kind(&facts, signature.return_type)? else {
+            return Err(format!("`{needle}`'s returned function returns no array"));
+        };
+        kind(&facts, *element).cloned()
+    };
+    assert_eq!(array_return("take(1)")?, TsTypeKind::Number, "passed to `apply`");
+    assert_eq!(array_return("take(2)")?, TsTypeKind::String, "called at once");
+    let TsTypeKind::Object(bound) = return_of("take(3)")? else {
+        return Err("`take(3)` does not return a function type".to_owned());
+    };
+    assert!(
+        bound
+            .call_signatures
+            .iter()
+            .any(|signature| !signature.type_parameters.is_empty()),
+        "bound to a name, the return keeps its generic signature"
+    );
+    Ok(())
+}
+
 #[test]
 fn no_infer_carries_the_type_it_wraps() -> Result<(), String> {
     // `prop` returns `NoInfer<T[K]>`; instantiated, the checker keeps the
