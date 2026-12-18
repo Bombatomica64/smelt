@@ -380,8 +380,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The module bindings a separately lowered body reads though it stands
-    /// ABOVE the binding's declaration: a function, class or namespace
-    /// declaration (exported or not), or a `const` arrow/function initializer,
+    /// ABOVE the binding's declaration: a function or class declaration
+    /// (exported or not), or a `const` arrow/function initializer,
     /// that names a top-level `const`/`let`/`var` declared further down.
     ///
     /// Such a body is lowered before the declaration's own statement, so it
@@ -421,40 +421,20 @@ impl ModuleBuilder<'_> {
             };
             let declaration = match statement {
                 Statement::ExportDeclaration(export) => &export.declaration,
-                Statement::FunctionDeclaration(function) => {
-                    collector.visit_function(function, oxc::semantic::ScopeFlags::Function);
-                    Self::declared_below(collector, &declared_at, index, &mut above);
-                    continue;
-                }
-                Statement::ClassDeclaration(class) => {
-                    collector.visit_class(class);
-                    Self::declared_below(collector, &declared_at, index, &mut above);
-                    continue;
-                }
-                Statement::TSNamespaceDeclaration(namespace) => {
-                    collector.visit_ts_namespace_declaration(namespace);
-                    Self::declared_below(collector, &declared_at, index, &mut above);
-                    continue;
-                }
-                Statement::VariableDeclaration(decl) => {
-                    Self::collect_hoisted_reads_in_const_callables(&mut collector, decl);
-                    Self::declared_below(collector, &declared_at, index, &mut above);
-                    continue;
-                }
-                _ => continue,
+                other => match other.as_declaration() {
+                    Some(declaration) => declaration,
+                    None => continue,
+                },
             };
             match declaration {
                 Declaration::FunctionDeclaration(function) => {
                     collector.visit_function(function, oxc::semantic::ScopeFlags::Function);
                 }
                 Declaration::ClassDeclaration(class) => collector.visit_class(class),
-                Declaration::TSNamespaceDeclaration(namespace) => {
-                    collector.visit_ts_namespace_declaration(namespace);
-                }
                 Declaration::VariableDeclaration(decl) => {
                     Self::collect_hoisted_reads_in_const_callables(&mut collector, decl);
                 }
-                _ => {}
+                _ => continue,
             }
             Self::declared_below(collector, &declared_at, index, &mut above);
         }
