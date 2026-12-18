@@ -26,8 +26,16 @@
 //! reaching it from inside the loop becomes `break 'smelt_exit_N`, out of a
 //! labelled block that wraps the loop and the code from its exit up to the
 //! join, which is then emitted once after that block.
+//!
+//! The same stack discipline holds for the labelled blocks around a `try`
+//! body ([`ControlFlowState::open_catch`], see `catch_region`): while one is
+//! open an edge to its `catch` block is `break 'smelt_try_N`. Rust requires a
+//! `continue`/`break` written inside a labelled block to name its loop, so
+//! those jumps are labelled even for the innermost loop when such a block was
+//! opened inside it ([`ControlFlowState::innermost_loop_needs_label`]).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 /// How a rendered region ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -178,6 +186,59 @@ pub(crate) fn exit_label(header: smelt_mir::BlockId) -> String {
     format!("'smelt_exit_{}", header.0)
 }
 
+/// The Rust label of the block around the `try` body whose `catch` block is
+/// `handler`.
+pub(crate) fn try_label(handler: smelt_mir::BlockId) -> String {
+    format!("'smelt_try_{}", handler.0)
+}
+
+/// The Rust label of the block around that `try` body and its `catch` block.
+pub(crate) fn catch_label(handler: smelt_mir::BlockId) -> String {
+    format!("'smelt_catch_{}", handler.0)
+}
+
+/// A `try` whose labelled blocks are being emitted.
+#[derive(Debug)]
+struct OpenCatch {
+    /// The `catch` block.
+    handler: smelt_mir::BlockId,
+    /// Whether the `try` body is being emitted, so an edge to `handler` is a
+    /// jump; afterwards the `catch` block itself is.
+    raising: bool,
+    /// How many loops were open when the blocks opened, while the text being
+    /// written is inside one of them; `None` otherwise.
+    loops: Option<usize>,
+    /// Locals bound inside the blocks and read outside the block that binds
+    /// them: declared ahead of it and assigned inside.
+    escapes: HashSet<smelt_mir::LocalId>,
+}
+
+/// One `try` pushed by [`ControlFlowState::open_catch`], popped on drop.
+pub(crate) struct OpenCatchScope<'a> {
+    /// The state whose stack this scope pushed onto.
+    state: &'a ControlFlowState,
+}
+
+impl OpenCatchScope<'_> {
+    /// The `try` body is written and the `catch` block comes next, inside the
+    /// outer labelled block when `enclosed`.
+    pub(crate) fn leave_try(&self, enclosed: bool) {
+        if let Some(open) = self.state.open_catches.borrow_mut().last_mut() {
+            open.raising = false;
+            if !enclosed {
+                open.loops = None;
+            }
+        }
+    }
+}
+
+impl Drop for OpenCatchScope<'_> {
+    /// Pop the `try`.
+    fn drop(&mut self) {
+        self.state.open_catches.borrow_mut().pop();
+    }
+}
+
 /// One open loop pushed by [`ControlFlowState::open_loop`]. Closing it with
 /// [`OpenLoopScope::close`] pops it and labels the loop when an edge used the
 /// label; dropping it unclosed (an early `?`) only pops it.
@@ -255,6 +316,9 @@ pub(crate) struct ControlFlowState {
     loop_join_violation: Cell<bool>,
     /// Generated Rust loops whose bodies are being emitted, innermost last.
     open_loops: RefCell<Vec<OpenLoop>>,
+    /// `try` statements whose labelled blocks are being emitted, innermost
+    /// last.
+    open_catches: RefCell<Vec<OpenCatch>>,
 }
 
 /// Holds one level of a recursion-depth counter and releases it on drop.
@@ -385,6 +449,83 @@ impl ControlFlowState {
         true
     }
 
+    /// Push the labelled blocks of the `try` whose `catch` block is
+    /// `handler`, for as long as the returned scope lives. `escapes` are the
+    /// locals declared ahead of them.
+    pub(crate) fn open_catch(
+        &self,
+        handler: smelt_mir::BlockId,
+        escapes: HashSet<smelt_mir::LocalId>,
+    ) -> OpenCatchScope<'_> {
+        self.open_catches.borrow_mut().push(OpenCatch {
+            handler,
+            raising: true,
+            loops: Some(self.open_loops.borrow().len()),
+            escapes,
+        });
+        OpenCatchScope { state: self }
+    }
+
+    /// Whether `block` is the `catch` block of a `try` body being emitted, so
+    /// an edge to it is `break 'smelt_try_N`.
+    pub(crate) fn catch_is_open(&self, block: smelt_mir::BlockId) -> bool {
+        self.open_catches
+            .borrow()
+            .iter()
+            .any(|open| open.raising && open.handler == block)
+    }
+
+    /// The `catch` blocks of the `try` bodies being emitted.
+    pub(crate) fn raising_catches(&self) -> Vec<smelt_mir::BlockId> {
+        self.open_catches
+            .borrow()
+            .iter()
+            .filter(|open| open.raising)
+            .map(|open| open.handler)
+            .collect()
+    }
+
+    /// Whether `local` is declared ahead of an open `try`, so a binding of it
+    /// inside assigns that declaration instead of shadowing it.
+    pub(crate) fn escapes_catch(&self, local: smelt_mir::LocalId) -> bool {
+        self.open_catches
+            .borrow()
+            .iter()
+            .any(|open| open.escapes.contains(&local))
+    }
+
+    /// Whether a jump to the innermost loop has to name it: it is written
+    /// inside a labelled block opened in that loop's body (E0695).
+    fn innermost_loop_needs_label(&self, loops: usize) -> bool {
+        self.open_catches
+            .borrow()
+            .iter()
+            .any(|open| open.loops == Some(loops))
+    }
+
+    /// The jump that ends an iteration of the innermost loop (`continue;`).
+    pub(crate) fn innermost_continue(&self) -> String {
+        self.innermost_jump("continue")
+    }
+
+    /// The jump that leaves the innermost loop (`break;`).
+    pub(crate) fn innermost_break(&self) -> String {
+        self.innermost_jump("break")
+    }
+
+    /// `keyword` to the innermost loop, naming it where Rust requires.
+    fn innermost_jump(&self, keyword: &str) -> String {
+        let mut loops = self.open_loops.borrow_mut();
+        let depth = loops.len();
+        match loops.last_mut() {
+            Some(open) if self.innermost_loop_needs_label(depth) => {
+                open.labelled = true;
+                format!("    {keyword} {};\n", loop_label(open.header))
+            }
+            _ => format!("    {keyword};\n"),
+        }
+    }
+
     /// Every pending join block.
     pub(crate) fn pending_joins(&self) -> Vec<smelt_mir::BlockId> {
         self.loop_join_stops
@@ -476,7 +617,10 @@ impl ControlFlowState {
         let mut loops = self.open_loops.borrow_mut();
         let innermost = loops.len().checked_sub(1)?;
         let (index, jump) = Self::jump_into(&loops[..], target)?;
-        if index == innermost && !matches!(jump, LoopJump::BreakToExitJoin { .. }) {
+        if index == innermost
+            && !matches!(jump, LoopJump::BreakToExitJoin { .. })
+            && !self.innermost_loop_needs_label(loops.len())
+        {
             return Some(jump);
         }
         if let Some(open) = loops.get_mut(index) {
@@ -559,5 +703,6 @@ impl ControlFlowState {
         self.loop_join_stops.borrow_mut().clear();
         self.loop_join_violation.set(false);
         self.open_loops.borrow_mut().clear();
+        self.open_catches.borrow_mut().clear();
     }
 }

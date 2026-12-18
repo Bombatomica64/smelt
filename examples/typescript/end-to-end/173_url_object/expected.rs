@@ -6425,68 +6425,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", _smelt_tmp_61); };
     _smelt_tmp_63 = JsString::new() + &JsString::from(relative.href());
     let _ = { println!("{}", _smelt_tmp_63); };
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(&JsString::from("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_65: SmeltUrl = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("parsed")); })); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_66: () = __smelt_value;
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_67 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
-    if _smelt_tmp_67 {
-    let _ = { println!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone())); };
-    }
-        }
-    }
-        }
+    let error;
+    'smelt_catch_24: {
+    'smelt_try_24: {
+    let _smelt_tmp_65: SmeltUrl = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(&JsString::from("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
-            let error = smelt_thrown_value(&*__smelt_error);
+            error = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_24;
+        }
+        Err(__smelt_panic) => {
+            error = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_24;
+        }
+    };
+    let _smelt_tmp_66: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("parsed")); })); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            error = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_24;
+        }
+    };
+    break 'smelt_catch_24;
+    }
     _smelt_tmp_67 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     if _smelt_tmp_67 {
     let _ = { println!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone())); };
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_67 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
-    if _smelt_tmp_67 {
-    let _ = { println!("{} {}", JsString::from("TypeError"), SmeltInspect::smelt_console_text(&smelt_get_unknown_field(&error.clone(), "message").clone())); };
     }
-        }
-    }
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, JsString::from("::")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_69: JsString = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("assigned")); })); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_70: () = __smelt_value;
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error_1 = smelt_panic_error_value(&*__smelt_panic);
-    _smelt_tmp_71 = matches!(error_1.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
-    _smelt_tmp_72 = JsString::from(url.pathname());
-    let _ = { println!("{} {}", _smelt_tmp_71, _smelt_tmp_72); };
-        }
-    }
-        }
+    let error_1;
+    'smelt_catch_32: {
+    'smelt_try_32: {
+    let _smelt_tmp_69: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, JsString::from("::")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
-            let error_1 = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_71 = matches!(error_1.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
-    _smelt_tmp_72 = JsString::from(url.pathname());
-    let _ = { println!("{} {}", _smelt_tmp_71, _smelt_tmp_72); };
+            error_1 = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_32;
         }
         Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error_1 = smelt_panic_error_value(&*__smelt_panic);
+            error_1 = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_32;
+        }
+    };
+    let _smelt_tmp_70: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{}", JsString::from("assigned")); })); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            error_1 = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_32;
+        }
+    };
+    break 'smelt_catch_32;
+    }
     _smelt_tmp_71 = matches!(error_1.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "TypeError"));
     _smelt_tmp_72 = JsString::from(url.pathname());
     let _ = { println!("{} {}", _smelt_tmp_71, _smelt_tmp_72); };
-        }
     }
     return Ok(());
 }

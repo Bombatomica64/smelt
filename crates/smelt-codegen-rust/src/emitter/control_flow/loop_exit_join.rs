@@ -159,7 +159,7 @@ impl FunctionEmitter<'_> {
             else {
                 continue;
             };
-            for successor in control_flow_successors(terminator) {
+            for successor in self.continuing_successors(terminator) {
                 if !body.contains(&successor)
                     && !boundaries.contains(&successor)
                     && !exits.contains(&successor)
@@ -266,7 +266,10 @@ impl FunctionEmitter<'_> {
             if let Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } =
                 terminator
             {
-                results.push(*dest);
+                // A result declared ahead of an open `try` is assigned here.
+                if !self.flow.escapes_catch(*dest) {
+                    results.push(*dest);
+                }
                 // A `catch` binding not declared yet is bound (`let`) in the
                 // call's `Err` arm; a declared one (a `finally`'s pending
                 // throw) is only assigned there.
@@ -300,7 +303,7 @@ impl FunctionEmitter<'_> {
             }
             if let Some(terminator) = &block.terminator {
                 terminator.read_locals(|read| reads |= results.contains(&read));
-                after.extend(control_flow_successors(terminator));
+                after.extend(self.continuing_successors(terminator));
             }
             if reads {
                 return true;

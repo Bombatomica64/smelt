@@ -6460,24 +6460,19 @@ use super::*;
 
 pub(crate) async fn read_or_report(response: SmeltResponse, label: JsString) -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: SmeltFuture<SmeltFormData> = { let smelt_response = response.clone(); SmeltFuture::from_future(Box::pin(async move { let smelt_content_type = smelt_response.headers().get("content-type"); Ok::<_, Box<dyn std::error::Error>>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) })) };
-    match _smelt_tmp_3.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_4: SmeltFormData = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{} {}", label.clone(), JsString::from("read")); })); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_5: () = __smelt_value;
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let error = smelt_panic_error_value(&*__smelt_panic);
-    let _ = { println!("{} {}", label, JsString::from("threw")); };
-        }
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_4: SmeltFormData = match _smelt_tmp_3.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_3,
+    };
+    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { println!("{} {}", label.clone(), JsString::from("read")); })); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_3,
+    };
+    break 'smelt_catch_3;
     }
-        }
-        Err(__smelt_error) => {
-            let error = smelt_thrown_value(&*__smelt_error);
     let _ = { println!("{} {}", label, JsString::from("threw")); };
-        }
     }
     return Ok(());
 }
