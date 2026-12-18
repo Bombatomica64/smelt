@@ -12,7 +12,9 @@
 //! The reads of a function are its *deferred* reads, under the name of the
 //! declaration it belongs to. A function passed along by code that runs
 //! (`items.map(() => ..)`, `register(() => ..)`) may be called right there, so
-//! its reads are reads of the evaluation too.
+//! its reads are reads of the evaluation too. The one exception is a test
+//! case (`test("..", () => ..)`): the test framework runs it once the module
+//! is evaluated, and so do the tests Smelt emits.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -23,9 +25,9 @@ use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     CallExpression, Class, ClassElement, Declaration, Expression, Function, IdentifierReference,
-    NewExpression, Program, Statement, StaticMemberExpression, TSClassImplements,
+    ImportDeclarationSpecifier, Program, Statement, StaticMemberExpression, TSClassImplements,
     TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterDeclaration,
-    TSTypeParameterInstantiation, TaggedTemplateExpression, VariableDeclarator,
+    TSTypeParameterInstantiation, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder};
@@ -40,14 +42,6 @@ pub(crate) struct BindingRead {
     pub(crate) path: String,
     /// Where the name starts in the source.
     pub(crate) start: u32,
-    /// Whether the read runs what it names, or hands it to code that may: the
-    /// callee of a call, `new` or tagged template, one of their arguments, or
-    /// the whole initializer of a constant, which copies it. Naming a function
-    /// any other way does not run its body.
-    pub(crate) runs: bool,
-    /// Whether the read is in a function handed to code the evaluation runs
-    /// (`test("..", () => ..)`), which may call it now or later.
-    pub(crate) handed_over: bool,
 }
 
 /// The value reads of a module's top-level bindings; see the module docs.
@@ -68,10 +62,10 @@ impl ModuleReferences {
             .into_scoping();
         let mut collector = Collector {
             scoping: &scoping,
+            test_cases: test_case_imports(program),
             owner: None,
             in_function: false,
             escapes: true,
-            running: HashSet::new(),
             references: Self::default(),
         };
         for statement in &program.body {
@@ -85,14 +79,14 @@ impl ModuleReferences {
 struct Collector<'s> {
     /// The module's scopes and symbols.
     scoping: &'s Scoping,
+    /// The names the module imports the test-case registrations as.
+    test_cases: HashSet<String>,
     /// The top-level declaration being visited, when it is one thing.
     owner: Option<String>,
     /// Whether the code being visited is the body of a function.
     in_function: bool,
     /// Whether a function met here may run during the evaluation.
     escapes: bool,
-    /// Where each name that [`BindingRead::runs`] starts.
-    running: HashSet<u32>,
     /// The reads found.
     references: ModuleReferences,
 }
@@ -134,28 +128,11 @@ impl Collector<'_> {
 
     /// Visit a top-level declarator.
     fn declarator(&mut self, declarator: &VariableDeclarator<'_>) {
-        if let Some(init) = &declarator.init {
-            self.mark_running(init);
-        }
         let binding = declarator.id.get_binding_identifier();
         let escapes = declarator.init.as_ref().is_some_and(runs_code);
         self.owned(binding.map(|id| id.name.as_str()), escapes, |this| {
             this.visit_variable_declarator(declarator);
         });
-    }
-
-    /// Note that `expression`, when it is a name or a dotted name, runs what
-    /// it names ([`BindingRead::runs`]).
-    fn mark_running(&mut self, expression: &Expression<'_>) {
-        let start = match expression.without_parentheses() {
-            Expression::Identifier(name) => name.span.start,
-            Expression::StaticMemberExpression(member) => match read_path(member) {
-                Some((reference, _)) => reference.span.start,
-                None => return,
-            },
-            _ => return,
-        };
-        self.running.insert(start);
     }
 
     /// Visit a part of the module that belongs to `owner`.
@@ -172,6 +149,25 @@ impl Collector<'_> {
         let outer = std::mem::replace(&mut self.in_function, true);
         visit(self);
         self.in_function = outer;
+    }
+
+    /// Whether `callee` registers a test case: `test`/`it` of the test
+    /// framework, imported or global, or one of its variants
+    /// (`test.skip`, `test.each(table)`).
+    fn is_test_case(&self, callee: &Expression<'_>) -> bool {
+        match callee.without_parentheses() {
+            Expression::Identifier(name) => {
+                self.test_cases.contains(name.name.as_str())
+                    || (matches!(name.name.as_str(), "it" | "test")
+                        && name
+                            .reference_id
+                            .get()
+                            .is_some_and(|id| self.scoping.get_reference(id).symbol_id().is_none()))
+            }
+            Expression::StaticMemberExpression(member) => self.is_test_case(&member.object),
+            Expression::CallExpression(call) => self.is_test_case(&call.callee),
+            _ => false,
+        }
     }
 
     /// Record the read of `path`, whose first name is `reference`.
@@ -195,8 +191,6 @@ impl Collector<'_> {
         let read = BindingRead {
             path,
             start: reference.span.start,
-            runs: self.running.contains(&reference.span.start),
-            handed_over: self.in_function && self.escapes,
         };
         if !self.in_function || self.escapes {
             self.references.evaluation.push(read.clone());
@@ -224,6 +218,20 @@ pub(crate) fn read_path<'s, 'a>(
 }
 
 impl<'a> Visit<'a> for Collector<'_> {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if !self.is_test_case(&call.callee) {
+            walk::walk_call_expression(self, call);
+            return;
+        }
+        self.visit_expression(&call.callee);
+        for argument in &call.arguments {
+            // A test case's body runs once the module is evaluated.
+            let escapes = std::mem::replace(&mut self.escapes, false);
+            self.visit_argument(argument);
+            self.escapes = escapes;
+        }
+    }
+
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         self.function(|this| walk::walk_function(this, function, flags));
     }
@@ -260,31 +268,6 @@ impl<'a> Visit<'a> for Collector<'_> {
         }
     }
 
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        self.mark_running(&call.callee);
-        for argument in &call.arguments {
-            if let Some(argument) = argument.as_expression() {
-                self.mark_running(argument);
-            }
-        }
-        walk::walk_call_expression(self, call);
-    }
-
-    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
-        self.mark_running(&new.callee);
-        for argument in &new.arguments {
-            if let Some(argument) = argument.as_expression() {
-                self.mark_running(argument);
-            }
-        }
-        walk::walk_new_expression(self, new);
-    }
-
-    fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
-        self.mark_running(&tagged.tag);
-        walk::walk_tagged_template_expression(self, tagged);
-    }
-
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
         if let Some((reference, path)) = read_path(member) {
             self.read(reference, path);
@@ -308,4 +291,34 @@ impl<'a> Visit<'a> for Collector<'_> {
     fn visit_ts_type_parameter_declaration(&mut self, _: &TSTypeParameterDeclaration<'a>) {}
 
     fn visit_ts_type_parameter_instantiation(&mut self, _: &TSTypeParameterInstantiation<'a>) {}
+}
+
+/// The names `program` imports the test-case registrations (`test`, `it`) of a
+/// Vitest-compatible module as.
+fn test_case_imports(program: &Program<'_>) -> HashSet<String> {
+    program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import)
+                if import
+                    .source
+                    .value
+                    .as_str()
+                    .is_some_and(crate::test_support::is_vitest_compatible_module) =>
+            {
+                import.specifiers.as_ref()
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|specifier| match specifier {
+            ImportDeclarationSpecifier::ImportSpecifier(specifier)
+                if matches!(specifier.imported.name().as_str(), "it" | "test") =>
+            {
+                Some(specifier.local.name.to_string())
+            }
+            _ => None,
+        })
+        .collect()
 }

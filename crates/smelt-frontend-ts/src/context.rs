@@ -343,6 +343,13 @@ pub struct HirCtx {
     /// of a class read so, by source span and name, until the declaration's own
     /// lowering fills it (`ModuleBuilder::declare_item`).
     pub(crate) reserved_items: HashMap<(Span, String), ItemId>,
+    /// The return type of a function declaration that only its body gives,
+    /// by source span and name, for one an import cycle reads before its
+    /// module lowers. The early phase lowers the body to learn it, and the
+    /// module's own lowering declares the function at it, so the callers
+    /// lowered before and the module agree
+    /// (`lowering::module_init::import_cycles`).
+    pub(crate) body_return_types: HashMap<(Span, String), TypeId>,
     /// The early classes whose base a call computes: the base is known once the
     /// called function is lowered, so such a class has no shell
     /// (`lowering::module_init::class_shells`).
@@ -646,11 +653,14 @@ impl HirCtx {
     /// that one lowers, the other is due for
     /// [`declare_early_bindings`](crate::declare_early_bindings). The modules must
     /// be recorded already
-    /// ([`record_module_declarations`](crate::record_module_declarations)).
+    /// ([`record_module_declarations`](crate::record_module_declarations)),
+    /// which is when an `export default` of an imported binding is known to
+    /// copy it ([`crate::ModuleGraph::copy_changing_default_imports`]).
     pub fn find_early_declarations<'a>(
         &mut self,
         paths: impl IntoIterator<Item = &'a str>,
     ) -> Vec<(String, String)> {
+        self.module_graph.copy_changing_default_imports();
         let paths = paths.into_iter().collect::<Vec<_>>();
         let order = paths
             .iter()
@@ -696,6 +706,7 @@ impl HirCtx {
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
+            body_return_types: HashMap::new(),
             computed_base_classes: HashSet::new(),
             module_references: HashMap::new(),
             early_reads: EarlyReads::default(),
@@ -867,6 +878,30 @@ impl HirCtx {
     /// Record that `krate.items` was truncated to `len` items.
     pub(crate) fn items_truncated_to(&self, len: usize) {
         self.type_declarations.forget_from(len);
+    }
+
+    /// Forget every fact recorded about an item from the `len`th on, after
+    /// `krate.items` was truncated to `len` items: a later item takes the id
+    /// again, and must not inherit what the discarded one had.
+    pub(crate) fn items_discarded_from(&mut self, len: usize) {
+        self.items_truncated_to(len);
+        let kept = |item: &ItemId| usize::try_from(item.0).is_ok_and(|index| index < len);
+        self.reserved_items.retain(|_, item| kept(item));
+        self.evaluation_markers.retain(|_, item| kept(item));
+        self.early_read_checks
+            .retain(|(marker, _), check| kept(marker) && kept(check));
+        self.module_class_frames.retain(|_, (item, _)| kept(item));
+        self.unchecked_generic_returns.retain(|item| kept(item));
+        self.deferred_returns.retain(|item, _| kept(item));
+        self.absent_static_storage.retain(|item| kept(item));
+        self.item_predicates.retain(|item, _| kept(item));
+        self.reassignable_globals.retain(|item| kept(item));
+        self.date_returning_functions.retain(|item| kept(item));
+        self.erased_item_type_params.retain(|item, _| kept(item));
+        self.module_bindings.retain(|_, bindings| {
+            bindings.retain(|_, item| kept(item));
+            true
+        });
     }
 }
 

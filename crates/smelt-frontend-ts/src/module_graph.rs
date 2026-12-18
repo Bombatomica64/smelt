@@ -120,6 +120,10 @@ pub struct ModuleRecord {
     default_copy: Option<String>,
     /// The top-level `let`s and `var`s of the module.
     reassignable: HashSet<String>,
+    /// The imports of the module that name a `let` or `var` of another
+    /// module, once every module is recorded
+    /// ([`ModuleGraph::copy_changing_default_imports`]).
+    changing_imports: HashSet<String>,
     /// Whether this is a declaration file with no import or export: its
     /// declarations are globals of the whole program.
     ambient: bool,
@@ -273,6 +277,48 @@ impl ModuleGraph {
     /// Whether the module `key` is recorded.
     pub(crate) fn contains(&self, key: &ModuleKey) -> bool {
         self.modules.contains_key(key)
+    }
+
+    /// Make each `export default x` of an imported `let` or `var` a binding of
+    /// its own, as one of the module's own `let` or `var` is
+    /// ([`ModuleRecord::collect`]): it exports the value `x` holds when the
+    /// statement runs, which a later assignment to `x` does not change. Runs
+    /// once every module is recorded.
+    pub(crate) fn copy_changing_default_imports(&mut self) {
+        let changing = self
+            .modules
+            .iter()
+            .map(|(key, record)| {
+                let names = record
+                    .imports
+                    .iter()
+                    .filter(|(_, import)| {
+                        matches!(
+                            self.resolve_request(key, import, Aliases::Follow, &mut HashSet::new()),
+                            ExportResolution::Found(ExportTarget::Binding(declared))
+                                if self.modules.get(&declared.module).is_some_and(|declaring| {
+                                    declaring.reassignable.contains(&declared.name)
+                                })
+                        )
+                    })
+                    .map(|(local, _)| local.clone())
+                    .collect::<HashSet<_>>();
+                (key.clone(), names)
+            })
+            .filter(|(_, names)| !names.is_empty())
+            .collect::<Vec<_>>();
+        for (key, names) in changing {
+            if let Some(record) = self.modules.get_mut(&key) {
+                record.changing_imports = names;
+                if record
+                    .default_copy
+                    .as_ref()
+                    .is_some_and(|local| record.changing_imports.contains(local))
+                {
+                    record.copy_default();
+                }
+            }
+        }
     }
 
     /// The record of the module `key`.
@@ -526,6 +572,10 @@ impl ModuleGraph {
     ///
     /// Only an import cycle has any: `order` puts a module after everything it
     /// imports wherever it can.
+    ///
+    /// A module declared early types its declarations from its own imports
+    /// (`export let o = util.make()`), so what it imports from a module that
+    /// lowers after its first importer is declared early too, before it.
     pub(crate) fn early_declarations(
         &self,
         order: &[ModuleKey],
@@ -537,63 +587,94 @@ impl ModuleGraph {
             .collect::<HashMap<_, _>>();
         let mut early = BTreeMap::<usize, EarlyDeclarations>::new();
         for (index, importer) in order.iter().enumerate() {
-            let Some(record) = self.modules.get(importer) else {
+            for declared in self.imported_declarations(importer) {
+                if let Some(at) = position.get(&declared.module)
+                    && *at > index
+                {
+                    early
+                        .entry(*at)
+                        .or_insert_with(|| EarlyDeclarations {
+                            names: BTreeSet::new(),
+                            first_importer: index,
+                        })
+                        .names
+                        .insert(declared.name);
+                }
+            }
+        }
+        let mut pending = early
+            .iter()
+            .map(|(at, declarations)| (*at, declarations.first_importer))
+            .collect::<Vec<_>>();
+        while let Some((index, first_importer)) = pending.pop() {
+            let Some(importer) = order.get(index) else {
                 continue;
             };
-            let mut targets = record
-                .imports
-                .iter()
-                .filter(|(local, _)| !record.type_only_imports.contains(*local))
-                .filter_map(|(_, import)| {
-                    match self.resolve_request(
-                        importer,
-                        import,
-                        Aliases::Follow,
-                        &mut HashSet::new(),
-                    ) {
-                        ExportResolution::Found(target) => Some(target),
-                        _ => None,
-                    }
-                })
-                .collect::<Vec<_>>();
-            let mut namespaces = HashSet::new();
-            while let Some(target) = targets.pop() {
-                match target {
-                    ExportTarget::Binding(declared) => {
-                        let added = declared.module.namespace(&declared.name);
-                        if namespaces.insert(added.clone()) {
-                            targets.extend(
-                                self.namespace_exports(&added)
-                                    .into_iter()
-                                    .map(|(_, member)| member),
-                            );
-                        }
-                        if let Some(at) = position.get(&declared.module)
-                            && *at > index
-                        {
-                            early
-                                .entry(*at)
-                                .or_insert_with(|| EarlyDeclarations {
-                                    names: BTreeSet::new(),
-                                    first_importer: index,
-                                })
-                                .names
-                                .insert(declared.name);
-                        }
-                    }
-                    ExportTarget::Namespace(module) => {
-                        if namespaces.insert(module.clone()) {
-                            targets.extend(
-                                self.namespace_exports(&module)
-                                    .into_iter()
-                                    .map(|(_, member)| member),
-                            );
-                        }
-                    }
+            for declared in self.imported_declarations(importer) {
+                let Some(&at) = position.get(&declared.module) else {
+                    continue;
+                };
+                if at <= first_importer || at == index {
+                    continue;
+                }
+                let declarations = early.entry(at).or_insert_with(|| EarlyDeclarations {
+                    names: BTreeSet::new(),
+                    first_importer,
+                });
+                let sooner = first_importer < declarations.first_importer;
+                declarations.first_importer = declarations.first_importer.min(first_importer);
+                if declarations.names.insert(declared.name) || sooner {
+                    pending.push((at, declarations.first_importer));
                 }
             }
         }
         early
+    }
+
+    /// The declarations `importer` imports as values, with every member of a
+    /// namespace it imports.
+    fn imported_declarations(&self, importer: &ModuleKey) -> Vec<QualifiedExport> {
+        let Some(record) = self.modules.get(importer) else {
+            return Vec::new();
+        };
+        let mut targets = record
+            .imports
+            .iter()
+            .filter(|(local, _)| !record.type_only_imports.contains(*local))
+            .filter_map(|(_, import)| {
+                match self.resolve_request(importer, import, Aliases::Follow, &mut HashSet::new()) {
+                    ExportResolution::Found(target) => Some(target),
+                    _ => None,
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut namespaces = HashSet::new();
+        let mut declared = Vec::new();
+        while let Some(target) = targets.pop() {
+            match target {
+                ExportTarget::Binding(binding) => {
+                    let added = binding.module.namespace(&binding.name);
+                    if namespaces.insert(added.clone()) {
+                        targets.extend(
+                            self.namespace_exports(&added)
+                                .into_iter()
+                                .map(|(_, member)| member),
+                        );
+                    }
+                    declared.push(binding);
+                }
+                ExportTarget::Namespace(module) => {
+                    if namespaces.insert(module.clone()) {
+                        targets.extend(
+                            self.namespace_exports(&module)
+                                .into_iter()
+                                .map(|(_, member)| member),
+                        );
+                    }
+                }
+            }
+        }
+        declared
     }
 
     /// The reads that can run while an earlier module of `order` is evaluated
@@ -620,10 +701,10 @@ impl ModuleGraph {
         // top-level read that reached it. What is reached earlier finds at least
         // as much uninitialized, so it is followed again only from an earlier
         // moment.
-        // A declaration a read only names is followed too, for the reads an
-        // import cycle makes early (reaching is naming, below), but what it
-        // reads runs now only when a read runs it ([`crate::module_references::BindingRead::runs`]).
-        let mut followed = HashMap::<(QualifiedExport, bool), (usize, u32)>::new();
+        // Reaching is naming: a function named anywhere the evaluation
+        // reaches (called, passed, stored, returned) may be called from that
+        // moment on, so what it reads is read from that moment on.
+        let mut followed = HashMap::<QualifiedExport, (usize, u32)>::new();
         for (index, module) in order.iter().enumerate() {
             let Some(own) = references.get(module) else {
                 continue;
@@ -631,12 +712,9 @@ impl ModuleGraph {
             let mut pending = own
                 .evaluation
                 .iter()
-                // A function handed over may run later: only a read the
-                // evaluation surely makes, or a call it surely makes, is taken
-                // as a read of the module's own later declaration.
-                .map(|read| (module.clone(), read, read.start, !read.handed_over))
+                .map(|read| (module.clone(), read, read.start))
                 .collect::<Vec<_>>();
-            while let Some((reader, read, origin, live)) = pending.pop() {
+            while let Some((reader, read, origin)) = pending.pop() {
                 let Some(target) = self.read_target(&reader, &read.path) else {
                     continue;
                 };
@@ -648,8 +726,7 @@ impl ModuleGraph {
                         let is_later = (position
                             .get(&declared.module)
                             .is_some_and(|declaring| *declaring > index)
-                            || (live
-                                && declared.module == *module
+                            || (declared.module == *module
                                 && self.modules.get(module).is_some_and(|record| {
                                     record.initializes_after(&declared.name, origin)
                                 })))
@@ -717,16 +794,16 @@ impl ModuleGraph {
                         .get(&declared.module)
                         .and_then(|declaring| declaring.deferred.get(&declared.name));
                     let moment = (index, origin);
-                    let runs = live && read.runs;
-                    let key = (declared.clone(), runs);
-                    if followed.get(&key).is_none_or(|earliest| moment < *earliest)
+                    if followed
+                        .get(&declared)
+                        .is_none_or(|earliest| moment < *earliest)
                         && let Some(reads) = reads
                     {
-                        followed.insert(key, moment);
+                        followed.insert(declared.clone(), moment);
                         pending.extend(
                             reads
                                 .iter()
-                                .map(|next| (declared.module.clone(), next, origin, runs)),
+                                .map(|next| (declared.module.clone(), next, origin)),
                         );
                     }
                 }
@@ -940,6 +1017,33 @@ impl ModuleRecord {
         record
     }
 
+    /// Take what the whole graph decided about this module
+    /// ([`ModuleGraph::copy_changing_default_imports`]) from its `recorded`
+    /// record.
+    pub(crate) fn adopt_graph_facts(&mut self, recorded: &Self) {
+        self.changing_imports.clone_from(&recorded.changing_imports);
+        if recorded.exports.get(DEFAULT_EXPORT)
+            == Some(&ExportEntry::Local(DEFAULT_EXPORT.to_owned()))
+        {
+            self.copy_default();
+        }
+    }
+
+    /// Whether evaluating `expression` reads a `let` or `var`, the module's
+    /// own or an imported one.
+    fn reads_changing(&self, expression: &Expression<'_>) -> bool {
+        reads_any(expression, &self.reassignable) || reads_any(expression, &self.changing_imports)
+    }
+
+    /// Make `export default x` a binding of its own, a copy of `x`.
+    pub(crate) fn copy_default(&mut self) {
+        if let Some(ExportEntry::Local(local)) = self.exports.get_mut(DEFAULT_EXPORT)
+            && self.default_copy.as_ref() == Some(local)
+        {
+            DEFAULT_EXPORT.clone_into(local);
+        }
+    }
+
     /// The record of a module that has no TypeScript source: each name is a
     /// binding it exports.
     pub(crate) fn of_names(names: impl IntoIterator<Item = String>) -> Self {
@@ -1109,6 +1213,13 @@ impl ModuleRecord {
     fn initializes_after(&self, name: &str, at: u32) -> bool {
         let first = name.split('.').next().unwrap_or(name);
         self.initialized_at.get(first).is_some_and(|end| at < *end)
+    }
+
+    /// Whether the top-level declaration that initializes the module's
+    /// binding `name` ends at `end`: a declarator, a class or the default
+    /// export.
+    pub(crate) fn initialized_at(&self, name: &str, end: u32) -> bool {
+        self.initialized_at.get(name) == Some(&end)
     }
 
     /// Whether the module declares a class named `name` at top level.
@@ -1371,7 +1482,7 @@ pub(crate) fn export_declarations<'a>(
                             && variable.declarations.iter().any(|declarator| {
                                 !initializes_its_binding(declarator)
                                     || declarator.init.as_ref().is_some_and(|init| {
-                                        reads_early(init) || reads_any(init, &record.reassignable)
+                                        reads_early(init) || record.reads_changing(init)
                                     })
                             })
                 ) =>
@@ -1529,7 +1640,7 @@ fn evaluates_in_place(declarator: &VariableDeclarator<'_>, record: &ModuleRecord
         || declarator
             .init
             .as_ref()
-            .is_some_and(|init| runs_code(init) || reads_any(init, &record.reassignable))
+            .is_some_and(|init| runs_code(init) || record.reads_changing(init))
 }
 
 /// Whether evaluating `expression` reads one of the module bindings `names`.

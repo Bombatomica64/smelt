@@ -774,8 +774,11 @@ fn link_module<'a>(
     path: &str,
     ctx: &mut HirCtx,
 ) {
-    let record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
+    let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
     let key = ModuleKey::of_path(path);
+    if let Some(recorded) = ctx.module_graph.module(&key) {
+        record.adopt_graph_facts(recorded);
+    }
     let reads = ctx.early_reads.reads.get(&key);
     module_graph::export_declarations(
         program,
@@ -1119,6 +1122,9 @@ struct ModuleBuilder<'ctx> {
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
     /// What the builder is lowering: see [`Stage`].
     stage: Stage,
+    /// The bindings of this module an early read checks whose marker the
+    /// module body has not set yet (`lowering::early_reads`).
+    unmarked_bindings: std::collections::BTreeSet<String>,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a

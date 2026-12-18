@@ -995,6 +995,8 @@ impl LoweringCtx<'_> {
             Ok(Callee::Builtin(BuiltinFn::ConsoleWrite))
         } else if name == smelt_hir::CONSOLE_ERROR_WRITE_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleErrorWrite))
+        } else if name == smelt_hir::PANIC_THROW_SYMBOL {
+            Ok(Callee::Builtin(BuiltinFn::PanicThrow))
         } else if let Some(function_id) = self.item_functions.get(&item_id).copied() {
             Ok(Callee::Static(function_id))
         } else {

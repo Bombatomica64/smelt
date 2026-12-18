@@ -431,15 +431,16 @@ impl ModuleBuilder<'_> {
             errors.push(error);
         }
         self.stage = super::Stage::ModuleBody;
-        let mut early = self.early_bindings();
+        self.unmarked_bindings = self.early_bindings();
         // The loop body leaves through `continue`s, so what a statement declared
-        // is marked when the next one starts.
+        // is marked when the next one starts. A variable declaration marks
+        // each binding where its own declarator ends (`variable_declaration`).
         let mut evaluated: Option<&Statement<'_>> = None;
         for statement in &program.body {
             if let Some(done) = evaluated.replace(statement) {
-                self.mark_evaluated(done, &mut early, &mut body);
+                self.mark_evaluated(done, &mut body);
             }
-            self.mark_namespaces_started(statement, &mut early, &mut body);
+            self.mark_namespaces_started(statement, &mut body);
             self.check_base_class_early_read(statement, &mut body);
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
@@ -513,7 +514,7 @@ impl ModuleBuilder<'_> {
         }
 
         if let Some(done) = evaluated {
-            self.mark_evaluated(done, &mut early, &mut body);
+            self.mark_evaluated(done, &mut body);
         }
         self.stage = super::Stage::Items;
 

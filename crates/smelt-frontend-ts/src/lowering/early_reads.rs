@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use oxc::ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, ChainElement, ChainExpression, Class,
     ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression,
-    IdentifierReference, LogicalExpression, Statement,
+    IdentifierReference, LogicalExpression, Statement, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -213,7 +213,7 @@ impl ModuleBuilder<'_> {
                 mutable_params: Vec::new(),
                 return_ty: none,
                 is_async: false,
-                may_throw: true,
+                may_throw: false,
             }));
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(check),
@@ -246,7 +246,6 @@ impl ModuleBuilder<'_> {
             return *check;
         }
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let string_ty = self.ctx.krate.types.intern(Type::String);
         let mut body = Body::new(None, span);
         let evaluated = body.push_expr(Expr {
             kind: ExprKind::GlobalGet { item: marker },
@@ -259,14 +258,12 @@ impl ModuleBuilder<'_> {
             oxc::span::Span::new(span.start, span.end),
             &mut body,
         );
-        let text = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String(key.1.clone())),
-            ty: string_ty,
-            span,
-        });
-        let thrown = self.error_object_from_message(Some(text), error, span, &mut body);
+        // Through the panic channel: a valid program never takes it, so it
+        // gives no function on the way an error channel or a value
+        // (`PanicThrow`).
+        let throw = self.panic_throw_call(error, &key.1, span, &mut body);
         let then_block = body.push_block(span);
-        body.push_stmt_to_block(then_block, Stmt::Throw(thrown));
+        body.push_stmt_to_block(then_block, Stmt::Expr(throw));
         body.push_stmt(Stmt::If {
             cond,
             then_block,
@@ -294,6 +291,67 @@ impl ModuleBuilder<'_> {
         }));
         self.ctx.early_read_checks.insert(key, check);
         check
+    }
+
+    /// The call throwing a new `class` error with `message` through the panic
+    /// channel, which every `try` around a call catches, rather than the
+    /// error channel.
+    fn panic_throw_call(
+        &mut self,
+        class: &str,
+        message: &str,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let none = self.ctx.krate.types.intern(Type::None);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let name = self.ctx.krate.symbols.intern(smelt_hir::PANIC_THROW_SYMBOL);
+        let builtin = self.ctx.krate.push_item(Item::Function(Function {
+            name,
+            span,
+            type_params: Vec::new(),
+            params: Vec::new(),
+            rest: None,
+            required_params: None,
+            return_ty: none,
+            is_async: false,
+            is_test: false,
+            body: None,
+            owner: FunctionOwner::Module,
+        }));
+        let function = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(smelt_hir::FunctionType {
+                params: vec![string_ty, string_ty],
+                rest: None,
+                required_params: Some(2),
+                mutable_params: Vec::new(),
+                return_ty: none,
+                is_async: false,
+                may_throw: false,
+            }));
+        let args = [class, message].map(|text| {
+            body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(text.to_owned())),
+                ty: string_ty,
+                span,
+            })
+        });
+        let callee = body.push_expr(Expr {
+            kind: ExprKind::Item(builtin),
+            ty: function,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Call {
+                callee,
+                args: args.to_vec(),
+            },
+            ty: none,
+            span,
+        })
     }
 
     /// The slot that says whether the declaration of `binding` was evaluated.
@@ -335,14 +393,39 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn mark_evaluated(
         &mut self,
         statement: &Statement<'_>,
-        early: &mut BTreeSet<String>,
         body: &mut Body,
     ) {
-        if early.is_empty() {
+        let span = self.statement_span(statement);
+        for name in declared_names(statement) {
+            self.mark_binding(&name, span, body);
+        }
+    }
+
+    /// Mark the bindings `declarator` declares as evaluated, when it is the
+    /// top-level declarator that initializes them: a binding is initialized
+    /// where its own declarator ends, before the next one of its statement
+    /// runs (`const a = 1, b = read()`).
+    pub(in crate::lowering) fn mark_declarator_evaluated(
+        &mut self,
+        declarator: &VariableDeclarator<'_>,
+        body: &mut Body,
+    ) {
+        if self.unmarked_bindings.is_empty() {
             return;
         }
-        for name in declared_names(statement) {
-            self.mark_binding(&name, statement, early, body);
+        let Some(record) = self.ctx.module_graph.module(&self.module_key) else {
+            return;
+        };
+        let names = declarator
+            .id
+            .get_binding_identifiers()
+            .into_iter()
+            .map(|binding| binding.name.to_string())
+            .filter(|name| record.initialized_at(name, declarator.span.end))
+            .collect::<Vec<_>>();
+        let span = self.span(declarator.span.start, declarator.span.end);
+        for name in names {
+            self.mark_binding(&name, span, body);
         }
     }
 
@@ -351,18 +434,18 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn mark_namespaces_started(
         &mut self,
         statement: &Statement<'_>,
-        early: &mut BTreeSet<String>,
         body: &mut Body,
     ) {
-        if early.is_empty() {
+        if self.unmarked_bindings.is_empty() {
             return;
         }
+        let span = self.statement_span(statement);
         for name in declared_names(statement) {
             for (end, _) in name.match_indices('.') {
                 if let Some(namespace) = name.get(..end)
                     && self.is_pure_namespace(namespace)
                 {
-                    self.mark_binding(namespace, statement, early, body);
+                    self.mark_binding(namespace, span, body);
                 }
             }
         }
@@ -377,18 +460,12 @@ impl ModuleBuilder<'_> {
             .is_some_and(|record| record.is_namespace(name))
     }
 
-    /// Set the marker of this module's binding `name`, if an early read asks it.
-    fn mark_binding(
-        &mut self,
-        name: &str,
-        statement: &Statement<'_>,
-        early: &mut BTreeSet<String>,
-        body: &mut Body,
-    ) {
-        if !early.remove(name) {
+    /// Set the marker of this module's binding `name`, if an early read asks it
+    /// and it is not set yet.
+    fn mark_binding(&mut self, name: &str, span: Span, body: &mut Body) {
+        if !self.unmarked_bindings.remove(name) {
             return;
         }
-        let span = self.statement_span(statement);
         let binding = QualifiedExport {
             module: self.module_key.clone(),
             name: name.to_owned(),

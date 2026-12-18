@@ -1473,6 +1473,10 @@ impl RuntimeDemand {
         ) {
             self.add(Need::ErasedListWriteBack);
         }
+        if matches!(callee, Callee::Builtin(smelt_mir::BuiltinFn::PanicThrow)) {
+            self.add(Need::PanicRoute);
+            self.add(Need::Unknown);
+        }
     }
 }
 

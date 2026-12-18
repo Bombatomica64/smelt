@@ -14,6 +14,11 @@ pub const CONSOLE_LOG_SYMBOL: &str = "console_log";
 pub const CONSOLE_WRITE_SYMBOL: &str = "console_write";
 /// Internal exact stderr write builtin used for specialization replay.
 pub const CONSOLE_ERROR_WRITE_SYMBOL: &str = "console_error_write";
+/// Internal builtin throwing a builtin-class error through the panic channel.
+///
+/// Its arguments are the class name and the message. It serves a throw that
+/// must not give its function an error channel (MIR `BuiltinFn::PanicThrow`).
+pub const PANIC_THROW_SYMBOL: &str = "smelt_panic_throw";
 /// Synthesized private field name backing a class/interface index signature.
 ///
 /// A class declaring `[key: string]: T` carries a real runtime

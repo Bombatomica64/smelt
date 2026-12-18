@@ -409,13 +409,12 @@ fn copies_of_classes_and_bindings() -> TestResult {
 #[test]
 fn reads_while_the_declaring_module_runs() -> TestResult {
     verify("own-evaluation", &["build"], |rust| {
-        // `named` is only named, or handed to a function, before `NAMED`.
+        // `named` is handed to a function before `NAMED`, so it may run: its
+        // read is checked, and the check leaves its signature as it is.
         let text = rust.text("src/a.ts")?;
         ensure(
-            !text
-                .to_lowercase()
-                .contains("smelt_check_initialized__named"),
-            format!("a read only named before its declaration is checked\n{text}"),
+            text.contains("fn named() -> f64"),
+            format!("a check changed the signature of `named`\n{text}"),
         )
     })
 }
@@ -471,56 +470,99 @@ fn constants_copying_each_other_through_an_import_cycle() -> TestResult {
 }
 
 /// A binding read through an import cycle by a module lowered before its own
-/// gets the type the annotation, the checker or its initializer gives it, never
-/// an erased one: a call of a function whose return type only its body says is
-/// refused with the annotation it needs, and typed with it.
+/// gets the type a function body gives it, as it does with no cycle: the early
+/// phase lowers the body (`import_cycles::type_reserved_functions_by_body`),
+/// and the module's own lowering declares the function at that type. That
+/// holds through a chain of calls and through a namespace import of a module
+/// that lowers in between.
 #[test]
-fn binding_read_early_through_an_import_cycle_needs_a_known_type() -> TestResult {
-    for (annotation, refused) in [("", true), (": { x: number; list: number[] }", false)] {
-        let project = project("copy-cycles", ImportOrder::Written)?;
-        let root = project.path();
-        for (file, text) in [
-            ("src/main.ts", "import \"./a.ts\";\n".to_owned()),
-            (
-                "src/a.ts",
-                format!(
-                    "import {{ show }} from \"./b.ts\";\nfunction make() {{ return {{ x: 1, list: [1, 2] }}; }}\nexport let o{annotation} = make();\nconsole.log(show());\n"
-                ),
-            ),
-            (
-                "src/b.ts",
-                "import { o } from \"./a.ts\";\nexport function show(): number { return o.list.length + o.x; }\n"
-                    .to_owned(),
-            ),
-        ] {
-            fs::write(root.join(file), text)?;
-        }
-        let built = smelt_in(root, &["build"]);
-        if refused {
-            let Err(error) = built else {
-                return Err("`export let o = make()` was accepted".into());
-            };
-            ensure(
-                error.to_string().contains(
-                    "`o` is read through an import cycle by a module lowered before this one, which cannot know its type yet (a function body of this module gives it): give it a type annotation",
-                ),
-                format!("`export let o = make()`: {error}"),
-            )?;
-            continue;
-        }
-        built?;
-        let rust = GeneratedSources::read(root)?;
-        ensure(
-            !rust.text("src/b.ts")?.contains("SmeltUnknown"),
-            format!("`o` is read erased\n{}", rust.text("src/b.ts")?),
-        )?;
+fn slots_read_through_an_import_cycle_have_their_body_type() -> TestResult {
+    verify("body-typed", &["build"], |_| Ok(()))?;
+    let cycle = project("body-typed", ImportOrder::Written)?;
+    smelt_in(cycle.path(), &["build"])?;
+    let alone = project("body-typed", ImportOrder::Written)?;
+    // The same reads, from a module that is not in the cycle.
+    fs::write(
+        alone.path().join("src/b.ts"),
+        "export function show(): string {\n  return \"-\";\n}\n",
+    )?;
+    fs::write(
+        alone.path().join("src/main.ts"),
+        "import d, { o, u } from \"./a.ts\";\n\nconsole.log(o.n, o.tag, u.n, u.tag, d.n, d.tag);\n",
+    )?;
+    smelt_in(alone.path(), &["build"])?;
+    let record = "SmeltRecord<JsString, SmeltUnknown>";
+    for name in ["o", "u"] {
+        let read = slot_type(cycle.path(), name)?;
         ensure_eq(
-            &cargo_run_manifest(&root.join("dist/Cargo.toml"))?,
-            &"3\n".to_owned(),
-            "annotated `o`",
+            &read,
+            &slot_type(alone.path(), name)?,
+            format!("`{name}` read through the cycle"),
         )?;
+        ensure_eq(&read.as_str(), &record, format!("`{name}`"))?;
     }
-    Ok(())
+    // Without the cycle, `export default mk()` is a lazily initialized slot
+    // typed before any function body lowers, which erases it; through the
+    // cycle it has the body's type.
+    ensure_eq(
+        &slot_type(cycle.path(), "default")?.as_str(),
+        &record,
+        "`default` read through the cycle",
+    )
+}
+
+/// The type of the module slot holding the binding `name` in the crate built
+/// in `root`.
+fn slot_type(root: &Path, name: &str) -> TestResult<String> {
+    let text = fs::read_to_string(root.join("dist/src/main.rs"))?;
+    let wanted = name.to_uppercase();
+    text.lines()
+        .find_map(|line| {
+            let (slot, ty) = line
+                .trim()
+                .strip_prefix("static SMELT_GLOBAL_")?
+                .split_once(": ::std::cell::RefCell<")?;
+            let named_slot = slot.strip_prefix("SMELT_IDENTITY__").unwrap_or(slot);
+            let (named, index) = named_slot.rsplit_once('_')?;
+            (named == wanted && index.chars().all(|digit| digit.is_ascii_digit()))
+                .then(|| ty.split_once("> = ").map(|(slot_ty, _)| slot_ty.to_owned()))
+                .flatten()
+        })
+        .ok_or_else(|| format!("no slot for `{name}`\n{text}").into())
+}
+
+/// A binding is initialized where its own declarator ends: a later declarator
+/// of one statement reads an earlier one (`const a = 1, b = read()`), a
+/// destructuring one included, also through an import cycle, and an earlier
+/// declarator reading a later one throws, as in Node.
+#[test]
+fn bindings_are_initialized_where_their_declarator_ends() -> TestResult {
+    verify("declarator-markers", &["build"], |_| Ok(()))
+}
+
+/// A function passed to a call or stored in an object may run from there on,
+/// so a read it makes before the binding is initialized throws, as in Node.
+/// The check throws through the panic channel: the functions on the way keep
+/// their signatures, and an initializer the check guards runs once.
+#[test]
+fn reads_through_callbacks_and_stored_functions() -> TestResult {
+    verify("early-callbacks", &["build"], |rust| {
+        let text = rust.text("src/main.ts")?;
+        for signature in ["fn show() -> ()", "fn read() -> f64"] {
+            ensure(
+                text.contains(signature),
+                format!("a check changed `{signature}`\n{text}"),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+/// `export default x`, `export const c = x` and `const c = x` of an imported
+/// `let` copy the value `x` holds there, as for the module's own `let`.
+#[test]
+fn copies_of_imported_lets() -> TestResult {
+    verify("changing-imports", &["build"], |_| Ok(()))
 }
 
 /// Two Python modules that define the same name, imported from TypeScript. The

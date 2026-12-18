@@ -22,7 +22,8 @@ try {
   console.log("local threw", e instanceof ReferenceError);
 }
 
-// Named, not called: its body does not run here.
+// Named and handed over, not called: its body may run from here on, so its
+// read of `NAMED` is checked, and never throws here.
 const registry = { named };
 test(() => named());
 

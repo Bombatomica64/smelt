@@ -526,7 +526,13 @@ impl ModuleBuilder<'_> {
         // A block-local arrow or predicate-typed binding narrows its callers'
         // arguments exactly like a top-level one (see `type_predicates`).
         self.register_variable_type_predicates(decl);
+        // The loop body leaves through `continue`s, so a declarator's bindings
+        // are marked initialized when the next declarator starts.
+        let mut evaluated = None;
         for declarator in &decl.declarations {
+            if let Some(done) = evaluated.replace(declarator) {
+                self.mark_declarator_evaluated(done, body);
+            }
             if self.conditional_base_declarator(declarator, body, block)? {
                 continue;
             }
@@ -840,6 +846,9 @@ impl ModuleBuilder<'_> {
             if stored_pattern {
                 self.store_declared_slots(declarator, body, block);
             }
+        }
+        if let Some(done) = evaluated {
+            self.mark_declarator_evaluated(done, body);
         }
         Ok(())
     }

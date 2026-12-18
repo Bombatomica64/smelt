@@ -15,14 +15,13 @@
 //! A constant that folds to a literal needs no item: the literal is published. A
 //! class reserves its own item and one for each member (`class_shells`).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, Declaration, Expression, Function as FunctionNode,
-    Program, Statement, VariableDeclarationKind, VariableDeclarator,
+    FunctionBody, Program, Statement, VariableDeclarationKind, VariableDeclarator,
 };
-use oxc::ast_visit::{Visit, walk};
-use oxc::syntax::scope::ScopeFlags;
+use oxc::ast_visit::Visit;
 use smelt_hir::{
     ErasureReason, Function, FunctionOwner, Item, ItemId, MutableGlobalInit, MutableGlobalItem,
     Param, Type, Visibility,
@@ -86,6 +85,7 @@ impl ModuleBuilder<'_> {
             })
             .collect::<Vec<_>>();
         let constructors = Self::module_constructor_function_names(program);
+        let mut functions = Vec::new();
         for declaration in declarations {
             match declaration {
                 Declaration::VariableDeclaration(variable) => {
@@ -105,17 +105,18 @@ impl ModuleBuilder<'_> {
                         && !constructors.contains(id.name.as_str())
                     {
                         self.reserve_function(id.name.as_str(), function);
+                        functions.push(&**function);
                     }
                 }
                 _ => {}
             }
         }
+        self.type_reserved_functions_by_body(&functions);
         let mut errors = Vec::new();
         self.declare_class_shells(program, early, &mut errors);
         self.declare_constructor_function_shells(program, early, &mut errors);
         self.reserve_function_statics(program);
         let (reassigned, _, _) = Self::collect_all_mutated_names(program);
-        let typed_by_body = functions_typed_by_body(program);
         for (_, name, declarator) in variables {
             // A binding nothing reassigns is lowered as a constant, and one
             // that is reassigned holds a value whatever it starts as.
@@ -124,9 +125,7 @@ impl ModuleBuilder<'_> {
             } else {
                 VariableDeclarationKind::Const
             };
-            if let Some(error) = self.reserve_variable(kind, name, declarator, &typed_by_body) {
-                errors.push(error);
-            }
+            self.reserve_variable(kind, name, declarator);
         }
         self.collect_type_predicate_signatures(program);
         self.publish_module_bindings(&[]);
@@ -277,22 +276,108 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Give each reserved function of `functions` whose return type only its
+    /// body states (`function make() { return {..} }`) that type, by lowering
+    /// the body now.
+    ///
+    /// The module's own lowering declares the function at the same type
+    /// ([`Self::body_return_type`]), so the callers lowered before it, the
+    /// slot of a binding it initializes (`export let o = make()`), and the
+    /// module agree by construction. A body does not run where the function
+    /// is declared, so lowering it early changes nothing it does; what it
+    /// lowers to is discarded, and the module lowers it again with the items
+    /// of the modules between.
+    ///
+    /// A body that declares a class is not lowered early: such a class is one
+    /// per call, and its lowering records it crate-wide in ways a discarded
+    /// lowering cannot take back. The function keeps the type it is declared
+    /// at otherwise (the checker's, else erased).
+    fn type_reserved_functions_by_body(&mut self, functions: &[&FunctionNode<'_>]) {
+        let mut pending = functions
+            .iter()
+            .filter(|function| {
+                function.return_type.is_none()
+                    && !function.generator
+                    && function
+                        .body
+                        .as_ref()
+                        .is_some_and(|body| !declares_class(body))
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        // A body that calls another such function types once its callee has:
+        // each round types those whose callees the rounds before typed.
+        loop {
+            let before = pending.len();
+            pending.retain(|function| !self.type_reserved_function_by_body(function));
+            if pending.is_empty() || pending.len() == before {
+                break;
+            }
+        }
+    }
+
+    /// Type the reserved item of `function` by its body; false while the
+    /// body gives no type yet.
+    fn type_reserved_function_by_body(&mut self, function: &FunctionNode<'_>) -> bool {
+        let Some(id) = &function.id else {
+            return true;
+        };
+        let name = id.name.as_str();
+        let span = self.span(function.span.start, function.span.end);
+        let Some(item) = self.reserved_item(name, span) else {
+            return true;
+        };
+        if self.reserved_return_type(name, span).is_some() {
+            return true;
+        }
+        let lowered = self.discarding_everything(|this| {
+            this.lower_function_declaration(function, name, None)
+                .ok()
+                .map(|lowered| lowered.function.return_ty)
+        });
+        let Some(return_ty) =
+            lowered.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
+        else {
+            return false;
+        };
+        self.ctx
+            .body_return_types
+            .insert((span, name.to_owned()), return_ty);
+        if let Some(Item::Function(reserved)) = usize::try_from(item.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get_mut(index))
+        {
+            reserved.return_ty = return_ty;
+        }
+        true
+    }
+
+    /// The return type the early phase lowered the body of `function`,
+    /// declared as `name`, to ([`Self::type_reserved_functions_by_body`]).
+    pub(in crate::lowering) fn body_return_type(
+        &self,
+        function: &FunctionNode<'_>,
+        name: &str,
+    ) -> Option<smelt_hir::TypeId> {
+        let span = self.span(function.span.start, function.span.end);
+        self.ctx
+            .body_return_types
+            .get(&(span, name.to_owned()))
+            .copied()
+    }
+
     /// Declare an early variable: the function it names or holds, the literal it
     /// folds to, or else a module slot.
-    ///
-    /// `typed_by_body` are the functions of the module whose return type only
-    /// their body gives, which this early pass has not lowered.
     fn reserve_variable(
         &mut self,
         kind: VariableDeclarationKind,
         name: &str,
         declarator: &VariableDeclarator<'_>,
-        typed_by_body: &HashSet<String>,
-    ) -> Option<SmeltError> {
+    ) {
         let (Some(init), BindingPattern::BindingIdentifier(binding)) =
             (&declarator.init, &declarator.id)
         else {
-            return None;
+            return;
         };
         if kind == VariableDeclarationKind::Const {
             if let Some(target) = Self::bare_identifier_initializer(init)
@@ -300,16 +385,16 @@ impl ModuleBuilder<'_> {
                 && matches!(self.item_ref(item), Item::Function(_))
             {
                 self.items.insert(name.to_owned(), item);
-                return None;
+                return;
             }
             if let Some(literal) = self.consts.literal(name).cloned() {
                 self.publish_export(|ctx| &mut ctx.const_literals, name, literal);
-                return None;
+                return;
             }
         }
         // The module's own lowering refuses it, as an import.
         if self.chooses_class(init) {
-            return None;
+            return;
         }
         let hint = declarator
             .type_annotation
@@ -354,27 +439,18 @@ impl ModuleBuilder<'_> {
                     .copied()
                     .filter(|ty| known(self, *ty));
                 let inferred = self.declared_initializer_type(init, binding.span).ok();
-                let ty = hint
+                // A function body of the module gives the type of a call of it
+                // (`export let o = make()`) here as it does to the module's
+                // own lowering ([`Self::type_reserved_functions_by_body`]).
+                // With none of them, the type is erased where the binding's
+                // own type is (`export const _ = any` of an erased `any`).
+                let Some(ty) = hint
                     .or(checked)
-                    .or_else(|| inferred.filter(|ty| known(self, *ty)));
-                // With none of them, the type is erased where the binding's own
-                // type is (`export const _ = any` of an erased `any`), which the
-                // module's own lowering gives it as well. One a function body of
-                // the module gives (`export let o = make()`) is not erased
-                // there, and the modules lowered before would read it as
-                // another type.
-                let ty = match ty {
-                    Some(ty) => Some(ty),
-                    None if calls_any(init, typed_by_body) => None,
-                    None => inferred.or_else(|| self.module_globals.get(name).copied()),
-                };
-                let Some(ty) = ty else {
-                    return Some(SmeltError::unsupported(
-                        self.span(binding.span.start, binding.span.end),
-                        format!(
-                            "`{name}` is read through an import cycle by a module lowered before this one, which cannot know its type yet (a function body of this module gives it): give it a type annotation"
-                        ),
-                    ));
+                    .or_else(|| inferred.filter(|ty| known(self, *ty)))
+                    .or(inferred)
+                    .or_else(|| self.module_globals.get(name).copied())
+                else {
+                    return;
                 };
                 let symbol = self.intern_source_name(name);
                 let span = self.span(binding.span.start, binding.span.end);
@@ -390,7 +466,6 @@ impl ModuleBuilder<'_> {
                 );
             }
         }
-        None
     }
 
     /// The body-less function item of an arrow constant, with the signature its
@@ -505,76 +580,16 @@ pub(super) const fn reservable_span(item: &Item) -> Option<smelt_hir::Span> {
     }
 }
 
-/// The functions `program` declares at top level whose return type only their
-/// body gives: no annotation states it.
-fn functions_typed_by_body(program: &Program<'_>) -> HashSet<String> {
-    let mut names = HashSet::new();
-    for statement in &program.body {
-        let declaration = match statement {
-            Statement::ExportDeclaration(export) => Some(&export.declaration),
-            other => other.as_declaration(),
-        };
-        match declaration {
-            Some(Declaration::FunctionDeclaration(function)) if function.return_type.is_none() => {
-                names.extend(function.id.as_ref().map(|id| id.name.to_string()));
-            }
-            Some(Declaration::VariableDeclaration(variable)) => {
-                for declarator in &variable.declarations {
-                    let untyped = declarator.type_annotation.is_none()
-                        && match declarator
-                            .init
-                            .as_ref()
-                            .map(Expression::without_parentheses)
-                        {
-                            Some(Expression::ArrowFunctionExpression(arrow)) => {
-                                arrow.return_type.is_none()
-                            }
-                            Some(Expression::FunctionExpression(function)) => {
-                                function.return_type.is_none()
-                            }
-                            _ => false,
-                        };
-                    if untyped && let Some(binding) = declarator.id.get_binding_identifier() {
-                        names.insert(binding.name.to_string());
-                    }
-                }
-            }
-            _ => {}
+/// Whether `body` declares a class, as a declaration or an expression.
+fn declares_class(body: &FunctionBody<'_>) -> bool {
+    /// The visitor behind [`declares_class`].
+    struct DeclaresClass(bool);
+    impl<'a> Visit<'a> for DeclaresClass {
+        fn visit_class(&mut self, _: &oxc::ast::ast::Class<'a>) {
+            self.0 = true;
         }
     }
-    names
-}
-
-/// Whether evaluating `expression` calls or constructs one of the functions
-/// `names` by name. A function or class in it calls them when it is called.
-fn calls_any(expression: &Expression<'_>, names: &HashSet<String>) -> bool {
-    let mut found = CallsAny {
-        names,
-        found: false,
-    };
-    found.visit_expression(expression);
-    found.found
-}
-
-/// The visitor behind [`calls_any`].
-struct CallsAny<'n> {
-    /// The names looked for.
-    names: &'n HashSet<String>,
-    /// Whether one was found.
-    found: bool,
-}
-
-impl<'a> Visit<'a> for CallsAny<'_> {
-    fn visit_function(&mut self, _: &FunctionNode<'a>, _: ScopeFlags) {}
-
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
-
-    fn visit_class(&mut self, _: &oxc::ast::ast::Class<'a>) {}
-
-    fn visit_call_expression(&mut self, call: &oxc::ast::ast::CallExpression<'a>) {
-        if let Expression::Identifier(callee) = call.callee.without_parentheses() {
-            self.found |= self.names.contains(callee.name.as_str());
-        }
-        walk::walk_call_expression(self, call);
-    }
+    let mut found = DeclaresClass(false);
+    found.visit_function_body(body);
+    found.0
 }

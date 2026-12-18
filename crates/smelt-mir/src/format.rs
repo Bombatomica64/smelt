@@ -508,6 +508,7 @@ fn callee_text(callee: &Callee) -> String {
         Callee::Builtin(BuiltinFn::ConsoleWrite) => "@console_write".to_owned(),
         Callee::Builtin(BuiltinFn::ConsoleErrorWrite) => "@console_error_write".to_owned(),
         Callee::Builtin(BuiltinFn::ErasedListWriteBack) => "@erased_list_write_back".to_owned(),
+        Callee::Builtin(BuiltinFn::PanicThrow) => "@panic_throw".to_owned(),
         Callee::Op(_, Some(_)) => "@callback_op".to_owned(),
         Callee::Op(op, None) => op_call_text(op),
     }

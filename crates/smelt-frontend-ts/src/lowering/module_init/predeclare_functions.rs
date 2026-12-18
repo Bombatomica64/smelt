@@ -281,6 +281,7 @@ impl ModuleBuilder<'_> {
         let return_ty = self
             .function_return_type_or_overload(function, name_text)
             .ok()
+            .or_else(|| self.body_return_type(function, name_text))
             .or_else(|| {
                 self.checker_declaration_return_type(
                     function,
@@ -618,6 +619,7 @@ impl ModuleBuilder<'_> {
         let return_ty = self
             .function_return_type_or_overload(function, name_text)
             .ok()
+            .or_else(|| self.body_return_type(function, name_text))
             .or_else(|| {
                 self.checker_declaration_return_type(
                     function,
