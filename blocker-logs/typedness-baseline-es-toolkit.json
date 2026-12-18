@@ -2,12 +2,12 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14599,
+      "concrete": 14642,
       "generic": 469,
-      "erased": 6510
+      "erased": 6509
     },
     "reads": {
-      "concrete": 389,
+      "concrete": 399,
       "generic": 58,
       "erased": 935
     },
@@ -10237,9 +10237,9 @@
     },
     "src/object/invert.spec.ts": {
       "values": {
-        "concrete": 35,
+        "concrete": 36,
         "generic": 0,
-        "erased": 5
+        "erased": 4
       },
       "reads": {
         "concrete": 0,
@@ -10254,12 +10254,12 @@
     },
     "src/object/invert.ts": {
       "values": {
-        "concrete": 4,
+        "concrete": 46,
         "generic": 0,
         "erased": 5
       },
       "reads": {
-        "concrete": 0,
+        "concrete": 10,
         "generic": 0,
         "erased": 2
       },

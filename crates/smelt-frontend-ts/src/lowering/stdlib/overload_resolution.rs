@@ -125,6 +125,7 @@ impl ModuleBuilder<'_> {
             required_params: None,
             return_ty,
             deferred_return: None,
+            bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
     }

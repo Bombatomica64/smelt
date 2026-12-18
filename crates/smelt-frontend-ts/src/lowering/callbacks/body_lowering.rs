@@ -643,6 +643,40 @@ impl ModuleBuilder<'_> {
         declares_erased_return: bool,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let shadowed = self.bind_parameter_predicates(params);
+        let lowered = self.closure_body_expr_with_params(
+            params,
+            body_kind,
+            kind,
+            is_async,
+            span,
+            param_tys,
+            return_ty,
+            declares_erased_return,
+            outer_body,
+        );
+        self.restore_parameter_predicates(shadowed);
+        lowered
+    }
+
+    /// [`Self::closure_body_expr_from_parts`] with the parameters' type
+    /// predicates in place.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared closure-body lowering threads the params, body form, async flag, span and both contextual types through one call"
+    )]
+    fn closure_body_expr_with_params<'src>(
+        &mut self,
+        params: &'src oxc::ast::ast::FormalParameters<'src>,
+        body_kind: ClosureBodyKind<'_, '_>,
+        kind: BodyKind,
+        is_async: bool,
+        span: Span,
+        param_tys: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+        declares_erased_return: bool,
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let is_expression_body = matches!(body_kind, ClosureBodyKind::ArrowExpression(_));
         let mut closure_body = Body::new(None, span);
         let mut closure_params = Vec::new();

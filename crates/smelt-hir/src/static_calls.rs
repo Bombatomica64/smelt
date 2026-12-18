@@ -543,28 +543,7 @@ pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
     let Some(reached) = Reached::of(body) else {
         return Vec::new();
     };
-    let mut stored: Vec<(LocalId, ExprId)> = Vec::new();
-    for stmt in &body.stmts {
-        match stmt {
-            Stmt::Let {
-                pat,
-                value: Some(value),
-                ..
-            } => {
-                if let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) {
-                    stored.push((*local, *value));
-                }
-            }
-            Stmt::Assign { target, value } => {
-                if let Some(ExprKind::Local(local)) =
-                    body.exprs.get(target.0 as usize).map(|expr| &expr.kind)
-                {
-                    stored.push((*local, *value));
-                }
-            }
-            _ => {}
-        }
-    }
+    let stored = stored_values(body);
     let tail = body
         .blocks
         .get(body.root.0 as usize)
@@ -612,6 +591,35 @@ pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
         }
     }
     produced
+}
+
+/// Each local of `body` a `let` or an assignment stores into, with the value
+/// stored.
+#[must_use]
+pub fn stored_values(body: &Body) -> Vec<(LocalId, ExprId)> {
+    let mut stored = Vec::new();
+    for stmt in &body.stmts {
+        match stmt {
+            Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            } => {
+                if let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) {
+                    stored.push((*local, *value));
+                }
+            }
+            Stmt::Assign { target, value } => {
+                if let Some(ExprKind::Local(local)) =
+                    body.exprs.get(target.0 as usize).map(|expr| &expr.kind)
+                {
+                    stored.push((*local, *value));
+                }
+            }
+            _ => {}
+        }
+    }
+    stored
 }
 
 /// The types of the values `body` returns where it can be reached; none for an

@@ -35,6 +35,7 @@ use oxc::ast::ast::{
 use smelt_hir::{Body, Type, TypeId};
 use std::borrow::Cow;
 
+use crate::lowering::state::function_registry::SavedNarrowings;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder};
 
 /// Which runtime effect a type-predicate signature proves.
@@ -192,6 +193,59 @@ impl ModuleBuilder<'_> {
                 PredicateKind::Guard => self.functions.set_predicate(name, narrowing),
                 PredicateKind::Assertion => self.functions.set_assertion(name, narrowing),
             }
+        }
+    }
+
+    /// Have each parameter of `params` narrow as its annotation says while
+    /// the function's body lowers: one annotated with a predicate function
+    /// type (`predicate: (value: T) => value is S`) proves `S` for the
+    /// argument where a call of it answers `true`, as a named predicate does;
+    /// any other parameter hides a predicate of its name declared outside.
+    /// The target lowers in the scope the body lowers in, so the body of a
+    /// generic function instantiated at a call (`decls/overload_bodies.rs`)
+    /// narrows to the call's type. Undo it with
+    /// [`Self::restore_parameter_predicates`].
+    pub(in crate::lowering) fn bind_parameter_predicates(
+        &mut self,
+        params: &FormalParameters<'_>,
+    ) -> Vec<(String, SavedNarrowings)> {
+        let mut shadowed = Vec::new();
+        for param in &params.items {
+            let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
+                continue;
+            };
+            let found = param.type_annotation.as_ref().and_then(|annotation| {
+                let TSType::TSFunctionType(function_ty) = &annotation.type_annotation else {
+                    return None;
+                };
+                self.signature_type_predicate(
+                    function_ty.type_parameters.as_deref(),
+                    &function_ty.params,
+                    Some(&function_ty.return_type),
+                )
+            });
+            let name = binding.name.to_string();
+            shadowed.push((name.clone(), self.functions.take_narrowings(&name)));
+            match found {
+                Some((PredicateKind::Guard, narrowing)) => {
+                    self.functions.set_predicate(name, narrowing);
+                }
+                Some((PredicateKind::Assertion, narrowing)) => {
+                    self.functions.set_assertion(name, narrowing);
+                }
+                None => {}
+            }
+        }
+        shadowed
+    }
+
+    /// Put back what [`Self::bind_parameter_predicates`] hid.
+    pub(in crate::lowering) fn restore_parameter_predicates(
+        &mut self,
+        shadowed: Vec<(String, SavedNarrowings)>,
+    ) {
+        for (name, saved) in shadowed.into_iter().rev() {
+            self.functions.restore_narrowings(name, saved);
         }
     }
 

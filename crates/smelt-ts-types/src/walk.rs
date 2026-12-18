@@ -197,8 +197,32 @@ pub(crate) fn collect_file_types(
     collected
 }
 
-/// The calls in `file` of an overloaded function one of `inputs` (program path
-/// to input path) implements, with the signature the checker resolved each to.
+/// The name of a declaration whose calls carry their resolved signature: an
+/// overload signature (a function declaration without a body), or a generic
+/// function with one, which the frontend may instantiate per call where its
+/// Rust definition cannot carry a type parameter (one no argument binds). A
+/// generic arrow or function expression is named by the `const` it
+/// initializes, as the frontend declares it.
+fn instantiable_name(declaration: P<Node>) -> Option<P<Node>> {
+    let generic = !declaration.type_parameters().is_empty();
+    let kind = declaration.kind();
+    if kind == Kind::FunctionDeclaration {
+        return (generic || declaration.body().is_none())
+            .then(|| declaration.name())
+            .flatten();
+    }
+    if !generic || !matches!(kind, Kind::ArrowFunction | Kind::FunctionExpression) {
+        return None;
+    }
+    let binding = declaration.parent()?;
+    (binding.kind() == Kind::VariableDeclaration)
+        .then(|| binding.as_variable_declaration().name())
+        .filter(|name| name.kind() == Kind::Identifier)
+}
+
+/// The calls in `file` of a function one of `inputs` (program path to input
+/// path) declares and [`instantiable_name`] names, with the signature the
+/// checker resolved each to.
 pub(crate) fn collect_overload_calls(
     converter: &mut Converter<'_>,
     file: P<SourceFile>,
@@ -217,10 +241,8 @@ pub(crate) fn collect_overload_calls(
         let signature = converter.checker().get_resolved_signature_exported(node);
         let declared_at = signature
             .declaration()
-            .filter(|declaration| {
-                declaration.kind() == Kind::FunctionDeclaration && declaration.body().is_none()
-            })
-            .and_then(|declaration| crate::convert::location_of(declaration.name()?))
+            .and_then(instantiable_name)
+            .and_then(crate::convert::location_of)
             .and_then(|name| Some(((*inputs.get(&name.file)?).to_owned(), name.start)));
         if let Some(overload) = declared_at {
             let passed = node.arguments();
