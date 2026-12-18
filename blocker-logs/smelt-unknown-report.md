@@ -168,6 +168,16 @@ raised the count by 7: `pipe.rs` +5, where a union field read builds its entries
 `&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
 remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
+Instantiating overload implementations at the signatures their calls resolve to
+(`decls/overload_bodies.rs`) lowered avoidable erasure from 15,072 to 12,691 (Remeda) and from
+13,058 to 12,679 (es-toolkit), and both baselines were re-snapshotted with it. Legitimate
+boundaries rose (Remeda 36,575 -> 48,358, es-toolkit 29,822 -> 30,444): a typed body converting a
+value from a real boundary (a JSON-like test value, `pipe`'s operations) is counted where its typed
+destination is, and there are now more typed destinations. In library files, 12 avoidable records
+are new, all `erased-generic` from the backend: a typed body (`all_pass_at_0(data: f64, ..)`) calls
+an implementation whose generics the emitter already erases (a list of callbacks, the lazy
+`purryFromLazy` helpers), so the call carries the erased `T`. No file became less typed.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

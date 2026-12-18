@@ -319,7 +319,7 @@ impl FunctionEmitter<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "the types not listed have no single static `typeof` spelling: the value decides it"
     )]
-    fn static_typeof_text(&self, ty: TypeId) -> Option<&'static str> {
+    pub(in crate::emitter) fn static_typeof_text(&self, ty: TypeId) -> Option<&'static str> {
         match self.mir.types.get(ty)? {
             Type::Float | Type::Int => Some("number"),
             Type::String => Some("string"),

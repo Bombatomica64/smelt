@@ -61,9 +61,7 @@ mod specialization;
 pub mod stubs;
 mod test_report;
 mod timing;
-#[cfg(feature = "ts7")]
 mod ts7_parity;
-#[cfg(feature = "ts7")]
 mod ts7_parity_report;
 mod ts_facts;
 pub mod type_gate;

@@ -1692,6 +1692,15 @@ impl FunctionEmitter<'_> {
                     _ => RustExpr::path("false"),
                 }
             }
+            // Values of two static `typeof` spellings are never the same value
+            // (`data === ""` in a body instantiated at a bigint).
+            _ if self
+                .static_typeof_text(lhs_ty)
+                .zip(self.static_typeof_text(rhs_ty))
+                .is_some_and(|(left, right)| left != right) =>
+            {
+                RustExpr::path("false")
+            }
             _ => return Ok(None),
         };
         Ok(Some(if negate {

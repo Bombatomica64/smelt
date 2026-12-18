@@ -3305,6 +3305,55 @@ fn ensure_settled_overload(program: &str, overload: &str, signature: &str) -> Te
     Ok(())
 }
 
+/// Overloaded calls typed as the checker instantiated them
+/// (`docs/design/variadic-callable-generics.md`, "Overload bodies").
+///
+/// Behaviour, against Node: an overload that promises more than the body
+/// returns (`sum` of an empty `bigint[]` is the NUMBER `0`); recursion through
+/// the function's own overloads; generic calls nested in one another's
+/// arguments, each at its own types; an item type only a callback's annotation
+/// names; a `void` callback whose value is kept; an iterable object literal
+/// where a list or an iterable is taken; two literals of one `T` whose shapes
+/// differ; a returned function passing extra arguments on.
+///
+/// Type preservation, on the same source: the recursive body reaches itself
+/// and holds no erased value, the generic ones keep their type parameters, and
+/// the bodies of `sum` are typed as what it returns: no body claims a `bigint`
+/// (or a number) for a value that may be the other.
+#[test]
+fn overload_instances() -> TestResult {
+    let program = verified_program("overload_instances", &["purry.ts", "calls.ts"])?;
+    let body_of = |name: &str| -> TestResult<&str> {
+        let start = program
+            .find(&format!("fn {name}"))
+            .ok_or_else(|| format!("missing `{name}`"))?;
+        Ok(program[start..].split("\n}\n").next().unwrap_or_default())
+    };
+    let total = body_of("total_overload_1(values: SmeltList<f64>, from: f64) -> f64")?;
+    ensure(
+        total.contains("= total_overload_1(") && !total.contains("SmeltUnknown"),
+        format!("the recursive body is not its own typed function:\n{total}"),
+    )?;
+    for generic in [
+        "pair_of_overload_0<A",
+        "map_to_overload_0<T",
+        "fold_overload_0<T",
+        "fold_overload_1<T",
+    ] {
+        ensure(
+            !body_of(generic)?.contains("SmeltUnknown::"),
+            format!("`{generic}` holds an erased value"),
+        )?;
+    }
+    for line in program.lines().filter(|line| line.contains("fn sum_at_")) {
+        ensure(
+            line.contains("-> SmeltUnion"),
+            format!("a body of `sum` claims what it may not return: {line}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Overload bodies whose type parameters Rust infers from a callback or from a
 /// value the body hands on (`docs/design/variadic-callable-generics.md`,
 /// "Overload bodies").
@@ -4481,6 +4530,61 @@ fn missing_record_key_unions() -> TestResult {
         ensure(
             body.contains("v: Option<SmeltUnion") || body.contains("v: Option<Option<SmeltUnion"),
             format!("`{function}..)` must bind an optional union:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// `value.constructor` on a statically typed value (a host `Blob`, `File` or
+/// `Date`, a program class) reads the class that built it, as on an erased
+/// value; it once answered `null` whenever the value had a static type.
+#[test]
+fn constructor_of_typed_values() -> TestResult {
+    let name = "constructor_of_typed_values";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    ensure(
+        program.contains("let blob: SmeltBlob") && program.contains("let date: SmeltDate"),
+        format!("the receivers keep their static types:\n{program}"),
+    )
+}
+
+/// An overloaded `partition` reached through a barrel re-export: a boolean
+/// callback takes the boolean overload the checker resolves (two typed lists),
+/// a type predicate the predicate one, never the predicate overload for a
+/// boolean callback (whose first list would be erased).
+#[test]
+fn overload_through_barrel() -> TestResult {
+    let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
+    for line in [
+        "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
+        ": (SmeltList<Account>, SmeltList<Account>) = partition_",
+        ": (SmeltList<f64>, ",
+    ] {
+        ensure(
+            program.contains(line),
+            format!("missing `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// An overload claiming a callable whose returned function produces more than
+/// the claimed return (`counter()` answers the number `0` for an empty
+/// `bigint[]`): the callable's return widens to the union, as a plain return
+/// does, through a tuple literal's elements and through a function returning a
+/// function, and each value keeps its own type (`typeof` agrees with Node).
+#[test]
+fn overload_returned_callable() -> TestResult {
+    let program = verified_program("overload_returned_callable", &[])?;
+    for line in [
+        "fn counter_overload_0() -> ::std::rc::Rc<dyn Fn(&SmeltList<::num_bigint::BigInt>) -> SmeltUnion",
+        "fn pairer_overload_0() -> ::std::rc::Rc<dyn Fn(::num_bigint::BigInt) -> SmeltUnion",
+        "fn scaler_overload_0() -> ::std::rc::Rc<dyn Fn(f64) -> ::std::rc::Rc<dyn Fn(f64) -> SmeltUnion",
+    ] {
+        ensure(
+            program.contains(line),
+            format!("missing `{line}` in:\n{program}"),
         )?;
     }
     Ok(())

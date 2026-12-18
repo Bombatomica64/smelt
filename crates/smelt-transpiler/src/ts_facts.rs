@@ -2,120 +2,65 @@
 //!
 //! Before the frontend lowers a crate, the transpiler type-checks every
 //! TypeScript source of the dependency closure as one program with the
-//! embedded TypeScript 7 checker (`smelt-ts-types`, behind the `ts7`
-//! feature) and hands the resulting span-keyed facts to each module's
-//! lowering through `FrontendOptions::ts_facts`. Each source is analysed
+//! embedded TypeScript 7 checker (`smelt-ts-types`) and hands the resulting
+//! span-keyed facts to each module's lowering through `FrontendOptions::ts_facts`. Each source is analysed
 //! under exactly the path string it is lowered under, so the frontend looks
 //! its own spans up with its own `path`.
 //!
-//! The facts are input to lowering: without them it proceeds on annotations
-//! alone, which changes the types of the output. Without a checker (feature
-//! off, or `SMELT_TS7=0`, the switch for comparing a run with and without
-//! facts) or with one that failed, nothing vouches that the sources type-check,
-//! so [`TsCheck::language_check`] reports them unverified and the type gate
-//! (`crate::type_gate`) refuses to build them unless type errors are allowed.
-//! The checker's own diagnostics are the TypeScript type errors of that gate.
+//! The facts are input to lowering: they name the overload each call resolved
+//! to and the types it has there, so there is no lowering of TypeScript without
+//! them, and a checker that fails fails the run. The checker's own diagnostics
+//! are the TypeScript type errors of the type gate (`crate::type_gate`).
 
-// The checker's diagnostics exist only in a build with the checker (`ts7`).
-#[cfg(feature = "ts7")]
 use std::collections::HashMap;
-#[cfg(feature = "ts7")]
 use std::path::Path;
 
-#[cfg(feature = "ts7")]
 use smelt_stdlib::DiagnosticCategory;
 use smelt_ts_model::TsTypeFacts;
-#[cfg(feature = "ts7")]
 use smelt_ts_model::{TsDiagnostic, TsDiagnosticCategory};
 
-#[cfg(feature = "ts7")]
 use crate::check_program::checker_location;
 use crate::check_program::{CrossLanguageStubs, ModuleGraph};
-#[cfg(feature = "ts7")]
 use crate::lowering::{ManifestDiagnostic, Severity, source_line_column};
-#[cfg(feature = "ts7")]
 use crate::manifest::ManifestSource;
 use crate::type_gate::LanguageCheck;
 
-/// Environment switch: `SMELT_TS7=0` lowers without checker facts (A/B runs).
-const DISABLE_VAR: &str = "SMELT_TS7";
-
 /// Code of every diagnostic this module reports; the message carries `TSnnnn`.
-#[cfg(feature = "ts7")]
 const CHECK_CODE: &str = "smelt::ts-check";
 
 /// Code of a checker diagnostic that is Smelt's own resolution drift.
-#[cfg(feature = "ts7")]
 const DRIFT_CODE: &str = "smelt::checker-resolution-drift";
 
 /// What the checker made of a run's TypeScript sources.
 #[derive(Debug, Default)]
 pub(crate) struct TsCheck {
-    /// The facts lowering reads, when the checker ran.
+    /// The facts lowering reads; `None` when the run has no TypeScript source.
     pub(crate) facts: Option<TsTypeFacts>,
-    /// Whether the checker ran, and why not when it did not.
-    status: TsStatus,
-}
-
-/// Whether the TypeScript checker ran over a run's sources.
-#[derive(Debug, Default)]
-enum TsStatus {
-    /// The run has no TypeScript source to check.
-    #[default]
-    NoSources,
-    /// There are sources, but this build or environment has no checker.
-    Disabled(&'static str),
-    /// The checker that should have run produced nothing. Only a build with
-    /// the checker (feature `ts7`) can get here.
-    #[cfg(any(feature = "ts7", test))]
-    Failed(String),
-    /// The checker ran; its report is in the facts.
-    #[cfg(feature = "ts7")]
-    Ran,
 }
 
 impl TsCheck {
     /// The checker's verdict over `graph`, for the type gate: its errors and
-    /// warnings when it ran, or why nothing vouches for the sources.
-    #[cfg_attr(
-        not(feature = "ts7"),
-        expect(
-            unused_variables,
-            reason = "only a checker's diagnostics read the graph"
-        )
-    )]
+    /// warnings.
     pub(crate) fn language_check(&self, graph: &ModuleGraph<'_>) -> LanguageCheck {
-        match &self.status {
-            TsStatus::NoSources => LanguageCheck::Absent,
-            TsStatus::Disabled(reason) => LanguageCheck::Unverified((*reason).to_owned()),
-            #[cfg(any(feature = "ts7", test))]
-            TsStatus::Failed(failure) => LanguageCheck::Unverified(failure_message(failure)),
-            #[cfg(feature = "ts7")]
-            TsStatus::Ran => LanguageCheck::Ran(self.diagnostics(graph)),
-        }
+        self.facts.as_ref().map_or(LanguageCheck::Absent, |facts| {
+            LanguageCheck::Ran(Self::diagnostics(facts, graph))
+        })
     }
 
     /// The checker's errors and warnings over `graph`'s sources.
-    #[cfg(feature = "ts7")]
-    fn diagnostics(&self, graph: &ModuleGraph<'_>) -> Vec<ManifestDiagnostic> {
+    fn diagnostics(facts: &TsTypeFacts, graph: &ModuleGraph<'_>) -> Vec<ManifestDiagnostic> {
         let located = graph
             .sources()
             .iter()
             .map(|source| (checker_location(source).display().to_string(), *source))
             .collect::<Vec<_>>();
         let untyped = untyped_callback_parameters(graph);
-        self.facts
+        facts
+            .diagnostics
             .iter()
-            .flat_map(|facts| &facts.diagnostics)
             .filter_map(|diagnostic| checker_diagnostic(diagnostic, &located, graph, &untyped))
             .collect()
     }
-}
-
-/// The sentence a checker failure is reported with.
-#[cfg(any(feature = "ts7", test))]
-fn failure_message(failure: &str) -> String {
-    format!("the TypeScript checker failed, so types come from annotations alone: {failure}")
 }
 
 /// One checker diagnostic, located in its source; a suggestion or a message
@@ -123,7 +68,6 @@ fn failure_message(failure: &str) -> String {
 ///
 /// The checker's file names are program paths, which end in the source's
 /// absolute path without its leading `/`.
-#[cfg(feature = "ts7")]
 fn checker_diagnostic(
     diagnostic: &TsDiagnostic,
     located: &[(String, &ManifestSource)],
@@ -210,13 +154,11 @@ fn checker_diagnostic(
 
 /// TS7006 and TS7031: a parameter, or a destructured element of one,
 /// "implicitly has an 'any' type".
-#[cfg(feature = "ts7")]
 const IMPLICIT_ANY_PARAMETER: [i32; 2] = [7006, 7031];
 
 /// For each source that imports an untyped package (one Smelt resolved to
 /// nothing, `ManifestSource::unresolved_packages`), the parameter ranges of
 /// the callbacks its calls receive.
-#[cfg(feature = "ts7")]
 fn untyped_callback_parameters<'graph>(
     graph: &ModuleGraph<'graph>,
 ) -> HashMap<&'graph Path, Vec<(u32, u32)>> {
@@ -248,11 +190,9 @@ fn untyped_callback_parameters<'graph>(
 /// occur; the directive is then unused, which says nothing about whether the
 /// program is well typed. An error the directive does suppress is still
 /// suppressed, as the source asks.
-#[cfg(feature = "ts7")]
 const UNUSED_EXPECT_ERROR: i32 = 2578;
 
 /// The specifier a "cannot find module" diagnostic names (TS2307, TS2792).
-#[cfg(feature = "ts7")]
 fn unresolved_specifier(diagnostic: &TsDiagnostic) -> Option<&str> {
     if !matches!(diagnostic.code, 2307_i32 | 2792_i32) {
         return None;
@@ -265,73 +205,31 @@ fn unresolved_specifier(diagnostic: &TsDiagnostic) -> Option<&str> {
 /// [`crate::check_program::typescript_program`] generates from it.
 ///
 /// Facts are filed under each source's path exactly as lowered.
-#[cfg(feature = "ts7")]
-pub(crate) fn analyze_graph(graph: &ModuleGraph<'_>, stubs: &CrossLanguageStubs) -> TsCheck {
+///
+/// # Errors
+/// When the checker fails.
+pub(crate) fn analyze_graph(
+    graph: &ModuleGraph<'_>,
+    stubs: &CrossLanguageStubs,
+) -> Result<TsCheck, Box<dyn std::error::Error>> {
     if !graph
         .sources()
         .iter()
         .any(|source| source.lang.is_typescript())
     {
-        return TsCheck::default();
-    }
-    if std::env::var(DISABLE_VAR).is_ok_and(|value| value == "0") {
-        return TsCheck {
-            facts: None,
-            status: TsStatus::Disabled("the TypeScript checker is off (`SMELT_TS7=0`)"),
-        };
+        return Ok(TsCheck::default());
     }
     let program = crate::check_program::typescript_program(graph, stubs);
-    match crate::timing::measure("manifest.ts7_check", || {
+    let facts = crate::timing::measure("manifest.ts7_check", || {
         smelt_ts_types::analyze_program(program, smelt_ts_types::Spellings::Omitted)
-    }) {
-        Ok(facts) => TsCheck {
-            facts: Some(facts),
-            status: TsStatus::Ran,
-        },
-        Err(error) => TsCheck {
-            facts: None,
-            status: TsStatus::Failed(error.to_string()),
-        },
-    }
-}
-
-/// Without the `ts7` feature there is no checker: lowering uses annotations
-/// only, and nothing vouches for the sources.
-#[cfg(not(feature = "ts7"))]
-pub(crate) fn analyze_graph(graph: &ModuleGraph<'_>, _stubs: &CrossLanguageStubs) -> TsCheck {
-    let _ = DISABLE_VAR;
-    if !graph
-        .sources()
-        .iter()
-        .any(|source| source.lang.is_typescript())
-    {
-        return TsCheck::default();
-    }
-    TsCheck {
-        facts: None,
-        status: TsStatus::Disabled(
-            "this smelt was built without the TypeScript checker (feature `ts7`)",
-        ),
-    }
+    })
+    .map_err(|error| format!("the TypeScript checker failed: {error}"))?;
+    Ok(TsCheck { facts: Some(facts) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A checker that failed vouches for nothing, and says why.
-    #[test]
-    fn a_checker_failure_is_unverified() {
-        let check = TsCheck {
-            facts: None,
-            status: TsStatus::Failed("thread panicked".to_owned()),
-        };
-        let verdict = check.language_check(&ModuleGraph::new(&[]));
-        assert!(
-            matches!(&verdict, LanguageCheck::Unverified(reason) if reason.contains("thread panicked")),
-            "{verdict:?}"
-        );
-    }
 
     /// A run without TypeScript sources has nothing to vouch for.
     #[test]
@@ -339,19 +237,6 @@ mod tests {
         assert!(matches!(
             TsCheck::default().language_check(&ModuleGraph::new(&[])),
             LanguageCheck::Absent
-        ));
-    }
-
-    /// A disabled checker is not a pass: nothing vouches for the sources.
-    #[test]
-    fn a_disabled_checker_is_unverified() {
-        let check = TsCheck {
-            facts: None,
-            status: TsStatus::Disabled("off"),
-        };
-        assert!(matches!(
-            check.language_check(&ModuleGraph::new(&[])),
-            LanguageCheck::Unverified(_)
         ));
     }
 }

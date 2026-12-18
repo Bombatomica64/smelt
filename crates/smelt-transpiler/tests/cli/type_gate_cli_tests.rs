@@ -33,7 +33,6 @@ fn run(dir: &Path, args: &[&str]) -> TestResult<RunOutcome> {
     let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
         .current_dir(dir)
         .args(args)
-        .env_remove("SMELT_TS7")
         .output()?;
     Ok((
         output.status.success(),
@@ -49,7 +48,6 @@ const ILL_TYPED_TS: &str =
     "function f(x: string): void {\n  const n: number = x;\n  console.log(n);\n}\nf(\"a\");\n";
 
 /// A TypeScript checker error fails `build` before the output exists.
-#[cfg(feature = "ts7")]
 #[test]
 fn build_refuses_ill_typed_typescript() -> TestResult {
     let temp = TempProject::new()?;
@@ -69,7 +67,6 @@ fn build_refuses_ill_typed_typescript() -> TestResult {
 
 /// `--allow-type-errors` lowers it, with the errors as warnings; so does the
 /// manifest setting.
-#[cfg(feature = "ts7")]
 #[test]
 fn allowing_type_errors_builds_ill_typed_typescript() -> TestResult {
     let temp = TempProject::new()?;
@@ -97,7 +94,6 @@ fn allowing_type_errors_builds_ill_typed_typescript() -> TestResult {
 }
 
 /// A well-typed program builds, and the checker says nothing.
-#[cfg(feature = "ts7")]
 #[test]
 fn a_well_typed_program_builds() -> TestResult {
     let temp = TempProject::new()?;
@@ -116,7 +112,6 @@ fn a_well_typed_program_builds() -> TestResult {
 /// refuses the source instead of miscompiling it: two implementations of one
 /// function (TS2393), where hoisting the first would make the early call run
 /// it while JavaScript runs the last.
-#[cfg(feature = "ts7")]
 #[test]
 fn an_allowed_ill_typed_program_never_miscompiles_silently() -> TestResult {
     let temp = TempProject::new()?;
@@ -238,7 +233,6 @@ fn ensure_gate_sees(valid: RunOutcome, invalid: RunOutcome, code: &str) -> TestR
 
 /// Node's globals (`process`, from the vendored `@types/node`) type-check:
 /// `process.env.HOME` is `string | undefined`, `process.argv` a `string[]`.
-#[cfg(feature = "ts7")]
 #[test]
 fn node_globals_type_check() -> TestResult {
     let valid = "const home: string | undefined = process.env.HOME;\nconst args: string[] = process.argv.slice(2);\nconsole.log(typeof home, args.length);\n";
@@ -251,7 +245,6 @@ fn node_globals_type_check() -> TestResult {
 }
 
 /// A bare import of a `[packages]` source type-checks against that source.
-#[cfg(feature = "ts7")]
 #[test]
 fn declared_package_sources_type_check() -> TestResult {
     let package = "export function increment(value: number): number {\n  return value + 1;\n}\n";
@@ -283,7 +276,6 @@ fn declared_package_sources_type_check() -> TestResult {
 
 /// A test file reaches the test API Smelt models (`describe`, `it`,
 /// `expect`) as globals, typed; a file outside the test tier does not.
-#[cfg(feature = "ts7")]
 #[test]
 fn test_globals_type_check_in_test_files_only() -> TestResult {
     let spec = "function add(a: number, b: number): number {\n  return a + b;\n}\n\ndescribe(\"add\", () => {\n  it(\"sums\", () => {\n    expect(add(2, 3)).toBe(5);\n  });\n});\n";
@@ -308,7 +300,7 @@ fn test_globals_type_check_in_test_files_only() -> TestResult {
 /// TypeScript importing Python type-checks against the Python module's
 /// signatures (an in-memory `.d.ts`), and Python importing TypeScript
 /// against the TypeScript module's (an in-memory `.pyi`).
-#[cfg(all(feature = "ts7", feature = "ty"))]
+#[cfg(feature = "ty")]
 #[test]
 fn cross_language_imports_type_check() -> TestResult {
     let python = "def twice(x: float) -> float:\n    return x * 2\n";
@@ -354,7 +346,6 @@ fn cross_language_imports_type_check() -> TestResult {
 /// (TS7006/TS7031 on untyped callbacks, TS2347 on type arguments, TS2554 on
 /// the implementation-less `vi.fn`); the ill-typed twin shows the table's
 /// element type really reaches the callback.
-#[cfg(feature = "ts7")]
 #[test]
 fn test_api_declarations_type_vitest_idioms() -> TestResult {
     let spec = |callback_body: &str| {
@@ -391,7 +382,6 @@ fn test_api_declarations_type_vitest_idioms() -> TestResult {
 /// An unused `@ts-expect-error` is not a type error the gate counts: the
 /// directive asserts an error under the project's own compiler options,
 /// which Smelt's fixed profile may not raise.
-#[cfg(feature = "ts7")]
 #[test]
 fn an_unused_expect_error_directive_does_not_refuse_a_program() -> TestResult {
     let source = "// @ts-expect-error -- an error only under the project's `noUncheckedIndexedAccess`\nconst first: number = [1, 2][0];\nconsole.log(first);\n";
@@ -404,7 +394,6 @@ fn an_unused_expect_error_directive_does_not_refuse_a_program() -> TestResult {
 /// typed elements, as under vitest's `TestContext`): the checker reports no
 /// implicit `any` for it. Asked of `check`, whose type-check diagnostics are
 /// separate from lowering's (which does not lower a hook with parameters).
-#[cfg(feature = "ts7")]
 #[test]
 fn a_hook_context_is_typed() -> TestResult {
     let temp = TempProject::new()?;
@@ -430,7 +419,6 @@ fn a_hook_context_is_typed() -> TestResult {
 /// to lowering in a test file: no
 /// "cannot find module", and no implicit `any` on the parameters of a
 /// callback its calls receive. Code that does not touch it is still checked.
-#[cfg(feature = "ts7")]
 #[test]
 fn an_uninstalled_package_is_an_untyped_module() -> TestResult {
     let program = |extra: &str| {
@@ -455,7 +443,6 @@ fn an_uninstalled_package_is_an_untyped_module() -> TestResult {
 /// Node's timer handle (`ReturnType<typeof setTimeout>`, `NodeJS.Timeout`
 /// under `@types/node`) is a `number`, the id Smelt's runtime hands out, so
 /// the local holding one is typed, not erased.
-#[cfg(feature = "ts7")]
 #[test]
 fn a_node_timer_handle_is_a_number() -> TestResult {
     let temp = TempProject::new()?;

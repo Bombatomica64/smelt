@@ -148,6 +148,14 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            if let Some(Terminator::Call {
+                callee: Callee::Indirect(callee),
+                args,
+                ..
+            }) = &block.terminator
+            {
+                index.mutated.extend(self.locals_lent_mutably(callee, args));
+            }
         }
         index.repeat_reachable = repeat_reachable_blocks(self.function);
         index
@@ -215,9 +223,26 @@ impl FunctionEmitter<'_> {
                     );
                 }
             }
+            Rvalue::ClosureCall { callee, args } => {
+                locals.extend(self.locals_lent_mutably(callee, args));
+            }
             _ => {}
         }
         locals
+    }
+
+    /// The locals a call of the function value `callee` passes to its `&mut`
+    /// parameters (`FunctionType::mutable_params`).
+    fn locals_lent_mutably(&self, callee: &Operand, args: &[Operand]) -> Vec<LocalId> {
+        let callee_ty = self.operand_ty(callee).ok();
+        let Some(Type::Function(function)) = callee_ty.and_then(|ty| self.mir.types.get(ty)) else {
+            return Vec::new();
+        };
+        args.iter()
+            .enumerate()
+            .filter(|(index, _)| self.param_passed_by_mut_ref(function, *index))
+            .filter_map(|(_, arg)| arg.local())
+            .collect()
     }
 
     /// Whether `local` is written by more than `writes` statements or mutated
@@ -692,106 +717,155 @@ impl FunctionEmitter<'_> {
         Ok(!self.local_may_be_used_before_assignment(local)?)
     }
 
+    /// The closure each local holds, computed once per function.
+    pub(super) fn closure_definitions(&self) -> &HashMap<LocalId, smelt_mir::ClosureId> {
+        self.caches
+            .closure_definitions
+            .get_or_init(|| closure_definitions(self.function))
+    }
+
     /// Returns whether `local` may be read before a real MIR assignment.
     pub(super) fn local_may_be_used_before_assignment(
         &self,
         local: LocalId,
     ) -> Result<bool, EmitError> {
-        if let Some(found) = self.caches.use_before_assignment.borrow().get(&local) {
-            return Ok(*found);
+        if let Some(found) = self.caches.use_before_assignment.get() {
+            return Ok(found.contains(&local));
         }
-        let assigned = self.function.params.contains(&local);
-        let found = self.block_may_use_local_before_assignment(
-            self.function.entry,
-            local,
-            assigned,
-            &mut HashSet::new(),
-        )?;
-        self.caches
+        let found = self.locals_used_before_assignment()?;
+        Ok(self
+            .caches
             .use_before_assignment
-            .borrow_mut()
-            .insert(local, found);
-        Ok(found)
+            .get_or_init(|| found)
+            .contains(&local))
     }
 
-    /// Walk one control-flow path while tracking definite assignment for `local`.
-    pub(super) fn block_may_use_local_before_assignment(
-        &self,
-        block_id: smelt_mir::BlockId,
-        local: LocalId,
-        mut assigned: bool,
-        seen: &mut HashSet<(smelt_mir::BlockId, bool)>,
-    ) -> Result<bool, EmitError> {
-        if !seen.insert((block_id, assigned)) {
-            return Ok(false);
-        }
-        let block = self.block(block_id)?;
-        for statement in &block.statements {
-            match statement {
-                Statement::Assign { dest, value } => {
-                    if value.reads_local(local) && !assigned {
-                        return Ok(true);
-                    }
-                    if *dest == local {
-                        assigned = true;
-                    }
-                }
-                Statement::AssignPlace { place, value } => {
-                    if place.target_reads_local(local) && !assigned {
-                        return Ok(true);
-                    }
-                    if value.reads_local(local) && !assigned {
-                        return Ok(true);
-                    }
-                    if matches!(place, Place::Local(candidate) if *candidate == local) {
-                        assigned = true;
-                    }
-                }
-                Statement::DictEntryUpdate {
-                    base,
-                    index,
-                    default,
-                    current,
-                    value,
-                } => {
-                    if (*base == local || index.reads_local(local) || default.reads_local(local))
-                        && !assigned
-                    {
-                        return Ok(true);
-                    }
-                    if *current == local {
-                        assigned = true;
-                    }
-                    if value.reads_local(local) && !assigned {
-                        return Ok(true);
-                    }
-                }
-                Statement::StorageLive(_) => {}
-            }
-        }
-        let Some(terminator) = &block.terminator else {
-            return Ok(false);
+    /// The locals some path from the entry reads before assigning them.
+    ///
+    /// One forward pass to the least fixpoint over the set of locals each
+    /// block may start with unassigned (a union at joins), so a function of
+    /// `n` blocks and locals is not walked once per local. A parameter starts
+    /// assigned; a call's result is assigned on every edge out of it.
+    fn locals_used_before_assignment(&self) -> Result<HashSet<LocalId>, EmitError> {
+        let words = self.function.locals.len().div_ceil(64);
+        let bit = catch_region::LiveLocals::bit;
+        let unassigned_in = |set: &[u64], local: LocalId| {
+            bit(local).is_some_and(|(word, mask)| set.get(word).is_some_and(|w| w & mask != 0))
         };
-        if terminator.reads_local(local) && !assigned {
-            return Ok(true);
-        }
-        for successor in terminator_successors(terminator) {
-            let successor_assigned = if matches!(terminator, Terminator::Call { dest, .. } if *dest == local)
+        let assign = |set: &mut [u64], local: LocalId| {
+            if let Some((word, mask)) = bit(local)
+                && let Some(slot) = set.get_mut(word)
             {
-                true
-            } else {
-                assigned
+                *slot &= !mask;
+            }
+        };
+        let mut entry_state = vec![!0_u64; words];
+        for param in &self.function.params {
+            assign(&mut entry_state, *param);
+        }
+        // Blocks are revisited in reverse postorder, so each is stepped once
+        // all its forward predecessors are, and only a loop's back edges
+        // send the walk round again.
+        let mut order: Vec<smelt_mir::BlockId> = Vec::new();
+        let mut visited: HashSet<smelt_mir::BlockId> = HashSet::from([self.function.entry]);
+        let mut stack = vec![(self.function.entry, 0_usize)];
+        while let Some((block_id, next)) = stack.pop() {
+            let successors = self
+                .block(block_id)?
+                .terminator
+                .as_ref()
+                .map(terminator_successors)
+                .unwrap_or_default();
+            let Some(successor) = successors.get(next).copied() else {
+                order.push(block_id);
+                continue;
             };
-            if self.block_may_use_local_before_assignment(
-                successor,
-                local,
-                successor_assigned,
-                seen,
-            )? {
-                return Ok(true);
+            stack.push((block_id, next.saturating_add(1)));
+            if visited.insert(successor) {
+                stack.push((successor, 0));
             }
         }
-        Ok(false)
+        order.reverse();
+        let position: HashMap<smelt_mir::BlockId, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(index, block)| (*block, index))
+            .collect();
+        let mut states: HashMap<smelt_mir::BlockId, Vec<u64>> = HashMap::new();
+        states.insert(self.function.entry, entry_state);
+        let mut pending: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        pending.extend(position.get(&self.function.entry).copied());
+        let mut found = HashSet::new();
+        while let Some(at) = pending.pop_first() {
+            let Some(block_id) = order.get(at).copied() else {
+                continue;
+            };
+            let Some(mut state) = states.get(&block_id).cloned() else {
+                continue;
+            };
+            let block = self.block(block_id)?;
+            let mut read = |set: &[u64], local: LocalId| {
+                if unassigned_in(set, local) {
+                    found.insert(local);
+                }
+            };
+            for statement in &block.statements {
+                match statement {
+                    Statement::Assign { dest, value } => {
+                        value.read_locals(|local| read(&state, local));
+                        assign(&mut state, *dest);
+                    }
+                    Statement::AssignPlace { place, value } => {
+                        if !matches!(place, Place::Local(_)) {
+                            place.read_locals(&mut |local| read(&state, local));
+                        }
+                        value.read_locals(|local| read(&state, local));
+                        if let Place::Local(target) = place {
+                            assign(&mut state, *target);
+                        }
+                    }
+                    Statement::DictEntryUpdate {
+                        base,
+                        index,
+                        default,
+                        current,
+                        value,
+                    } => {
+                        read(&state, *base);
+                        index.read_locals(&mut |local| read(&state, local));
+                        default.read_locals(&mut |local| read(&state, local));
+                        assign(&mut state, *current);
+                        value.read_locals(&mut |local| read(&state, local));
+                    }
+                    Statement::StorageLive(_) => {}
+                }
+            }
+            let Some(terminator) = &block.terminator else {
+                continue;
+            };
+            terminator.read_locals(|local| read(&state, local));
+            if let Terminator::Call { dest, .. } = terminator {
+                assign(&mut state, *dest);
+            }
+            for successor in terminator_successors(terminator) {
+                let changed = if let Some(known) = states.get_mut(&successor) {
+                    let mut grew = false;
+                    for (word, incoming) in known.iter_mut().zip(&state) {
+                        let merged = *word | *incoming;
+                        grew |= merged != *word;
+                        *word = merged;
+                    }
+                    grew
+                } else {
+                    states.insert(successor, state.clone());
+                    true
+                };
+                if changed {
+                    pending.extend(position.get(&successor).copied());
+                }
+            }
+        }
+        Ok(found)
     }
 }
 

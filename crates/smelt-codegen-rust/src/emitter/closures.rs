@@ -870,11 +870,15 @@ impl FunctionEmitter<'_> {
                 let output_text = emitter.rendered_type(output_ty)?;
                 let return_ty = format!("Result<{output_text}, {ERROR_BOX}>");
                 // The channel the block yields: an erased output carries `SmeltUnknown`,
-                // a generated union its own enum.
+                // a generated union its own enum, and a type parameter the
+                // enclosing generic keeps (`settleAll<T>`'s `async (x) => x`)
+                // its own `T`, while one it erased renders `SmeltUnknown`.
                 let output_is_erased = emitter.is_erased_class_type(output_ty)
                     || match emitter.mir.types.get(output_ty) {
-                        Some(Type::Unknown | Type::TypeParam { .. }) => true,
-                        Some(Type::Union(_)) => output_text.as_str() == "SmeltUnknown",
+                        Some(Type::Unknown) => true,
+                        Some(Type::Union(_) | Type::TypeParam { .. }) => {
+                            output_text.as_str() == "SmeltUnknown"
+                        }
                         _ => false,
                     };
                 // Whether `smelt_async_value` is itself a future to await is read

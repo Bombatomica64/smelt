@@ -76,6 +76,25 @@ pub(super) enum RegionStart {
 /// A `catch` block whose edges disagree on the binding is left out, and so is
 /// the function's entry (which nothing dominates).
 pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
+    // A function with no `try` has no unwind edge: nothing to find, and no
+    // dominator tree to build for it.
+    let unwinds = |block: &BasicBlock| {
+        matches!(
+            &block.terminator,
+            Some(
+                Terminator::Call {
+                    unwind: Some(_),
+                    ..
+                } | Terminator::Await {
+                    unwind: Some(_),
+                    ..
+                }
+            )
+        )
+    };
+    if !function.blocks.iter().any(unwinds) {
+        return Vec::new();
+    }
     let successors: Vec<Vec<usize>> = function
         .blocks
         .iter()
@@ -95,6 +114,9 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
     };
     let dominators = immediate_dominators(&successors, entry);
     let mut entries: Vec<CatchEntry> = Vec::new();
+    // Each handler's position in `entries`, so a block's lookup does not scan
+    // every `try` of the function.
+    let mut by_handler: HashMap<smelt_mir::BlockId, usize> = HashMap::new();
     let mut rejected = BlockIdSet::default();
     let live = |block: &BasicBlock| {
         usize::try_from(block.id.0)
@@ -107,9 +129,9 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
             continue;
         };
         let Some(handler) = unwind else { continue };
-        if let Some(known) = entries
-            .iter()
-            .find(|known| known.handler == handler.catch_block)
+        if let Some(known) = by_handler
+            .get(&handler.catch_block)
+            .and_then(|index| entries.get(*index))
         {
             if known.exception_local != handler.exception_local {
                 rejected.insert(handler.catch_block);
@@ -121,6 +143,7 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
             .and_then(|index| dominators.get(index).copied().flatten())
             .and_then(|index| u32::try_from(index).ok());
         if let Some(root) = dominator {
+            by_handler.insert(handler.catch_block, entries.len());
             entries.push(CatchEntry {
                 handler: handler.catch_block,
                 root: smelt_mir::BlockId(root),
@@ -129,18 +152,232 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
             });
         }
     }
-    entries.retain(|known| !rejected.contains(&known.handler));
+    let mut edges: HashMap<smelt_mir::BlockId, usize> = HashMap::new();
     for block in function.blocks.iter().filter(|block| live(block)) {
         let Some(terminator) = &block.terminator else {
             continue;
         };
         for next in control_flow_successors(terminator) {
-            if let Some(known) = entries.iter_mut().find(|known| known.handler == next) {
-                known.edges = known.edges.saturating_add(1);
+            if by_handler.contains_key(&next) {
+                let count = edges.entry(next).or_default();
+                *count = count.saturating_add(1);
             }
         }
     }
+    entries.retain(|known| !rejected.contains(&known.handler));
+    for known in &mut entries {
+        known.edges = edges.get(&known.handler).copied().unwrap_or_default();
+    }
     entries
+}
+
+/// The blocks on some cycle of the graph `successors` describes: those in a
+/// strongly connected component of two or more blocks, or with an edge to
+/// themselves (Tarjan's algorithm, iterative).
+fn blocks_on_cycles(successors: &[Vec<usize>]) -> Vec<usize> {
+    /// Tarjan's bookkeeping for one block.
+    #[derive(Clone, Copy)]
+    struct Visit {
+        /// Discovery order; `None` until visited.
+        index: Option<usize>,
+        /// The lowest discovery order reachable through the walk's tree.
+        low: usize,
+        /// Whether the block is on the component stack.
+        on_stack: bool,
+    }
+    let count = successors.len();
+    let mut visits = vec![
+        Visit {
+            index: None,
+            low: 0,
+            on_stack: false,
+        };
+        count
+    ];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut next_index = 0_usize;
+    let mut cyclic = Vec::new();
+    for start in 0..count {
+        if visits.get(start).is_some_and(|visit| visit.index.is_some()) {
+            continue;
+        }
+        let mut work: Vec<(usize, usize)> = vec![(start, 0)];
+        while let Some(&(block, edge)) = work.last() {
+            if edge == 0
+                && let Some(visit) = visits.get_mut(block)
+            {
+                *visit = Visit {
+                    index: Some(next_index),
+                    low: next_index,
+                    on_stack: true,
+                };
+                next_index = next_index.saturating_add(1);
+                stack.push(block);
+            }
+            if let Some(&next) = successors.get(block).and_then(|list| list.get(edge)) {
+                if let Some(top) = work.last_mut() {
+                    top.1 = edge.saturating_add(1);
+                }
+                let Some(&target) = visits.get(next) else {
+                    continue;
+                };
+                match target.index {
+                    None => work.push((next, 0)),
+                    Some(index) if target.on_stack => {
+                        if let Some(visit) = visits.get_mut(block) {
+                            visit.low = visit.low.min(index);
+                        }
+                    }
+                    Some(_) => {}
+                }
+                continue;
+            }
+            work.pop();
+            let Some(&finished) = visits.get(block) else {
+                continue;
+            };
+            if let Some(&(parent, _)) = work.last()
+                && let Some(visit) = visits.get_mut(parent)
+            {
+                visit.low = visit.low.min(finished.low);
+            }
+            if finished.index == Some(finished.low) {
+                let mut component = Vec::new();
+                while let Some(member) = stack.pop() {
+                    if let Some(visit) = visits.get_mut(member) {
+                        visit.on_stack = false;
+                    }
+                    component.push(member);
+                    if member == block {
+                        break;
+                    }
+                }
+                let loops_to_itself = successors
+                    .get(block)
+                    .is_some_and(|list| list.contains(&block));
+                if component.len() > 1 || loops_to_itself {
+                    cyclic.extend(component);
+                }
+            }
+        }
+    }
+    cyclic
+}
+
+/// Each block's position in a depth-first walk of the dominator tree, so
+/// whether one block dominates another is two comparisons.
+#[derive(Debug)]
+pub(super) struct DominatorTree {
+    /// When the walk enters each block; `usize::MAX` for one the entry does
+    /// not reach.
+    enter: Vec<usize>,
+    /// When the walk leaves each block.
+    leave: Vec<usize>,
+    /// For each block, when the walk enters each of its predecessors, in
+    /// ascending order; `usize::MAX` for one the entry does not reach.
+    predecessor_entries: Vec<Vec<usize>>,
+}
+
+impl DominatorTree {
+    /// The dominator tree of the graph `successors` from `entry`.
+    fn of(successors: &[Vec<usize>], entry: usize) -> Self {
+        let count = successors.len();
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); count];
+        if entry < count {
+            for (block, parent) in immediate_dominators(successors, entry)
+                .into_iter()
+                .enumerate()
+            {
+                if let Some(list) = parent.and_then(|dominator| children.get_mut(dominator)) {
+                    list.push(block);
+                }
+            }
+        }
+        let mut enter = vec![usize::MAX; count];
+        let mut leave = vec![usize::MAX; count];
+        let mut clock = 0_usize;
+        let mut stack = if entry < count {
+            vec![(entry, false)]
+        } else {
+            Vec::new()
+        };
+        while let Some((block, left)) = stack.pop() {
+            let stamp = if left {
+                leave.get_mut(block)
+            } else {
+                enter.get_mut(block)
+            };
+            if let Some(slot) = stamp {
+                *slot = clock;
+            }
+            clock = clock.saturating_add(1);
+            if !left {
+                stack.push((block, true));
+                stack.extend(
+                    children
+                        .get(block)
+                        .into_iter()
+                        .flatten()
+                        .map(|child| (*child, false)),
+                );
+            }
+        }
+        let mut predecessor_entries: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for (block, list) in successors.iter().enumerate() {
+            let time = enter.get(block).copied().unwrap_or(usize::MAX);
+            for successor in list {
+                if let Some(entries) = predecessor_entries.get_mut(*successor) {
+                    entries.push(time);
+                }
+            }
+        }
+        for entries in &mut predecessor_entries {
+            entries.sort_unstable();
+        }
+        Self {
+            enter,
+            leave,
+            predecessor_entries,
+        }
+    }
+
+    /// Whether an edge enters `block` from a block the entry does not reach
+    /// or one `dominator` dominates. Predecessors sorted by entry time make
+    /// that a search, not a scan: a block's dominated blocks are the ones
+    /// entered while it is open.
+    fn entered_from_outside(&self, block: usize, dominator: usize) -> bool {
+        let Some(entries) = self.predecessor_entries.get(block) else {
+            return false;
+        };
+        if entries.last() == Some(&usize::MAX) {
+            return true;
+        }
+        let (Some(&start), Some(&finish)) = (self.enter.get(dominator), self.leave.get(dominator))
+        else {
+            return false;
+        };
+        if start == usize::MAX {
+            return false;
+        }
+        let first = entries.partition_point(|time| *time < start);
+        entries.get(first).is_some_and(|time| *time < finish)
+    }
+
+    /// Whether the entry reaches `block`.
+    fn reachable(&self, block: usize) -> bool {
+        self.enter
+            .get(block)
+            .is_some_and(|time| *time != usize::MAX)
+    }
+
+    /// Whether every path from the entry to `block` passes `dominator`
+    /// (a block dominates itself). False for a block the entry does not reach.
+    fn dominates(&self, dominator: usize, block: usize) -> bool {
+        self.reachable(dominator)
+            && self.reachable(block)
+            && self.enter.get(dominator) <= self.enter.get(block)
+            && self.leave.get(block) <= self.leave.get(dominator)
+    }
 }
 
 /// The immediate dominator of every block reachable from `entry`, by the
@@ -283,7 +520,7 @@ impl LiveLocals {
     }
 
     /// The word and mask of `local`.
-    fn bit(local: LocalId) -> Option<(usize, u64)> {
+    pub(super) fn bit(local: LocalId) -> Option<(usize, u64)> {
         let index = usize::try_from(local.0).ok()?;
         let shift = u32::try_from(index.checked_rem(64)?).ok()?;
         Some((index.checked_div(64)?, 1_u64.checked_shl(shift)?))
@@ -343,6 +580,85 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| catch_entries(self.function))
     }
 
+    /// The `catch` entries whose region opens at `block`, in table order.
+    fn entries_rooted_at(&self, block: smelt_mir::BlockId) -> Vec<CatchEntry> {
+        let table = self.catch_entry_table();
+        let roots = self.caches.catch_roots.get_or_init(|| {
+            let mut roots: HashMap<smelt_mir::BlockId, Vec<usize>> = HashMap::new();
+            for (index, entry) in table.iter().enumerate() {
+                roots.entry(entry.root).or_default().push(index);
+            }
+            roots
+        });
+        roots
+            .get(&block)
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|index| table.get(*index).copied())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Each block's predecessors, computed once per function.
+    fn predecessors(&self) -> &[Vec<smelt_mir::BlockId>] {
+        self.caches.block_predecessors.get_or_init(|| {
+            let mut predecessors: Vec<Vec<smelt_mir::BlockId>> =
+                vec![Vec::new(); self.function.blocks.len()];
+            for block in &self.function.blocks {
+                for next in self.successors_of(block.id) {
+                    if let Some(list) = usize::try_from(next.0)
+                        .ok()
+                        .and_then(|index| predecessors.get_mut(index))
+                    {
+                        list.push(block.id);
+                    }
+                }
+            }
+            predecessors
+        })
+    }
+
+    /// Whether `block` lies on a cycle of the control-flow graph. A block on
+    /// none cannot reach itself, whatever a walk avoids, so the walks that ask
+    /// it of each region need not explore the rest of the function.
+    pub(super) fn on_cycle(&self, block: smelt_mir::BlockId) -> bool {
+        self.caches
+            .cycle_blocks
+            .get_or_init(|| {
+                blocks_on_cycles(&self.successor_indices())
+                    .into_iter()
+                    .filter_map(|index| u32::try_from(index).ok().map(smelt_mir::BlockId))
+                    .collect()
+            })
+            .contains(&block)
+    }
+
+    /// Each block's successors, by index.
+    fn successor_indices(&self) -> Vec<Vec<usize>> {
+        self.function
+            .blocks
+            .iter()
+            .map(|block| {
+                self.successors_of(block.id)
+                    .into_iter()
+                    .filter_map(|next| usize::try_from(next.0).ok())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The function's dominator tree, computed once.
+    fn dominator_tree(&self) -> &DominatorTree {
+        self.caches.dominator_tree.get_or_init(|| {
+            DominatorTree::of(
+                &self.successor_indices(),
+                usize::try_from(self.function.entry.0).unwrap_or(usize::MAX),
+            )
+        })
+    }
+
     /// The successors of `block`.
     fn successors_of(&self, block: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
         self.block(block)
@@ -362,12 +678,8 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<bool, EmitError> {
-        let rooted: Vec<CatchEntry> = self
-            .catch_entry_table()
-            .iter()
-            .filter(|entry| entry.root == block.id && !self.flow.catch_is_open(entry.handler))
-            .copied()
-            .collect();
+        let mut rooted = self.entries_rooted_at(block.id);
+        rooted.retain(|entry| !self.flow.catch_is_open(entry.handler));
         if rooted.is_empty() {
             return Ok(false);
         }
@@ -378,22 +690,26 @@ impl FunctionEmitter<'_> {
         };
         // The `catch` of an enclosing `try` is reached from the one of a
         // nested `try`, never the other way round, and opens first.
+        let siblings = self.entries_rooted_at(block.id);
         let mut ordered = rooted;
-        ordered.sort_by_key(|entry| {
-            self.catch_entry_table()
-                .iter()
-                .filter(|other| {
-                    other.root == entry.root
-                        && other.handler != entry.handler
-                        && reaches(entry.handler, other.handler)
-                })
-                .count()
-        });
-        let cycles: Vec<smelt_mir::BlockId> = self
-            .successors_of(block.id)
-            .into_iter()
-            .filter(|&successor| reaches(successor, block.id))
-            .collect();
+        if ordered.len() > 1 {
+            ordered.sort_by_key(|entry| {
+                siblings
+                    .iter()
+                    .filter(|other| {
+                        other.handler != entry.handler && reaches(entry.handler, other.handler)
+                    })
+                    .count()
+            });
+        }
+        let cycles: Vec<smelt_mir::BlockId> = if self.on_cycle(block.id) {
+            self.successors_of(block.id)
+                .into_iter()
+                .filter(|&successor| reaches(successor, block.id))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let heads_loop = cycles
             .iter()
             .any(|&successor| self.is_back_edge_target(successor, block.id));
@@ -527,6 +843,17 @@ impl FunctionEmitter<'_> {
         edges: &RegionEdges,
         predecessors: &[Vec<smelt_mir::BlockId>],
     ) -> bool {
+        // A block no walk below can put inside: one the entry does not reach,
+        // and one only `end` leads to (`end` itself among them: a path from
+        // the entry to `root` or `handler` that avoids `end`, then on to it,
+        // would avoid `end` too). Entering a block one of them precedes fails
+        // the last check, so the walk stops there instead of exploring the
+        // code after a candidate that does not close the region.
+        let tree = self.dominator_tree();
+        let position = |block: smelt_mir::BlockId| usize::try_from(block.0).unwrap_or(usize::MAX);
+        let by_dominance = [root, handler].iter().all(|start| {
+            tree.reachable(position(*start)) && !tree.dominates(position(end), position(*start))
+        });
         let mut inside = BlockIdSet::default();
         inside.insert(root);
         let mut pending = self.successors_of(root);
@@ -539,6 +866,9 @@ impl FunctionEmitter<'_> {
                 return false;
             }
             if inside.insert(block) {
+                if by_dominance && tree.entered_from_outside(position(block), position(end)) {
+                    return false;
+                }
                 pending.extend(self.successors_of(block));
             }
         }
@@ -692,20 +1022,25 @@ impl FunctionEmitter<'_> {
     /// the region bounded by `boundaries`, so a declaration ahead of the
     /// region is assigned more than once.
     fn result_is_rebound(&self, local: LocalId, boundaries: &[smelt_mir::BlockId]) -> bool {
-        self.function
-            .blocks
-            .iter()
-            .filter(|block| {
-                block
-                    .terminator
-                    .as_ref()
-                    .is_some_and(|terminator| terminator.defs() == Some(local))
-            })
+        let binders = self.caches.binding_terminators.get_or_init(|| {
+            let mut binders: HashMap<LocalId, Vec<smelt_mir::BlockId>> = HashMap::new();
+            for block in &self.function.blocks {
+                if let Some(bound) = block.terminator.as_ref().and_then(Terminator::defs) {
+                    binders.entry(bound).or_default().push(block.id);
+                }
+            }
+            binders
+        });
+        binders
+            .get(&local)
+            .into_iter()
+            .flatten()
+            .filter(|block| self.on_cycle(**block))
             .any(|block| {
-                self.successors_of(block.id).into_iter().any(|next| {
+                self.successors_of(*block).into_iter().any(|next| {
                     self.block_reaches_target_avoiding(
                         next,
-                        block.id,
+                        *block,
                         boundaries,
                         &mut BlockIdSet::default(),
                     )
@@ -724,19 +1059,7 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<bool, EmitError> {
-        let mut predecessors: Vec<Vec<smelt_mir::BlockId>> =
-            vec![Vec::new(); self.function.blocks.len()];
-        for block in &self.function.blocks {
-            for next in self.successors_of(block.id) {
-                if let Some(list) = usize::try_from(next.0)
-                    .ok()
-                    .and_then(|index| predecessors.get_mut(index))
-                {
-                    list.push(block.id);
-                }
-            }
-        }
-        let end = self.catch_region_end(root.id, entry.handler, edges, &predecessors);
+        let end = self.catch_region_end(root.id, entry.handler, edges, self.predecessors());
         let escapes = self.region_escapes(root.id, start, entry.handler, end, edges);
         let mut boundaries = edges.all();
         boundaries.extend(end);

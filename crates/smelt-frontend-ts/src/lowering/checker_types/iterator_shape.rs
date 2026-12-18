@@ -353,6 +353,17 @@ fn leaves_return_open(annotation: &TSType<'_>) -> bool {
     }
 }
 
+/// The spans of the expressions `function` itself returns.
+pub(in crate::lowering) fn returned_expression_spans(
+    function: &oxc::ast::ast::Function<'_>,
+) -> Vec<(u32, u32)> {
+    let mut returned = ReturnedExpressions::default();
+    if let Some(body) = &function.body {
+        returned.visit_function_body(body);
+    }
+    returned.spans
+}
+
 /// The spans of the expressions a function body returns, outside nested
 /// functions and classes (whose `return`s are their own).
 #[derive(Default)]

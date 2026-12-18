@@ -42,19 +42,96 @@ use crate::{
     Terminator,
 };
 
+/// A set of locals, one bit per local id.
+///
+/// Every program point holds two of these and every edge copies them, so the
+/// representation decides the analysis's cost: a hash set made each copy as
+/// long as the body's locals were many, a bit set makes it a few words.
+#[derive(Debug, Clone, Default)]
+struct LocalBits {
+    /// Bit `id % 64` of word `id / 64` is set when local `id` is in the set.
+    words: Vec<u64>,
+}
+
+impl LocalBits {
+    /// The word and bit of `local`.
+    fn position(local: LocalId) -> (usize, u64) {
+        let index = local.index();
+        (index >> 6, 1_u64 << (index & 63))
+    }
+
+    /// Whether `local` is in the set.
+    fn contains(&self, local: LocalId) -> bool {
+        let (word, bit) = Self::position(local);
+        self.words.get(word).is_some_and(|found| found & bit != 0)
+    }
+
+    /// Adds `local`.
+    fn insert(&mut self, local: LocalId) {
+        let (word, bit) = Self::position(local);
+        if self.words.len() <= word {
+            self.words.resize(word.saturating_add(1), 0);
+        }
+        if let Some(found) = self.words.get_mut(word) {
+            *found |= bit;
+        }
+    }
+
+    /// Keeps only the locals `other` also holds; answers whether any was dropped.
+    fn intersect(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        for (index, word) in self.words.iter_mut().enumerate() {
+            let kept = *word & other.words.get(index).copied().unwrap_or(0);
+            changed |= kept != *word;
+            *word = kept;
+        }
+        changed
+    }
+
+    /// Adds every local `other` holds; answers whether any was new.
+    fn union(&mut self, other: &Self) -> bool {
+        if self.words.len() < other.words.len() {
+            self.words.resize(other.words.len(), 0);
+        }
+        let mut changed = false;
+        for (word, incoming) in self.words.iter_mut().zip(&other.words) {
+            let joined = *word | incoming;
+            changed |= joined != *word;
+            *word = joined;
+        }
+        changed
+    }
+}
+
+impl PartialEq for LocalBits {
+    /// The same locals, whatever trailing empty words either holds.
+    fn eq(&self, other: &Self) -> bool {
+        let longest = self.words.len().max(other.words.len());
+        (0..longest).all(|index| {
+            self.words.get(index).copied().unwrap_or(0)
+                == other.words.get(index).copied().unwrap_or(0)
+        })
+    }
+}
+
+impl Eq for LocalBits {}
+
 /// What is known assigned at one program point.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Assigned {
     /// Locals assigned on every path that reaches the point.
-    must: HashSet<LocalId>,
+    must: LocalBits,
     /// Locals assigned on at least one path that reaches the point.
-    may: HashSet<LocalId>,
+    may: LocalBits,
 }
 
 impl Assigned {
     /// The facts on entry: exactly `defs` are assigned.
     fn entry(defs: impl IntoIterator<Item = LocalId>) -> Self {
-        let must: HashSet<LocalId> = defs.into_iter().collect();
+        let mut must = LocalBits::default();
+        for local in defs {
+            must.insert(local);
+        }
         Self {
             may: must.clone(),
             must,
@@ -65,7 +142,7 @@ impl Assigned {
     /// a read of it here always finds a value.
     #[must_use]
     pub fn is_assigned(&self, local: LocalId) -> bool {
-        self.must.contains(&local)
+        self.must.contains(local)
     }
 
     /// Records that `local` is assigned from this point on.
@@ -77,11 +154,9 @@ impl Assigned {
     /// Meets the facts of one more incoming edge into `self`; answers whether
     /// `self` changed.
     fn meet(&mut self, incoming: &Self) -> bool {
-        let must_before = self.must.len();
-        let may_before = self.may.len();
-        self.must.retain(|local| incoming.must.contains(local));
-        self.may.extend(incoming.may.iter().copied());
-        self.must.len() != must_before || self.may.len() != may_before
+        let must_changed = self.must.intersect(&incoming.must);
+        let may_changed = self.may.union(&incoming.may);
+        must_changed || may_changed
     }
 }
 
@@ -238,16 +313,16 @@ fn step_block<'a>(
             },
             &state,
         );
-        let mut after_reads = state.clone();
-        non_capture_reads(statement, |local| after_reads.insert(local));
+        // The point's facts were handed out above, so its reads update the
+        // state in place: copying it per statement was the analysis's cost.
+        non_capture_reads(statement, |local| state.insert(local));
         for (target, defines) in yield_edges(statement) {
-            let mut incoming = after_reads.clone();
+            let mut incoming = state.clone();
             if let Some(local) = defines {
                 incoming.insert(local);
             }
             edge(target, incoming);
         }
-        state = after_reads;
         if let Some(local) = statement.defs() {
             state.insert(local);
         }

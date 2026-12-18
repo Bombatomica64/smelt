@@ -105,57 +105,17 @@ pub struct MutableGlobalRef {
     pub ty: TypeId,
 }
 
-/// The length a parameter's *source* annotation demands of its argument.
-///
-/// TypeScript states array lengths in the type — `[A, B]` is exactly two
-/// elements, `[T, ...T[]]` at least one — but HIR lowers both to a plain
-/// `Type::List`, so the requirement is erased. Overload
-/// selection is where that matters: without it a fixed-arity tuple parameter
-/// accepts any array and the earliest-declared overload wins calls TypeScript
-/// would route elsewhere.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParamLength {
-    /// A rest-less tuple `[A, B]`: exactly this many elements.
-    Exact(usize),
-    /// A required-prefix tuple `[T, ...T[]]`: at least this many elements.
-    AtLeast(usize),
-}
-
-impl ParamLength {
-    /// Whether an argument of proven length `len` satisfies this requirement.
-    #[must_use]
-    pub fn is_satisfied_by(self, len: usize) -> bool {
-        match self {
-            Self::Exact(want) => len == want,
-            Self::AtLeast(want) => len >= want,
-        }
-    }
-}
-
 /// A TypeScript overload signature attached to a concrete implementation item.
 #[derive(Debug, Clone)]
 pub struct OverloadSignature {
+    /// The path of the module declaring it, and where its name starts.
+    pub declared_at: (String, u32),
     /// Generic parameters and their TypeScript constraints/defaults.
     pub type_params: Vec<TypeParamDef>,
     /// Parameter types in source order.
     pub params: Vec<TypeId>,
-    /// Per-parameter length requirement, parallel to [`Self::params`].
-    ///
-    /// `None` where the annotation states no length (`T[]`, `Array<T>`, a
-    /// non-array type). See [`ParamLength`] for why this cannot be recovered
-    /// from the lowered `params` types.
-    pub param_lengths: Vec<Option<ParamLength>>,
     /// Source index of a rest parameter, when this overload declares one.
     pub rest: Option<usize>,
-    /// Minimum number of arguments the rest parameter requires.
-    ///
-    /// `0` for an ordinary `...rest: T[]` (which accepts an empty tail), and
-    /// `1` (or more) when the rest parameter was declared with a required
-    /// prefix such as `[T, ...T[]]`. The frontend lowers that to a plain
-    /// `Type::List(T)`, erasing the min-arity, so this field preserves it for
-    /// overload selection: a required prefix must not match an empty rest tail
-    /// vacuously.
-    pub min_rest: usize,
     /// Number of leading parameters counted by JavaScript `Function.length`.
     pub required_params: Option<usize>,
     /// Return type promised by this overload.
@@ -170,11 +130,9 @@ pub struct OverloadSignature {
     pub is_async: bool,
     /// The source names of [`Self::params`], `None` for a destructured one.
     pub param_names: Vec<Option<String>>,
-    /// The function item holding this overload's own body: the
-    /// implementation lowered at this overload's parameter and return types
-    /// (`decls/overload_bodies.rs`). A call selecting the overload calls it.
-    /// `None` until the implementation is lowered, and for an overload the
-    /// implementation cannot be lowered at.
+    /// The implementation instantiated at this overload's own signature
+    /// (`decls/overload_bodies.rs`), which its calls reach. `None` until the
+    /// implementation is lowered, and for an overload it does not settle at.
     pub body: Option<ItemId>,
 }
 
@@ -412,6 +370,9 @@ pub struct HirCtx {
     pub enum_members: ExportTable<HashMap<String, ConstLiteral>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
+    /// The instantiated overload body each call (path and span) reaches, when
+    /// its overload has none at its own signature (`decls/overload_bodies.rs`).
+    pub call_instances: HashMap<(String, smelt_ts_model::SpanKey), ItemId>,
     /// Rest-parameter metadata visible to later TypeScript modules.
     pub function_rests: ExportTable<RestParam>,
     /// Functions whose source return contract is a JavaScript `Date` value.
@@ -629,6 +590,7 @@ impl HirCtx {
             const_collections: Published::default(),
             enum_members: Published::default(),
             overloads: Published::default(),
+            call_instances: HashMap::new(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),

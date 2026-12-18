@@ -269,14 +269,14 @@ pub struct FrontendOptions<'manifest> {
     /// transpiler resolves the mapping (it already resolved every import edge)
     /// and passes the specifiers as written so the message can quote them.
     pub excluded_modules: &'manifest [String],
-    /// TypeScript 7 checker facts for the whole program, when the transpiler
-    /// embeds the checker (`smelt-ts-types`).
+    /// TypeScript 7 checker facts for the whole program (`smelt-ts-types`).
+    /// The transpiler always passes them; `None` is for a unit test of
+    /// annotation lowering alone.
     ///
     /// Keyed by the same `path` this module is lowered under. Lowering asks it
     /// for the type the checker resolved at a node's span before re-deriving
-    /// a type from annotations, so narrowing, inference and evaluated type
-    /// operators come from TypeScript itself. `None` keeps the
-    /// annotation-only behaviour.
+    /// a type from annotations, so narrowing, inference, evaluated type
+    /// operators and the overload a call reaches come from TypeScript itself.
     pub ts_facts: Option<&'manifest smelt_ts_model::TsTypeFacts>,
     /// Whether the TypeScript checker accepted this source; see [`SourceTrust`].
     pub trust: SourceTrust,
@@ -1147,11 +1147,6 @@ struct ModuleBuilder<'ctx> {
     /// keeps the instance's typed `this`, where a `function` expression gets
     /// its own (`own_this`). Cleared by the call it applies to.
     keep_enclosing_this: bool,
-    /// Which overload-selection pass is running: the retry of a call no
-    /// overload matched admits a callback argument at a generic or erased
-    /// rest parameter
-    /// (`stdlib::generic_call_inference::infer_overload_function_type`).
-    overload_pass: OverloadPass,
     /// Number of vitest asymmetric matchers (`expect.any`, `expect.arrayContaining`,
     /// ...) lowered so far in this module.
     ///
@@ -1333,14 +1328,3 @@ mod module_init;
 mod new_expr;
 mod stmt;
 mod testing;
-
-/// The pass of overload selection (`stdlib::overload_resolution`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::lowering) enum OverloadPass {
-    /// Every overload judged by the ordinary matching rules.
-    #[default]
-    Strict,
-    /// No overload matched: a typed callback is also accepted at a generic or
-    /// erased rest parameter.
-    GenericRestFallback,
-}

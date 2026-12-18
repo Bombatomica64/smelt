@@ -42,9 +42,10 @@ use std::{
 
 use crate::harness;
 
+use crate::harness::to_hir;
 use harness::run_generated_tests;
 use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
-use smelt_frontend_ts::{HirCtx, to_hir};
+use smelt_frontend_ts::HirCtx;
 use smelt_hir::FileId;
 
 /// Lowers `source` through the real pipeline and emits a runnable program crate.

@@ -58,6 +58,57 @@ fn lowering_errors(source: &str, ctx: &mut HirCtx) -> Result<Vec<SmeltError>, St
     }
 }
 
+/// Lower `files` (path, source), dependencies first, with the TypeScript
+/// checker's facts for them, as the transpiler does: which overload a call
+/// resolves to is the checker's answer.
+fn lower_checked(
+    files: &[(&str, &str)],
+    ctx: &mut HirCtx,
+) -> Result<Result<Vec<ModuleId>, Vec<SmeltError>>, String> {
+    let inputs = files
+        .iter()
+        .map(|(path, source)| smelt_ts_types::SourceInput::new(*path, *source))
+        .collect();
+    let facts = smelt_ts_types::analyze(inputs).map_err(|error| error.to_string())?;
+    Ok(files
+        .iter()
+        .map(|(path, source)| {
+            let options = FrontendOptions {
+                ts_facts: Some(&facts),
+                ..FrontendOptions::default()
+            };
+            to_hir_with_options(source, FileId(0), path, ctx, options)
+        })
+        .collect())
+}
+
+/// [`lower_ok`] with the checker's facts ([`lower_checked`]).
+fn lower_checked_ok(source: &str, ctx: &mut HirCtx) -> Result<ModuleId, String> {
+    lower_checked_path_ok(source, "src/main.ts", ctx)
+}
+
+/// The diagnostics of `source`, which must not lower, with the checker's facts
+/// ([`lower_checked`]).
+fn checked_lowering_errors(source: &str, ctx: &mut HirCtx) -> Result<Vec<SmeltError>, String> {
+    match lower_checked(&[("src/main.ts", source)], ctx)? {
+        Ok(modules) => Err(format!("expected lowering failure, got {modules:?}")),
+        Err(errors) => Ok(errors),
+    }
+}
+
+/// [`lower_path_ok`] with the checker's facts ([`lower_checked`]).
+fn lower_checked_path_ok(source: &str, path: &str, ctx: &mut HirCtx) -> Result<ModuleId, String> {
+    lower_checked_import_ok(&[(path, source)], ctx)
+}
+
+/// The last of `files`, lowered after the ones it imports ([`lower_checked`]).
+fn lower_checked_import_ok(files: &[(&str, &str)], ctx: &mut HirCtx) -> Result<ModuleId, String> {
+    lower_checked(files, ctx)?
+        .map_err(|errors| format!("unexpected lowering failure: {errors:?}"))?
+        .pop()
+        .ok_or_else(|| "no module was lowered".to_owned())
+}
+
 /// Lower TypeScript source with a source path and fail readably on error.
 fn lower_path_ok(source: &str, path: &str, ctx: &mut HirCtx) -> Result<ModuleId, String> {
     to_hir_with_path(source, FileId(0), path, ctx)

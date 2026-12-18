@@ -36,7 +36,11 @@ use std::{
 };
 
 use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
-use smelt_frontend_ts::{HirCtx, to_hir};
+use smelt_frontend_ts::HirCtx;
+
+#[path = "../harness/checked_lowering.rs"]
+mod checked_lowering;
+use checked_lowering::to_hir;
 use smelt_hir::FileId;
 
 /// Lowers TypeScript `source` through the real pipeline and emits a full
