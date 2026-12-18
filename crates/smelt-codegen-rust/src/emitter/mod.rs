@@ -1311,10 +1311,11 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
         }
     }
 
+    let closures_by_function: Vec<_> = mir.functions.iter().map(closure_definitions).collect();
     let mut changed = true;
     while changed {
         changed = false;
-        for function in &mir.functions {
+        for (function, closure_defs) in mir.functions.iter().zip(&closures_by_function) {
             for block in &function.blocks {
                 let Some(Terminator::Call {
                     callee: Callee::Static(callee_id),
@@ -1330,7 +1331,6 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
                 else {
                     continue;
                 };
-                let closure_defs = closure_definitions(function)?;
                 for (arg, callee_param) in args.iter().zip(callee.params.iter()) {
                     if !owned.contains(&(callee.id, *callee_param))
                         && !callee_param_is_owned_callback_sink(mir, callee, *callee_param)
@@ -1448,7 +1448,7 @@ fn callback_param_escapes_locally(
                 .iter()
                 .any(|capture| capture.source_local == local)
         });
-    let closure_defs = closure_definitions(function)?;
+    let closure_defs = closure_definitions(function);
     let captured_by_erased_closure_value = function.blocks.iter().any(|block| {
         block.statements.iter().any(|statement| {
             let Statement::Assign { dest, value } = statement else {
@@ -1520,10 +1520,9 @@ fn callback_param_escapes_locally(
                 })
         });
     let erased_or_dynamic_escape = function.blocks.iter().any(|block| {
-        block
-            .statements
-            .iter()
-            .any(|statement| statement_erases_callback_param(mir, function, statement, local))
+        block.statements.iter().any(|statement| {
+            statement_erases_callback_param(mir, function, &closure_defs, statement, local)
+        })
     });
     // A callback parameter PACKED INTO A CONTAINER (a list/set/tuple/dict
     // literal, including the one a call site builds for a container-shaped or
@@ -1538,7 +1537,13 @@ fn callback_param_escapes_locally(
     // temporary a call site builds for `cbs: ((v: T) => T)[]` / `...cbs`.
     let packed_into_container = function.blocks.iter().any(|block| {
         block.statements.iter().any(|statement| {
-            statement_packs_callback_param_into_container(mir, function, statement, local)
+            statement_packs_callback_param_into_container(
+                mir,
+                function,
+                &closure_defs,
+                statement,
+                local,
+            )
         })
     });
     // A callback parameter STORED by an operation into a container, field,
@@ -1774,6 +1779,7 @@ fn function_rvalues(function: &MirFunction) -> impl Iterator<Item = &Rvalue> {
 fn statement_erases_callback_param(
     mir: &Mir,
     function: &MirFunction,
+    closure_defs: &HashMap<LocalId, smelt_mir::ClosureId>,
     statement: &Statement,
     local: LocalId,
 ) -> bool {
@@ -1789,7 +1795,6 @@ fn statement_erases_callback_param(
         .and_then(|dest_index| function.locals.get(dest_index))
         .map(|decl| decl.ty);
     let function_erases_return = type_erases_values(mir, function.return_ty);
-    let closure_defs = closure_definitions(function).ok();
     match statement_value {
         Rvalue::Dict(entries) => {
             (function_erases_return || dest_ty.is_some_and(|ty| type_erases_values(mir, ty)))
@@ -1799,7 +1804,7 @@ fn statement_erases_callback_param(
                         function,
                         entry_value,
                         local,
-                        closure_defs.as_ref(),
+                        Some(closure_defs),
                     )
                 })
         }
@@ -1811,7 +1816,7 @@ fn statement_erases_callback_param(
                         function,
                         item,
                         local,
-                        closure_defs.as_ref(),
+                        Some(closure_defs),
                     )
                 })
         }
@@ -1823,7 +1828,7 @@ fn statement_erases_callback_param(
                 function,
                 arg,
                 local,
-                closure_defs.as_ref(),
+                Some(closure_defs),
             )
         }),
         Rvalue::ClosureCall { args, .. } => {
@@ -1834,7 +1839,7 @@ fn statement_erases_callback_param(
                         function,
                         arg,
                         local,
-                        closure_defs.as_ref(),
+                        Some(closure_defs),
                     )
                 })
         }
@@ -1848,11 +1853,7 @@ fn statement_erases_callback_param(
                     || callable
                         .local()
                         .and_then(|callable_local| {
-                            closure_source_for_local(
-                                function,
-                                callable_local,
-                                closure_defs.as_ref(),
-                            )
+                            closure_source_for_local(function, callable_local, Some(closure_defs))
                         })
                         .and_then(|closure_id| {
                             mir.closures.get(
@@ -1910,6 +1911,7 @@ fn statement_erases_callback_param(
 fn statement_packs_callback_param_into_container(
     mir: &Mir,
     function: &MirFunction,
+    closure_defs: &HashMap<LocalId, smelt_mir::ClosureId>,
     statement: &Statement,
     local: LocalId,
 ) -> bool {
@@ -1939,14 +1941,13 @@ fn statement_packs_callback_param_into_container(
     if !type_holds_function(mir, dest_ty, NominalStorage::Followed) {
         return false;
     }
-    let closure_defs = closure_definitions(function).ok();
     let mut refs = |operand: &Operand| {
         operand_refs_callback_param_or_capturing_closure(
             mir,
             function,
             operand,
             local,
-            closure_defs.as_ref(),
+            Some(closure_defs),
         )
     };
     match value {
@@ -2039,9 +2040,9 @@ fn type_erases_values(mir: &Mir, ty: TypeId) -> bool {
 }
 
 /// Return closure definitions in a function keyed by destination local.
-fn closure_definitions(
+pub(super) fn closure_definitions(
     function: &MirFunction,
-) -> Result<HashMap<LocalId, smelt_mir::ClosureId>, EmitError> {
+) -> HashMap<LocalId, smelt_mir::ClosureId> {
     let mut definitions = HashMap::new();
     for block in &function.blocks {
         for statement in &block.statements {
@@ -2071,7 +2072,7 @@ fn closure_definitions(
             }
         }
     }
-    Ok(definitions)
+    definitions
 }
 
 /// What one body-cleanliness trial answered and what its answer rests on.
