@@ -112,8 +112,9 @@ fn erased_generic_list_argument_judges_each_side_at_its_own_scope() {
         "the class's own `SmeltList<T>` is not the erased slot's representation: {share_own}"
     );
     assert!(
-        share_own.contains("into_smelt_unknown()"),
-        "each `T` element must be converted into the erased slot: {share_own}"
+        share_own.contains("(smelt_value).smelt_into_shared_unknown()"),
+        "each `T` element must be converted into the erased slot, keeping a \
+         mutable element one object: {share_own}"
     );
 }
 
@@ -755,7 +756,7 @@ fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
     // The absent side of the test is never recovered as a `T`.
     assert!(
         source.contains(
-            "matches!((value).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"
+            "matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"
         ),
         "{source}"
     );

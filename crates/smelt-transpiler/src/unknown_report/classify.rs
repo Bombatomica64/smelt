@@ -282,7 +282,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 55] = [
+const BOUNDARY_MARKERS: [&str; 56] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -407,6 +407,12 @@ const BOUNDARY_MARKERS: [&str; 55] = [
     // from the typed store instead of a copy. Proven in
     // `live_container_erasure_is_a_boundary`.
     boundary::INTO_LIVE_METHOD,
+    // The erasure of a lifted `T` inside its generic body: the site that
+    // spelled `(value).into_smelt_unknown()`, now dispatched through
+    // `SmeltFromUnknown` so a record bound to `T` erases to a live view of
+    // itself instead of a snapshot. The same crossing at the same site.
+    // Proven in `shared_type_param_erasure_is_a_boundary`.
+    boundary::INTO_SHARED_METHOD,
     boundary::TO_METHOD,
     boundary::JS_TYPEOF,
     // `typeof` over an erased value reads that value's runtime tag: the same
