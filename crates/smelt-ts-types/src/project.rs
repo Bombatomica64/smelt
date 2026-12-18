@@ -38,6 +38,11 @@ const TEST_FRAMEWORK_DECLARATIONS: &str = "/smelt/__smelt_test_frameworks.d.ts";
 /// not type `x`. `vi.fn` keeps the implementation's type, which is optional
 /// as in vitest (`vi.fn<() => void>()` names the type alone).
 ///
+/// A mock (`SmeltMock<F>`) is the function with vitest's `MockInstance` API, its
+/// members typed from `F` as vitest types them (`mock.calls` are
+/// `Parameters<F>[]`, `mockReturnValue` takes a `ReturnType<F>`); a thrown or
+/// rejected value is the source's `unknown`.
+///
 /// The assertion API (`expect`, `expectTypeOf`, `describe`, ...) is
 /// [`SmeltTestApi`]: callable with type arguments and chainable through any
 /// member, as vitest's own types are. `any` refused a type argument
@@ -45,15 +50,44 @@ const TEST_FRAMEWORK_DECLARATIONS: &str = "/smelt/__smelt_test_frameworks.d.ts";
 /// may not accept type arguments"), an error vitest's declarations never give.
 const TEST_FRAMEWORK_TEXT: &str = r#"
 type SmeltProcedure = (...args: any[]) => any;
+type SmeltMockResult<R> =
+  | { type: "return"; value: R }
+  | { type: "throw"; value: unknown }
+  | { type: "incomplete"; value: undefined };
+type SmeltMockSettledResult<R> =
+  | { type: "fulfilled"; value: R }
+  | { type: "rejected"; value: unknown }
+  | { type: "incomplete"; value: undefined };
 interface SmeltMockState<F extends SmeltProcedure> {
   calls: Parameters<F>[];
   lastCall: Parameters<F> | undefined;
-  results: { type: string; value: any }[];
-  instances: any[];
+  results: SmeltMockResult<ReturnType<F>>[];
+  settledResults: SmeltMockSettledResult<Awaited<ReturnType<F>>>[];
+  instances: ReturnType<F>[];
+  contexts: ThisParameterType<F>[];
   invocationCallOrder: number[];
-  [member: string]: any;
 }
-type SmeltMock<F extends SmeltProcedure> = F & { mock: SmeltMockState<F>; [member: string]: any };
+interface SmeltMockInstance<F extends SmeltProcedure> {
+  mock: SmeltMockState<F>;
+  getMockName(): string;
+  mockName(name: string): this;
+  mockClear(): this;
+  mockReset(): this;
+  mockRestore(): void;
+  getMockImplementation(): F | undefined;
+  mockImplementation(implementation: F): this;
+  mockImplementationOnce(implementation: F): this;
+  withImplementation(implementation: F, callback: () => Promise<void>): Promise<this>;
+  withImplementation(implementation: F, callback: () => void): this;
+  mockReturnThis(): this;
+  mockReturnValue(value: ReturnType<F>): this;
+  mockReturnValueOnce(value: ReturnType<F>): this;
+  mockResolvedValue(value: Awaited<ReturnType<F>>): this;
+  mockResolvedValueOnce(value: Awaited<ReturnType<F>>): this;
+  mockRejectedValue(error: unknown): this;
+  mockRejectedValueOnce(error: unknown): this;
+}
+type SmeltMock<F extends SmeltProcedure> = F & SmeltMockInstance<F>;
 type SmeltMethod<T> = T extends SmeltProcedure ? T : SmeltProcedure;
 interface SmeltVi {
   fn<F extends SmeltProcedure = SmeltProcedure>(implementation?: F): SmeltMock<F>;
@@ -107,7 +141,7 @@ declare module "vitest" {
   export type Mock<F extends SmeltProcedure = SmeltProcedure> = SmeltMock<F>;
   export type MockInstance<F extends SmeltProcedure = SmeltProcedure> = SmeltMock<F>;
   export type MockedFunction<F extends SmeltProcedure> = SmeltMock<F>;
-  export type Mocked<T> = T & { [member: string]: any };
+  export type Mocked<T> = T & { [K in keyof T]: T[K] extends SmeltProcedure ? SmeltMock<T[K]> : T[K] };
   export type TestContext = SmeltTestContext;
   export type TaskContext = SmeltTestContext;
   export type RunnerTestSuite = any;
