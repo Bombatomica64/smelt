@@ -113,6 +113,7 @@ mod callable_object;
 mod callback_handle;
 mod callback_signature;
 mod capture_analysis;
+mod catch_region;
 mod cfg_queries;
 mod class_getter_slot;
 mod class_keyed_read;

@@ -1,6 +1,7 @@
 //! Structured control flow: blocks, statements and terminators, with assignment,
 //! call, switch and loop emission in the child modules.
 
+use super::catch_region::RegionStart;
 use super::flow_state::{Flow, LoopJump};
 use super::*;
 use crate::rust::RustExpr;
@@ -236,6 +237,9 @@ impl FunctionEmitter<'_> {
 
     /// Emits a basic block after recursion-depth accounting has been applied.
     fn emit_block_body(&self, block: &BasicBlock, out: &mut String) -> Result<(), EmitError> {
+        if self.emit_catch_region(block, RegionStart::Block, &Continuation::Block, out)? {
+            return Ok(());
+        }
         if let Some(plan) = self.enumeration().filter(|plan| plan.header == block.id)
             && let Some(Terminator::Switch {
                 then_block,
@@ -365,7 +369,21 @@ impl FunctionEmitter<'_> {
         for statement in &block.statements {
             self.emit_statement_for_block(block, statement, out)?;
         }
+        self.emit_block_terminator(block, out)
+    }
 
+    /// Emits the terminator of `block`, whose statements are written, and the
+    /// region after it.
+    pub(super) fn emit_block_terminator(
+        &self,
+        block: &BasicBlock,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        if self.emit_catch_region(block, RegionStart::Terminator, &Continuation::Block, out)?
+            || self.emit_raising_switch(block, &Continuation::Block, out)?
+        {
+            return Ok(());
+        }
         let Some(terminator) = &block.terminator else {
             return Err(EmitError::new("basic block has no terminator"));
         };
@@ -550,7 +568,8 @@ impl FunctionEmitter<'_> {
                 if self.is_local_declared(*dest)
                     && (!matches!(local.kind, LocalKind::Temp)
                         || self.mutable_locals.contains(dest)
-                        || self.predeclared_locals.contains(dest))
+                        || self.predeclared_locals.contains(dest)
+                        || self.flow.escapes_catch(*dest))
                 {
                     let assignment = self.assignment_place_expr(&Place::Local(*dest))?;
                     out.push_str(&format!(
@@ -735,12 +754,12 @@ impl FunctionEmitter<'_> {
                 visited,
             } => {
                 if target == *continue_target {
-                    out.push_str("    continue;\n");
+                    out.push_str(&self.flow.innermost_continue());
                     self.flow.record(Flow::Diverges);
                     return Ok(());
                 }
                 if Some(target) == *break_target {
-                    out.push_str("    break;\n");
+                    out.push_str(&self.flow.innermost_break());
                     self.flow.record(Flow::Diverges);
                     return Ok(());
                 }

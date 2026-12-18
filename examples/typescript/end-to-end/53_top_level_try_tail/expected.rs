@@ -5070,23 +5070,20 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_25: JsString;
     let _smelt_tmp_34: ();
     let mut outcome: JsString = JsString::from("not run");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_6 = __smelt_value;
-    match _smelt_tmp_6.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_7: JsString = __smelt_value;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_6 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_3,
+    };
+    let _smelt_tmp_7: JsString = match _smelt_tmp_6.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_3,
+    };
     outcome = _smelt_tmp_7;
-        }
-        Err(__smelt_error) => {
-    outcome = JsString::from("caught");
-        }
+    break 'smelt_catch_3;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
     outcome = JsString::from("caught");
-        }
     }
     let _ = { println!("{}", outcome.clone()); };
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(work(false)));
@@ -5097,23 +5094,20 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_14 = _smelt_tmp_12 + _smelt_tmp_13;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_14)); };
     thrown = JsString::from("not run");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_16 = __smelt_value;
-    match _smelt_tmp_16.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_17: JsString = __smelt_value;
+    'smelt_catch_12: {
+    'smelt_try_12: {
+    let _smelt_tmp_16 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_12,
+    };
+    let _smelt_tmp_17: JsString = match _smelt_tmp_16.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_12,
+    };
     thrown = _smelt_tmp_17;
-        }
-        Err(__smelt_error) => {
-    thrown = JsString::from("caught");
-        }
+    break 'smelt_catch_12;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
     thrown = JsString::from("caught");
-        }
     }
     let _ = { println!("{}", thrown.clone()); };
     let _smelt_tmp_19 = SmeltFuture::from_future_primed(Box::pin(work(false)));
@@ -5121,62 +5115,53 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_21 = thrown.len() as f64;
     let _ = { println!("{} {}", last, smelt_console_number(_smelt_tmp_21)); };
     nested = JsString::from("not run");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_23 = __smelt_value;
-    match _smelt_tmp_23.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_24: JsString = __smelt_value;
+    'smelt_catch_23: {
+    'smelt_try_23: {
+    let _smelt_tmp_23 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_23,
+    };
+    let _smelt_tmp_24: JsString = match _smelt_tmp_23.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_23,
+    };
     nested = _smelt_tmp_24;
-        }
-        Err(__smelt_error) => {
-    nested = JsString::from("inner");
-        }
+    break 'smelt_catch_23;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
     nested = JsString::from("inner");
-        }
     }
     _smelt_tmp_25 = nested + &JsString::from("|");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_26 = __smelt_value;
-    match _smelt_tmp_26.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_27: JsString = __smelt_value;
+    'smelt_catch_20: {
+    'smelt_try_20: {
+    let _smelt_tmp_26 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(false))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_20,
+    };
+    let _smelt_tmp_27: JsString = match _smelt_tmp_26.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_20,
+    };
     nested = _smelt_tmp_25 + &_smelt_tmp_27;
-        }
-        Err(__smelt_error) => {
-    nested = JsString::from("outer");
-        }
+    break 'smelt_catch_20;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
     nested = JsString::from("outer");
-        }
     }
     let _ = { println!("{}", nested); };
     final_ = JsString::from("not run");
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_30 = __smelt_value;
-    match _smelt_tmp_30.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_31: JsString = __smelt_value;
+    'smelt_catch_31: {
+    'smelt_try_31: {
+    let _smelt_tmp_30 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(work(true))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_31,
+    };
+    let _smelt_tmp_31: JsString = match _smelt_tmp_30.await {
+        Ok(__smelt_value) => __smelt_value,
+        Err(_) => break 'smelt_try_31,
+    };
     final_ = _smelt_tmp_31;
-        }
-        Err(__smelt_error) => {
-    final_ = JsString::from("last caught");
-        }
+    break 'smelt_catch_31;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
     final_ = JsString::from("last caught");
-        }
     }
     let _ = { println!("{}", final_); };
     let _smelt_tmp_33: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));

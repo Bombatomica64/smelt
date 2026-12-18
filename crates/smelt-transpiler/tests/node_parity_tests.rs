@@ -4363,3 +4363,43 @@ fn telemetry_batch() -> TestResult {
         format!("read primitive fields through the tagged record:\n{tally}"),
     )
 }
+
+/// A `catch` block is written once per `try`, whatever reaches it: calls,
+/// awaits, `throw` statements and panics, in functions, closures, loops
+/// (`break`, `continue`, labelled jumps), nested `try`s and `finally`, with a
+/// handler that falls through, returns or rethrows. Every failing path still
+/// runs the handler with the thrown value, and the code after the `try` runs
+/// exactly when Node runs it.
+///
+/// Planted defects (2026-12-17, each restored after): leaving a failing arm
+/// through the outer label (`break 'smelt_catch_N`, which skips the handler)
+/// fails on the output; dropping the assignment of the caught value fails the
+/// build of the generated crate (E0381).
+///
+/// The `jumpNames*` functions end each `try` body by assigning a local named
+/// `returned`, `breaker`, `continued` or `return_value`, in a function, a
+/// closure, a loop body and an async function. Planted defect (2026-12-18,
+/// restored after): deciding whether the body steps over its handler from the
+/// emitted text (a last line starting with `return`, `break` or `continue`)
+/// runs the handler after a successful body in all four, and the output
+/// differs from Node.
+#[test]
+fn catch_written_once() -> TestResult {
+    let name = "catch_written_once";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for (function, handler) in [
+        ("falls_through(", "fallsThrough handler"),
+        ("results_escape(", "escape handler"),
+        ("retries(", "\"retry\""),
+        ("with_finally(", "\"handler\""),
+        ("single(", "single handler"),
+    ] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.matches(handler).count() == 1,
+            format!("the handler of `{function}` must be written once:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

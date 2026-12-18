@@ -6072,49 +6072,22 @@ pub(crate) fn own_join(first: JsString, second: JsString) -> JsString {
 }
 
 pub(crate) fn hex_of(algorithm: JsString, data: JsString) -> JsString {
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_create(&algorithm))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_3: SmeltHash = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_update_text(&_smelt_tmp_3, &data, &"utf8".to_owned()))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_4: SmeltHash = __smelt_value;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_digest_text(&_smelt_tmp_4, &JsString::from("hex")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
-            let _smelt_tmp_5: JsString = __smelt_value;
+    'smelt_try_2: {
+    let _smelt_tmp_3: SmeltHash = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_create(&algorithm))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
+        Ok(Err(_)) | Err(_) => break 'smelt_try_2,
+    };
+    let _smelt_tmp_4: SmeltHash = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_update_text(&_smelt_tmp_3, &data, &"utf8".to_owned()))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
+        Ok(Err(_)) | Err(_) => break 'smelt_try_2,
+    };
+    let _smelt_tmp_5: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_digest_text(&_smelt_tmp_4, &JsString::from("hex")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
+        Ok(Err(_)) | Err(_) => break 'smelt_try_2,
+    };
     return _smelt_tmp_5;
-        }
-        Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    return JsString::from("unsupported");
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
-    return JsString::from("unsupported");
-        }
     }
-        }
-        Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
     return JsString::from("unsupported");
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
-    return JsString::from("unsupported");
-        }
-    }
-        }
-        Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    return JsString::from("unsupported");
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
-    return JsString::from("unsupported");
-        }
-    }
 }
 
 pub(crate) fn digest_twice() -> Result<JsString, Box<dyn std::error::Error>> {
@@ -6128,21 +6101,17 @@ pub(crate) fn digest_twice() -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_4: SmeltHash = smelt_hash_update_text(&hash.clone(), &JsString::from("once"), &"utf8".to_owned())?;
     let _smelt_tmp_5: JsString = smelt_hash_digest_text(&hash.clone(), &JsString::from("hex")).map(JsString::from)?;
     first = _smelt_tmp_5;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_digest_text(&hash, &JsString::from("hex")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_hash_digest_text(&hash, &JsString::from("hex")).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => Ok(__smelt_value),
+        Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
+        Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
+    };
+    match smelt_outcome {
+        Ok(__smelt_value) => {
             let _smelt_tmp_6: JsString = __smelt_value;
     return Ok(JsString::from("no throw"));
         }
-        Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_7 = first.len() as f64;
-    _smelt_tmp_8 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
-    _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(" then threw");
-    return Ok(_smelt_tmp_9);
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
+        Err(e) => {
     _smelt_tmp_7 = first.len() as f64;
     _smelt_tmp_8 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(" then threw");
@@ -6161,12 +6130,7 @@ pub(crate) fn compile_route(route: JsString) -> Result<SmeltRegExp, Box<dyn std:
             let _smelt_tmp_3: SmeltRegExp = __smelt_value;
     return Ok(_smelt_tmp_3);
         }
-        Ok(Err(__smelt_error)) => {
-    let _smelt_tmp_4: UnsupportedPathError = UnsupportedPathError::new(None::<JsString>);
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_4; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
+        Ok(Err(_)) | Err(_) => {
     let _smelt_tmp_4: UnsupportedPathError = UnsupportedPathError::new(None::<JsString>);
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw({ let smelt_object_value = _smelt_tmp_4; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.0), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.0.borrow().name.clone() != "Error" { smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); } smelt_object_entries.push(("message".to_owned(), SmeltUnknown::String((smelt_object_value.0.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().stack.clone() { smelt_object_entries.push(("stack".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push(("cause".to_owned(), smelt_object_value.0.borrow().cause.clone())); smelt_object_entries.push(("__smelt_error".to_owned(), SmeltUnknown::String("Error".into()))); smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("UnsupportedPathError".into()))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));
         }
@@ -6181,8 +6145,13 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: bool;
     let _smelt_tmp_9: JsString;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| compile_route(route))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| compile_route(route))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => Ok(__smelt_value),
+        Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
+        Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
+    };
+    match smelt_outcome {
+        Ok(__smelt_value) => {
             let _smelt_tmp_3: SmeltRegExp = __smelt_value;
     compiled = _smelt_tmp_3;
     _smelt_tmp_4 = JsString::new() + &JsString::from(&*compiled.source);
@@ -6191,15 +6160,7 @@ pub(crate) fn describe_compile(route: JsString) -> JsString {
     _smelt_tmp_7 = _smelt_tmp_5 + &JsString::from(_smelt_tmp_6.to_string());
     return _smelt_tmp_7;
         }
-        Ok(Err(__smelt_error)) => {
-            let e = smelt_thrown_value(&*__smelt_error);
-    _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
-    _smelt_tmp_9 = JsString::from("rejected ") + &JsString::from(_smelt_tmp_8.to_string());
-    return _smelt_tmp_9;
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let e = smelt_panic_error_value(&*__smelt_panic);
+        Err(e) => {
     _smelt_tmp_8 = matches!(e.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_class"), Some(SmeltUnknown::String(smelt_class_name)) if smelt_class_name.eq_str("UnsupportedPathError")));
     _smelt_tmp_9 = JsString::from("rejected ") + &JsString::from(_smelt_tmp_8.to_string());
     return _smelt_tmp_9;
@@ -6213,11 +6174,7 @@ pub(crate) fn try_flags(flags: JsString) -> JsString {
             let _smelt_tmp_1: SmeltRegExp = __smelt_value;
     return JsString::from(&*_smelt_tmp_1.flags).clone();
         }
-        Ok(Err(__smelt_error)) => {
-    return JsString::from("bad flags");
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
+        Ok(Err(_)) | Err(_) => {
     return JsString::from("bad flags");
         }
     }

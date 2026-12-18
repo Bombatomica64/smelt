@@ -5379,22 +5379,16 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_27: bool;
     let _smelt_tmp_8: Context = Context::new();
     c = _smelt_tmp_8;
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| fail(c.clone()))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(Ok(__smelt_value)) => {
+    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| fail(c.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => Ok(__smelt_value),
+        Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
+        Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
+    };
+    match smelt_outcome {
+        Ok(__smelt_value) => {
             let _smelt_tmp_9: () = __smelt_value;
         }
-        Ok(Err(__smelt_error)) => {
-            let err = smelt_thrown_value(&*__smelt_error);
-    back = __smelt_from_unknown_record_0((err).into_smelt_unknown());
-    back.0.borrow_mut().res = JsString::from("from-catch");
-    let _ = back.header(JsString::from("x-one"));
-    _smelt_tmp_12 = JsString::join(c.0.borrow().headers.clone().borrow().iter(), &JsString::from(","));
-    _smelt_tmp_13 = (::std::rc::Rc::as_ptr(&(back).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize);
-    let _ = { println!("{} {} {} {}", c.0.borrow().res.clone(), _smelt_tmp_12, smelt_console_number(c.0.borrow().count.clone()), _smelt_tmp_13); };
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let err = smelt_panic_error_value(&*__smelt_panic);
+        Err(err) => {
     back = __smelt_from_unknown_record_0((err).into_smelt_unknown());
     back.0.borrow_mut().res = JsString::from("from-catch");
     let _ = back.header(JsString::from("x-one"));
@@ -5403,34 +5397,31 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {} {} {}", c.0.borrow().res.clone(), _smelt_tmp_12, smelt_console_number(c.0.borrow().count.clone()), _smelt_tmp_13); };
         }
     }
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail_later(c.clone()))))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_15 = __smelt_value;
-    match _smelt_tmp_15.await {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_16: () = { let _ = __smelt_value; };
+    let err_1;
+    'smelt_catch_10: {
+    'smelt_try_10: {
+    let _smelt_tmp_15 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail_later(c.clone()))))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            err_1 = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_10;
         }
+    };
+    let _smelt_tmp_16: () = match _smelt_tmp_15.await {
+        Ok(__smelt_value) => { let _ = __smelt_value; },
         Err(__smelt_error) => {
-            let err_1 = smelt_thrown_value(&*__smelt_error);
-    back_1 = __smelt_from_unknown_record_0((err_1).into_smelt_unknown());
-    let _ = back_1.header(JsString::from("x-two"));
-    _smelt_tmp_19 = JsString::join(c.0.borrow().headers.clone().borrow().iter(), &JsString::from(","));
-    _smelt_tmp_20 = (::std::rc::Rc::as_ptr(&(back_1.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize);
-    _smelt_tmp_21 = !((::std::rc::Rc::as_ptr(&(back_1).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize));
-    let _ = { println!("{} {} {} {}", _smelt_tmp_19, smelt_console_number(c.0.borrow().count.clone()), _smelt_tmp_20, _smelt_tmp_21); };
+            err_1 = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_10;
         }
+    };
+    break 'smelt_catch_10;
     }
-        }
-        Err(__smelt_panic) => {
-            let __smelt_error = smelt_panic_message(&*__smelt_panic);
-            let err_1 = smelt_panic_error_value(&*__smelt_panic);
     back_1 = __smelt_from_unknown_record_0((err_1).into_smelt_unknown());
     let _ = back_1.header(JsString::from("x-two"));
     _smelt_tmp_19 = JsString::join(c.0.borrow().headers.clone().borrow().iter(), &JsString::from(","));
     _smelt_tmp_20 = (::std::rc::Rc::as_ptr(&(back_1.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize);
     _smelt_tmp_21 = !((::std::rc::Rc::as_ptr(&(back_1).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize));
     let _ = { println!("{} {} {} {}", _smelt_tmp_19, smelt_console_number(c.0.borrow().count.clone()), _smelt_tmp_20, _smelt_tmp_21); };
-        }
     }
     let _smelt_tmp_23: Point = Point::new(1.0, 2.0);
     p = _smelt_tmp_23;

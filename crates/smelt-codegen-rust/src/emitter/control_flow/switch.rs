@@ -93,6 +93,7 @@ impl FunctionEmitter<'_> {
                 ],
             ) = (then.statements.as_slice(), else_.statements.as_slice())
                 && then_dest == else_dest
+                && !self.flow.escapes_catch(*then_dest)
             {
                 let local = self.local_decl(*then_dest)?;
                 let name = self.local_name(*then_dest)?;
@@ -122,6 +123,7 @@ impl FunctionEmitter<'_> {
                 branch_trailing_assignment(then.statements.as_slice()),
                 branch_trailing_assignment(else_.statements.as_slice()),
             ) && then_dest == else_dest
+                && !self.flow.escapes_catch(then_dest)
             {
                 let local = self.local_decl(then_dest)?;
                 let name = self.local_name(then_dest)?;

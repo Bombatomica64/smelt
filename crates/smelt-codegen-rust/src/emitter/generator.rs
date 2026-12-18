@@ -71,12 +71,27 @@ impl FunctionEmitter<'_> {
                 // continuation the handler inlines, which may assign it
                 // again (the pending throw of a `try`/`finally` inside a
                 // loop around the `yield`), so it is `mut`.
-                catch_text.push_str(&format!(
-                    "#[allow(unused_mut)] let mut {exception_name}: {} = {exception_value};\n",
-                    self.rendered_type(exception_decl.ty)?,
-                    exception_value = exception_value.delimited()
-                ));
-                self.mark_local_declared(exception_local);
+                //
+                // Inside the labelled block of its `try` (`catch_region`) the
+                // `catch` block is a jump instead, and the binding it reads is
+                // declared ahead of the block: it is assigned, not shadowed.
+                if self.flow.catch_is_open(handler.catch_block) {
+                    if self.flow.escapes_catch(exception_local) {
+                        catch_text.push_str(&format!(
+                            "{} = {};\n",
+                            self.assignment_place_expr(&Place::Local(exception_local))?
+                                .delimited(),
+                            exception_value.delimited()
+                        ));
+                    }
+                } else {
+                    catch_text.push_str(&format!(
+                        "#[allow(unused_mut)] let mut {exception_name}: {} = {exception_value};\n",
+                        self.rendered_type(exception_decl.ty)?,
+                        exception_value = exception_value.delimited()
+                    ));
+                    self.mark_local_declared(exception_local);
+                }
             }
             self.emit_block(self.block(handler.catch_block)?, &mut catch_text)?;
             declared.close();

@@ -16,6 +16,9 @@ impl FunctionEmitter<'_> {
         target: smelt_mir::BlockId,
         out: &mut String,
     ) -> Result<bool, EmitError> {
+        if self.emit_open_catch_jump(target, out) {
+            return Ok(true);
+        }
         let Some(jump) = self.flow.enclosing_loop_jump(target) else {
             return Ok(false);
         };
@@ -56,7 +59,7 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         if self.flow.is_innermost_loop_continue(block) {
-            out.push_str("    continue;\n");
+            out.push_str(&self.flow.innermost_continue());
             return Ok(());
         }
         Err(self.unstructured_control_flow(format!(
@@ -744,7 +747,7 @@ impl FunctionEmitter<'_> {
             return self.emit_loop_jump(jump, out);
         }
         if Some(block.id) == break_target {
-            out.push_str("    break;\n");
+            out.push_str(&self.flow.innermost_break());
             return Ok(());
         }
         if self.emit_enclosing_loop_jump(block.id, out)? {
@@ -756,14 +759,43 @@ impl FunctionEmitter<'_> {
         if self.loop_join_stop_hit(block.id, loop_context) {
             return Ok(());
         }
-        if !visited.insert(block.id) {
+        if visited.contains(&block.id) {
             return self.emit_region_cycle(block.id, out);
         }
+        if self.emit_catch_region(
+            block,
+            RegionStart::Block,
+            &exit.continuation(stop, visited),
+            out,
+        )? {
+            return Ok(());
+        }
+        visited.insert(block.id);
         if self.emit_nested_loop_until_goto(block, stop, exit, out, visited)? {
             return Ok(());
         }
         for statement in &block.statements {
             self.emit_statement(statement, out)?;
+        }
+        self.emit_until_goto_terminator(block, stop, exit, out, visited)
+    }
+
+    /// Emits the terminator of `block`, whose statements are written, and the
+    /// rest of the region [`Self::emit_block_until_goto_inner`] walks.
+    pub(in crate::emitter) fn emit_until_goto_terminator(
+        &self,
+        block: &BasicBlock,
+        stop: smelt_mir::BlockId,
+        exit: RegionExit,
+        out: &mut String,
+        visited: &mut BlockIdSet,
+    ) -> Result<(), EmitError> {
+        let break_target = exit.break_target();
+        let continuation = exit.continuation(stop, visited);
+        if self.emit_catch_region(block, RegionStart::Terminator, &continuation, out)?
+            || self.emit_raising_switch(block, &continuation, out)?
+        {
+            return Ok(());
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
@@ -1044,11 +1076,11 @@ impl FunctionEmitter<'_> {
         // As in `emit_block_until_goto_inner`: the back edge and the exit are
         // recognised on the block reached, not on the kind of edge reaching it.
         if block.id == continue_target {
-            out.push_str("    continue;\n");
+            out.push_str(&self.flow.innermost_continue());
             return Ok(());
         }
         if Some(block.id) == break_target {
-            out.push_str("    break;\n");
+            out.push_str(&self.flow.innermost_break());
             return Ok(());
         }
         if self.emit_enclosing_loop_jump(block.id, out)? {
@@ -1057,9 +1089,22 @@ impl FunctionEmitter<'_> {
         if self.loop_join_stop_hit(block.id, Some(continue_target)) {
             return Ok(());
         }
-        if !visited.insert(block.id) {
+        if visited.contains(&block.id) {
             return self.emit_region_cycle(block.id, out);
         }
+        if self.emit_catch_region(
+            block,
+            RegionStart::Block,
+            &Continuation::InLoop {
+                continue_target,
+                break_target,
+                visited,
+            },
+            out,
+        )? {
+            return Ok(());
+        }
+        visited.insert(block.id);
         if self.emit_nested_loop_until_goto(
             block,
             continue_target,
@@ -1073,6 +1118,29 @@ impl FunctionEmitter<'_> {
         }
         for statement in &block.statements {
             self.emit_statement(statement, out)?;
+        }
+        self.emit_loop_branch_terminator(block, continue_target, break_target, out, visited)
+    }
+
+    /// Emits the terminator of `block`, whose statements are written, and the
+    /// rest of the branch [`Self::emit_loop_branch_inner`] walks.
+    pub(in crate::emitter) fn emit_loop_branch_terminator(
+        &self,
+        block: &BasicBlock,
+        continue_target: smelt_mir::BlockId,
+        break_target: Option<smelt_mir::BlockId>,
+        out: &mut String,
+        visited: &mut BlockIdSet,
+    ) -> Result<(), EmitError> {
+        let continuation = Continuation::InLoop {
+            continue_target,
+            break_target,
+            visited,
+        };
+        if self.emit_catch_region(block, RegionStart::Terminator, &continuation, out)?
+            || self.emit_raising_switch(block, &continuation, out)?
+        {
+            return Ok(());
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
@@ -1314,7 +1382,7 @@ impl FunctionEmitter<'_> {
             self.block(block_id)
                 .ok()
                 .and_then(|block| block.terminator.as_ref())
-                .map(control_flow_successors)
+                .map(|terminator| self.continuing_successors(terminator))
                 .unwrap_or_default()
         };
         // A neutral `return`/`throw` leaves through its arm's own `return`,
@@ -1349,7 +1417,15 @@ impl FunctionEmitter<'_> {
                     .into_iter()
                     .map(node_of)
                     .collect::<Vec<_>>();
-                if next.is_empty() && !neutral.contains(block_id) {
+                // A block that only raises into an open `try`'s `catch` leaves
+                // through its own jump, as a neutral one does.
+                let raises = next.is_empty()
+                    && self.block(*block_id).is_ok_and(|block| {
+                        block.terminator.as_ref().is_some_and(|terminator| {
+                            !control_flow_successors(terminator).is_empty()
+                        })
+                    });
+                if next.is_empty() && !raises && !neutral.contains(block_id) {
                     next.push(exit);
                 }
                 next
@@ -1949,7 +2025,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         if Some(exit_block) == exit.break_target() {
-            out.push_str("    break;\n");
+            out.push_str(&self.flow.innermost_break());
             return Ok(());
         }
         self.emit_block_until_goto_inner(self.block(exit_block)?, stop, exit, out, visited)
