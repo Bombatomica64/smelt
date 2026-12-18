@@ -456,20 +456,34 @@ impl FunctionEmitter<'_> {
         // argument from its position on (`(...args) => ..` stored in a
         // fixed-arity slot), so each of those must render as the list's
         // element rather than as the list.
+        //
+        // A target with a rest list of its own hands that list's elements on
+        // too, each converted to the source's element; it must not start
+        // before the source's rest, whose fixed parameters a list could not
+        // fill.
         if let Some((rest, element)) = self.trailing_rest_element(source_function) {
+            let target_rest = self.trailing_rest_element(target_function);
+            if target_rest.is_some_and(|(target_rest, _)| target_rest < rest) {
+                return false;
+            }
             return self
                 .can_render_dict_value_as(source_function.return_ty, target_function.return_ty)
                 && target_function
                     .params
                     .iter()
                     .enumerate()
-                    .all(|(index, target_param)| {
-                        let into = if index < rest {
-                            source_function.params[index]
-                        } else {
-                            element
-                        };
-                        self.can_render_dict_value_as(*target_param, into)
+                    .all(|(index, target_param)| match target_rest {
+                        Some((target_rest, target_element)) if index == target_rest => {
+                            self.can_render_dict_value_as(target_element, element)
+                        }
+                        _ => {
+                            let into = if index < rest {
+                                source_function.params[index]
+                            } else {
+                                element
+                            };
+                            self.can_render_dict_value_as(*target_param, into)
+                        }
                     });
         }
         // A parameter or return that is itself a callable converts through
