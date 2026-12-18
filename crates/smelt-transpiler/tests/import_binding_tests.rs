@@ -857,6 +857,15 @@ fn vars_read_before_their_declaration() -> TestResult {
     verify("var-early", &["build"], |_| Ok(()))
 }
 
+/// An exported constant whose initializer has no modelled type (`typeof
+/// globalThis` built by `||` over an immediately called function) is still
+/// the value its declaration made: the importer sees the global object itself,
+/// not a stand-in that answers `function` and fails `===`.
+#[test]
+fn an_erased_exported_constant_is_its_real_value() -> TestResult {
+    verify("erased-host", &["build"], |_| Ok(()))
+}
+
 /// An export that copies an imported `let` or `var` (`export const x = v`,
 /// `export let`, `export var`, two declarators, `const x = v; export { x }`,
 /// `export default v`, and through an import cycle) is the value the original

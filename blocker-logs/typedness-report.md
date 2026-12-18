@@ -158,6 +158,30 @@ one es-toolkit record and the total, in the commit that changed the lowering
   their type is the source's `any`, a real dynamic boundary. The es-toolkit
   SmeltUnknown avoidable count fell (12391 -> 12379). Any other rise still blocks.
 
+### Corrected expectation: an exported constant of erased type is its value (2026-12-18)
+
+`--update-baseline` refused the rise, so this correction was applied by hand to one es-toolkit
+record and the total, in the commit that changed the lowering (#678). The project owner accepted
+the rise on 2026-12-18.
+
+- **Old requirement**: an exported constant whose initializer Smelt types as erased got no module
+  slot, and each importer read a stand-in evaluated in its place.
+- **Source evidence**: es-toolkit's `src/_internal/globalThis.ts` exports a constant declared
+  `typeof globalThis`, built by `||` over the host's global names and an immediately called
+  function. Smelt does not model `typeof globalThis`, so the source's own type for it is erased. The
+  stand-in printed `function` for `typeof Host` where Node prints `object`, and `Host ===
+  globalThis` was `false` (fixture `import-binding/erased-host`, test
+  `an_erased_exported_constant_is_its_real_value`).
+- **New requirement**: the constant is one slot, set where its declaration runs, and every importer
+  reads that value. Its type is the one the source gives it.
+- **Accepted record** (values erased, before -> after): `src/_internal/globalThis.ts` 0 -> 1;
+  total 6713 -> 6714. The new value is the slot the module body sets
+  (`RefCell<SmeltUnknown>`). The SmeltUnknown avoidable count rose by the same slot (13021 ->
+  13023, recorded in `smelt-unknown-report.md`). No other program changes record in hono,
+  es-toolkit or remeda.
+- **Why the guarantee is preserved**: no value lost a type it had: the stand-in that the importer
+  read before was not the value at all. Any other rise still blocks.
+
 | Baseline | Corpus | CI |
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |

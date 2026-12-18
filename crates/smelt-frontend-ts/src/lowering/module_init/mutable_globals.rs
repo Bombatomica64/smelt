@@ -351,11 +351,6 @@ impl ModuleBuilder<'_> {
                         .contains(name)
                         .then(|| self.infer_module_global_literal_type(init, binding).ok())
                         .flatten()
-                        // An erased answer is no type: no `SmeltUnknown` slot is
-                        // made from it.
-                        .filter(|inferred| {
-                            !matches!(self.ctx.krate.types.get(*inferred), Some(Type::Unknown))
-                        })
                 })
             else {
                 continue;

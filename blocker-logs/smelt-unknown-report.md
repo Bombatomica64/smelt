@@ -168,6 +168,16 @@ raised the count by 7: `pipe.rs` +5, where a union field read builds its entries
 `&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
 remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
+es-toolkit's baseline rose by 2 avoidable occurrences (13,021 -> 13,023) and 1 legitimate boundary
+in #678, a rise the project owner accepted on 2026-12-18. `src/_internal/globalThis.ts` exports a
+constant declared `typeof globalThis` and built by `||` over `globalThis`, `window`, `self`,
+`global` and an immediately called function. Smelt does not model `typeof globalThis`, so the
+source's own type for the value is erased. Before #678 no slot was made for an erased type, and an
+importer read a stand-in instead of the value: `typeof` printed `function` where Node prints
+`object`, and `=== globalThis` was false (fixture `import-binding/erased-host`). The value now
+lives in one `SmeltUnknown` slot, the occurrences are that slot and its initializer, and they stay
+counted as avoidable until `typeof globalThis` has a type.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 
