@@ -37,7 +37,10 @@
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::BindingPattern;
-use smelt_hir::{Function, Item, ItemId, Symbol, Type, TypeId, static_calls};
+use smelt_hir::{
+    BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol, Type, TypeId,
+    static_calls,
+};
 use smelt_ts_model::SpanKey;
 
 /// What an instantiated body answers.
@@ -236,13 +239,116 @@ impl ModuleBuilder<'_> {
     /// an empty `bigint[]` returns the number `0` behind a `bigint` claim, and
     /// a port says `bigint | number`.
     fn return_it_keeps(&mut self, instance: &Function) -> Option<TypeId> {
-        let claim = instance.return_ty;
-        let returned = static_calls::returned_types(&self.ctx.krate, instance.body?);
-        let breaks = returned
+        self.type_it_keeps(instance.return_ty, instance.body?)
+    }
+
+    /// What `body`, claimed to return `claim`, keeps where it produces more
+    /// than the claim holds ([`Self::return_it_keeps`]); `None` when the claim
+    /// holds all of it, or when something it produces is erased. A callable
+    /// claim keeps its parameters and widens its return to what the callables
+    /// produced can return: `sum()` claims `(data: bigint[]) => bigint` and
+    /// returns a function answering `0` for an empty list, which keeps
+    /// `(data: bigint[]) => bigint | number`.
+    fn type_it_keeps(&mut self, claim: TypeId, body: BodyId) -> Option<TypeId> {
+        let produced = self.produced_types(claim, body);
+        let breaks = produced
             .iter()
             .any(|ty| !self.type_accepts_all_of(claim, *ty));
-        (breaks && !returned.iter().any(|ty| self.type_holds_erased_part(*ty)))
-            .then(|| self.union_of_member_types(&[&[claim][..], &returned].concat()))
+        if !breaks || produced.iter().any(|ty| self.type_holds_erased_part(*ty)) {
+            return None;
+        }
+        Some(self.widened(claim, &produced))
+    }
+
+    /// `claim` widened to hold each of `produced`: a callable claim, when
+    /// every value produced is a callable, keeps its parameters and widens its
+    /// return the same way (so a function returning a function widens the
+    /// innermost return); any other claim widens to the union.
+    fn widened(&mut self, claim: TypeId, produced: &[TypeId]) -> TypeId {
+        if let Some(Type::Function(claimed)) = self.ctx.krate.types.get(claim).cloned() {
+            let returns: Option<Vec<TypeId>> = produced
+                .iter()
+                .map(|ty| match self.ctx.krate.types.get(*ty) {
+                    Some(Type::Function(callable)) => Some(callable.return_ty),
+                    _ => None,
+                })
+                .collect();
+            if let Some(returns) = returns {
+                let return_ty = self.widened(claimed.return_ty, &returns);
+                return self.ctx.krate.types.intern(Type::Function(FunctionType {
+                    return_ty,
+                    ..claimed
+                }));
+            }
+        }
+        self.union_of_member_types(&[&[claim][..], produced].concat())
+    }
+
+    /// The types of what `body` produces ([`static_calls::produced_values`])
+    /// against the claim `claim`. A closure answering a callable claim
+    /// produces that callable returning what its own body keeps against the
+    /// claimed return: a closure is lowered at the type it was asked for, so
+    /// its own type cannot tell.
+    fn produced_types(&mut self, claim: TypeId, body: BodyId) -> Vec<TypeId> {
+        let claimed = match self.ctx.krate.types.get(claim) {
+            Some(Type::Function(claimed)) => Some(claimed.clone()),
+            _ => None,
+        };
+        let values: Vec<(TypeId, Option<BodyId>)> =
+            static_calls::produced_values(&self.ctx.krate, body)
+                .into_iter()
+                .filter_map(|expr| {
+                    let closure = match &self.expr_in(body, expr)?.kind {
+                        ExprKind::Closure(closure) => Some(closure.body),
+                        _ => None,
+                    };
+                    Some((self.value_type(body, expr)?, closure))
+                })
+                .collect();
+        values
+            .into_iter()
+            .map(|(ty, closure)| match (&claimed, closure) {
+                (Some(claimed), Some(closure)) => {
+                    match self.type_it_keeps(claimed.return_ty, closure) {
+                        Some(return_ty) => {
+                            self.ctx.krate.types.intern(Type::Function(FunctionType {
+                                return_ty,
+                                ..claimed.clone()
+                            }))
+                        }
+                        None => ty,
+                    }
+                }
+                _ => ty,
+            })
+            .collect()
+    }
+
+    /// The expression `expr` of `body`.
+    fn expr_in(&self, body: BodyId, expr: ExprId) -> Option<&smelt_hir::Expr> {
+        self.ctx
+            .krate
+            .bodies
+            .get(usize::try_from(body.0).ok()?)?
+            .exprs
+            .get(usize::try_from(expr.0).ok()?)
+    }
+
+    /// The type of the value `expr` of `body` holds: its own, except that a
+    /// tuple literal, typed at the tuple it was asked for, holds what its
+    /// elements hold (`[0, left]` asked for as `[bigint, bigint]` holds a
+    /// number first).
+    fn value_type(&mut self, body: BodyId, expr: ExprId) -> Option<TypeId> {
+        let node = self.expr_in(body, expr)?;
+        let (ty, kind) = (node.ty, node.kind.clone());
+        let ExprKind::TupleLit(elements) = kind else {
+            return Some(ty);
+        };
+        let held = elements
+            .iter()
+            .map(|element| self.value_type(body, *element))
+            .collect::<Option<Vec<_>>>()?;
+        Some(self.ctx.krate.types.intern(Type::Tuple(held)))
     }
 
     /// Whether `instance` is kept: it holds no erased value, and it returns
@@ -256,7 +362,8 @@ impl ModuleBuilder<'_> {
             self.type_holds_erased_part(ty) || self.names_foreign_type_param(ty, instance)
         }) || static_calls::body_mentions_erased(&self.ctx.krate, id);
         let kept = !erased
-            && static_calls::returned_types(&self.ctx.krate, id)
+            && self
+                .produced_types(instance.return_ty, id)
                 .into_iter()
                 .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
             && self.type_params_inferable_from_arguments(instance);

@@ -525,6 +525,92 @@ fn returned_exprs(body: &Body) -> Vec<ExprId> {
         .collect()
 }
 
+/// The values `body` produces where it can be reached: what its `return`s
+/// and its root block's tail evaluate to, through what only forwards a value:
+/// both branches of a conditional, a block's tail, and each value stored into
+/// a local (a conditional and a local are typed at what they were asked for,
+/// so only the branches and the stored values say what is produced). A local
+/// nothing stores into (a parameter) is produced itself. Empty for an unknown
+/// body.
+#[must_use]
+pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let Some(reached) = Reached::of(body) else {
+        return Vec::new();
+    };
+    let mut stored: Vec<(LocalId, ExprId)> = Vec::new();
+    for stmt in &body.stmts {
+        match stmt {
+            Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            } => {
+                if let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) {
+                    stored.push((*local, *value));
+                }
+            }
+            Stmt::Assign { target, value } => {
+                if let Some(ExprKind::Local(local)) =
+                    body.exprs.get(target.0 as usize).map(|expr| &expr.kind)
+                {
+                    stored.push((*local, *value));
+                }
+            }
+            _ => {}
+        }
+    }
+    let tail = body
+        .blocks
+        .get(body.root.0 as usize)
+        .and_then(|block| block.tail);
+    let mut pending: Vec<ExprId> = reached.returns.into_iter().chain(tail).collect();
+    let mut seen: Vec<LocalId> = Vec::new();
+    let mut produced = Vec::new();
+    while let Some(expr) = pending.pop() {
+        let local = match body.exprs.get(expr.0 as usize).map(|expr| &expr.kind) {
+            Some(ExprKind::Local(local)) => *local,
+            Some(ExprKind::Conditional {
+                then_expr,
+                else_expr,
+                ..
+            }) => {
+                pending.extend([*then_expr, *else_expr]);
+                continue;
+            }
+            Some(ExprKind::Block(block)) => {
+                match body
+                    .blocks
+                    .get(block.0 as usize)
+                    .and_then(|block| block.tail)
+                {
+                    Some(tail) => pending.push(tail),
+                    None => produced.push(expr),
+                }
+                continue;
+            }
+            _ => {
+                produced.push(expr);
+                continue;
+            }
+        };
+        let values: Vec<ExprId> = stored
+            .iter()
+            .filter(|(target, _)| *target == local)
+            .map(|(_, value)| *value)
+            .collect();
+        if values.is_empty() {
+            produced.push(expr);
+        } else if !seen.contains(&local) {
+            seen.push(local);
+            pending.extend(values);
+        }
+    }
+    produced
+}
+
 /// The types of the values `body` returns where it can be reached; none for an
 /// unknown body.
 #[must_use]

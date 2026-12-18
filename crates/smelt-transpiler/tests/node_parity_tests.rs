@@ -4419,3 +4419,24 @@ fn overload_through_barrel() -> TestResult {
     }
     Ok(())
 }
+
+/// An overload claiming a callable whose returned function produces more than
+/// the claimed return (`counter()` answers the number `0` for an empty
+/// `bigint[]`): the callable's return widens to the union, as a plain return
+/// does, through a tuple literal's elements and through a function returning a
+/// function, and each value keeps its own type (`typeof` agrees with Node).
+#[test]
+fn overload_returned_callable() -> TestResult {
+    let program = verified_program("overload_returned_callable", &[])?;
+    for line in [
+        "fn counter_overload_0() -> ::std::rc::Rc<dyn Fn(&SmeltList<::num_bigint::BigInt>) -> SmeltUnion",
+        "fn pairer_overload_0() -> ::std::rc::Rc<dyn Fn(::num_bigint::BigInt) -> SmeltUnion",
+        "fn scaler_overload_0() -> ::std::rc::Rc<dyn Fn(f64) -> ::std::rc::Rc<dyn Fn(f64) -> SmeltUnion",
+    ] {
+        ensure(
+            program.contains(line),
+            format!("missing `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
