@@ -254,6 +254,12 @@ impl ModuleBuilder<'_> {
         // is the honest hint, and the existing union injection at the call
         // boundary then wraps the concretely typed value.
         let type_hint = self.array_literal_union_arm_hint(type_hint);
+        // A tuple hint is the literal's type only if it can hold that many
+        // items: a deep-equality `expected` value hinted by the actual's type
+        // (`{ 1: [a, b, c] }` against groups typed as the input's 4-tuple) is
+        // ragged where the source compares at run time, so its own shape
+        // decides, as an inner literal's does (`array_element_hint_matches_arity`).
+        let type_hint = type_hint.filter(|hint| self.tuple_hint_holds(*hint, array.elements.len()));
         // An EMPTY literal in a record slot (`map.get(c) || []` where the map
         // holds `Record<number, string>`): TypeScript accepts it because an
         // array is an object of index properties, and the empty one has none,
@@ -538,6 +544,21 @@ impl ModuleBuilder<'_> {
         } else {
             None
         }
+    }
+
+    /// Whether `hint`, when it is a tuple, can be a literal of `len` items:
+    /// no more than its items, and at least its required ones (a trailing
+    /// optional item, `[r: number, a?: number]`, may be left off). A hint that
+    /// is not a tuple holds any length.
+    fn tuple_hint_holds(&self, hint: smelt_hir::TypeId, len: usize) -> bool {
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(hint) else {
+            return true;
+        };
+        let required = items
+            .iter()
+            .rposition(|item| !matches!(self.ctx.krate.types.get(*item), Some(Type::Optional(..))))
+            .map_or(0, |last| last + 1);
+        (required..=items.len()).contains(&len)
     }
 
     /// Lower an array literal element with contextual type information.
