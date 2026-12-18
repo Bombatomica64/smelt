@@ -431,6 +431,18 @@ impl FunctionEmitter<'_> {
         // typed `(value?) => void` flow into a `() => void` slot. We still require
         // every target parameter the source actually consumes to be renderable into
         // the matching source parameter type.
+        //
+        // An erased-rest TARGET (`(...args: never) => unknown`) accepts every
+        // function value, async or not: `rendered_at_type` erases the typed
+        // callable and extracts the variadic erased callable from it, which is
+        // the conversion `const f: AnyFn = g` already takes. Answering `false`
+        // here made a record projection (`const b: Box = { f: g }`) store
+        // `SmeltErasedFunction::default()` in the field, dropping the function.
+        if self.is_erased_unknown_rest_function(target_function)
+            && !self.is_erased_unknown_rest_function(source_function)
+        {
+            return true;
+        }
         if source_function.is_async || target_function.is_async {
             return false;
         }

@@ -203,7 +203,59 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let value = self.closure_value_unnamed_expr(id, dest_ty)?;
+        let value = self.register_typed_function_length(id, dest_ty, value)?;
         self.register_typed_function_name(id, dest_ty, value)
+    }
+
+    /// A closure created as a typed `Rc<dyn Fn>` in a program that reads a
+    /// function value's `length`: its own length is recorded on its identity
+    /// where it is created.
+    ///
+    /// Rule (ECMA-262 `FunctionLength`): `f.length` is fixed when the function
+    /// value is created, the number of parameters before the first default or
+    /// rest one, and no later conversion changes it. A typed handle whose
+    /// signature differs from the closure's (a parameter typed
+    /// `(a: number, b?: number) => number` holding `() => 0`, or any adapter
+    /// built for such a destination) links its identity to this allocation,
+    /// so the `length` read through it (`smelt_callable_length_or`) answers
+    /// the closure's own `0`, not its static signature's `1`.
+    ///
+    /// Type preservation: the value keeps its typed `Rc<dyn Fn>`; the
+    /// registration is a side record. Only a crate that carries the erased
+    /// runtime's identity table records it, which is also the only crate whose
+    /// reads consult it (`FunctionEmitter::reads_recorded_function_length`).
+    fn register_typed_function_length(
+        &self,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+        value: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        if !self.context.demand().has(Need::FunctionLengths)
+            || !self.context.demand().has(Need::Unknown)
+            || !matches!(self.mir.types.get(dest_ty), Some(Type::Function(_)))
+            || !self
+                .rendered_type(dest_ty)?
+                .to_string()
+                .starts_with("::std::rc::Rc<")
+        {
+            return Ok(value);
+        }
+        let closure = self.mir_closure(id)?;
+        // A closure over a callback this function only borrows is not
+        // `'static`, so the identity table cannot key it; it cannot leave the
+        // call either (`compute_owned_callback_params`), so no read through
+        // another handle can reach it.
+        for capture in &closure.captures {
+            if self.binds_borrowed_callback(capture.source_local)? {
+                return Ok(value);
+            }
+        }
+        let length = super::function_name::closure_length(closure);
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_function = {value}; {register}(&smelt_function, {length}.0); smelt_function }}",
+            register = smelt_stdlib::runtime_symbols::function_length::REGISTER,
+            value = value.delimited()
+        )))
     }
 
     /// A named closure created as a typed `Rc<dyn Fn>` in a program that

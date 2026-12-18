@@ -94,6 +94,12 @@ declare_needs! {
     /// The `Function.prototype.name` table of typed function values
     /// (`smelt_named_function`), for a program that reads a function's name.
     FunctionNames,
+    /// Each typed closure's `Function.prototype.length`, recorded on its
+    /// identity where it is created, for a program that reads a function
+    /// value's `length` (`FunctionEmitter::register_typed_function_length`).
+    /// It gates emission only; the records live in the erased runtime's
+    /// identity table.
+    FunctionLengths,
     /// `getTimezoneOffset()` override state.
     DateTimezoneOffset,
     /// The process time zone's `LocalTime`/`UTC` conversions, for the
@@ -1329,6 +1335,22 @@ impl RuntimeDemand {
             if reflects || reads_prototype {
                 self.add(Need::ClassPrototypeMethods);
             }
+        }
+        // A `length` read off a function value may reach it through a handle
+        // that does not know it (a parameter, a list element, an adapter
+        // built for another signature), so typed closures record their own
+        // length where they are created. A program that never reads one pays
+        // nothing.
+        if let Statement::Assign {
+            value: Rvalue::Len { operand },
+            ..
+        } = statement
+            && operand
+                .local()
+                .and_then(|local| local_type(locals, local))
+                .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
+        {
+            self.add(Need::FunctionLengths);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
