@@ -202,8 +202,9 @@ the `any` boundary, like any argument passed to an `any` parameter. Before, the 
 the callee's own uninstantiated `T`, a type parameter leaking into the caller (`#1: T = []` in the
 HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
 
-es-toolkit's baseline rose by 2 avoidable occurrences (13,021 -> 13,023) and 1 legitimate boundary
-in #678, a rise the project owner accepted on 2026-12-18. `src/_internal/globalThis.ts` exports a
+In #678 one es-toolkit slot adds 2 avoidable occurrences and 1 legitimate boundary, a rise the
+project owner accepted on 2026-12-18 (the totals still fell with the rest of #678: avoidable
+12,713 -> 12,706, legitimate 29,925 -> 29,916). `src/_internal/globalThis.ts` exports a
 constant declared `typeof globalThis` and built by `||` over `globalThis`, `window`, `self`,
 `global` and an immediately called function. Smelt does not model `typeof globalThis`, so the
 source's own type for the value is erased. Before #678 no slot was made for an erased type, and an

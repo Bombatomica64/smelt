@@ -4060,28 +4060,31 @@ fn module_const_slots() -> TestResult {
     Ok(())
 }
 
-/// A call whose callee is settled by its arguments (`smelt_hir::static_calls`)
-/// takes a module constant as it takes a `const` local. Behaviour matches Node
-/// for a constant pushed to before the call, a binding reassigned directly or
-/// by a destructuring inside a closure, and one whose initializer prints.
-/// Types: the calls on the two constants name the implementation, and the calls
-/// on the other three stay with the erased dispatcher.
+/// A call whose callee is settled by its arguments reads a module constant as
+/// it reads a `const` local. Behaviour matches Node for a constant pushed to
+/// before the call, a binding reassigned directly or by a destructuring inside
+/// a closure, and one whose initializer prints.
+/// Types: since overload bodies are instantiated at the checker's resolved
+/// signature (#684), every reader calls the typed instance `any_pass_at_0`,
+/// which reads its arguments when it runs; none calls the erased dispatcher.
 #[test]
 fn static_call_constant_slots() -> TestResult {
     let name = "static_call_constant_slots";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    for (reader, specialized) in [
-        ("read_constant", true),
-        ("read_pushed", true),
-        ("read_assigned", false),
-        ("read_destructured", false),
-        ("read_computed", false),
+    for reader in [
+        "read_constant",
+        "read_pushed",
+        "read_assigned",
+        "read_destructured",
+        "read_computed",
     ] {
         let body = generated_fn_body(&program, reader)?;
         ensure(
-            body.matches("= any_pass_implementation").count() == if specialized { 2 } else { 0 },
-            format!("`{reader}` should be specialized: {specialized}\n{body}"),
+            body.matches("any_pass_at_0(").count() == 2
+                && !body.contains("any_pass(")
+                && !body.contains("SmeltList<SmeltUnknown>"),
+            format!("`{reader}` should call the typed instance twice\n{body}"),
         )?;
     }
     Ok(())

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13244,
+      "concrete": 13255,
       "generic": 335,
-      "erased": 4437
+      "erased": 4432
     },
     "reads": {
       "concrete": 2173,
@@ -12,7 +12,7 @@
       "erased": 691
     },
     "calls": {
-      "concrete": 2059,
+      "concrete": 2061,
       "generic": 19,
       "erased": 1493
     }
@@ -302,9 +302,9 @@
     },
     "src/middleware/mount/index.test.ts": {
       "values": {
-        "concrete": 557,
+        "concrete": 562,
         "generic": 0,
-        "erased": 139
+        "erased": 134
       },
       "reads": {
         "concrete": 85,
@@ -642,7 +642,7 @@
     },
     "src/router/pattern-router/router.ts": {
       "values": {
-        "concrete": 74,
+        "concrete": 75,
         "generic": 11,
         "erased": 4
       },
@@ -1288,7 +1288,7 @@
     },
     "src/utils/url.ts": {
       "values": {
-        "concrete": 331,
+        "concrete": 336,
         "generic": 0,
         "erased": 8
       },
@@ -1298,7 +1298,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 18,
+        "concrete": 20,
         "generic": 0,
         "erased": 1
       }

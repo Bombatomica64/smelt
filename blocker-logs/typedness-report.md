@@ -174,11 +174,11 @@ the rise on 2026-12-18.
   `an_erased_exported_constant_is_its_real_value`).
 - **New requirement**: the constant is one slot, set where its declaration runs, and every importer
   reads that value. Its type is the one the source gives it.
-- **Accepted record** (values erased, before -> after): `src/_internal/globalThis.ts` 0 -> 1;
-  total 6713 -> 6714. The new value is the slot the module body sets
-  (`RefCell<SmeltUnknown>`). The SmeltUnknown avoidable count rose by the same slot (13021 ->
-  13023, recorded in `smelt-unknown-report.md`). No other program changes record in hono,
-  es-toolkit or remeda.
+- **Accepted record** (values erased, before -> after): `src/_internal/globalThis.ts` 0 -> 1.
+  The new value is the slot the module body sets (`RefCell<SmeltUnknown>`). The es-toolkit total
+  still fell (6542 -> 6541) with the rest of #678. The SmeltUnknown counts carry the same slot
+  (recorded in `smelt-unknown-report.md`). No other program's record rose in hono, es-toolkit
+  or remeda.
 - **Why the guarantee is preserved**: no value lost a type it had: the stand-in that the importer
   read before was not the value at all. Any other rise still blocks.
 
