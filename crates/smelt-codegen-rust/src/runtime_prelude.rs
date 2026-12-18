@@ -313,6 +313,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,
+        "absent_read" => Need::AbsentRead,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
         "symbol" => Need::Symbol,

@@ -5220,7 +5220,7 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_14 = maybe(false);
     absent = _smelt_tmp_14.await?;
     _smelt_tmp_16 = absent.is_none();
-    let _ = { println!("{} {}", match &present { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16); };
+    let _ = { println!("{} {}", match &present { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16); };
     _smelt_tmp_18 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let _smelt_tmp_2: JsString = JsString::from("hello ") + &closure_arg_0;
     let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(JsString::from("!"));

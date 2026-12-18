@@ -235,8 +235,8 @@ interned types
   t24 = fn(String) -> String
   t25 = fn(String, String, String) -> None
   t26 = fn(String, String) -> List<String>
-  t27 = List<Unknown>
-  t28 = Bool
-  t29 = Optional<List<String>>
+  t27 = Optional<List<String>>
+  t28 = List<Unknown>
+  t29 = Bool
   t30 = Dict<String, Unknown>
   t31 = List<List<String>>

@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 12443,
+      "concrete": 12438,
       "generic": 6,
       "erased": 1
     },
@@ -17,6 +17,7 @@
       "erased": 0
     }
   },
+  "test_files": [],
   "programs": {
     "crates/smelt-transpiler/tests/fixtures/python-parity/abstract_classes_and_type_names.py": {
       "values": {
@@ -258,7 +259,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/dataclass_field_defaults.py": {
       "values": {
-        "concrete": 86,
+        "concrete": 85,
         "generic": 0,
         "erased": 0
       },
@@ -1159,7 +1160,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/python_truth_tests.py": {
       "values": {
-        "concrete": 162,
+        "concrete": 161,
         "generic": 0,
         "erased": 0
       },
@@ -1448,7 +1449,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/value_returning_and_or.py": {
       "values": {
-        "concrete": 50,
+        "concrete": 47,
         "generic": 0,
         "erased": 0
       },

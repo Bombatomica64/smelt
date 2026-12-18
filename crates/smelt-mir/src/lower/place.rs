@@ -170,9 +170,9 @@ impl LoweringCtx<'_> {
                     writebacks,
                 ))
             }
-            ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } => {
-                self.lower_place(*value)
-            }
+            ExprKind::TypeAssert { value }
+            | ExprKind::UnknownCast { value, .. }
+            | ExprKind::PresentValue { value, .. } => self.lower_place(*value),
             // The whole binding of a module-level mutable global as a write
             // root: an in-place operation on it (`(erased as number[]).push(3)`)
             // runs on a copy read out of the cell, which is stored back after,
@@ -221,6 +221,29 @@ impl LoweringCtx<'_> {
         span: smelt_hir::Span,
     ) -> Result<LoweredPlaceBase, LowerError> {
         let receiver_expr = self.hir_expr(receiver)?.clone();
+        // `record[key].field = v` writes into the entry, or throws when there is
+        // none: root at the entry's place and commit the written value to it.
+        if let ExprKind::PresentValue { value, message } = &receiver_expr.kind {
+            // An entry of a record is checked and read in one step; another
+            // receiver is held in a local first.
+            let (held, mut writebacks) = if self.record_entry_lookup(*value)?.is_some() {
+                self.lower_place(*value)?
+            } else {
+                let (base, writebacks) = self.place_base_local(*value, span)?;
+                (Place::Local(base), writebacks)
+            };
+            let present = self.place_source_call_op(
+                receiver_expr.ty,
+                span,
+                crate::Rvalue::PresentValue {
+                    value: Operand::Copy(held.clone()),
+                    message: message.clone(),
+                },
+            )?;
+            let local = self.materialize_operand_local(present, receiver_expr.ty, span)?;
+            writebacks.push((WritebackTarget::Place(held), local));
+            return Ok((local, writebacks));
+        }
         // The transparent wrappers (`TypeAssert`, `UnknownCast`) are deliberately
         // NOT here. `bucket![0] = 9` roots at the local `bucket`, whose declared
         // type is still `T[] | undefined`, and an optional-typed place base has

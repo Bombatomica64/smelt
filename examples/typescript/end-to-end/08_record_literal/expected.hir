@@ -9,16 +9,18 @@ module examples/typescript/end-to-end/08_record_literal/input.ts (ModuleId(0))
     #3: Float = 20.0
     #4: Dict<String, Float> = {#0: #1, #2: #3}
     #5: Dict<String, Float> = %0
-    #6: Float = #5.ada
-    #7: None = @0(console_log)
-    #8: None = call #7(#6)
+    #6: Optional<Float> = #5[#7]
+    #7: String = "ada"
+    #8: None = @0(console_log)
+    #9: None = call #8(#6)
   stmts
     s0: let %0: Dict<String, Float> = #4
-    s1: #8
+    s1: #9
 
 interned types
   t0 = Float
   t1 = String
   t2 = Dict<String, Float>
   t3 = List<Float>
-  t4 = None
+  t4 = Optional<Float>
+  t5 = None

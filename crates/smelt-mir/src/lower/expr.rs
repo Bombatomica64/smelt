@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -23,6 +23,9 @@ use super::{
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
+
+/// A lookup in a record: the record read and the key.
+type RecordLookup = (ExprId, ExprId);
 
 impl LoweringCtx<'_> {
     /// Lowers a HIR expression to an operand, allocating temporaries as needed.
@@ -285,6 +288,31 @@ impl LoweringCtx<'_> {
                     negative: self.negative_index_policy(expr.span),
                     bounds: crate::IndexBounds::Total,
                 })
+            }
+            // A record lookup asserted present is one read of the entry, not a
+            // lookup held in a temporary and then checked.
+            ExprKind::PresentValue { value, message }
+                if let Some((receiver, index)) = self.record_entry_lookup(*value)? =>
+            {
+                let receiver_operand = self.lower_expr(receiver)?;
+                let index_operand = self.lower_expr(index)?;
+                let receiver_ty = self.hir_expr(receiver)?.ty;
+                let base =
+                    self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
+                let entry = Operand::Copy(Place::Index {
+                    base,
+                    index: Box::new(index_operand),
+                    negative: self.negative_index_policy(expr.span),
+                    bounds: crate::IndexBounds::Total,
+                });
+                self.place_callback_op(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PresentValue {
+                        value: entry,
+                        message: message.clone(),
+                    },
+                )?
             }
             ExprKind::OptionalMethod {
                 receiver,
@@ -913,7 +941,7 @@ impl LoweringCtx<'_> {
     fn local_read(
         &mut self,
         local: smelt_hir::LocalId,
-        expr: &smelt_hir::Expr,
+        expr: &Expr,
     ) -> Result<Operand, LowerError> {
         let local_id = self.locals.get(&local).copied().ok_or_else(|| {
             self.error(
@@ -1533,6 +1561,7 @@ impl LoweringCtx<'_> {
                 | ExprKind::TupleIndex { .. }
                 | ExprKind::TypeAssert { .. }
                 | ExprKind::UnknownCast { .. }
+                | ExprKind::PresentValue { .. }
         ) || !self.asserted_place_root(expr_id)?
         {
             return Ok((self.lower_expr(expr_id)?, None));
@@ -1553,19 +1582,16 @@ impl LoweringCtx<'_> {
             return Ok((Operand::Copy(place), None));
         }
 
-        let local = self.push_temp(expr.ty, expr.span);
-        self.block_mut()?.statements.push(Statement::Assign {
-            dest: local,
-            value: Rvalue::Use(Operand::Copy(place.clone())),
-        });
+        let local = self.mutated_place_copy(&expr, &place)?;
         // The receiver's OWN base may itself have been a projection copied into
         // a temporary (`a.b.list.push(x)`); those inner levels commit first, so
         // this receiver's writeback lands in a base that is still live. The
         // mutation arms replay the returned entry after the mutation statement.
         self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
-        let place_ty = if let ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } =
-            &expr.kind
+        let place_ty = if let ExprKind::TypeAssert { value }
+        | ExprKind::UnknownCast { value, .. }
+        | ExprKind::PresentValue { value, .. } = &expr.kind
         {
             Some(self.hir_expr(*value)?.ty).filter(|ty| *ty != expr.ty)
         } else {
@@ -1575,6 +1601,67 @@ impl LoweringCtx<'_> {
             Operand::Copy(Place::Local(local)),
             Some((place, local, place_ty)),
         ))
+    }
+
+    /// A temporary holding the value at `place`, which the mutation receiver
+    /// `receiver` names, at the receiver's type. A receiver that must be present
+    /// (`record[key].push(x)`) throws here when the place holds nothing.
+    fn mutated_place_copy(
+        &mut self,
+        receiver: &Expr,
+        place: &Place,
+    ) -> Result<LocalId, LowerError> {
+        let ExprKind::PresentValue { value, message } = &receiver.kind else {
+            let local = self.push_temp(receiver.ty, receiver.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: local,
+                value: Rvalue::Use(Operand::Copy(place.clone())),
+            });
+            return Ok(local);
+        };
+        let held = if self.is_record_entry(place) {
+            place.clone()
+        } else {
+            let held_ty = self.hir_expr(*value)?.ty;
+            let held = self.push_temp(held_ty, receiver.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: held,
+                value: Rvalue::Use(Operand::Copy(place.clone())),
+            });
+            Place::Local(held)
+        };
+        let present = self.place_source_call_op(
+            receiver.ty,
+            receiver.span,
+            Rvalue::PresentValue {
+                value: Operand::Copy(held),
+                message: message.clone(),
+            },
+        )?;
+        self.materialize_operand_local(present, receiver.ty, receiver.span)
+    }
+
+    /// The record and the key of `value`, when it is a lookup in a record.
+    pub(super) fn record_entry_lookup(
+        &self,
+        value: ExprId,
+    ) -> Result<Option<RecordLookup>, LowerError> {
+        let ExprKind::Index { receiver, index } = self.hir_expr(value)?.kind else {
+            return Ok(None);
+        };
+        let record = self.krate.types.get(self.hir_expr(receiver)?.ty);
+        Ok(matches!(record, Some(Type::Dict(..))).then_some((receiver, index)))
+    }
+
+    /// Whether `place` is an entry of a record.
+    fn is_record_entry(&self, place: &Place) -> bool {
+        let Place::Index { base, .. } = place else {
+            return false;
+        };
+        usize::try_from(base.0)
+            .ok()
+            .and_then(|index| self.function.locals.get(index))
+            .is_some_and(|decl| matches!(self.krate.types.get(decl.ty), Some(Type::Dict(..))))
     }
 
     /// Whether `expr_id`, seen through the transparent `TypeAssert` /
@@ -1593,9 +1680,9 @@ impl LoweringCtx<'_> {
     fn asserted_place_root(&self, expr_id: ExprId) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         Ok(match &expr.kind {
-            ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. } => {
-                self.asserted_place_root(*value)?
-            }
+            ExprKind::TypeAssert { value }
+            | ExprKind::UnknownCast { value, .. }
+            | ExprKind::PresentValue { value, .. } => self.asserted_place_root(*value)?,
             ExprKind::Local(_)
             | ExprKind::Field { .. }
             | ExprKind::Index { .. }

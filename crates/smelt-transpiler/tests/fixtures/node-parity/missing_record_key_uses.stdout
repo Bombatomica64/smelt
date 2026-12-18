@@ -1,0 +1,78 @@
+undefined true
+inc a 3
+orInc a 2
+orInc2 a 2
+arith a 2
+pushTo a 3
+guardPush a 2
+nullishAssign a 1
+nest a 1
+nestWrite a 5
+callIt a 2
+spread a 3
+spreadMax a 2
+objSpread a {"x":1,"y":2}
+iterate a 3
+letOther a Apple
+letNum a 2
+annotated a number
+annotatedP a false
+asserted a Apple
+method a X
+writeField a 7
+cmpNum a pos
+tern a 1.0
+sw a one
+destr2 a 1
+inArray a 2
+objLit a {"n":1}
+tpl a 1|1
+eqPrim a true
+eqTwo a false
+optRec a Applenone
+holder a Apple
+holderName a Apple
+inc zz NaN
+orInc zz 1
+orInc2 zz 1
+arith zz NaN
+pushTo zz threw true
+guardPush zz 2
+nullishAssign zz 1
+nest zz threw true
+nestWrite zz threw true
+callIt zz threw true
+spread zz threw true
+spreadMax zz threw true
+objSpread zz {"y":2}
+iterate zz threw true
+letOther zz threw true
+letNum zz NaN
+annotated zz undefined
+annotatedP zz true
+asserted zz none
+method zz threw true
+writeField zz threw true
+cmpNum zz no
+tern zz u
+sw zz undef
+destr2 zz 7
+inArray zz 2
+objLit zz {}
+tpl zz undefined|undefined
+eqPrim zz false
+eqTwo zz true
+optRec zz nonenone
+holder zz none
+holderName zz threw true
+fixed 3
+fixedKey 3
+arr true
+str true
+keysLoop 1
+mapped 1
+shape sundefined
+same a Apple
+same m caught
+bang a Apple
+bang m caught

@@ -6021,15 +6021,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
     let _smelt_tmp_46: Options = merge(_smelt_tmp_45);
     merged = _smelt_tmp_46;
-    let _ = { println!("{} {} {}", merged.origin.clone(), match &((*merged.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{} {} {}", merged.origin.clone(), match &((*merged.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*merged.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     _smelt_tmp_48 = PartialOptions { origin: Some(JsString::from("a")), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
     let _smelt_tmp_49: Options = merge(_smelt_tmp_48);
     replaced = _smelt_tmp_49;
-    let _ = { println!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{} {} {}", replaced.origin.clone(), match &((*replaced.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*replaced.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     __smelt_spread = defaults.clone();
     __smelt_spread_value = JsString::from("b");
     copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };
-    let _ = { println!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{} {} {}", copy.origin.clone(), match &((*copy.max_age.value())).clone() { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &((*copy.credentials.value())).clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return Ok(());
 }
 

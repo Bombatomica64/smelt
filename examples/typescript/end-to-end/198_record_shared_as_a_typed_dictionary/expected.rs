@@ -6536,7 +6536,9 @@ pub(crate) fn double(mut sizes: &mut SmeltRecord<JsString, f64>) -> () {
     let mut key: JsString;
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
-    let mut _smelt_tmp_6: f64;
+    let mut _smelt_tmp_6: Option<f64>;
+    let mut _smelt_tmp_7: f64;
+    let mut _smelt_tmp_8: f64;
     let _smelt_tmp_2: Vec<JsString> = Into::<Vec<_>>::into(sizes.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&sizes.clone(), smelt_key)).collect::<Vec<_>>());
     let mut _smelt_tmp_3: usize = 0;
     loop {
@@ -6544,17 +6546,23 @@ pub(crate) fn double(mut sizes: &mut SmeltRecord<JsString, f64>) -> () {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     key = _smelt_tmp_2.get(_smelt_tmp_3).cloned().unwrap_or_else(|| JsString::new());
-    _smelt_tmp_6 = sizes.get(&key.clone()).unwrap_or(0.0) * 2.0;
-    sizes.insert(key.clone(), _smelt_tmp_6);
+    _smelt_tmp_6 = sizes.clone().get(&key.clone());
+    _smelt_tmp_7 = _smelt_tmp_6.unwrap_or(f64::NAN);
+    _smelt_tmp_8 = _smelt_tmp_7 * 2.0;
+    sizes.insert(key.clone(), _smelt_tmp_8);
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     }
     return;
 }
 
 pub(crate) fn widen(mut sizes: &mut SmeltRecord<JsString, f64>) -> f64 {
-    let _smelt_tmp_1: f64 = sizes.get(&JsString::from("width").clone()).unwrap_or(0.0) + 1.0;
-    sizes.insert(JsString::from("width"), _smelt_tmp_1);
-    return sizes.get(&JsString::from("width").clone()).unwrap_or(0.0);
+    let _smelt_tmp_1: Option<f64> = sizes.clone().get(&JsString::from("width"));
+    let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(f64::NAN);
+    let _smelt_tmp_3: f64 = _smelt_tmp_2 + 1.0;
+    sizes.insert(JsString::from("width"), _smelt_tmp_3);
+    let _smelt_tmp_4: Option<f64> = sizes.clone().get(&JsString::from("width"));
+    let _smelt_tmp_5: f64 = _smelt_tmp_4.unwrap_or(f64::NAN);
+    return _smelt_tmp_5;
 }
 
 pub(crate) fn keep(sizes: SmeltRecord<JsString, f64>) -> () {
@@ -6573,12 +6581,16 @@ pub(crate) fn main__4() -> () {
     let mut margin: Margin;
     let mut other: Size;
     let _smelt_tmp_9: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_10: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_12: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_13: f64;
-    let _smelt_tmp_16: JsString;
-    let _smelt_tmp_17: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_18: JsString;
+    let _smelt_tmp_10: Option<f64>;
+    let _smelt_tmp_11: SmeltRecord<JsString, f64>;
+    let _smelt_tmp_12: Option<f64>;
+    let _smelt_tmp_14: SmeltRecord<JsString, f64>;
+    let _smelt_tmp_15: Option<f64>;
+    let _smelt_tmp_16: f64;
+    let _smelt_tmp_17: f64;
+    let _smelt_tmp_20: JsString;
+    let _smelt_tmp_21: SmeltRecord<JsString, f64>;
+    let _smelt_tmp_22: JsString;
     let mut size: Size = Size(::std::rc::Rc::new(::std::cell::RefCell::new(SizeInner { width: 2.0, height: 3.0 })));
     let _ = double(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });
     let _ = { println!("{} {}", smelt_console_number(size.0.borrow().width.clone()), smelt_console_number(size.0.borrow().height.clone())); };
@@ -6587,17 +6599,21 @@ pub(crate) fn main__4() -> () {
     let _ = keep({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });
     size.0.borrow_mut().height = 40.0;
     _smelt_tmp_9 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_10 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_9.get(&JsString::from("height").clone()).unwrap_or(0.0)), smelt_console_number(_smelt_tmp_10.get(&JsString::from("width").clone()).unwrap_or(0.0))); };
-    _smelt_tmp_12 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_13 = _smelt_tmp_12.get(&JsString::from("height").clone()).unwrap_or(0.0) + 2.0;
-    SMELT_GLOBAL_KEPT_0.with(|smelt_global_cell| {              let smelt_global_key = JsString::from("height");              let smelt_global_value = _smelt_tmp_13;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
+    _smelt_tmp_10 = _smelt_tmp_9.get(&JsString::from("height"));
+    _smelt_tmp_11 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_12 = _smelt_tmp_11.get(&JsString::from("width"));
+    let _ = { println!("{} {}", match &_smelt_tmp_10 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_12 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
+    _smelt_tmp_14 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_15 = _smelt_tmp_14.get(&JsString::from("height"));
+    _smelt_tmp_16 = _smelt_tmp_15.unwrap_or(f64::NAN);
+    _smelt_tmp_17 = _smelt_tmp_16 + 2.0;
+    SMELT_GLOBAL_KEPT_0.with(|smelt_global_cell| {              let smelt_global_key = JsString::from("height");              let smelt_global_value = _smelt_tmp_17;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     let _ = { println!("{}", smelt_console_number(size.0.borrow().height.clone())); };
     let _ = reshape(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(size.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });
-    _smelt_tmp_16 = JsString::from(smelt_json_text(&size.clone()).expect("JSON serialization failed"));
-    _smelt_tmp_17 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_18 = JsString::from(smelt_json_stringify(&_smelt_tmp_17.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", smelt_console_number(size.0.borrow().width.clone()), _smelt_tmp_16, _smelt_tmp_18); };
+    _smelt_tmp_20 = JsString::from(smelt_json_text(&size.clone()).expect("JSON serialization failed"));
+    _smelt_tmp_21 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_22 = JsString::from(smelt_json_stringify(&_smelt_tmp_21.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    let _ = { println!("{} {} {}", smelt_console_number(size.0.borrow().width.clone()), _smelt_tmp_20, _smelt_tmp_22); };
     let _ = { println!("{}", SmeltInspect::smelt_console_text(&size.clone())); };
     margin = Margin(::std::rc::Rc::new(::std::cell::RefCell::new(MarginInner { top: 1.0, left: 2.0 })));
     let _ = double(&mut { let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (IntoSmeltUnknown::into_smelt_unknown(margin.clone())).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64)) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } });

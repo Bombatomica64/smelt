@@ -4991,9 +4991,9 @@ fn main() {
     let _ = { println!("{}", match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     scores = SmeltJsMap::from([(JsString::from("a"), 1.0)]);
     _smelt_tmp_7 = scores.get(&JsString::from("a"));
-    let _ = { println!("{}", match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{}", match &_smelt_tmp_7 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     _smelt_tmp_9 = scores.get(&JsString::from("z"));
-    let _ = { println!("{}", match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{}", match &_smelt_tmp_9 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     explicit = Some(JsString::from("set"));
     let _ = { println!("{}", match &explicit.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     let _smelt_tmp_12: Option<JsString> = label_of(Some(JsString::from("ada")));

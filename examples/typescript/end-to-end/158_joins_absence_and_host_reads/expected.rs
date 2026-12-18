@@ -5528,7 +5528,7 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_6: Option<bool> = maybe.clone().as_ref().map(|_smelt_value| _smelt_value.ok());
     let _smelt_tmp_7: Option<JsString> = maybe.clone().as_ref().map(|_smelt_value| JsString::from(_smelt_value.status_text()));
     let _smelt_tmp_8: Option<f64> = missing.as_ref().map(|_smelt_value| _smelt_value.status());
-    let _ = { println!("{} {} {} {}", match &status { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{} {} {} {}", match &status { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     _smelt_tmp_10 = !(maybe.is_none());
     if _smelt_tmp_10 {
     _smelt_tmp_11 = maybe.clone().expect("optional value was absent after narrowing");

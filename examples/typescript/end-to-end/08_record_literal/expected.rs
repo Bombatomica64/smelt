@@ -1079,6 +1079,7 @@ impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self
 // @smelt:prelude-end — generated program below
 fn main() {
     let scores: SmeltRecord<JsString, f64> = SmeltRecord::from([(JsString::from("ada"), 10.0), (JsString::from("grace"), 20.0)]);
-    let _ = { println!("{}", smelt_console_number(scores.get(&JsString::from("ada")).expect("missing field"))); };
+    let _smelt_tmp_2: Option<f64> = scores.get(&JsString::from("ada"));
+    let _ = { println!("{}", match &_smelt_tmp_2 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     return;
 }

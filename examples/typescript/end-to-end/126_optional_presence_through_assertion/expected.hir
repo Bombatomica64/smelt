@@ -118,7 +118,7 @@ module examples/typescript/end-to-end/126_optional_presence_through_assertion/in
     #103: HandlerParamsSet = %4
     #104: Dict<String, String> = #103.params
     #105: String = "k"
-    #106: String = #104[#105]
+    #106: Optional<String> = #104[#105]
     #107: None = @13(console_log)
     #108: None = call #107(#100, #102, #106)
   stmts
@@ -160,3 +160,4 @@ interned types
   t16 = Dict<String, String>
   t17 = Bool
   t18 = Optional<HandlerParamsSet>
+  t19 = Optional<String>

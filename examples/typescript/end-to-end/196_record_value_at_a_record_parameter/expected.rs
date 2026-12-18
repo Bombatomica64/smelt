@@ -904,6 +904,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 /// JavaScript `Math.max` of two numbers.
 #[allow(dead_code)]
 fn smelt_math_max(left: f64, right: f64) -> f64 { if left.is_nan() || right.is_nan() { return f64::NAN; } match left.partial_cmp(&right) { Some(::std::cmp::Ordering::Greater) => left, Some(::std::cmp::Ordering::Less) => right, _ => if left.is_sign_negative() { right } else { left } } }
@@ -4717,6 +4721,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -5547,8 +5556,9 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new());
-    _smelt_tmp_4
+    let _smelt_tmp_4: Option<JsString> = record.clone().get(&closure_arg_0);
+    let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4.unwrap_or_else(|| JsString::from("undefined"));
+    _smelt_tmp_5
     }
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
@@ -5556,8 +5566,9 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = JsString::new() + &closure_arg_0;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("=");
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &record.get(&closure_arg_0.clone()).unwrap_or(JsString::new());
-    _smelt_tmp_4
+    let _smelt_tmp_4: Option<JsString> = record.clone().get(&closure_arg_0);
+    let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4.unwrap_or_else(|| JsString::from("undefined"));
+    _smelt_tmp_5
     }
 }); let smelt_array = _smelt_tmp_1; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_4: JsString = JsString::join(_smelt_tmp_3.borrow().iter(), &JsString::from("&"));
@@ -5568,7 +5579,8 @@ pub(crate) fn longest(record: SmeltRecord<JsString, JsString>) -> f64 {
     let mut key: JsString;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: f64;
+    let mut _smelt_tmp_7: JsString;
+    let mut _smelt_tmp_8: f64;
     let mut best: f64 = 0.0;
     let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into(smelt_for_in_record_keys(&record.clone()));
     let mut _smelt_tmp_4: usize = 0;
@@ -5577,8 +5589,9 @@ pub(crate) fn longest(record: SmeltRecord<JsString, JsString>) -> f64 {
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
-    _smelt_tmp_7 = record.get(&key.clone()).unwrap_or(JsString::new()).len() as f64;
-    best = smelt_math_max(best, _smelt_tmp_7);
+    _smelt_tmp_7 = record.get(&key).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'length')"));
+    _smelt_tmp_8 = _smelt_tmp_7.len() as f64;
+    best = smelt_math_max(best, _smelt_tmp_8);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return best;

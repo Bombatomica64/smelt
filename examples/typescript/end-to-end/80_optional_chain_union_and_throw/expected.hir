@@ -36,6 +36,7 @@ interned types
   t8 = Dict<String, Bool>
   t9 = Unknown
   t10 = Dict<String, Unknown>
-  t11 = Optional<fn(String, Bool) -> None>
-  t12 = Optional<None>
-  t13 = fn(Optional<Registry>, String) -> String
+  t11 = Optional<Bool>
+  t12 = Optional<fn(String, Bool) -> None>
+  t13 = Optional<None>
+  t14 = fn(Optional<Registry>, String) -> String

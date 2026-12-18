@@ -159,10 +159,14 @@ console.log(kind(new PathError('x')));
     );
 }
 
-/// A truthiness guard over a union of object arms is folded only for a
-/// concrete generated union; an erased union keeps its runtime test.
+/// A truthiness guard over a record read whose value is a union of object arms
+/// tests presence: a concrete generated union cannot be falsy, so it is
+/// `is_some()`; an erased value keeps its runtime truthiness test.
+///
+/// Old requirement: the concrete guard folded to `true`. The key may be missing,
+/// and then JavaScript takes the other branch.
 #[test]
-fn concrete_object_union_guard_folds_and_erased_one_is_tested() {
+fn concrete_object_union_guard_tests_presence_and_erased_one_its_value() {
     let concrete = source_for(
         r"
 type Shape = [number] | [number, number];
@@ -183,7 +187,9 @@ console.log(first({ a: [1] }, 'a'));
         .split("\n}\n")
         .next()
         .unwrap_or_default();
-    assert!(first.contains(": bool = true;"), "{first}");
+    assert!(first.contains("shape: Option<SmeltUnion"), "{first}");
+    assert!(first.contains("shape.is_some()"), "{first}");
+    assert!(!first.contains(": bool = true;"), "{first}");
     // The erased half the name promises: over `unknown` the guard is a real
     // runtime truthiness test, never folded.
     let erased = source_for(
@@ -344,8 +350,17 @@ export function holeAt(xs: number[], index: number): boolean {
 ",
     );
     let program = program_part(&source);
-    assert!(program.contains(".get(&key)).is_none()"), "{program}");
-    assert!(program.contains(".get(&key)).is_some()"), "{program}");
+    // The lookup is a local of its own type, tested below it.
+    let lookup =
+        "let _smelt_tmp_2: Option<JsString> = rec.get(&key);\n    let _smelt_tmp_3: bool = ";
+    assert!(
+        program.contains(&format!("{lookup}_smelt_tmp_2.is_none();")),
+        "{program}"
+    );
+    assert!(
+        program.contains(&format!("{lookup}!(_smelt_tmp_2.is_none());")),
+        "{program}"
+    );
     // Corrected expectation. Old: `xs[index] === undefined` was
     // `.get(..).cloned()).is_none()`, so a slot holding the number hole (an
     // `Array(n)` slot, a generic miss) answered `false`. New: the hole is
