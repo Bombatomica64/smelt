@@ -605,3 +605,32 @@ export function outer(a: number, b: number): number {
         "a function that never mentions `arguments` must keep its parameters:\n{generated}"
     );
 }
+
+#[test]
+fn a_rest_slot_spreads_its_list_into_a_wider_rest_callable() {
+    // `(label, ...values: (number | string)[])` stored in a callable interface whose signature is
+    // `(label, ...values: number[])`: the adapter hands the slot's list on element by element,
+    // each converted to the callable's element. Packing the whole list as ONE element made a
+    // `SmeltList<SmeltList<f64>>` where the callable takes `SmeltList<..union..>` (E0308).
+    let source = source_for(
+        r"
+interface Callable {
+  (label: string, ...values: number[]): string;
+}
+const impl = (label: string, ...values: (number | string)[]): string =>
+  label + values.length;
+export function run(): string {
+  const call: Callable = impl;
+  return call('n', 1, 2, 3);
+}
+",
+    );
+    assert!(
+        source.contains("smelt_rest_items.extend(smelt_arg1.borrow().iter().cloned().map("),
+        "the slot's rest list must be spread into the callable's rest: {source}"
+    );
+    assert!(
+        !source.contains("SmeltList::from(vec![smelt_arg1])"),
+        "the slot's rest list must not be packed as one element: {source}"
+    );
+}

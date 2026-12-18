@@ -100,9 +100,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 <!-- results:typedness:begin -->
 | Corpus (baseline file) | Kind | Concrete | Generic | Erased | Erased share |
 | --- | --- | ---: | ---: | ---: | ---: |
-| examples, 189 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9368 | 196 | 57 | 0.6% |
-|  | reads | 1010 | 50 | 20 | 1.9% |
-|  | calls | 2605 | 17 | 2 | 0.1% |
+| examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9423 | 196 | 57 | 0.6% |
+|  | reads | 1016 | 50 | 20 | 1.8% |
+|  | calls | 2621 | 17 | 2 | 0.1% |
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14599 | 469 | 6510 | 30.2% |
 |  | reads | 389 | 58 | 935 | 67.7% |
 |  | calls | 2324 | 77 | 1050 | 30.4% |
@@ -134,7 +134,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 <!-- results:unknown:begin -->
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
-| examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 190 | 158878 | 7648 | 0 | blocking, must stay 0 |
+| examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160389 | 7695 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2665 | 29940 | 12592 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2322 | 48670 | 12605 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2648 | 36647 | 9117 | blocking, may only fall |

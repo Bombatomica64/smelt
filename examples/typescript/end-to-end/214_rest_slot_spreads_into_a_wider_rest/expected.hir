@@ -1,0 +1,121 @@
+module examples/typescript/end-to-end/214_rest_slot_spreads_into_a_wider_rest/input.ts (ModuleId(0))
+  body BodyId(6)
+  items
+    fn impl__module_main owner Module
+    interface Callable fields [Public __smelt_call: fn(String, ...List<Float>) -> String] methods []
+    type Later = fn(String, Float, ...List<Float>) -> String
+    class Box fields [Public call: Callable, Public later: fn(String, Float, ...List<Float>) -> String] constructor Some(ItemId(7)) methods [] implements []
+  locals
+    %0 const box: Box
+    %1 const record: Dict<String, Callable>
+    %2 const fromRecord: Optional<Callable>
+  exprs
+    #0: Box = new Box()
+    #1: Box = %0
+    #2: Box = %0
+    #3: Box = %0
+    #4: Callable = #3.call
+    #5: Box = %0
+    #6: String = "zero"
+    #7: fn(String, ...List<Float>) -> String = assert_type #4
+    #8: List<Float> = []
+    #9: String = closure_call #7(#6, #8)
+    #10: None = @9(console_log)
+    #11: None = call #10(#9)
+    #12: Box = %0
+    #13: Box = %0
+    #14: Box = %0
+    #15: Callable = #14.call
+    #16: Box = %0
+    #17: String = "one"
+    #18: Float = 1.0
+    #19: fn(String, ...List<Float>) -> String = assert_type #15
+    #20: List<Float> = [#18]
+    #21: String = closure_call #19(#17, #20)
+    #22: None = @10(console_log)
+    #23: None = call #22(#21)
+    #24: Box = %0
+    #25: Box = %0
+    #26: Box = %0
+    #27: Callable = #26.call
+    #28: Box = %0
+    #29: String = "three"
+    #30: Float = 1.0
+    #31: Float = 2.0
+    #32: Float = 3.0
+    #33: fn(String, ...List<Float>) -> String = assert_type #27
+    #34: List<Float> = [#30, #31, #32]
+    #35: String = closure_call #33(#29, #34)
+    #36: None = @11(console_log)
+    #37: None = call #36(#35)
+    #38: Box = %0
+    #39: fn(String, Float, ...List<Float>) -> String = #38.later
+    #40: Box = %0
+    #41: String = "later1"
+    #42: Float = 1.0
+    #43: List<Float> = []
+    #44: String = closure_call #39(#41, #42, #43)
+    #45: None = @12(console_log)
+    #46: None = call #45(#44)
+    #47: Box = %0
+    #48: fn(String, Float, ...List<Float>) -> String = #47.later
+    #49: Box = %0
+    #50: String = "later3"
+    #51: Float = 1.0
+    #52: Float = 2.0
+    #53: Float = 3.0
+    #54: List<Float> = [#52, #53]
+    #55: String = closure_call #48(#50, #51, #54)
+    #56: None = @13(console_log)
+    #57: None = call #56(#55)
+    #58: String = "k"
+    #59: fn(String, ...List<String | Float>) -> String = closure BodyId(5) captures 0 -> String
+    #60: Dict<String, Callable> = {#58: #59}
+    #61: Dict<String, Callable> = %1
+    #62: Optional<Callable> = #61[#63]
+    #63: String = "k"
+    #64: Optional<Callable> = %2
+    #65: Callable = present #64 else "undefined is not a function"
+    #66: fn(String, ...List<Float>) -> String = assert_type #65
+    #67: String = "rec"
+    #68: Float = 4.0
+    #69: Float = 5.0
+    #70: Float = 6.0
+    #71: List<Float> = [#68, #69, #70]
+    #72: String = closure_call #66(#67, #71)
+    #73: None = @14(console_log)
+    #74: None = call #73(#72)
+  stmts
+    s0: let %0: Box = #0
+    s1: #11
+    s2: #23
+    s3: #37
+    s4: #46
+    s5: #57
+    s6: let %1: Dict<String, Callable> = #60
+    s7: let %2: Optional<Callable> = #62
+    s8: #74
+
+interned types
+  t0 = Callable
+  t1 = Later
+  t2 = String
+  t3 = Float
+  t4 = List<Float>
+  t5 = fn(String, Float, ...List<Float>) -> String
+  t6 = String | Float
+  t7 = List<String | Float>
+  t8 = fn(String, List<String | Float>) -> String
+  t9 = Box
+  t10 = Dict<String, Callable>
+  t11 = Unknown
+  t12 = Optional<Unknown>
+  t13 = List<Optional<Unknown>>
+  t14 = Int
+  t15 = Bool
+  t16 = fn(String | Float, Int, List<String | Float>) -> String
+  t17 = List<String>
+  t18 = fn(String, ...List<Float>) -> String
+  t19 = fn(String, ...List<String | Float>) -> String
+  t20 = None
+  t21 = Optional<Callable>
