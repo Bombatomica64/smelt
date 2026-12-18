@@ -1001,9 +1001,14 @@ fn exported_bindings_are_initialized_once() -> TestResult {
             format!("the exported value is one `{ty}` slot: no `{slot}` slot"),
         )?;
     }
-    // A self-import of a binding whose initializer runs code (`selfobj.ts`,
-    // and the entry module's own `stamp`) is that binding: the alias and the
-    // declaration's name read ONE typed slot, whichever name created it.
+    self_imports_share_their_declaration_slot(&text)
+}
+
+/// A self-import of a binding whose initializer runs code (`selfobj.ts`, and
+/// the entry module's own `stamp`) is that binding: the alias and the
+/// declaration's name read ONE typed slot, whichever name created it, and an
+/// alias of a `let` or a class instance has no slot of its own.
+fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
