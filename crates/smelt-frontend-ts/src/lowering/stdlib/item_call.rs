@@ -504,11 +504,20 @@ impl ModuleBuilder<'_> {
         let defer_literal_callbacks = params
             .iter()
             .any(|param| self.overload_constraint_contains_unresolved_type_param(*param));
+        // Explicit type arguments (`keep<number>([], 9)`) fix the callee's
+        // parameters exactly as TypeScript does: every argument is lowered
+        // at the parameter they instantiate, so an empty `[]` is the
+        // `number[]` the call passes, not a list of erased values.
+        let explicit = self.explicit_call_type_bindings(callee_type_params, call);
         let hint_at = |builder: &mut Self, index: usize, arg: &Argument<'_>| {
             if let Some(param) = instantiated.and_then(|signature| signature.params.get(index)) {
                 return Some(*param);
             }
-            let implementation_hint = params.get(index).copied();
+            let implementation_hint = params.get(index).copied().map(|hint| {
+                explicit.as_ref().map_or(hint, |explicit| {
+                    builder.substitute_type_params(hint, explicit)
+                })
+            });
             if let Some(bound) = implementation_hint
                 .and_then(|hint| builder.object_literal_bound_hint(hint, callee_type_params, arg))
             {
