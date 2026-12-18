@@ -260,9 +260,9 @@ A type parameter only a plain function's return names now lifts to a Rust generi
 names in a turbofish (`take::<f64>(2.0)`, `emptyOf::<JsString>()`), when every call's destination
 binds it; one reached through an alias (`wrapper(): Wrap`) is the declaration's too, where it used
 to leak into each call's type as a `T` nothing bound, and a function adapter between two spellings
-of one Rust type is no longer built. es-toolkit's avoidable erasure fell from 12,689 to 12,600.
-Remeda's generated Rust holds 26 fewer `SmeltUnknown` (64,300 -> 64,274), and no file holds more,
-but its avoidable count rose from 12,500 to 12,529 (legitimate fell from 49,481 to 49,426): the
+of one Rust type is no longer built. es-toolkit's avoidable erasure fell from 12,555 to 12,466.
+Remeda's generated Rust holds 26 fewer `SmeltUnknown` (63,704 -> 63,678), and no file holds more,
+but its avoidable count rose from 12,448 to 12,477 (legitimate fell from 48,929 to 48,874): the
 test lines calling `identity()` (`times(identity())` is 20 of them) where its value is bound to a name (`const id = identity()`) or
 meets its erased rest (`...rest: any`) leave its hoisted `T` unbound, and now carry the
 `unfilled-generic` record that erasure always was. Before, the leaked `T` rendered the same
@@ -273,7 +273,15 @@ Only a parameter no SOURCE parameter names binds from the checker's result: `inv
 Record<K, V>): Record<V, K>` stores its keys as property keys, and the `K` TypeScript binds from
 them (`1 | 2` for `{ 1: 'a' }`) only holds through `Object.keys(obj) as K[]`. es-toolkit's
 `invert` specs convert the result to `K`'s `PropertyKey` union again, where they converted it to
-the claimed `JsString` or `f64` through a longer match (legitimate 30,002 -> 29,942).
+the claimed `JsString` or `f64` through a longer match. On main after #687 those specs call a
+per-call instance (`invert_at_0(SmeltPropKeyRecord<f64>) -> SmeltPropKeyRecord<JsString>`), so
+this no longer moves a count. es-toolkit's legitimate count rises by 5 (30,088 -> 30,093): the
+newly lifted `setWith<R>` and `conforms<T>` signatures and the `impl<R: ...>` blocks of `R`'s
+union carry the lifted bounds (+14), and `cloneDeepWith`'s call sites erase 9 fewer. Hono's
+avoidable count falls by 3 (9,113 -> 9,110): two `unfilled-generic` records and one
+`erased-generic` record at the `getRouterName(app)` test call sites close. Typedness: es-toolkit
+erased values 6,494 -> 6,492 (generic +2); remeda erased values 6,625 -> 6,624 and 50 values and
+24 calls move from generic to concrete. Hono, the examples and Python are unchanged.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.

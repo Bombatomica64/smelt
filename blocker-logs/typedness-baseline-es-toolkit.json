@@ -3,8 +3,8 @@
   "total": {
     "values": {
       "concrete": 14657,
-      "generic": 469,
-      "erased": 6494
+      "generic": 471,
+      "erased": 6492
     },
     "reads": {
       "concrete": 399,
@@ -6957,8 +6957,8 @@
     "src/compat/predicate/conforms.ts": {
       "values": {
         "concrete": 1,
-        "generic": 0,
-        "erased": 5
+        "generic": 2,
+        "erased": 3
       },
       "reads": {
         "concrete": 0,
