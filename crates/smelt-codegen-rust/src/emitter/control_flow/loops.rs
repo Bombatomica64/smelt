@@ -1821,6 +1821,11 @@ impl FunctionEmitter<'_> {
         block: &BasicBlock,
         boundary: &[smelt_mir::BlockId],
     ) -> Result<Option<(smelt_mir::BlockId, smelt_mir::BlockId)>, EmitError> {
+        // An arm that returns to `block` closes a cycle through it; a block on
+        // none heads no loop, and need not walk the calls after it.
+        if !self.on_cycle(block.id) {
+            return Ok(None);
+        }
         let mut avoid = boundary.to_vec();
         avoid.extend(self.flow.open_loop_boundaries());
         if avoid.contains(&block.id) {

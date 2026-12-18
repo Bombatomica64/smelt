@@ -778,11 +778,19 @@ impl Analysis<'_> {
     fn solve(&self) -> Vec<State> {
         let order = self.reverse_post_order();
         let handlers = self.handler_blocks();
+        let predecessors = self.predecessors();
+        let predecessors_of = |block: usize| {
+            predecessors
+                .get(block)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+        };
         let mut entry_states: Vec<State> = vec![None; self.blocks.len()];
         for round in 0..MAX_ROUNDS {
             let mut changed = false;
             for &block in &order {
-                let incoming = self.incoming_state(block, &entry_states, &handlers);
+                let incoming =
+                    self.incoming_state(block, &entry_states, &handlers, predecessors_of(block));
                 let next = if round >= WIDEN_AFTER {
                     widen_state(&entry_states[block], &incoming, &self.thresholds)
                 } else {
@@ -803,7 +811,8 @@ impl Analysis<'_> {
         }
         for _ in 0..NARROW_ROUNDS {
             for &block in &order {
-                entry_states[block] = self.incoming_state(block, &entry_states, &handlers);
+                entry_states[block] =
+                    self.incoming_state(block, &entry_states, &handlers, predecessors_of(block));
             }
         }
         // A block no edge reaches is still emitted, and could be entered in a
@@ -818,12 +827,37 @@ impl Analysis<'_> {
         entry_states
     }
 
+    /// Each block's predecessors along the edges [`Self::edge_states`]
+    /// follows, in ascending order and without repeats.
+    fn predecessors(&self) -> Vec<Vec<usize>> {
+        let mut predecessors = vec![Vec::new(); self.blocks.len()];
+        for (block, data) in self.blocks.iter().enumerate() {
+            let Some(terminator) = &data.terminator else {
+                continue;
+            };
+            for successor in terminator.successors() {
+                if let Some(list) = predecessors.get_mut(successor.index()) {
+                    list.push(block);
+                }
+            }
+        }
+        for list in &mut predecessors {
+            list.dedup();
+        }
+        predecessors
+    }
+
     /// Join of every edge state flowing into `block` under `entry_states`.
+    ///
+    /// Only `block`'s `predecessors` can have an edge into it, so only their
+    /// exit states are computed: visiting every block of the function for
+    /// every block was quadratic in the function's size each round.
     fn incoming_state(
         &self,
         block: usize,
         entry_states: &[State],
         handlers: &HashSet<usize>,
+        predecessors: &[usize],
     ) -> State {
         if handlers.contains(&block) {
             return Some(self.top_state());
@@ -833,7 +867,10 @@ impl Analysis<'_> {
         } else {
             None
         };
-        for (predecessor, state) in entry_states.iter().enumerate() {
+        for &predecessor in predecessors {
+            let Some(state) = entry_states.get(predecessor) else {
+                continue;
+            };
             if state.is_none() {
                 continue;
             }

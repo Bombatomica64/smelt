@@ -37,7 +37,7 @@ impl FunctionEmitter<'_> {
             return Ok(false);
         }
         if let Some(local) = operand.local()
-            && closure_definitions(self.function)?.contains_key(&local)
+            && self.closure_definitions().contains_key(&local)
         {
             return Ok(false);
         }

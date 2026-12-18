@@ -409,6 +409,34 @@ fn array_literal_lines(n: usize) -> String {
     format!("const values: number[] = [\n{elements}];\nconsole.log(values.length);\n")
 }
 
+/// A function that throws for a negative argument, called by the `try` shapes.
+const CHECKED: &str = "function checked(k: number): number {\n  if (k < 0) throw new Error(\"negative \" + k);\n  return k;\n}\n";
+
+/// One function with `n` `try` regions in sequence, each reached by two
+/// throwing calls, so each is a labelled region with one `catch` block.
+fn many_try_regions(n: usize) -> String {
+    let regions = (0..n)
+        .map(|k| {
+            format!(
+                "  try {{ total += checked({k}); total += checked({k} + 1); }} catch (e) {{ total -= 1; }}\n"
+            )
+        })
+        .collect::<String>();
+    format!(
+        "{CHECKED}function run(): number {{\n  let total = 0;\n{regions}  return total;\n}}\nconsole.log(run());\n"
+    )
+}
+
+/// One `try` whose body is `n` throwing calls, all reaching one `catch`.
+fn try_with_many_calls(n: usize) -> String {
+    let calls = (0..n)
+        .map(|k| format!("    total += checked({k});\n"))
+        .collect::<String>();
+    format!(
+        "{CHECKED}function run(): number {{\n  let total = 0;\n  try {{\n{calls}  }} catch (e) {{\n    total = -1;\n  }}\n  return total;\n}}\nconsole.log(run());\n"
+    )
+}
+
 /// An empty array filled by `n` `push` statements.
 fn array_push_statements(n: usize) -> String {
     let pushes = (0..n)
@@ -529,6 +557,22 @@ fn array_literal_lines_scale_linearly() {
         64,
         array_literal_lines,
     );
+}
+
+/// Each `try` is a labelled region the emitter finds the end of, and the
+/// definite-assignment and range analyses run over every block: a per-region
+/// walk of the whole function made this quadratic.
+#[test]
+fn many_try_regions_scale_linearly() {
+    assert_linear("try regions in one function", 16, many_try_regions);
+}
+
+/// Every call of the `try` body is an edge into the one `catch` block, and a
+/// candidate end of the region: a per-call scan of the others made this
+/// quadratic.
+#[test]
+fn try_with_many_calls_scale_linearly() {
+    assert_linear("throwing calls in one try body", 32, try_with_many_calls);
 }
 
 #[test]

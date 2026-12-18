@@ -1166,7 +1166,16 @@ impl<'a> BodyWalk<'a> {
     /// means the result is stored somewhere the analysis treats as outside the
     /// frame, which turns [`OperandRole::ResultAlias`] into an escape.
     fn visit_rvalue(&mut self, value: &Rvalue, dest: Option<LocalId>) {
-        let roles = operand_roles(value);
+        // Keyed by the operand's address, the identity `reads` hands back: a
+        // container literal has one operand per element, and searching the
+        // table for each read was quadratic in the literal's length. The
+        // first entry for an address wins, as a front-to-back search did.
+        let mut roles: HashMap<usize, OperandRole> = HashMap::new();
+        for (operand, role) in operand_roles(value) {
+            roles
+                .entry(std::ptr::from_ref(operand).addr())
+                .or_insert(role);
+        }
         // `(local, concurrent)`: `concurrent` is false for a move, which
         // transfers the buffer instead of creating a second live name.
         let mut alias_sources: Vec<(LocalId, bool)> = Vec::new();
@@ -1177,12 +1186,9 @@ impl<'a> BodyWalk<'a> {
             // escapes. This is what makes a newly added `Rvalue` variant (or a
             // newly added operand on an existing one) fail safe.
             let role = roles
-                .iter()
-                .find(|(candidate, _)| std::ptr::eq(*candidate, operand))
-                .map_or(
-                    OperandRole::Escapes(EscapeReason::UnmodelledUse),
-                    |(_, role)| *role,
-                );
+                .get(&std::ptr::from_ref(operand).addr())
+                .copied()
+                .unwrap_or(OperandRole::Escapes(EscapeReason::UnmodelledUse));
             match operand.place() {
                 Some(Place::Local(local)) => {
                     if let OperandRole::ResultAlias { .. } = role {
