@@ -62,7 +62,6 @@ FINAL = [
     ("intern_generic_record_instantiations", "every generic record instantiation used is in the type table", "lower/passes/generic_records.rs"),
     ("mark_escaping_closures", "sets MirClosure::escapes; escaping closures capture by value", "lower/closures.rs"),
     ("run_throwing_fixpoint (≤ 32 rounds)", "propagate_throwing_functions ⇄ widen_throwing_closure_types: can_throw", "lower/mod.rs"),
-    ("promote_erased_mutated_records", "erased-and-mutated record: Dict(K, V) → Dict(K, unknown)", "erased_record_promote.rs"),
     ("normalize_operational_types", "normalizes the operational types the emitter relies on", "type_normalize.rs"),
     ("intern_inherited_member_types", "types of inherited member copies are in the table", "lower/passes/inherited_types.rs"),
 ]

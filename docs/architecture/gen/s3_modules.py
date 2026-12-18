@@ -99,7 +99,7 @@ GROUPS = {
         ("Analyses", "list_escape, definite_assignment", MR + "list_escape.rs",
          ["list_escape", "definite_assignment", "reachability", "closure_sites", "index"]),
         ("Finalization passes", "run_finalization_passes (lower/mod.rs)", MR + "lower/mod.rs",
-         ["lower/passes", "erased_record_promote", "type_normalize"]),
+         ["lower/passes", "type_normalize"]),
         ("Validation", "validate", MR + "validate/mod.rs", ["validate"]),
     ],
     "smelt-runtime": [

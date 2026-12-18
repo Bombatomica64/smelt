@@ -1296,12 +1296,6 @@
 "changed": 414
 },
 {
-"module": "crates/smelt-mir/src/erased_record_promote",
-"commits": 7,
-"lines": 343,
-"changed": 311
-},
-{
 "module": "crates/smelt-frontend-py/src/lowering/module_imports",
 "commits": 7,
 "lines": 304,

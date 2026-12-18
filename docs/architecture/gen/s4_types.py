@@ -102,13 +102,10 @@ def build():
     MX, MW = 632, 392
     my = fy
     g.node(MX, my, MW, 132, [
-        H("MIR  ·  no ErasureRecord, two retypings"),
-        L("promote_erased_mutated_records"),
-        S("Dict(K, V) → Dict(K, unknown) when a record"),
-        S("is both erased and mutated (reference identity)"),
+        H("MIR  ·  no ErasureRecord, one retyping"),
         L("lower_hir: pending thrown payload"),
         S("of try/finally is typed Unknown"),
-    ], kind="mir", href="crates/smelt-mir/src/erased_record_promote.rs", cls="node panel")
+    ], kind="mir", href="crates/smelt-mir/src/lower/mod.rs", cls="node panel")
     # backend
     by = my + 148
     bh = hh + RH * len(rows_b) + 10

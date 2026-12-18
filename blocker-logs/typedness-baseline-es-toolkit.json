@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14596,
+      "concrete": 14599,
       "generic": 469,
-      "erased": 6513
+      "erased": 6510
     },
     "reads": {
       "concrete": 389,
@@ -10118,9 +10118,9 @@
     },
     "src/object/cloneDeepWith.spec.ts": {
       "values": {
-        "concrete": 85,
+        "concrete": 86,
         "generic": 0,
-        "erased": 91
+        "erased": 90
       },
       "reads": {
         "concrete": 7,
@@ -10968,9 +10968,9 @@
     },
     "src/predicate/isEqualWith.spec.ts": {
       "values": {
-        "concrete": 949,
+        "concrete": 951,
         "generic": 0,
-        "erased": 402
+        "erased": 400
       },
       "reads": {
         "concrete": 5,
