@@ -525,9 +525,10 @@ fn returned_exprs(body: &Body) -> Vec<ExprId> {
         .collect()
 }
 
-/// The values `body` produces where it can be reached: what its `return`s
-/// and its root block's tail evaluate to, through what only forwards a value:
-/// both branches of a conditional, a block's tail, and each value stored into
+/// The values `body` produces where it can be reached.
+///
+/// What its `return`s and its root block's tail evaluate to, through what only
+/// forwards a value: both branches of a conditional, a block's tail, and each value stored into
 /// a local (a conditional and a local are typed at what they were asked for,
 /// so only the branches and the stored values say what is produced). A local
 /// nothing stores into (a parameter) is produced itself. Empty for an unknown
