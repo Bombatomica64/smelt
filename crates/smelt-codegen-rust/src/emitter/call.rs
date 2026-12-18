@@ -171,7 +171,7 @@ impl FunctionEmitter<'_> {
             Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
             Callee::BaseInit(func) => self.base_initializer_call(*func, args),
-            Callee::Static(func) => self.static_call(*func, args),
+            Callee::Static(func) => self.static_call(*func, args, dest_ty),
             Callee::Indirect(indirect_callee) => self.indirect_call(indirect_callee, args),
         }
     }
@@ -380,7 +380,8 @@ impl FunctionEmitter<'_> {
         // decision for itself. Sample it on both sides of the argument
         // rendering and compare.
         #[cfg(debug_assertions)]
-        let monomorphization_before_arguments = self.sampled_call_monomorphization(callee, args);
+        let monomorphization_before_arguments =
+            self.sampled_call_monomorphization(callee, args, dest_ty);
         let mut call_text = self
             .rendered_call(callee, args, Some(dest_ty))?
             .into_expression();
@@ -388,7 +389,8 @@ impl FunctionEmitter<'_> {
         self.debug_assert_call_monomorphization_stable(
             &self.sampled_callee_name(callee),
             monomorphization_before_arguments.as_ref(),
-            self.sampled_call_monomorphization(callee, args).as_ref(),
+            self.sampled_call_monomorphization(callee, args, dest_ty)
+                .as_ref(),
         );
         call_text = self.wrap_native_async_call_expr(callee, call_text)?;
         self.call_result_at(&call_text, callee, args, dest_ty)
@@ -410,7 +412,8 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
-        let bridged = self.returned_callable_bridge(call_text, callee, args, source_ty)?;
+        let bridged =
+            self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
         let bindings = if let Callee::Static(func) = callee
             && self.generic_union_return(source_ty)
         {
@@ -425,7 +428,7 @@ impl FunctionEmitter<'_> {
             // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
             // so `project_union_value` routes that arm's value by its runtime
             // tag instead of reading it as excluded.
-            match self.static_call_monomorphization(function, args)? {
+            match self.static_call_monomorphization(function, args, Some(dest_ty))? {
                 Some(pinned) if pinned.return_ty == source_ty => Some(pinned.bindings),
                 Some(_) => None,
                 None => Some(CalleeTypeParamBindings::all_erased(
@@ -459,9 +462,10 @@ impl FunctionEmitter<'_> {
         call_text: &RustExpr,
         callee: &Callee,
         args: &[Operand],
-        source_ty: TypeId,
+        (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<RustExpr, EmitError> {
-        let Some((declared, bindings)) = self.bridged_callable_return(callee, args, source_ty)?
+        let Some((declared, bindings)) =
+            self.bridged_callable_return(callee, args, (source_ty, dest_ty))?
         else {
             return Ok(call_text.clone());
         };
@@ -483,7 +487,7 @@ impl FunctionEmitter<'_> {
         &self,
         callee: &Callee,
         args: &[Operand],
-        source_ty: TypeId,
+        (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<Option<(TypeId, CalleeTypeParamBindings)>, EmitError> {
         let Callee::Static(func) = callee else {
             return Ok(None);
@@ -496,7 +500,7 @@ impl FunctionEmitter<'_> {
         if !self.callee_emits_generics(function.id) {
             return Ok(None);
         }
-        let Some(pinned) = self.static_call_monomorphization(function, args)? else {
+        let Some(pinned) = self.static_call_monomorphization(function, args, Some(dest_ty))? else {
             return Ok(None);
         };
         if pinned.return_ty != source_ty {
@@ -558,7 +562,7 @@ impl FunctionEmitter<'_> {
                     // extraction is emitted against an already-concrete value.
                     method_return_ty
                 } else if let Some(monomorphization) =
-                    self.monomorphized_free_function_return(function, args)?
+                    self.monomorphized_free_function_return(function, args, dest_ty)?
                 {
                     // A generic free function monomorphized at this call site
                     // (`identity<T>(x: T): T`, `at<T>(xs: T[], ..): T[]`) really
@@ -855,6 +859,7 @@ impl FunctionEmitter<'_> {
         &self,
         func: FuncId,
         args: &[Operand],
+        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         let function = self
             .mir
@@ -944,7 +949,7 @@ impl FunctionEmitter<'_> {
             // decision types the call's result (`call_emitted_source_ty`),
             // and each argument renders at its parameter with the call's
             // bindings applied, so `U` is the caller's concrete type.
-            let own_monomorphization = self.static_call_monomorphization(function, args)?;
+            let own_monomorphization = self.static_call_monomorphization(function, args, None)?;
             let mut rendered_args = rest
                 .iter()
                 .enumerate()
@@ -1084,7 +1089,7 @@ impl FunctionEmitter<'_> {
         if let HirOrigin::ClassStaticMethod { class, .. } = function.origin {
             return self.class_static_method_call(function, class, args, None);
         }
-        self.static_call_positional(args, function)
+        self.static_call_positional(args, function, dest_ty)
     }
 
     /// `Class.staticMethod(args)`: the receiver-free associated function
@@ -1109,7 +1114,7 @@ impl FunctionEmitter<'_> {
         let method_name = static_method_rust_name(self.context, function.id)?;
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
-        let own_monomorphization = self.static_call_monomorphization(function, args)?;
+        let own_monomorphization = self.static_call_monomorphization(function, args, None)?;
         let mut rendered_args = args
             .iter()
             .enumerate()
@@ -1159,6 +1164,7 @@ impl FunctionEmitter<'_> {
         &self,
         args: &[Operand],
         function: &MirFunction,
+        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         let rust_function_name = self.function_rust_name(function)?;
         let emitted_params =
@@ -1287,7 +1293,7 @@ impl FunctionEmitter<'_> {
         // callee at the caller's concrete types (arguments pass through,
         // the call's type is the substituted return) or it does not
         // (everything erases, exactly as before).
-        let monomorphization = self.static_call_monomorphization(function, args)?;
+        let monomorphization = self.static_call_monomorphization(function, args, dest_ty)?;
         let mut rendered_args = Vec::new();
         for (index, arg) in args.iter().enumerate() {
             let param = function.params.get(index).copied();
@@ -1348,8 +1354,9 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
+        let turbofish = self.return_only_turbofish(function, monomorphization.as_ref())?;
         Ok(RenderedCall::propagating_if(
-            RustExpr::chain(format!("{rust_function_name}({arg_values})")),
+            RustExpr::chain(format!("{rust_function_name}{turbofish}({arg_values})")),
             self.call_is_throwing(function),
         ))
     }

@@ -256,6 +256,20 @@ avoidable 12,578 -> 12,448, legitimate 48,170 -> 48,929 (+759), erased values an
 107; es-toolkit avoidable 12,580 -> 12,555, legitimate +1, erased values and calls by 15 and 2.
 Hono and the examples are unchanged. No program's record rose.
 
+A type parameter only a plain function's return names now lifts to a Rust generic that each call
+names in a turbofish (`take::<f64>(2.0)`, `emptyOf::<JsString>()`), when every call's destination
+binds it; one reached through an alias (`wrapper(): Wrap`) is the declaration's too, where it used
+to leak into each call's type as a `T` nothing bound, and a function adapter between two spellings
+of one Rust type is no longer built. es-toolkit's avoidable erasure fell from 12,689 to 12,600.
+Remeda's generated Rust holds 26 fewer `SmeltUnknown` (64,300 -> 64,274), and no file holds more,
+but its avoidable count rose from 12,500 to 12,529 (legitimate fell from 49,481 to 49,426): the
+test lines calling `identity()` (`times(identity())` is 20 of them) where its value is bound to a name (`const id = identity()`) or
+meets its erased rest (`...rest: any`) leave its hoisted `T` unbound, and now carry the
+`unfilled-generic` record that erasure always was. Before, the leaked `T` rendered the same
+`SmeltUnknown` with no record, so those occurrences were counted as legitimate. The raised
+baseline is that reattribution. `identity` itself stays erased: its body returns
+`identityImplementation`, a constant typed by the generic alias, as a value.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

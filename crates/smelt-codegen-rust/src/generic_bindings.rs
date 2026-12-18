@@ -109,6 +109,14 @@ impl CalleeTypeParamBindings {
         self.bindings.insert(name, binding);
     }
 
+    /// Merge `other`'s evidence for each parameter this map declares, as one
+    /// more observation of it (a conflicting binding stays a conflict).
+    pub(crate) fn observe_all(&mut self, other: &Self) {
+        for (name, binding) in &other.bindings {
+            self.observe(*name, *binding);
+        }
+    }
+
     /// Declare each of `names` the map does not hold yet as `Erased`.
     ///
     /// A call that monomorphizes a callee binds only the parameters the callee

@@ -3438,6 +3438,76 @@ fn generic_function_value_instances() -> TestResult {
     Ok(())
 }
 
+/// A type parameter only a plain function's return names: one hoisted from a
+/// returned generic function type (`take(n): <T>(items: T[]) => T[]`), also
+/// reached through an alias (`wrapper(): Wrap`), and one of a plain value
+/// (`emptyOf<T>(): T[]`). Rust cannot infer it from an argument, so the
+/// function lifts it only when every call's destination binds it
+/// (`return_only_type_params`), and each call names it in a turbofish. A
+/// generic arrow returned there is instantiated at the declaration's own
+/// parameter (`instantiate_closure_type_params_at`).
+///
+/// Behaviour, against Node: each value passed to a generic consumer and
+/// called at once, over numbers, strings and booleans, a count past the end
+/// and zero, the empty list grown afterwards and left empty; and a function
+/// returning a generic constant through an alias (`probe`), which stays
+/// erased, its value bound to a name keeping its whole rest list.
+///
+/// Type preservation, on the same source: every function is generic over its
+/// return-only parameter, every call names its instance, and every caller
+/// reads a typed value.
+#[test]
+fn return_only_generics() -> TestResult {
+    let program = verified_program("return_only_generics", &[])?;
+    // The bound list after `T:` is the crate-wide one, so only the name, the
+    // generic and what follows the bounds are pinned.
+    for (generic, signature) in [
+        (
+            "fn take<T: ",
+            "(n: f64) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> SmeltList<T>>",
+        ),
+        (
+            "fn drop_<T: ",
+            "(n: f64) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> SmeltList<T>>",
+        ),
+        ("fn empty_of<T: ", "() -> SmeltList<T>"),
+        (
+            "fn wrapper<T: ",
+            "() -> ::std::rc::Rc<dyn Fn(&T) -> SmeltList<T>>",
+        ),
+    ] {
+        let tail = format!("'static>{signature}");
+        ensure(
+            program
+                .lines()
+                .any(|line| line.contains(generic) && line.contains(&tail)),
+            format!("missing `{generic}..{tail}`"),
+        )?;
+    }
+    for call in [
+        "take::<f64>(",
+        "take::<JsString>(",
+        "take::<bool>(",
+        "drop_::<JsString>(",
+        "drop_::<f64>(",
+        "empty_of::<f64>(",
+        "empty_of::<JsString>(",
+        "wrapper::<f64>(",
+        "wrapper::<JsString>(",
+    ] {
+        ensure(program.contains(call), format!("missing the call `{call}`"))?;
+    }
+    for local in [
+        "let first_two: SmeltList<f64>",
+        "let words: SmeltList<JsString>",
+        "let rest: SmeltList<JsString>",
+        "let wrapped: SmeltList<f64>",
+    ] {
+        ensure(program.contains(local), format!("missing `{local}`"))?;
+    }
+    Ok(())
+}
+
 /// Overload bodies whose type parameters Rust infers from a callback or from a
 /// value the body hands on (`docs/design/variadic-callable-generics.md`,
 /// "Overload bodies").

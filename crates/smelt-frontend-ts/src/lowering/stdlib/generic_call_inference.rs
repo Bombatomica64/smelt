@@ -153,11 +153,6 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, _| {
-            params
-                .iter()
-                .any(|param| builder.mentions_type_param_named(*param, name))
-        };
         let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, bound| {
             builder.argument_left_open(bound)
                 && params
@@ -167,8 +162,12 @@ impl ModuleBuilder<'_> {
         };
         let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol, _| true;
         let bindable: (Bindable<'_>, Bindable<'_>) =
+            // A parameter only the return names (`take(n): <T>(items: T[]) =>
+            // T[]`, whose `T` is hoisted from the returned signature) has no
+            // argument to infer it from: the checker's instance of the call is
+            // its one source, and the emitted call names it in a turbofish.
             if checked || self.signature_keeps_its_type_params(params, return_ty) {
-                (&named, &any)
+                (&any, &any)
             } else {
                 (&held, &held)
             };
@@ -442,9 +441,10 @@ impl ModuleBuilder<'_> {
     ///
     /// A data-last call (`dropWhile((x: number) => x < 2)`) passes no value of
     /// `T`; TypeScript reads the callback and the call's context. Only a
-    /// parameter some type of `bindable` mentions is bound. For a generic
-    /// callee those are its parameters: Rust infers the generic from an
-    /// argument, and one only the return names is erased.
+    /// parameter `bindable` accepts is bound. For a generic callee whose
+    /// signature keeps its parameters that is every one: Rust infers one from
+    /// an argument, and the call names one only the return spells in a
+    /// turbofish (`return_only_type_params` in codegen).
     pub(in crate::lowering) fn bind_from_checker_result(
         &mut self,
         type_params: &[TypeParamDef],
@@ -468,8 +468,7 @@ impl ModuleBuilder<'_> {
         }
         let (start, end) = (call.span.start, call.span.end);
         let resolved = self
-            .ts_facts
-            .and_then(|facts| facts.type_id_at(&self.path, start, end))
+            .checker_call_type_id(start, end)
             .and_then(|id| self.checker_type_spelled(id));
         let mut found = HashMap::new();
         if let Some(resolved) = resolved

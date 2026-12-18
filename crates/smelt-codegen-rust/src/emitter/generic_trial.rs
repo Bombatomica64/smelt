@@ -783,7 +783,11 @@ impl<'mir> FunctionEmitter<'mir> {
                         // erased callee takes them.
                         if self.callee_emits_generics(*callee)
                             && self
-                                .static_call_monomorphization(callee_fn, args)?
+                                .static_call_monomorphization(
+                                    callee_fn,
+                                    args,
+                                    self.local_decl(*dest).ok().map(|local| local.ty),
+                                )?
                                 .is_some()
                         {
                             continue;

@@ -180,6 +180,23 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
+    /// The checker's type id for the call at `start..end`: the instance its
+    /// value is consumed at when the call answers a GENERIC function
+    /// (`take(2)` in `apply(xs, take(2))` is `(items: number[]) => number[]`,
+    /// see `TsTypeFacts::consumed_instance_type_id_at`), else the call's own
+    /// type. A generic function value has no Rust type; the instance it is
+    /// used at is the only type its emitted value can carry.
+    pub(in crate::lowering) fn checker_call_type_id(
+        &self,
+        start: u32,
+        end: u32,
+    ) -> Option<TsTypeId> {
+        let facts = self.ts_facts?;
+        facts
+            .consumed_instance_type_id_at(&self.path, start, end)
+            .or_else(|| facts.type_id_at(&self.path, start, end))
+    }
+
     /// The type the checker resolved the call at `start..end` to, lowered.
     ///
     /// The checker saw every candidate position of the call, including ones the
@@ -193,7 +210,7 @@ impl ModuleBuilder<'_> {
         end: u32,
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        let id = facts.type_id_at(&self.path, start, end)?;
+        let id = self.checker_call_type_id(start, end)?;
         if matches!(
             facts.types.get(id).map(|ty| &ty.kind),
             Some(TsTypeKind::Unknown)

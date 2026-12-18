@@ -805,8 +805,10 @@ impl ModuleBuilder<'_> {
     /// DYNAMIC BOUNDARY: this `unknown` is the erased callee generic itself;
     /// it is what codegen rendered the leaked, out-of-scope parameter as
     /// before, so it adds no new erasure — it only stops aliasing an
-    /// unrelated caller parameter. Recovering the concrete type needs codegen
-    /// to materialize return-only generics (a turbofish at the call site).
+    /// unrelated caller parameter. A parameter only the return names is
+    /// bound from the checker's instance of the call where it has one, and
+    /// codegen names it in a turbofish; this is the call it has none for
+    /// (`const id = identity()`, kept generic by the checker).
     /// A parameter with a primitive constraint is first instantiated to it
     /// ([`Self::bind_primitive_constraints`]).
     pub(in crate::lowering) fn complete_callee_type_substitution(

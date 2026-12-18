@@ -168,6 +168,31 @@ impl TypeScope {
         }
     }
 
+    /// Resolve `name` in the innermost generic scope to `ty` from now on (a
+    /// closure's own type parameter instantiated at its contextual type).
+    pub(in crate::lowering) fn rebind_innermost(&mut self, name: &str, ty: TypeId) {
+        if let Some(scope) = self.param_scopes.last_mut() {
+            scope.insert(name.to_owned(), ty);
+        }
+    }
+
+    /// Whether a generic scope enclosing the innermost one resolves some name
+    /// to `ty`.
+    pub(in crate::lowering) fn enclosing_scopes_hold(&self, ty: TypeId) -> bool {
+        let enclosing = self.param_scopes.len().saturating_sub(1);
+        self.param_scopes
+            .iter()
+            .take(enclosing)
+            .any(|scope| scope.values().any(|held| *held == ty))
+    }
+
+    /// Whether any generic scope resolves some name to `ty`.
+    pub(in crate::lowering) fn any_scope_holds(&self, ty: TypeId) -> bool {
+        self.param_scopes
+            .iter()
+            .any(|scope| scope.values().any(|held| *held == ty))
+    }
+
     /// Pop a generic declaration's name *and* constraint scopes together.
     pub(in crate::lowering) fn pop_param_scope(&mut self) {
         self.param_scopes.pop();
