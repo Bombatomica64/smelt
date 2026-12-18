@@ -182,6 +182,31 @@ the rise on 2026-12-18.
 - **Why the guarantee is preserved**: no value lost a type it had: the stand-in that the importer
   read before was not the value at all. Any other rise still blocks.
 
+### Corrected expectation: an exported binding is created once (2026-12-18)
+
+`--update-baseline` refused the rise, so this correction was applied by hand to one es-toolkit
+record, one remeda record and the es-toolkit total, in the commit that changed the lowering. The
+project owner accepted both rises on 2026-12-18.
+
+- **Old requirement**: an importer of an exported constant whose initializer runs code
+  (`export const args = toArgs([1, 2, 3])`) evaluated the initializer again in its own place, so
+  the effects ran once per reader and the erased call was counted in each importer.
+- **Source evidence**: an ES module evaluates each declaration once and every importer reads that
+  binding (fixtures `import-binding/exported-once`, `exported-once-any`, `exported-awaited`,
+  `exported-in-changing`, each compared with Node).
+- **New requirement**: the binding is one slot, set where its declaration runs, and every reader
+  reads it. The erased value now belongs to the declaring module.
+- **Accepted records** (erased, before -> after): es-toolkit `src/compat/_internal/args.ts` values
+  0 -> 1 and calls 0 -> 1 (the `toArgs` result, an `arguments` object, in its slot), total values
+  6541 -> 6542; remeda `packages/remeda/test/typesDataProvider.ts` values 3 -> 5 (the locals of
+  `Object.values(TYPES_DATA_PROVIDER)`, counted before in its first reader). In exchange
+  es-toolkit's `isEqualWith.spec.ts` calls 9 -> 5, `isFunction.spec.ts` and `isSymbol.spec.ts`
+  calls 1 -> 0 (total calls 1055 -> 1050), and remeda's `src/isArray.test.ts` values 10 -> 8. No
+  other record rose in hono, es-toolkit or remeda.
+- **Why the guarantee is preserved**: no value lost a type it had. The same erased values moved to
+  the module that makes them, and the copies each importer made are gone. Any other rise still
+  blocks.
+
 | Baseline | Corpus | CI |
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |

@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13255,
+      "concrete": 13258,
       "generic": 335,
       "erased": 4432
     },
@@ -1186,7 +1186,7 @@
     },
     "src/utils/html.ts": {
       "values": {
-        "concrete": 136,
+        "concrete": 137,
         "generic": 0,
         "erased": 34
       },
@@ -1237,7 +1237,7 @@
     },
     "src/utils/mime.ts": {
       "values": {
-        "concrete": 32,
+        "concrete": 33,
         "generic": 0,
         "erased": 0
       },
@@ -1288,7 +1288,7 @@
     },
     "src/utils/url.ts": {
       "values": {
-        "concrete": 336,
+        "concrete": 337,
         "generic": 0,
         "erased": 8
       },
