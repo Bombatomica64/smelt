@@ -137,6 +137,10 @@ pub struct OverloadSignature {
     /// (`decls/overload_bodies.rs`), which its calls reach. `None` until the
     /// implementation is lowered, and for an overload it does not settle at.
     pub body: Option<ItemId>,
+    /// What each type parameter of the declaration stands for in a signature
+    /// instantiated at a call (`overload_at_call`): the body lowered at it
+    /// reads those names as these types. Empty for a declared signature.
+    pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
 }
 
 /// One source module's identity as a key of the crate-wide export tables.

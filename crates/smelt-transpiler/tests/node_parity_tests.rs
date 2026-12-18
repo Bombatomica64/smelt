@@ -4765,3 +4765,46 @@ fn nested_record_helpers() -> TestResult {
     }
     Ok(())
 }
+
+/// A generic function Rust cannot infer a type parameter of from the
+/// arguments (`S`, named only by the predicate's claim and the return) is
+/// instantiated at the types the checker resolves each call to, written as a
+/// declaration, a `const` arrow or a `const` function expression alike; and a
+/// parameter of a predicate function type narrows its argument where a call of
+/// it answers `true`, as a named predicate does.
+///
+/// Behaviour, against Node: the kept and rest lists, the first and last
+/// matches, `undefined` where nothing matches. Type preservation, on the same
+/// source: each call reaches a body at its own types (`S` is `string` for a
+/// `string | number` list), and an inferable generic constant stays generic.
+#[test]
+fn generic_function_instances() -> TestResult {
+    let program = verified_program("generic_function_instances", &[])?;
+    for signature in [
+        "fn partition_by_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
+        "fn partition_by_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn first_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_1(data: SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
+        "fn doubled<T: ",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    for instance in [
+        "partition_by_at_0(",
+        "partition_by_at_1(",
+        "first_of_at_0(",
+        "first_of_at_1(",
+        "last_of_at_0(",
+        "last_of_at_1(",
+    ] {
+        ensure(
+            program.matches(instance).count() >= 2,
+            format!("no call reaches `{instance}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
