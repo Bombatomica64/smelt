@@ -220,12 +220,21 @@ pub(crate) fn collect_overload_calls(
             let spread = passed
                 .iter()
                 .any(|argument| argument.kind() == Kind::SpreadElement);
+            let arguments = (!spread).then(|| {
+                passed
+                    .iter()
+                    .map(|&argument| {
+                        let ty = converter.checker().get_type_at_location(argument);
+                        converter.convert_root(ty)
+                    })
+                    .collect()
+            });
             calls.insert(
                 key,
                 OverloadCall {
                     overload,
                     signature: converter.signature_root(signature),
-                    arguments: (!spread).then_some(passed.len()),
+                    arguments,
                 },
             );
         }
