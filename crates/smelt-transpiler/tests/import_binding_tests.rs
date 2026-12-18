@@ -845,6 +845,39 @@ fn namespace_member_read_before_its_first_block() -> TestResult {
     verify("namespace-early", &["build"], |_| Ok(()))
 }
 
+/// An export that copies an imported `let` or `var` (`export const x = v`,
+/// `export let`, `export var`, two declarators, `const x = v; export { x }`,
+/// `export default v`, and through an import cycle) is the value the original
+/// held when the declaration ran, read at module level and from a function,
+/// after the original was reassigned. Each copy is one slot of its own
+/// declared type.
+#[test]
+fn exported_copies_of_imported_bindings() -> TestResult {
+    verify("exported-copies", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-copies")?;
+    for slot in [
+        "COPY_VAR",
+        "COPY_LET",
+        "COPY_MOVING",
+        "LET_COPY",
+        "VAR_COPY",
+        "PAIR_A",
+        "PAIR_B",
+        "NAMED",
+        "DEFAULT",
+        "VIA_CYCLE",
+    ] {
+        ensure(
+            text.lines().any(|line| {
+                line.contains(&format!("static SMELT_GLOBAL_{slot}_"))
+                    && line.contains("::std::cell::Cell<f64>")
+            }),
+            format!("the exported copy is one `f64` slot: no `{slot}` slot"),
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn unresolved_imports_are_refused() -> TestResult {
     for (import, message) in [

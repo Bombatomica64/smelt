@@ -171,7 +171,17 @@ impl ModuleBuilder<'_> {
             return;
         }
         let called = Self::collect_called_identifiers(program);
-        let identity_observed = Self::collect_identity_observed_names(program);
+        let mut identity_observed = Self::collect_identity_observed_names(program);
+        // Another module reads a binding this module exports from a plain
+        // declaration (`const x = v; export { x }`, and what
+        // `module_graph::export_declarations` leaves in place) through the
+        // binding's slot: the importer has no access to this module's folded
+        // constants, so the fold does not stand in for the slot.
+        let exported_here = self
+            .specifier_exported_names(program)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        identity_observed.extend(exported_here.iter().cloned());
         // Names an item context reaches though they are no item yet: arrow
         // consts lowered to items once their dependencies are (the
         // forward-arrow queue), and ambient `declare` bindings, which resolve
@@ -199,7 +209,7 @@ impl ModuleBuilder<'_> {
                         variable,
                         read_in_items,
                         (&called, &later_items, test_only_reads),
-                        &identity_observed,
+                        (&identity_observed, &exported_here),
                         Visibility::Private,
                         module,
                     );
@@ -210,7 +220,7 @@ impl ModuleBuilder<'_> {
                             variable,
                             read_in_items,
                             (&called, &later_items, test_only_reads),
-                            &identity_observed,
+                            (&identity_observed, &exported_here),
                             Visibility::Public,
                             module,
                         );
@@ -236,7 +246,7 @@ impl ModuleBuilder<'_> {
             &HashSet<String>,
             &HashSet<String>,
         ),
-        identity_observed: &HashSet<String>,
+        (identity_observed, exported_here): (&HashSet<String>, &HashSet<String>),
         visibility: Visibility,
         module: &mut Module,
     ) {
@@ -308,7 +318,7 @@ impl ModuleBuilder<'_> {
                 self.consts.object(name).is_some() || self.consts.collection(name).is_some();
             if !reserved
                 && (self.consts.regexp(name).is_some()
-                    || self.consts.literal(name).is_some()
+                    || (self.consts.literal(name).is_some() && !exported_here.contains(name))
                     || (folded_aggregate && !identity_observed.contains(name)))
             {
                 continue;
@@ -316,7 +326,18 @@ impl ModuleBuilder<'_> {
             // The type `collect_module_globals` already inferred for this
             // binding is the one the slot gets, so the slot and the old
             // fabricated default agree on the type and only the VALUE changes.
-            let Some(ty) = reserved_ty.or_else(|| self.module_globals.get(name).copied()) else {
+            // An exported copy of an import (`export let x = v`) has no
+            // recorded type; the slot an importer reads takes the one the
+            // checker gives the binding.
+            let Some(ty) = reserved_ty
+                .or_else(|| self.module_globals.get(name).copied())
+                .or_else(|| {
+                    exported_here
+                        .contains(name)
+                        .then(|| self.checker_binding_type(binding.span.start, binding.span.end))
+                        .flatten()
+                })
+            else {
                 continue;
             };
             // Every binding that reaches here is read from an item context and
