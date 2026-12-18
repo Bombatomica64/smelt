@@ -598,6 +598,7 @@ impl FunctionEmitter<'_> {
                 can_throw: closure.can_throw,
                 params: closure.params.clone(),
                 rest: closure.rest,
+                required_params: closure.required_params,
                 return_ty: closure_return_ty,
                 locals: closure_locals,
                 blocks: closure.blocks.clone(),
@@ -620,11 +621,13 @@ impl FunctionEmitter<'_> {
             }
             for capture in &closure.captures {
                 if let Some(target) = capture.target_local {
-                    let source = self.local_decl(capture.source_local)?;
-                    if matches!(self.mir.types.get(source.ty), Some(Type::Function(_)))
-                        && matches!(source.kind, LocalKind::Param { .. })
-                        && !self.function_parameter_requires_owned(capture.source_local)?
-                    {
+                    // Only a callback the enclosing function BORROWS is one
+                    // here (`is_function_parameter_place`). An enclosing
+                    // closure's own parameter is an owned handle
+                    // (`closure_arg_N`, a `SmeltErasedFunction` for the
+                    // erased-rest shape), and marking its capture borrowed made
+                    // `f.length` and calls read it as a `&dyn Fn` (E0308).
+                    if self.is_function_parameter_place(&Place::Local(capture.source_local))? {
                         emitter.borrowed_callback_locals.insert(target);
                     }
                     let capture_binding =

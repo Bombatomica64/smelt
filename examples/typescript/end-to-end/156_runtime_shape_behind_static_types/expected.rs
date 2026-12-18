@@ -5158,7 +5158,7 @@ pub(crate) fn later() -> SmeltFuture<Reply> {
     move || {
     let _smelt_tmp_2: ();
     let _smelt_tmp_1: Reply = Reply::new(JsString::from("late reply"));
-    _smelt_tmp_2 = closure_arg_0(_smelt_tmp_1);
+    _smelt_tmp_2 = (closure_arg_0)(_smelt_tmp_1);
     ()
     }
 });

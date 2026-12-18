@@ -547,6 +547,11 @@ pub struct MirFunction {
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this function came from `...args`.
     pub rest: Option<usize>,
+    /// Number of leading parameters counted by JavaScript `Function.length`
+    /// (ECMA-262 `FunctionLength`: those before the first default or rest
+    /// parameter), from HIR. `None` when the source did not say.
+    #[serde(default)]
+    pub required_params: Option<usize>,
     /// Return type of the function.
     pub return_ty: TypeId,
     /// All local variables in the function.
@@ -593,6 +598,7 @@ impl MirFunction {
             can_throw: false,
             params: Vec::new(),
             rest: None,
+            required_params: None,
             return_ty,
             locals: Vec::new(),
             blocks: vec![BasicBlock {

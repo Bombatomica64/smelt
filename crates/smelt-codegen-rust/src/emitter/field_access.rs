@@ -443,7 +443,7 @@ impl FunctionEmitter<'_> {
         // before the receiver moves into the adapter.
         if let Some(key) = self.context.own_method_identity_key(self.mir, function)? {
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_receiver = {receiver_clone}; let smelt_identity = smelt_own_method_identity(&smelt_receiver.0, {key:?}); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned})); smelt_link_function_identity_key(&smelt_method, smelt_identity); SmeltUnknown::Function(smelt_method) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited()
+                "{{ let smelt_receiver = {receiver_clone}; let smelt_identity = smelt_own_method_identity(&smelt_receiver.0, {key:?}); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned})); smelt_link_function_identity_key(&smelt_method, smelt_identity); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited(), register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE, length = crate::class_proto::method_length(function)
             )))));
         }
         let Some(identity) = crate::class_proto::method_identity_expr(self.mir, function)? else {
@@ -452,7 +452,7 @@ impl FunctionEmitter<'_> {
             )))));
         };
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_receiver = {receiver_clone}; let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned})); smelt_link_function_identity_key(&smelt_method, {identity}); SmeltUnknown::Function(smelt_method) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited(), identity = identity.delimited()
+            "{{ let smelt_receiver = {receiver_clone}; let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>({wrapped_returned})); smelt_link_function_identity_key(&smelt_method, {identity}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}", receiver_clone = receiver_clone.delimited(), wrapped_returned = wrapped_returned.delimited(), identity = identity.delimited(), register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE, length = crate::class_proto::method_length(function)
         )))))
     }
 

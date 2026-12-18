@@ -1200,7 +1200,18 @@ impl ModuleBuilder<'_> {
             },
             params,
             rest: rest.map(|rest| rest.index),
-            required_params: None,
+            // `Function.length`, counted as every other function item counts
+            // it (`method_function_type`), so a method read as a value
+            // (`k.m`) reports its own arity rather than its parameter count.
+            required_params: Some(
+                method
+                    .value
+                    .params
+                    .items
+                    .iter()
+                    .position(|param| param.optional || Self::formal_parameter_has_default(param))
+                    .unwrap_or(method.value.params.items.len()),
+            ),
             return_ty,
             is_async: method.value.r#async,
             is_test: false,
