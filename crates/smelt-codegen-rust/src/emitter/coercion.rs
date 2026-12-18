@@ -377,6 +377,27 @@ impl FunctionEmitter<'_> {
         if let Some(key) = self.key_union_at_string(value_text, source, target)? {
             return Ok(key);
         }
+        // A value asked for at `bool` is a TRUTHINESS test, not a cast: that is
+        // what JavaScript does wherever a boolean is expected, and it is the
+        // only reading of a class instance, a list, a string or a number in a
+        // boolean position. Without this the coercion fell through to the
+        // structural arms, which had no rule and handed the value back
+        // unchanged — `Option<Node<T>>` at `bool` emitted
+        // `.map_or(false, |value| value)`, and the generated crate did not
+        // compile (E0308, 48 sites in Hono's trie router alone). `Type::Unknown`
+        // keeps its own erased narrowing path below, which already answers
+        // truthiness for a tagged value. It runs before the union projection:
+        // a typed union read at `bool` (a predicate callback answering
+        // `x`, `Option<SmeltUnion>`) is its truthiness, not its `Bool` arm.
+        // For a union a guard narrowed to that arm, the two agree.
+        if matches!(self.mir.types.get(target), Some(Type::Bool))
+            && !matches!(
+                self.mir.types.get(source),
+                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
+            )
+        {
+            return self.value_truthy_expr(value_text, source);
+        }
         if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
             return Ok(injected);
         }
@@ -456,24 +477,6 @@ impl FunctionEmitter<'_> {
             && matches!(self.mir.types.get(target), Some(Type::PyStr))
         {
             return Ok(value_text.postfix(".to_string()"));
-        }
-        // A value asked for at `bool` is a TRUTHINESS test, not a cast: that is
-        // what JavaScript does wherever a boolean is expected, and it is the
-        // only reading of a class instance, a list, a string or a number in a
-        // boolean position. Without this the coercion fell through to the
-        // structural arms, which had no rule and handed the value back
-        // unchanged — `Option<Node<T>>` at `bool` emitted
-        // `.map_or(false, |value| value)`, and the generated crate did not
-        // compile (E0308, 48 sites in Hono's trie router alone). `Type::Unknown`
-        // keeps its own erased narrowing path below, which already answers
-        // truthiness for a tagged value.
-        if matches!(self.mir.types.get(target), Some(Type::Bool))
-            && !matches!(
-                self.mir.types.get(source),
-                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
-            )
-        {
-            return self.value_truthy_expr(value_text, source);
         }
         if let Some(view) = self.match_array_view_expr(value_text, source, target, scope)? {
             return Ok(view);
