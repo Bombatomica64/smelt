@@ -42,7 +42,10 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   the absent values `x` admits: `null`, `undefined`, or `null | undefined` (`Option<JsNull>`), so a `null` there
   still prints and compares as `null`. An erased value read at `Option<JsNull>` is `None` only for
   `SmeltUnknown::Undefined`; `SmeltUnknown::Null` is `Some(JsNull)`.
-- A function that returns without a value returns `undefined` in TypeScript and `None` in Python.
+- A function that returns without a value returns `undefined` in TypeScript and `None` in Python, also when its
+  return type is erased (`SmeltUnknown::Undefined`, never the erased type's default `Null`).
+- The specialization manifest (schema 2) records `null` and `undefined` as separate kinds (`StaticType::Null` /
+  `Undefined`, `GraphValueKind::Null` / `Undefined`). A decorated static holding `undefined` stays `undefined`.
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 

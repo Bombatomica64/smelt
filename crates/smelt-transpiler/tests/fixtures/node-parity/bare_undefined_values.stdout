@@ -27,3 +27,4 @@ null undefined string object
 true
 nullish null nullish undefined list key k string
 null null undefined string
+undefined false false 2

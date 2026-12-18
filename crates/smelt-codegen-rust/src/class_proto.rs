@@ -425,9 +425,17 @@ fn erased_callable_adapter(
         emitter
             .erased_future_text(&RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()
-    } else if matches!(mir.types.get(function.return_ty), Some(Type::None(_))) {
-        // A `void` method evaluates to `undefined` in JavaScript.
-        "{ let () = smelt_result; SmeltUnknown::Undefined }".to_owned()
+    } else if let Some(Type::None(absence)) = mir.types.get(function.return_ty) {
+        // A `void` method evaluates to `undefined` in JavaScript; one typed
+        // exactly `null` returns `JsNull`, which crosses as its own tag.
+        match absence {
+            smelt_hir::Absence::Undefined => {
+                "{ let () = smelt_result; SmeltUnknown::Undefined }".to_owned()
+            }
+            smelt_hir::Absence::Null => {
+                "{ let JsNull = smelt_result; SmeltUnknown::Null }".to_owned()
+            }
+        }
     } else if matches!(
         mir.types.get(function.return_ty),
         Some(Type::Future(_) | Type::Generator { .. })

@@ -95,3 +95,11 @@ function strictAbsent(c: Criterion): string {
 }
 console.log(describeCriterion(null), describeCriterion(undefined), describeCriterion(["a"]), describeCriterion({ key: "k" }), describeCriterion("s"));
 console.log(strictAbsent(null), strictAbsent(undefined), strictAbsent("s"));
+// A function that can throw, returns `unknown` and falls off its end answers
+// `undefined`, which `!== undefined` tests apart from `null`.
+function pickNumber(value: unknown): unknown {
+  if (value === "boom") throw new Error("boom");
+  if (typeof value === "number") return value;
+}
+const picked = pickNumber("s");
+console.log(picked, picked !== undefined, picked === null, pickNumber(2));

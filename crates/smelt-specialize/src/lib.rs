@@ -46,4 +46,7 @@ pub use sandbox::{
 };
 
 /// Current specialization manifest schema version.
-pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
+///
+/// 2: `undefined` is its own static type and value kind (`Undefined`), apart
+/// from `null`; a version-1 manifest reported both as `null`.
+pub const MANIFEST_SCHEMA_VERSION: u32 = 2;

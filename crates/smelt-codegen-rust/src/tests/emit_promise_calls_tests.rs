@@ -62,8 +62,14 @@ export function pair(promise: Promise<unknown>): [null, Promise<unknown>] {
     );
     // The last read of a promise parameter moves the shared handle, as it does
     // for every other `Clone` handle (`SmeltList`, `SmeltJsMap`) in this slot.
-    assert!(source.contains("((), promise)"), "{source}");
-    assert!(!source.contains("vec![(), promise]"), "{source}");
+    //
+    // Expectation corrected 2026-12 (bare `null` typed apart from
+    // `undefined`): the tuple's `null` element is `JsNull`, as the annotation
+    // writes it; it pinned `((), promise)`, which printed `undefined` where
+    // Node prints `null` (`promise_calls_behaviour`). The requirement is
+    // unchanged: a tuple, not a list.
+    assert!(source.contains("(JsNull, promise)"), "{source}");
+    assert!(!source.contains("vec![JsNull, promise]"), "{source}");
 }
 
 #[test]

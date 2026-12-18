@@ -398,8 +398,11 @@ pub struct SourceSpan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum StaticType {
-    /// Null-like value.
+    /// JavaScript `null`, and Python `None`.
     Null,
+    /// JavaScript `undefined`, kept apart from `null` because a program
+    /// observes which one it holds (printing, `===`, `typeof`, JSON).
+    Undefined,
     /// Boolean.
     Bool,
     /// Arbitrary-width integer.
@@ -501,8 +504,10 @@ pub struct GraphValue {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum GraphValueKind {
-    /// Null-like value.
+    /// JavaScript `null`, and Python `None`.
     Null,
+    /// JavaScript `undefined`.
+    Undefined,
     /// Boolean.
     Bool(bool),
     /// Integer encoded in decimal to preserve arbitrary precision.
@@ -801,6 +806,7 @@ fn collect_value_references(value: &GraphValueKind, output: &mut Vec<ValueId>) {
             output.extend(callable.captures.values().copied());
         }
         GraphValueKind::Null
+        | GraphValueKind::Undefined
         | GraphValueKind::Bool(_)
         | GraphValueKind::Int(_)
         | GraphValueKind::Float(_)
