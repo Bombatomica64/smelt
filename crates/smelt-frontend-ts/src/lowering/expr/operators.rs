@@ -817,13 +817,18 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
+        // A member read is the binding's one value, as a read of its own name
+        // is: an object is the same object at every read.
         if let Some(value) = self.consts.object(&qualified).cloned() {
-            return Ok(Some(self.object_const_expression(
-                &value,
-                member.span.start,
-                member.span.end,
-                body,
-            )));
+            return self
+                .object_const_value_read(
+                    &qualified,
+                    &value,
+                    member.span.start,
+                    member.span.end,
+                    body,
+                )
+                .map(Some);
         }
         let item = self
             .object_namespaces
@@ -852,8 +857,10 @@ impl ModuleBuilder<'_> {
                 member.span.end,
                 body,
             )?)),
-            Item::Const(const_item) => Ok(Some(self.const_item_expression(
+            Item::Const(const_item) => Ok(Some(self.const_item_value_read(
+                item,
                 &const_item,
+                &qualified,
                 member.span.start,
                 member.span.end,
                 body,

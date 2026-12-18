@@ -318,6 +318,11 @@ impl ModuleBuilder<'_> {
         if self.static_field_write_storage(member).is_some() {
             return false;
         }
+        // A member a namespace merged with an imported class adds (`P.count`)
+        // is that module's binding, which the write assigns.
+        if self.namespace_member_name(member).is_some() {
+            return false;
+        }
         matches!(
             &member.object,
             Expression::Identifier(object) if names_class(object.name.as_str())

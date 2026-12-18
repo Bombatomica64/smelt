@@ -817,14 +817,15 @@ fn namespace_blocks_read_earlier_exports_by_bare_name() -> TestResult {
 /// A namespace member is a property of the namespace object, which any module
 /// can assign: `area.scale = 3` from an importer of a function merged with a
 /// namespace, `=`, `+=` and `++` on a member nothing in its own module writes,
-/// through a re-export, through `import * as`, and inside a function. The
-/// declaring module reads the value the importer wrote, from one slot of the
-/// member's own type.
+/// through a re-export, through `import * as`, inside a function, and on a
+/// namespace merged with an imported class. The declaring module reads the
+/// value the importer wrote, from one slot of the member's own type. An object
+/// member read through the namespace is one object at every read.
 #[test]
 fn namespace_members_assigned_by_importers() -> TestResult {
     verify("namespace-writes", &["build"], |_| Ok(()))?;
     let text = generated_text("namespace-writes")?;
-    for slot in ["AREA_SCALE", "COUNTER_N", "LEVEL_VALUE"] {
+    for slot in ["AREA_SCALE", "COUNTER_N", "LEVEL_VALUE", "TALLY_COUNT"] {
         ensure(
             text.lines().any(|line| {
                 line.contains(&format!("SMELT_GLOBAL_{slot}_"))

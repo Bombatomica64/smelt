@@ -38,6 +38,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder};
 use oxc::syntax::scope::ScopeFlags;
 
+use crate::lowering::js_str_text;
 use crate::module_graph::runs_code;
 
 /// One read of a module binding.
@@ -217,6 +218,28 @@ impl Collector<'_> {
     }
 }
 
+/// The name the member an assignment target names starts at, and the path it
+/// spells: `area.scale` for `area.scale = 3` and for `area["scale"] = 3`.
+fn assigned_path<'s, 'a>(
+    target: &'s SimpleAssignmentTarget<'a>,
+) -> Option<(&'s IdentifierReference<'a>, String)> {
+    match target {
+        SimpleAssignmentTarget::StaticMemberExpression(member) => read_path(member),
+        SimpleAssignmentTarget::ComputedMemberExpression(member) => {
+            let Expression::StringLiteral(key) = &member.expression else {
+                return None;
+            };
+            let (reference, path) = match &member.object {
+                Expression::Identifier(object) => (object.as_ref(), object.name.to_string()),
+                Expression::StaticMemberExpression(object) => read_path(object)?,
+                _ => return None,
+            };
+            Some((reference, format!("{path}.{}", js_str_text(key.value))))
+        }
+        _ => None,
+    }
+}
+
 /// The name a chain of static reads starts at, and the path the chain spells.
 pub(crate) fn read_path<'s, 'a>(
     member: &'s StaticMemberExpression<'a>,
@@ -281,8 +304,7 @@ impl<'a> Visit<'a> for Collector<'_> {
     }
 
     fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
-        if let SimpleAssignmentTarget::StaticMemberExpression(member) = target
-            && let Some((reference, path)) = read_path(member)
+        if let Some((reference, path)) = assigned_path(target)
             && self.is_module_binding(reference)
         {
             self.references.assigned.push(BindingRead {

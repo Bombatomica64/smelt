@@ -210,8 +210,12 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         // A local binding of the same name shadows the module function, so the
-        // read is not a static-property read at all.
-        if self.scope.lookup(owner.name.as_str()).is_some() {
+        // read is not a static-property read at all. A member of a namespace is
+        // spelled with the same dotted key (`Point.origin`), and is no static:
+        // the namespace member read reads it.
+        if self.scope.lookup(owner.name.as_str()).is_some()
+            || self.namespace_member_name(member).is_some()
+        {
             return Ok(None);
         }
         let key = static_property_key(owner.name.as_str(), member.property.name.as_str());
