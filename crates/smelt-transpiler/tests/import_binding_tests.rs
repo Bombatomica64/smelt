@@ -958,6 +958,122 @@ fn namespace_members_written_anywhere() -> TestResult {
     Ok(())
 }
 
+/// An exported binding initialized by code runs that code once, where the
+/// declaration stands, and every reader shares the value it made: a call
+/// (`export const n = tick()`), an object or array holding one, a default
+/// export, a namespace member (`namespace N { export const a = init() }`),
+/// written through by importers and read by the declaring module. A module's
+/// import of its own exports (`import self from "./boxes.ts"`, a function
+/// declared below its reader, a class, a `let`, an anonymous default
+/// function) reads the declaration itself. Each value keeps its own type.
+#[test]
+fn exported_bindings_are_initialized_once() -> TestResult {
+    verify("exported-once", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-once")?;
+    for erased in ["SmeltUnknown", "smelt_unmodeled_import"] {
+        ensure(
+            !text.contains(erased),
+            format!("every binding keeps its type: found `{erased}`"),
+        )?;
+    }
+    for (slot, ty) in [
+        ("N", "::std::cell::Cell<f64>"),
+        ("S", "::std::cell::RefCell<JsString>"),
+        (
+            "SMELT_IDENTITY__O",
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
+        ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
+        (
+            "DEFAULT",
+            "::std::cell::RefCell<SmeltRecord<JsString, SmeltList<f64>>>",
+        ),
+        ("N_A", "::std::cell::RefCell<SmeltList<f64>>"),
+    ] {
+        ensure(
+            text.lines().any(|line| {
+                line.contains(&format!("static SMELT_GLOBAL_{slot}_")) && line.contains(ty)
+            }),
+            format!("the exported value is one `{ty}` slot: no `{slot}` slot"),
+        )?;
+    }
+    Ok(())
+}
+
+/// An exported binding whose initializer waits is evaluated once, by the
+/// entry module's body where its declaration runs, and the module's own
+/// functions push into that one list: `load` runs once and three pushes land.
+/// A private one a function reads is one slot the body stores and writes; one
+/// only the body reads is a local, even where another function writes a local
+/// of the same name.
+#[test]
+fn exported_awaited_binding_is_stored_by_the_module_body() -> TestResult {
+    verify("exported-awaited", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-awaited")?;
+    let slots = |name: &str| {
+        text.lines()
+            .filter(|line| line.contains(&format!("static SMELT_GLOBAL_{name}_")))
+            .collect::<Vec<_>>()
+    };
+    ensure(
+        slots("STORE")
+            .iter()
+            .any(|line| line.contains("SmeltRecord<JsString, SmeltList<f64>>")),
+        "the awaited export is one typed slot",
+    )?;
+    ensure(
+        slots("TOTAL").len() == 1,
+        format!("one slot for the private `total`: {:?}", slots("TOTAL")),
+    )?;
+    ensure(
+        slots("SUM").is_empty(),
+        "a binding only the body reads takes no slot",
+    )
+}
+
+/// `key in table` on an exported object another module writes and deletes
+/// keys of asks the live object, both in the declaring module and in the
+/// importer: the answer is never folded from the literal's keys.
+#[test]
+fn membership_in_a_written_export_reads_the_live_object() -> TestResult {
+    verify("exported-in-changing", &["build"], |_| Ok(()))
+}
+
+/// An exported binding whose initializer is evaluated is created once, where
+/// its declaration runs, and every reader reads that one value, whatever its
+/// type: a call declared `any` or `unknown`, an object literal, a method call,
+/// `new`, an immediately called arrow and a conditional, read by a function of
+/// the declaring module, one importer and two importers. The call count stays
+/// at one per binding and the importers see the same object. A value the
+/// source types `any` or `unknown` is a `SmeltUnknown` slot, one per binding.
+#[test]
+fn exported_any_values_are_made_once() -> TestResult {
+    verify("exported-once-any", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-once-any")?;
+    for (slot, ty) in [
+        ("AS_ANY", "RefCell<SmeltUnknown>"),
+        ("AS_UNKNOWN", "RefCell<SmeltUnknown>"),
+        ("VIA_METHOD", "RefCell<SmeltRecord<JsString, f64>>"),
+        ("CONSTRUCTED", "RefCell<Made>"),
+        (
+            "SMELT_IDENTITY__LITERAL",
+            "RefCell<SmeltRecord<JsString, f64>>",
+        ),
+        ("IIFE", "RefCell<SmeltRecord<"),
+        ("CHOSEN", "RefCell<SmeltRecord<"),
+    ] {
+        let slots = text
+            .lines()
+            .filter(|line| line.contains(&format!("static SMELT_GLOBAL_{slot}_")))
+            .collect::<Vec<_>>();
+        ensure(
+            slots.len() == 1 && slots.iter().all(|line| line.contains(ty)),
+            format!("`{slot}` is one `{ty}` slot: {slots:?}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// An import of a name its module does not export, or that two stars make
 /// ambiguous, is refused by name. It does not bind a same-named declaration of
 /// another module, and neither does Node.

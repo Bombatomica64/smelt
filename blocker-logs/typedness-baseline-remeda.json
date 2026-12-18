@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14651,
+      "concrete": 14653,
       "generic": 566,
       "erased": 6783
     },
@@ -3003,7 +3003,7 @@
       "values": {
         "concrete": 7,
         "generic": 0,
-        "erased": 10
+        "erased": 8
       },
       "reads": {
         "concrete": 0,
@@ -6809,9 +6809,9 @@
     },
     "packages/remeda/test/typesDataProvider.ts": {
       "values": {
-        "concrete": 17,
+        "concrete": 19,
         "generic": 0,
-        "erased": 3
+        "erased": 5
       },
       "reads": {
         "concrete": 0,

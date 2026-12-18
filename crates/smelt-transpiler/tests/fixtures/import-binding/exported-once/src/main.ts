@@ -1,0 +1,28 @@
+import { n, s, o, xs, viaSpecifier } from "./effects.ts";
+import made, { box, more } from "./boxes.ts";
+import { pushBox } from "./pusher.ts";
+import * as records from "./records.ts";
+import { bump, rec } from "./records.ts";
+import { N } from "./space.ts";
+import { run, build, tally, read, greet } from "./selfish.ts";
+
+console.log("main");
+console.log(n, n, s, s);
+console.log(o.v, o.v, xs[0], xs[0]);
+console.log(viaSpecifier, viaSpecifier);
+more();
+more();
+pushBox();
+pushBox();
+console.log(made.items.length, box.items.length);
+records.rec.k = 5;
+console.log(records.rec.k, records.read());
+bump(rec);
+console.log(rec.k, records.read());
+console.log(N.a.length, N.a === N.a, N.size());
+N.a.push(7);
+console.log(N.a.length, N.size());
+console.log(run(), build().label());
+tally();
+tally();
+console.log(read(), greet());

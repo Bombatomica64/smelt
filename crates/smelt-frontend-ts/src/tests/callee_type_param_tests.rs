@@ -36,16 +36,19 @@ fn value_type(ctx: &HirCtx, name: &str) -> Result<String, String> {
         .flat_map(|body| body.locals.iter())
         .find(|local| local.name.is_some_and(|symbol| names(ctx, symbol, name)))
         .map(|local| local.ty);
+    // A module binding initialized by a call is one slot every reader shares
+    // (an exported one is created once for all importers).
     let item = || {
         ctx.krate.items.iter().find_map(|item| match item {
             Item::Const(const_item) if names(ctx, const_item.name, name) => Some(const_item.ty),
+            Item::MutableGlobal(global) if names(ctx, global.name, name) => Some(global.ty),
             _ => None,
         })
     };
     local
         .or_else(item)
         .map(|ty| type_text(ctx, ty))
-        .ok_or_else(|| format!("no local or const named `{name}`"))
+        .ok_or_else(|| format!("no local, const or module slot named `{name}`"))
 }
 
 /// The rendered type of every call expression in the crate.

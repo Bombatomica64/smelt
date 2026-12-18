@@ -138,6 +138,14 @@ impl ModuleBuilder<'_> {
         local: &str,
     ) {
         match resolution {
+            // The module's own binding has no item yet: it is bound once the
+            // module declared it.
+            Some(ExportResolution::Found(ExportTarget::Binding(declared)))
+                if declared.module == self.module_key =>
+            {
+                self.pending_self_imports.push((declared, local.to_owned()));
+                return;
+            }
             Some(ExportResolution::Found(ExportTarget::Binding(declared))) => {
                 // An imported binding that the source module resolved to the
                 // ambient global object *is* the ambient global object here.
@@ -266,6 +274,28 @@ impl ModuleBuilder<'_> {
             }
             let unknown_ty = self.erase_with(ErasureReason::UntypedPackage, &candidate.module);
             self.module_globals.insert(candidate.local, unknown_ty);
+        }
+    }
+
+    /// Bind each import of this module's own binding to the item the module
+    /// declared it as, as an importer binds it: `import m from "./self"`
+    /// reads the default export's slot, not a host value.
+    ///
+    /// Runs once every declaration has its item, so a function declared
+    /// below its reader is bound too. A binding the module gives no item keeps
+    /// the erased module global any unresolved import has.
+    pub(in crate::lowering) fn bind_self_imports(&mut self) {
+        let pending = std::mem::take(&mut self.pending_self_imports);
+        if pending.is_empty() {
+            return;
+        }
+        self.publish_module_bindings(&[]);
+        for (declared, local) in pending {
+            self.bind_declaration(&declared, &local);
+            if !self.import_alias_resolved(&local) && !self.imports.is_type_only(&local) {
+                let unknown_ty = self.erase_with(ErasureReason::UntypedPackage, &local);
+                self.module_globals.insert(local, unknown_ty);
+            }
         }
     }
 

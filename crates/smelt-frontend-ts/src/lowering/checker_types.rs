@@ -290,6 +290,18 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// Whether the checker types the binding at `start..end` `any` or
+    /// `unknown`: the source makes its value dynamic, as opposed to a type
+    /// Smelt's own inference could not see.
+    pub(in crate::lowering) fn checker_binding_is_dynamic(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| {
+                let id = facts.type_id_at(&self.path, start, end)?;
+                facts.types.get(id)
+            })
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Any | TsTypeKind::Unknown))
+    }
+
     /// The return the checker inferred for an unannotated function
     /// DECLARATION or METHOD, the counterpart of
     /// [`Self::checker_function_return_type`] for function expressions.

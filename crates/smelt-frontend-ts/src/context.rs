@@ -342,6 +342,9 @@ pub struct HirCtx {
     /// The reads that can run before the binding they read is initialized; see
     /// `lowering::early_reads`.
     pub(crate) early_reads: EarlyReads,
+    /// The module bindings whose value some code can change; see
+    /// [`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings).
+    pub(crate) changing_bindings: HashSet<QualifiedExport>,
     /// The module bindings another module assigns; see
     /// [`ModuleGraph::assigned_elsewhere`](crate::module_graph::ModuleGraph::assigned_elsewhere).
     pub(crate) assigned_elsewhere: HashSet<QualifiedExport>,
@@ -675,6 +678,15 @@ impl HirCtx {
         due
     }
 
+    /// Find the module bindings whose value some code can change, from what
+    /// each module reads and writes
+    /// ([`record_module_references`](crate::record_module_references)), and
+    /// drop those facts: nothing else asks them afterwards.
+    pub fn find_changing_bindings(&mut self) {
+        let references = std::mem::take(&mut self.module_references);
+        self.changing_bindings = self.module_graph.changing_bindings(&references);
+    }
+
     /// Find the reads that can run before the module of the binding they read is
     /// evaluated, given the `paths` of the crate's modules in evaluation order
     /// and what each reads
@@ -685,9 +697,12 @@ impl HirCtx {
             .into_iter()
             .map(ModuleKey::of_path)
             .collect::<Vec<_>>();
-        let references = std::mem::take(&mut self.module_references);
-        self.early_reads = self.module_graph.early_reads(&order, &references);
-        self.assigned_elsewhere = self.module_graph.assigned_elsewhere(&references);
+        self.early_reads = self
+            .module_graph
+            .early_reads(&order, &self.module_references);
+        self.assigned_elsewhere = self
+            .module_graph
+            .assigned_elsewhere(&self.module_references);
     }
 
     /// Create a new empty HIR context.
@@ -704,6 +719,7 @@ impl HirCtx {
             computed_base_classes: HashSet::new(),
             module_references: HashMap::new(),
             early_reads: EarlyReads::default(),
+            changing_bindings: HashSet::new(),
             assigned_elsewhere: HashSet::new(),
             evaluation_markers: HashMap::new(),
             early_read_checks: HashMap::new(),

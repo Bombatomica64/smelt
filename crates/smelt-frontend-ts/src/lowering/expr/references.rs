@@ -272,7 +272,7 @@ impl ModuleBuilder<'_> {
             if let Some(item) = self.items.get(name).copied()
                 && let Item::Const(const_item) = self.item_ref(item).clone()
             {
-                return self.const_item_value_read(item, &const_item, name, start, end, body);
+                return self.const_item_value_read(name, item, &const_item, start, end, body);
             }
             if let Some(item) = self.items.get(name).copied()
                 && matches!(self.item_ref(item), Item::Function(_))
@@ -1903,9 +1903,9 @@ impl ModuleBuilder<'_> {
     /// whatever its annotation (a date-fns `Locale`).
     pub(in crate::lowering) fn const_item_value_read(
         &mut self,
+        name: &str,
         item: smelt_hir::ItemId,
         const_item: &ConstItem,
-        name: &str,
         start: u32,
         end: u32,
         body: &mut Body,

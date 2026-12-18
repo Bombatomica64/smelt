@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14600,
+      "concrete": 14596,
       "generic": 469,
-      "erased": 6512
+      "erased": 6513
     },
     "reads": {
       "concrete": 389,
@@ -14,7 +14,7 @@
     "calls": {
       "concrete": 2324,
       "generic": 77,
-      "erased": 1055
+      "erased": 1050
     }
   },
   "test_files": [
@@ -3233,9 +3233,9 @@
     },
     "src/compat/_internal/args.ts": {
       "values": {
-        "concrete": 0,
+        "concrete": 2,
         "generic": 0,
-        "erased": 0
+        "erased": 1
       },
       "reads": {
         "concrete": 0,
@@ -3245,7 +3245,7 @@
       "calls": {
         "concrete": 0,
         "generic": 0,
-        "erased": 0
+        "erased": 1
       }
     },
     "src/compat/_internal/arrayViews.ts": {
@@ -10968,7 +10968,7 @@
     },
     "src/predicate/isEqualWith.spec.ts": {
       "values": {
-        "concrete": 953,
+        "concrete": 949,
         "generic": 0,
         "erased": 402
       },
@@ -10980,7 +10980,7 @@
       "calls": {
         "concrete": 231,
         "generic": 0,
-        "erased": 9
+        "erased": 5
       }
     },
     "src/predicate/isEqualWith.ts": {
@@ -11070,7 +11070,7 @@
     },
     "src/predicate/isFunction.spec.ts": {
       "values": {
-        "concrete": 65,
+        "concrete": 64,
         "generic": 0,
         "erased": 16
       },
@@ -11082,7 +11082,7 @@
       "calls": {
         "concrete": 16,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "src/predicate/isFunction.ts": {
@@ -11614,7 +11614,7 @@
     },
     "src/predicate/isSymbol.spec.ts": {
       "values": {
-        "concrete": 45,
+        "concrete": 44,
         "generic": 0,
         "erased": 11
       },
@@ -11626,7 +11626,7 @@
       "calls": {
         "concrete": 16,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "src/predicate/isSymbol.ts": {

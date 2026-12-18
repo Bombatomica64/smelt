@@ -451,8 +451,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `limits.upper` where `limits` is an unwritten module object constant
-    /// whose `upper` entry is a literal: that literal. The object is one
+    /// `limits.upper` where `limits` is a module object constant no code can
+    /// change (`binding_may_change`) whose `upper` entry is a literal: that
+    /// literal. The object is one
     /// shared value read through its slot (`identity_slots`), but a member
     /// that can never change is folded, as a hand port would write the
     /// constant.
@@ -469,6 +470,7 @@ impl ModuleBuilder<'_> {
             self.resolve_value(name),
             crate::lowering::resolve::ValueBinding::Local(_)
         ) || self.mutable_global_ref(name).is_some()
+            || self.binding_may_change(name)
         {
             return None;
         }

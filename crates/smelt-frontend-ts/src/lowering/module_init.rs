@@ -103,6 +103,9 @@ impl ModuleBuilder<'_> {
         let bindings = self.collect_module_bindings(program, &mut module, &mut errors, types);
         let class_scope = self.declare_class_scope(program, bindings);
         let (signatures, facts) = self.declare_signatures(program, &mut errors, class_scope);
+        // Every binding of the module has its item now, its own imports of
+        // them included.
+        self.bind_self_imports();
         let ModuleFacts {
             implemented_functions,
         } = facts;
@@ -437,6 +440,10 @@ impl ModuleBuilder<'_> {
         // is marked when the next one starts. A variable declaration marks
         // each binding where its own declarator ends (`variable_declaration`).
         let mut evaluated: Option<&Statement<'_>> = None;
+        let exported_declarators = Self::exported_declarators(program)
+            .into_iter()
+            .map(|declarator| declarator.span.start)
+            .collect::<std::collections::HashSet<_>>();
         for statement in &program.body {
             if let Some(done) = evaluated.replace(statement) {
                 self.mark_evaluated(done, &mut body);
@@ -456,6 +463,47 @@ impl ModuleBuilder<'_> {
                 let root = body.root;
                 self.touch_module_class_frame(item, &mut body, root);
                 self.touch_class_static_initializers(item, &mut body, root);
+            }
+            // An exported binding's initializer, lowered with the module's
+            // items, runs here, where the source evaluates it.
+            let declared = match statement {
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) => Some(variable),
+                    _ => None,
+                },
+                Statement::VariableDeclaration(variable) => Some(variable),
+                _ => None,
+            };
+            if let Some(variable) = declared {
+                let root = body.root;
+                for declarator in variable
+                    .declarations
+                    .iter()
+                    .filter(|declarator| exported_declarators.contains(&declarator.span.start))
+                {
+                    let (Some(binding), Some(init)) =
+                        (declarator.id.get_binding_identifier(), &declarator.init)
+                    else {
+                        continue;
+                    };
+                    match self.store_awaited_slot(binding, init, &mut body, root) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            self.force_module_slot_init(
+                                binding.name.as_str(),
+                                binding.span,
+                                &mut body,
+                                root,
+                            );
+                            if let Err(error) =
+                                self.force_const_identity_slot(binding, init, &mut body, root)
+                            {
+                                errors.push(error);
+                            }
+                        }
+                        Err(error) => errors.push(error),
+                    }
+                }
             }
             if matches!(
                 statement,
