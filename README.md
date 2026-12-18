@@ -106,9 +106,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14642 | 469 | 6509 | 30.1% |
 |  | reads | 399 | 58 | 935 | 67.2% |
 |  | calls | 2324 | 77 | 1050 | 30.4% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14655 | 566 | 6781 | 30.8% |
-|  | reads | 323 | 30 | 786 | 69.0% |
-|  | calls | 2692 | 90 | 1794 | 39.2% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14715 | 566 | 6770 | 30.7% |
+|  | reads | 335 | 30 | 785 | 68.3% |
+|  | calls | 2698 | 90 | 1794 | 39.2% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13259 | 335 | 4430 | 24.6% |
 |  | reads | 2174 | 115 | 690 | 23.2% |
 |  | calls | 2061 | 19 | 1493 | 41.8% |
@@ -136,7 +136,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7696 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2670 | 30087 | 12580 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2327 | 48506 | 12605 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2327 | 48170 | 12578 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2653 | 33755 | 9113 | blocking, may only fall |
 <!-- results:unknown:end -->
 

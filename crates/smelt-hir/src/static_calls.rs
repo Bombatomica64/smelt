@@ -39,6 +39,17 @@
 //!   anything receives exactly those values (contravariance), and its uses in
 //!   the body are typed. `(data: unknown) => fn(data, ...args)` returned as
 //!   `(value: number) => number` is `move |data: f64| add(data, addend)`.
+//! - **Instances at the demanded return.** A direct call of a generic function
+//!   whose arguments leave a type parameter unbound (the `S` of
+//!   `partitionImplementation<T, S extends T>(data: T[], predicate: (value: T)
+//!   => value is S): [S[], T[]]`), where the caller returns the call's value,
+//!   binds the rest from the caller's declared return, as the checker infers a
+//!   type parameter from the type a call's value is asked for. Rust cannot
+//!   infer that parameter, and the generic definition is erased there, so the
+//!   call reaches the function's instance at the binding
+//!   ([`crate::BindingInstance`]); a binding with no instance yet is reported
+//!   to the caller ([`WantedInstance`]), which lowers it and evaluates again.
+//!   The binding must be closed: no type parameter and no erased part.
 //!
 //! # When a call is rewritten
 //!
@@ -65,6 +76,9 @@
 //!   order.
 //! - **Types.** The result is typed by the items it calls, never wider than
 //!   the call it replaces was, and never erased where an argument was not.
+//!   An instance reached at the demanded return is the generic function
+//!   lowered at that binding, so the call's value has exactly the demanded
+//!   type.
 
 #![expect(
     clippy::wildcard_enum_match_arm,
@@ -106,7 +120,7 @@ pub fn specialize_static_calls(krate: &mut Crate) -> usize {
     callers.dedup_by_key(|(body, _)| body.0);
     let mut rewritten = 0;
     for (body, return_ty) in callers {
-        rewritten += specialize_body(krate, &files, body, return_ty);
+        rewritten += specialize_body(krate, &files, body, return_ty).0;
     }
     rewritten
 }
@@ -116,12 +130,15 @@ pub fn specialize_static_calls(krate: &mut Crate) -> usize {
 /// `return_ty` is the body's declared return. `current` is the file of a
 /// TypeScript module still being lowered, whose functions count as TypeScript
 /// module functions too.
+///
+/// Returns how many calls were rewritten, and the instances of generic
+/// functions the body's returned calls would reach had they existed.
 pub fn specialize_calls_in(
     krate: &mut Crate,
     body: BodyId,
     return_ty: TypeId,
     current: Option<FileId>,
-) -> usize {
+) -> (usize, Vec<WantedInstance>) {
     let files = typescript_files(krate, current);
     settle_branches(krate, &files, body);
     specialize_body(krate, &files, body, return_ty)
@@ -140,6 +157,9 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
         typescript_files,
         caller: &source,
         decided: 0,
+        demand: None,
+        demand_call: None,
+        wanted: Vec::new(),
     };
     let env = source
         .locals
@@ -432,15 +452,16 @@ fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
     }
 }
 
-/// Rewrite the settling calls of one caller body, returning how many.
+/// Rewrite the settling calls of one caller body, returning how many, and
+/// the instances its returned calls want.
 fn specialize_body(
     krate: &mut Crate,
     typescript_files: &[FileId],
     body_id: BodyId,
     return_ty: TypeId,
-) -> usize {
+) -> (usize, Vec<WantedInstance>) {
     let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
-        return 0;
+        return (0, Vec::new());
     };
     let span = slot
         .blocks
@@ -450,6 +471,7 @@ fn specialize_body(
     caller.id = body_id;
     let returned = returned_exprs(&caller);
     let mut rewritten = 0;
+    let mut wanted = Vec::new();
     for index in 0..caller.exprs.len() {
         let call = ExprId(u32::try_from(index).unwrap_or(u32::MAX));
         let ExprKind::Call { callee, args } = caller.exprs[index].kind.clone() else {
@@ -466,6 +488,9 @@ fn specialize_body(
             typescript_files,
             caller: &caller,
             decided: 0,
+            demand,
+            demand_call: None,
+            wanted: Vec::new(),
         };
         let Some(args) = args
             .iter()
@@ -474,10 +499,22 @@ fn specialize_body(
         else {
             continue;
         };
-        let Some(value) = evaluator.call(item, args, 0) else {
+        let value = evaluator.call(item, args, 0);
+        for want in std::mem::take(&mut evaluator.wanted) {
+            if !wanted.contains(&want) {
+                wanted.push(want);
+            }
+        }
+        let Some(value) = value else {
             continue;
         };
         if evaluator.decided == 0 || !value.materializable(false) {
+            continue;
+        }
+        // A call bound by the demand is that call's value only.
+        if let Some(instance) = evaluator.demand_call
+            && !matches!(value, Value::Call { item, .. } if item == instance)
+        {
             continue;
         }
         // The call's parent was lowered against the call's type (an `await`
@@ -513,7 +550,7 @@ fn specialize_body(
         drop_unread_tuple_lets(&mut caller);
     }
     krate.bodies[body_id.0 as usize] = caller;
-    rewritten
+    (rewritten, wanted)
 }
 
 /// The expressions a body returns directly (`return <expr>`).
@@ -731,7 +768,21 @@ struct Evaluator<'a> {
     caller: &'a Body,
     /// How many lengths and branches the evaluation decided.
     decided: usize,
+    /// The type the evaluated call's value is asked for, when it is returned
+    /// from a function declaring it: what binds a type parameter of a direct
+    /// call that no argument binds (see [`Self::direct_call`]).
+    demand: Option<TypeId>,
+    /// The instance a direct call reached through [`Self::demand`]: the
+    /// evaluated call must be that call, whose value the demand describes.
+    demand_call: Option<ItemId>,
+    /// Generic functions a direct call would reach at a binding of their type
+    /// parameters no instance exists for yet.
+    wanted: Vec<WantedInstance>,
 }
+
+/// A generic function a direct call would reach at `binding`, ordered by
+/// symbol, had it an instance there ([`crate::BindingInstance`]).
+pub type WantedInstance = (ItemId, Vec<(Symbol, TypeId)>);
 
 /// How a block of a callee ends.
 enum Flow {
@@ -1147,7 +1198,7 @@ impl Evaluator<'_> {
     /// (an erased argument only to an erased parameter), or with the callee's
     /// type parameters bound by the argument types, the return type
     /// instantiated with the same binding.
-    fn direct_call(&self, item: ItemId, args: Vec<Value>) -> Option<Value> {
+    fn direct_call(&mut self, item: ItemId, args: Vec<Value>) -> Option<Value> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
         };
@@ -1174,18 +1225,78 @@ impl Evaluator<'_> {
         // Every type parameter the signature mentions is bound: a call leaves
         // none to infer. One it does not mention (the `T extends string` of a
         // `data: T` lowered as a string) has nothing to bind.
-        if type_params.iter().any(|name| {
+        let return_ty = function.return_ty;
+        let unbound = type_params.iter().any(|name| {
             !binding.contains_key(name)
-                && (self.mentions_type_param(function.return_ty, *name)
+                && (self.mentions_type_param(return_ty, *name)
                     || function
                         .params
                         .iter()
                         .any(|param| self.mentions_type_param(param.ty, *name)))
-        }) {
+        });
+        if unbound {
+            return self.call_at_demand(item, args, binding);
+        }
+        let ty = self.instantiate(return_ty, &binding)?;
+        Some(Value::Call { item, args, ty })
+    }
+
+    /// A direct call of the generic `item` that its arguments leave a type
+    /// parameter of unbound (the `S` of `partition<T, S extends T>(data: T[],
+    /// predicate: (value: T) => value is S): [S[], T[]]`), whose value the
+    /// evaluated call returns at [`Self::demand`]: the demand binds the rest,
+    /// as the checker infers a type parameter from the type a call's value is
+    /// asked for. The call reaches the instance of `item` at that binding; one
+    /// that does not exist yet is [wanted](Self::wanted), and the call stays.
+    ///
+    /// Rust cannot infer such a parameter at the generic definition, which is
+    /// erased there, so the binding must be closed: no type parameter and no
+    /// erased part.
+    fn call_at_demand(
+        &mut self,
+        item: ItemId,
+        args: Vec<Value>,
+        mut binding: HashMap<Symbol, TypeId>,
+    ) -> Option<Value> {
+        let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
+            return None;
+        };
+        let demand = self.demand.filter(|_| self.demand_call.is_none())?;
+        let type_params = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        if !self.unify(function.return_ty, demand, &type_params, &mut binding)
+            || type_params.iter().any(|name| !binding.contains_key(name))
+            || binding.values().any(|ty| !self.closed(*ty))
+        {
             return None;
         }
-        let ty = self.instantiate(function.return_ty, &binding)?;
-        Some(Value::Call { item, args, ty })
+        let mut binding = binding.into_iter().collect::<Vec<_>>();
+        binding.sort_by_key(|(name, _)| name.0);
+        let instance = self
+            .krate
+            .binding_instances
+            .iter()
+            .find(|known| known.generic == item && known.binding == binding)
+            .map(|known| known.instance);
+        let Some(instance) = instance else {
+            if !self.wanted.contains(&(item, binding.clone())) {
+                self.wanted.push((item, binding));
+            }
+            return None;
+        };
+        self.demand_call = Some(instance);
+        self.direct_call(instance, args)
+    }
+
+    /// Whether `ty` holds no type parameter and no erased part.
+    fn closed(&self, ty: TypeId) -> bool {
+        self.krate.types.get(ty).is_some_and(|shape| {
+            !matches!(shape, Type::TypeParam { .. } | Type::Unknown | Type::Never)
+                && shape.children().all(|child| self.closed(child))
+        })
     }
 
     /// Whether an argument of type `arg` at a parameter typed as the bare type
@@ -1470,6 +1581,9 @@ impl Builder<'_> {
             typescript_files: &[],
             caller: &*self.caller,
             decided: 0,
+            demand: None,
+            demand_call: None,
+            wanted: Vec::new(),
         };
         let Flow::Return(result) = evaluator.block(&source, source.root, &mut env, 0)? else {
             return None;

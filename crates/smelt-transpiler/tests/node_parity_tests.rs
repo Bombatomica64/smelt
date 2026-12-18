@@ -4831,3 +4831,51 @@ fn generic_function_instances() -> TestResult {
     }
     Ok(())
 }
+
+/// An overload body returning `purry(implementation, args)` folds to a direct
+/// call of the generic implementation, and a type parameter its arguments
+/// leave unbound (`S`, named only by the predicate's claim and the return)
+/// takes what the body's own return asks for, as the checker infers it from
+/// the call's expected type: the implementation is lowered at that binding and
+/// the body calls it there, for each remeda-shaped function alike.
+///
+/// Behaviour, against Node: the kept and rest lists, the found element or
+/// `undefined`. Type preservation, on the same source: each call reaches a
+/// body at its own types (`S` is `string` for a `string | number` list), and
+/// each of those calls an implementation instance, not the erased one.
+#[test]
+fn purry_folding() -> TestResult {
+    let program = verified_program("purry_folding", &["list.ts", "purry.ts"])?;
+    for signature in [
+        "-> (SmeltList<JsString>, SmeltList<SmeltUnion",
+        "fn partition_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn find_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+        "fn partition_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64, &SmeltList<f64>) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn find_implementation_bound_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> Option<f64>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn find_at_0(") && program.contains(") -> Option<JsString> {"),
+        format!("`find` on the mixed list does not return a string:\n{program}"),
+    )?;
+    for instance in [
+        "partition_at_0(",
+        "partition_at_1(",
+        "find_at_0(",
+        "find_at_1(",
+        "partition_implementation_bound_0(",
+        "partition_implementation_bound_1(",
+        "find_implementation_bound_0(",
+        "find_implementation_bound_1(",
+    ] {
+        ensure(
+            program.matches(instance).count() >= 2,
+            format!("no call reaches `{instance}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

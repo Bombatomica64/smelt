@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14655,
+      "concrete": 14715,
       "generic": 566,
-      "erased": 6781
+      "erased": 6770
     },
     "reads": {
-      "concrete": 323,
+      "concrete": 335,
       "generic": 30,
-      "erased": 786
+      "erased": 785
     },
     "calls": {
-      "concrete": 2692,
+      "concrete": 2698,
       "generic": 90,
       "erased": 1794
     }
@@ -1218,7 +1218,7 @@
       "values": {
         "concrete": 44,
         "generic": 0,
-        "erased": 8
+        "erased": 4
       },
       "reads": {
         "concrete": 0,
@@ -1233,17 +1233,17 @@
     },
     "packages/remeda/src/findLast.ts": {
       "values": {
-        "concrete": 5,
+        "concrete": 17,
         "generic": 3,
         "erased": 6
       },
       "reads": {
-        "concrete": 0,
+        "concrete": 1,
         "generic": 1,
         "erased": 0
       },
       "calls": {
-        "concrete": 0,
+        "concrete": 2,
         "generic": 1,
         "erased": 2
       }
@@ -4633,14 +4633,14 @@
     },
     "packages/remeda/src/partition.test.ts": {
       "values": {
-        "concrete": 83,
+        "concrete": 87,
         "generic": 0,
-        "erased": 19
+        "erased": 12
       },
       "reads": {
-        "concrete": 0,
+        "concrete": 1,
         "generic": 0,
-        "erased": 2
+        "erased": 1
       },
       "calls": {
         "concrete": 10,
@@ -4650,17 +4650,17 @@
     },
     "packages/remeda/src/partition.ts": {
       "values": {
-        "concrete": 7,
+        "concrete": 51,
         "generic": 0,
         "erased": 16
       },
       "reads": {
-        "concrete": 1,
+        "concrete": 11,
         "generic": 0,
         "erased": 4
       },
       "calls": {
-        "concrete": 0,
+        "concrete": 4,
         "generic": 0,
         "erased": 3
       }
