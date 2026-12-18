@@ -234,6 +234,28 @@ Replacing the inlined text with the helper call in main's own line flips exactly
 from 36,647 to 33,750 and Remeda's from 48,670 to 48,557, and cut generated output by 3.7 MB
 across the CI corpora.
 
+Instantiating an overload that returns a generic function (`take(n): <T>(array: T) => T[number][]`)
+at the instance its value is used at lowered Remeda's avoidable erasure from 12,631 to 12,512 (12,500 once rebased on #684 after #683/#689,
+with the two follow-up fixes), and its erased values and calls by 138 and 107. es-toolkit's fell from
+12,742 to 12,717 (12,714 to 12,689 after the same rebase) and its erased
+values by 15, because an argument is no longer typed by a bare type parameter of its callee
+(`apply(["x"], f)` built `["x"]` as an `A`, which demoted `apply` at every call). Both libraries'
+baselines were re-snapshotted with it. Remeda's legitimate boundaries rose by 649
+(48,722 -> 49,371), for two reasons, and no erasure moved into ordinary data flow for either. First,
+each data-last call (`mean()`, `times(fn)`) now reaches a typed body, whose typed function value is
+converted where it enters `pipe`'s erased list of operations: `mean_at_2()` returns
+`Rc<dyn Fn(&SmeltList<f64>) -> Option<f64>>` where `mean_870()` returned a `SmeltUnknown` outright.
+Second, a plain function returning a generic function (`identity(): <T>(x: T) => T`) is still
+erased, because Rust codegen binds a callee's generics from its arguments only, and its value is
+converted at the typed parameter it now reaches (`times_at_3`).
+Re-snapshotted on main after #693 and #695 (2026-12-18), same causes: Remeda avoidable
+12,605 -> 12,475, legitimate 48,670 -> 49,429 (+759), erased values and calls by 145 and 107;
+es-toolkit avoidable 12,592 -> 12,567, erased values and calls by 15 and 2. No program's record rose.
+Re-snapshotted again on main `280ce855f` (after #700, #694, #701 and #696), same causes: Remeda
+avoidable 12,578 -> 12,448, legitimate 48,170 -> 48,929 (+759), erased values and calls by 145 and
+107; es-toolkit avoidable 12,580 -> 12,555, legitimate +1, erased values and calls by 15 and 2.
+Hono and the examples are unchanged. No program's record rose.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

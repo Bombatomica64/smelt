@@ -133,3 +133,27 @@ export const size = total([{ status: 1 }]);
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
 }
+
+/// A bare type parameter of a generic callee (`value: A`) names nothing at the
+/// call site: the array literal passed there is its own `string[]`, which
+/// binds `A`, never a literal typed `A`, which would leak the callee's
+/// parameter into the caller.
+#[test]
+fn an_array_literal_at_a_bare_callee_type_parameter_keeps_its_own_type() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_ok(
+        ts!(r#"
+function apply<A, B>(value: A, fn: (a: A) => B): B {
+  return fn(value);
+}
+export const n = apply(["x", "y"], (a) => a.length);
+"#),
+        &mut ctx,
+    )?;
+    let literal = first_expr_ty(&ctx, |kind| matches!(kind, ExprKind::ListLit(_)))?;
+    let Type::List(item) = literal else {
+        return Err(format!("the literal is not a list: {literal:?}"));
+    };
+    ensure_eq!(ctx.krate.types.get(item).cloned(), Some(Type::String));
+    Ok(())
+}

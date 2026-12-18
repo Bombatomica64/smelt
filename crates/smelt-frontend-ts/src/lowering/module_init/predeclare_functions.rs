@@ -70,10 +70,17 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
     ) -> Result<OverloadSignature, SmeltError> {
-        let type_params = self.push_function_type_parameter_scope(
+        let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;
+        match self.push_hoisted_return_type_params(function.return_type.as_deref()) {
+            Ok(hoisted) => type_params.extend(hoisted),
+            Err(error) => {
+                self.pop_type_parameter_scope();
+                return Err(error);
+            }
+        }
         let result = (|| {
             let mut params = Vec::new();
             for param in &function.params.items {
@@ -219,6 +226,13 @@ impl ModuleBuilder<'_> {
         ) else {
             return;
         };
+        if self
+            .push_hoisted_return_type_params(function.return_type.as_deref())
+            .is_err()
+        {
+            self.pop_type_parameter_scope();
+            return;
+        }
         let result = self.forward_function_type(function, id.name.as_str());
         self.pop_type_parameter_scope();
         if let Ok((symbol, ty, rest)) = result {
@@ -521,10 +535,17 @@ impl ModuleBuilder<'_> {
         if self.classes.is_constructor_function(id.name.as_str()) {
             return Ok(());
         }
-        let type_params = self.push_function_type_parameter_scope(
+        let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;
+        match self.push_hoisted_return_type_params(function.return_type.as_deref()) {
+            Ok(hoisted) => type_params.extend(hoisted),
+            Err(error) => {
+                self.pop_type_parameter_scope();
+                return Err(error);
+            }
+        }
         let predicate_return = function
             .return_type
             .as_ref()

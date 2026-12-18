@@ -78,6 +78,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             presence_widened_bindings: HashMap::new(),
             any_written_bindings: HashSet::new(),
             any_written_returns: HashSet::new(),
+            hoisted_return_signatures: HashSet::new(),
             unchecked_params: HashSet::new(),
             function_names: HashMap::new(),
             test_counts_assertions: false,

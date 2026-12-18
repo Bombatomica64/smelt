@@ -3401,6 +3401,43 @@ fn overload_instances() -> TestResult {
     Ok(())
 }
 
+/// An overload returning a generic function (`take(n): <T>(array: readonly T[])
+/// => T[]`) is instantiated where its value is used: the checker fixes `T`
+/// there (`TsTypeFacts::consumed_instance_type_id_at`), and the returned
+/// signature's type parameters are the overload's own
+/// (`push_hoisted_return_type_params`).
+///
+/// Behaviour, against Node: the value passed to a generic consumer over
+/// numbers, strings and booleans, called at once, empty and longer than the
+/// list.
+///
+/// Type preservation, on the same source: each call reaches a body returning a
+/// closure over its own element type, and every caller reads a typed list.
+#[test]
+fn generic_function_value_instances() -> TestResult {
+    let program = verified_program("generic_function_value_instances", &[])?;
+    for instance in [
+        "-> ::std::rc::Rc<dyn Fn(&SmeltList<f64>) -> SmeltList<f64>>",
+        "-> ::std::rc::Rc<dyn Fn(&SmeltList<JsString>) -> SmeltList<JsString>>",
+        "-> ::std::rc::Rc<dyn Fn(&SmeltList<bool>) -> SmeltList<bool>>",
+    ] {
+        ensure(
+            program
+                .lines()
+                .any(|line| line.contains("fn take_at_") && line.contains(instance)),
+            format!("no body of `take` returns `{instance}`"),
+        )?;
+    }
+    for local in [
+        "let first_two: SmeltList<f64>",
+        "let words: SmeltList<JsString>",
+        "let none: SmeltList<JsString>",
+    ] {
+        ensure(program.contains(local), format!("missing `{local}`"))?;
+    }
+    Ok(())
+}
+
 /// Overload bodies whose type parameters Rust infers from a callback or from a
 /// value the body hands on (`docs/design/variadic-callable-generics.md`,
 /// "Overload bodies").

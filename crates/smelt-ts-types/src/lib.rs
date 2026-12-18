@@ -171,7 +171,16 @@ fn analyze_on_checker_thread(
         by_span.insert(input.path.clone(), collected.values);
         type_nodes.insert(input.path.clone(), collected.type_nodes);
         evolved_arrays.insert(input.path.clone(), collected.evolved_arrays);
-        let calls = walk::collect_overload_calls(&mut converter, file, &input_paths);
+        let mut calls = walk::collect_overload_calls(&mut converter, file, &input_paths);
+        // An overload returning a generic function (`take(n): <T>(array: T)
+        // => T[number][]`) is instantiated where that value is consumed: the
+        // checker defers the return's type parameters to its use, so the
+        // instance it takes there is the call's return.
+        for (key, call) in &mut calls {
+            if let Some(instance) = collected.consumed_instances.get(key) {
+                call.signature.return_type = *instance;
+            }
+        }
         overload_calls.insert(input.path.clone(), calls);
         consumed_instances.insert(input.path.clone(), collected.consumed_instances);
     }

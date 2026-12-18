@@ -539,6 +539,20 @@ impl ModuleBuilder<'_> {
             {
                 return None;
             }
+            // A bare type parameter of the callee (`value: A`) names nothing
+            // at the call site either: `["x"]` lowered at it would be typed
+            // `A`, a type no caller declares, which leaks the callee's
+            // parameter into the caller and erases the callee at every call.
+            // The argument's own type binds it.
+            if implementation_hint.is_some_and(|hint| {
+                matches!(
+                    builder.ctx.krate.types.get(hint),
+                    Some(Type::TypeParam { name, .. })
+                        if callee_type_params.iter().any(|param| param.name == *name)
+                )
+            }) {
+                return None;
+            }
             if matches!(arg, Argument::RegExpLiteral(_)) {
                 selected_overload
                     .and_then(|signature| signature.params.get(index).copied())

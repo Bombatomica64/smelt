@@ -150,6 +150,24 @@ impl TypeScope {
         self.param_constraint_scopes.push(constraints);
     }
 
+    /// Fold the innermost generic scope into the one enclosing it: its names
+    /// become the enclosing declaration's own.
+    pub(in crate::lowering) fn merge_param_scope_into_enclosing(&mut self) {
+        if self.param_scopes.len() < 2 {
+            return;
+        }
+        if let (Some(names), Some(constraints)) =
+            (self.param_scopes.pop(), self.param_constraint_scopes.pop())
+        {
+            if let Some(enclosing) = self.param_scopes.last_mut() {
+                enclosing.extend(names);
+            }
+            if let Some(enclosing) = self.param_constraint_scopes.last_mut() {
+                enclosing.extend(constraints);
+            }
+        }
+    }
+
     /// Pop a generic declaration's name *and* constraint scopes together.
     pub(in crate::lowering) fn pop_param_scope(&mut self) {
         self.param_scopes.pop();

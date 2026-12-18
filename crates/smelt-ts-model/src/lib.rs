@@ -95,7 +95,9 @@ pub type OverloadCallSite<'facts> = (&'facts str, SpanKey, &'facts OverloadCall)
 pub struct OverloadCall {
     /// The input path declaring the overload, and where its name starts.
     pub overload: (String, u32),
-    /// The overload's signature, instantiated for this call.
+    /// The overload's signature, instantiated for this call. A return that is
+    /// a generic function takes the instance its value is consumed at
+    /// ([`TsTypeFacts::consumed_instance_type_id_at`]), when it has one.
     pub signature: model::TsSignature,
     /// The checker's type of each argument the call passes; `None` when one
     /// is a spread.
