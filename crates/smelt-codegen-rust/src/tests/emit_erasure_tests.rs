@@ -1066,3 +1066,58 @@ const total = curried(2, 3);
         "a number argument selects the value overload, whose result is the number:\n{source}"
     );
 }
+
+/// The conversion helper of a record type, `fn __smelt_from_unknown_record_<n>(..) -> <name>`.
+fn record_conversion_helper<'a>(source: &'a str, name: &str) -> (&'a str, String) {
+    let suffix = format!("(smelt_value: SmeltUnknown) -> {name} {{");
+    let line = source
+        .lines()
+        .find(|line| line.starts_with("fn __smelt_from_unknown_record_") && line.ends_with(&suffix))
+        .unwrap_or_else(|| panic!("no conversion helper for `{name}`: {source}"));
+    let call = line
+        .trim_start_matches("fn ")
+        .split('(')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let after = source.split_once(line).map_or("", |(_, rest)| rest);
+    let body = after.split_once("\n}").map_or(after, |(head, _)| head);
+    (body, call)
+}
+
+#[test]
+fn a_nested_record_conversion_calls_its_records_helper() {
+    // Each record a conversion reaches is converted by that record's own hoisted helper, so a
+    // record nested four deep is four helpers each calling the next, not one body holding every
+    // level inline (which grew with the product of the reaching paths).
+    let source = source_for(
+        r"
+interface Leaf { value: number; label: string }
+interface Branch { leaf: Leaf; weight: number }
+interface Trunk { left: Branch; right: Branch }
+interface Tree { trunk: Trunk; name: string }
+export function weigh(raw: unknown): number {
+  const tree = raw as Tree;
+  return tree.trunk.left.leaf.value * tree.trunk.right.weight;
+}
+",
+    );
+    let (tree, _) = record_conversion_helper(&source, "Tree");
+    let (trunk, trunk_call) = record_conversion_helper(&source, "Trunk");
+    let (branch, branch_call) = record_conversion_helper(&source, "Branch");
+    let (_, leaf_call) = record_conversion_helper(&source, "Leaf");
+    for (outer, body, inner_call, inner) in [
+        ("Tree", tree, &trunk_call, "Trunk"),
+        ("Trunk", trunk, &branch_call, "Branch"),
+        ("Branch", branch, &leaf_call, "Leaf"),
+    ] {
+        assert!(
+            body.contains(&format!("{inner_call}(")),
+            "`{outer}`'s conversion must call `{inner}`'s helper `{inner_call}`: {body}"
+        );
+        assert!(
+            !body.contains(&format!("{inner} {{")),
+            "`{outer}`'s conversion must not build `{inner}` inline: {body}"
+        );
+    }
+}

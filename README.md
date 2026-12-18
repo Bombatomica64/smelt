@@ -100,9 +100,9 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 <!-- results:typedness:begin -->
 | Corpus (baseline file) | Kind | Concrete | Generic | Erased | Erased share |
 | --- | --- | ---: | ---: | ---: | ---: |
-| examples, 189 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9368 | 196 | 57 | 0.6% |
-|  | reads | 1010 | 50 | 20 | 1.9% |
-|  | calls | 2605 | 17 | 2 | 0.1% |
+| examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9423 | 196 | 57 | 0.6% |
+|  | reads | 1016 | 50 | 20 | 1.8% |
+|  | calls | 2621 | 17 | 2 | 0.1% |
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14599 | 469 | 6510 | 30.2% |
 |  | reads | 389 | 58 | 935 | 67.7% |
 |  | calls | 2324 | 77 | 1050 | 30.4% |
@@ -134,10 +134,10 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 <!-- results:unknown:begin -->
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
-| examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 190 | 159393 | 7648 | 0 | blocking, must stay 0 |
+| examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7696 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2670 | 29940 | 12592 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2327 | 48670 | 12605 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2653 | 36647 | 9117 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2327 | 48557 | 12605 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2653 | 33750 | 9121 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -368,29 +368,31 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.29% |
+| Functions | 82.26% |
 | Lines | 84.73% |
-| Regions | 78.52% |
-| Branches | 73.52% |
+| Regions | 78.51% |
+| Branches | 73.53% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.23% | 87.70% | 76.29% |
+| `smelt-codegen-rust` | 92.23% | 87.73% | 76.34% |
 | `smelt-frontend-py` | 88.77% | 84.04% | 73.68% |
-| `smelt-frontend-ts` | 92.52% | 86.60% | 75.31% |
-| `smelt-hir` | 88.77% | 82.83% | 74.06% |
-| `smelt-mir` | 93.65% | 92.66% | 78.84% |
+| `smelt-frontend-ts` | 92.51% | 86.60% | 75.30% |
+| `smelt-hir` | 88.83% | 82.83% | 73.59% |
+| `smelt-mir` | 93.58% | 92.63% | 78.83% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
-| `smelt-runtime` | 37.32% | 44.97% | 44.95% |
-| `smelt-specialize` | 71.31% | 79.71% | 62.50% |
+| `smelt-runtime` | 37.26% | 44.92% | 44.95% |
+| `smelt-specialize` | 71.73% | 79.88% | 62.68% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
-| `smelt-transpiler` | 84.90% | 83.78% | 73.29% |
+| `smelt-transpiler` | 84.91% | 83.79% | 73.29% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
 | `smelt-ts-types` | 88.16% | 91.76% | 86.17% |
 <!-- COVERAGE:END -->
+
+
 
 
 

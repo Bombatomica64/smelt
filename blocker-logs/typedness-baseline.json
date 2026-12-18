@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9368,
+      "concrete": 9423,
       "generic": 196,
       "erased": 57
     },
     "reads": {
-      "concrete": 1010,
+      "concrete": 1016,
       "generic": 50,
       "erased": 20
     },
     "calls": {
-      "concrete": 2605,
+      "concrete": 2621,
       "generic": 17,
       "erased": 2
     }
@@ -1936,6 +1936,23 @@
       },
       "calls": {
         "concrete": 13,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/214_rest_slot_spreads_into_a_wider_rest/input.ts": {
+      "values": {
+        "concrete": 55,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 6,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 16,
         "generic": 0,
         "erased": 0
       }

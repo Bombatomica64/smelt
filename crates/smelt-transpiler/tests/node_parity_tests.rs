@@ -4736,3 +4736,55 @@ fn overload_open_bounds() -> TestResult {
     }
     Ok(())
 }
+
+/// A record nested four deep (`Tree` -> `Trunk` -> `Branch` -> `Leaf`),
+/// converted from an erased value (`JSON.parse` held as `unknown`, and an
+/// object literal held as `unknown`) at one `as Tree`, prints what Node
+/// prints, and each level converts through its own record's hoisted helper:
+/// the `Tree` helper calls the `Trunk` helper, which calls the `Branch`
+/// helper, which calls the `Leaf` helper, and none builds the inner record
+/// inline. Planted defect (2026-12-18, restored after): hoisting only the
+/// outermost conversion (`record_conversion_stack` empty) inlines `Trunk`,
+/// `Branch` and `Leaf` into the `Tree` helper, and the helper check fails.
+#[test]
+fn nested_record_helpers() -> TestResult {
+    let program = verified_program("nested_record_helpers", &[])?;
+    let helper = |record: &str| -> TestResult<(String, String)> {
+        let line = program
+            .lines()
+            .find(|line| {
+                line.starts_with("fn __smelt_from_unknown_record_")
+                    && line.ends_with(&format!("(smelt_value: SmeltUnknown) -> {record} {{"))
+            })
+            .ok_or_else(|| format!("no conversion helper for `{record}`"))?;
+        let name = line
+            .trim_start_matches("fn ")
+            .split('(')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        Ok((
+            name.clone(),
+            generated_fn_body(&program, &format!("{name}("))?.to_owned(),
+        ))
+    };
+    let (_, tree) = helper("Tree")?;
+    let (trunk_call, trunk) = helper("Trunk")?;
+    let (branch_call, branch) = helper("Branch")?;
+    let (leaf_call, _) = helper("Leaf")?;
+    for (outer, body, inner_call, inner) in [
+        ("Tree", tree, trunk_call, "Trunk"),
+        ("Trunk", trunk, branch_call, "Branch"),
+        ("Branch", branch, leaf_call, "Leaf"),
+    ] {
+        ensure(
+            body.contains(&format!("{inner_call}(")),
+            format!("`{outer}`'s conversion must call `{inner}`'s helper `{inner_call}`:\n{body}"),
+        )?;
+        ensure(
+            !body.contains(&format!("{inner} {{")),
+            format!("`{outer}`'s conversion must not build `{inner}` inline:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
