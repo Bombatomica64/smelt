@@ -960,8 +960,25 @@ pub enum Constant {
     Symbol(String),
     /// JavaScript `undefined` constant.
     Undefined,
-    /// `None`.
+    /// JavaScript's `null` literal, Python's `None`.
     None,
+}
+
+impl Constant {
+    /// The absent value an absent constant holds in a body written in
+    /// `language`, or `None` for any other constant: JavaScript's `null`
+    /// literal is `null`; `undefined` and Python's `None` (the one absent
+    /// value Python has, `smelt_hir::Absence::Undefined`) are `undefined`.
+    #[must_use]
+    pub const fn absence(&self, language: Language) -> Option<smelt_hir::Absence> {
+        match (self, language) {
+            (Self::None, Language::TypeScript) => Some(smelt_hir::Absence::Null),
+            (Self::None, Language::Python) | (Self::Undefined, _) => {
+                Some(smelt_hir::Absence::Undefined)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Generates [`Rvalue`]: the forms only MIR has, then every operation in the op

@@ -423,7 +423,7 @@ fn holds_uncarriable(
     let answer = match mir.types.get(ty) {
         None
         | Some(
-            Type::Function(_) | Type::Future(_) | Type::None | Type::Optional(..) | Type::Never,
+            Type::Function(_) | Type::Future(_) | Type::None(_) | Type::Optional(..) | Type::Never,
         ) => true,
         Some(kind) => kind
             .children()

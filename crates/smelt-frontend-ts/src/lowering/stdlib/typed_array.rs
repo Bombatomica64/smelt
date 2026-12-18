@@ -199,7 +199,7 @@ impl ModuleBuilder<'_> {
         // A read answers a number (a bigint for `getBigInt64`/`getBigUint64`);
         // a write answers `undefined`.
         let ty = if write {
-            self.ctx.krate.types.intern(Type::None)
+            self.ctx.krate.types.intern(Type::UNDEFINED)
         } else if element.is_bigint() {
             self.ctx.krate.types.intern(Type::BigInt)
         } else {
@@ -336,7 +336,7 @@ impl ModuleBuilder<'_> {
             // `subarray`/`slice`/`fill` all answer a value of the receiver's own
             // class, which is what keeps `view.subarray(1).byteOffset` typed.
             ByteArrayOp::Subarray | ByteArrayOp::Slice | ByteArrayOp::Fill => receiver_ty,
-            _ => self.ctx.krate.types.intern(Type::None),
+            _ => self.ctx.krate.types.intern(Type::UNDEFINED),
         };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ByteArrayOp {

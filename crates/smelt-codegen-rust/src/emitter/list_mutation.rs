@@ -47,7 +47,7 @@ impl FunctionEmitter<'_> {
         };
         let returns_length = match self.mir.types.get(dest_ty) {
             Some(Type::Float) => true,
-            Some(Type::None) => false,
+            Some(Type::None(_)) => false,
             _ => {
                 return Err(EmitError::new(
                     "list push destination must be number or None",
@@ -132,7 +132,7 @@ impl FunctionEmitter<'_> {
         };
         let returns_length = match self.mir.types.get(dest_ty) {
             Some(Type::Float) => true,
-            Some(Type::None) => false,
+            Some(Type::None(_)) => false,
             _ => {
                 return Err(EmitError::new(
                     "list push destination must be number or None",
@@ -421,7 +421,7 @@ impl FunctionEmitter<'_> {
         };
         let returns_length = match self.mir.types.get(dest_ty) {
             Some(Type::Float) => true,
-            Some(Type::None) => false,
+            Some(Type::None(_)) => false,
             _ => {
                 return Err(EmitError::new(
                     "list extend destination must be number or None",
@@ -483,7 +483,7 @@ impl FunctionEmitter<'_> {
                 "list insert item must match the list element type",
             ));
         }
-        if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("list insert destination must be None"));
         }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
@@ -560,7 +560,7 @@ impl FunctionEmitter<'_> {
         }
         let returns_list = if dest_ty == list_ty {
             true
-        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             false
         } else {
             return Err(EmitError::new(
@@ -730,7 +730,7 @@ impl FunctionEmitter<'_> {
                 "{collection_name} clear receiver has the wrong type"
             )));
         }
-        if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new(format!(
                 "{collection_name} clear destination must be None"
             )));
@@ -835,7 +835,7 @@ impl FunctionEmitter<'_> {
         let element_ty = *item_ty;
         let returns_list = if dest_ty == list_ty {
             true
-        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             false
         } else {
             return Err(EmitError::new("list sort destination must be list or None"));

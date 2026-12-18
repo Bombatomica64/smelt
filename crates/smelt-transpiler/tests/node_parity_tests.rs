@@ -882,6 +882,14 @@ fn console_erased_generic() -> TestResult {
     verify_node_parity("console_erased_generic")
 }
 
+/// A value typed exactly `undefined` prints, stringifies, compares and erases
+/// as `undefined`, one typed exactly `null` as `null`, at a concrete site and
+/// inside a generic body instantiated at either (`()` and `JsNull`).
+#[test]
+fn bare_undefined_values() -> TestResult {
+    verify_node_parity("bare_undefined_values")
+}
+
 /// `console.log` follows `util.inspect`: quoting, depth, grouping, line breaks,
 /// absent optional properties, class prefixes, tuples and collections.
 #[test]

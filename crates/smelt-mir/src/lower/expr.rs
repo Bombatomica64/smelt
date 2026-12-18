@@ -930,7 +930,7 @@ impl LoweringCtx<'_> {
         // `Option<U>` is declared, it needed a `T` -> `U` conversion that a
         // generic `T`/`U` cannot have.
         if matches!(self.krate.types.get(local_ty), Some(Type::Optional(..)))
-            && matches!(self.krate.types.get(expr.ty), Some(Type::None))
+            && matches!(self.krate.types.get(expr.ty), Some(Type::None(_)))
         {
             return Ok(Operand::Const(lower_literal(&smelt_hir::Literal::None)));
         }
@@ -1705,7 +1705,7 @@ impl LoweringCtx<'_> {
         {
             let span = local_decl.span;
             let receiver = self.assign_temp(place_ty, span, Rvalue::Use(Operand::Copy(place)))?;
-            let dest = self.push_temp(self.krate.types.intern_late(Type::None), span);
+            let dest = self.push_temp(self.krate.types.intern_late(Type::UNDEFINED), span);
             let target = self.function.push_block(span);
             self.terminate(Terminator::Call {
                 callee: Callee::Builtin(BuiltinFn::ErasedListWriteBack),

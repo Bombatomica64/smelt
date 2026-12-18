@@ -1340,7 +1340,7 @@ impl ModuleBuilder<'_> {
             },
             Expr::StringLiteral(_) => Some(self.intern_type(Type::PyStr)),
             Expr::BooleanLiteral(_) => Some(self.intern_type(Type::Bool)),
-            Expr::NoneLiteral(_) => Some(self.intern_type(Type::None)),
+            Expr::NoneLiteral(_) => Some(self.intern_type(Type::UNDEFINED)),
             // `self.<name> = Klass(..)` — a constructor call for a class this
             // module already registered.
             Expr::Call(call) => {
@@ -2028,7 +2028,7 @@ impl ModuleBuilder<'_> {
             // placeholder here is only a stand-in until then.
             let return_ty = self
                 .resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Method)
-                .unwrap_or_else(|| self.intern_type(Type::None));
+                .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
             let placeholder = Item::Function(Function {
                 name: method_sym,
                 span: self.span(func.range),
@@ -2363,7 +2363,7 @@ impl ModuleBuilder<'_> {
         let is_classmethod = !is_static && self.is_classmethod(func)?;
 
         let declared_return_ty = if is_init {
-            self.intern_type(Type::None)
+            self.intern_type(Type::UNDEFINED)
         } else if is_new && func.returns.is_none() {
             class_ty
         } else {

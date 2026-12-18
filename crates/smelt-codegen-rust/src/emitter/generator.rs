@@ -442,7 +442,7 @@ impl FunctionEmitter<'_> {
                 "a completed step needs an iterator-result type",
             ));
         };
-        let returns_nothing = matches!(self.mir.types.get(return_ty), Some(Type::None));
+        let returns_nothing = matches!(self.mir.types.get(return_ty), Some(Type::None(_)));
         match value {
             Some(spelled) if returns_nothing => Ok(RustExpr::atom(format!(
                 "{{ let _ = {}; SmeltGeneratorResult::Complete(()) }}",
@@ -589,7 +589,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         // An outer return type of `undefined` keeps nothing of the value.
         if return_ty != outer_return_ty
-            && matches!(self.mir.types.get(outer_return_ty), Some(Type::None))
+            && matches!(self.mir.types.get(outer_return_ty), Some(Type::None(_)))
         {
             return Ok(RustExpr::atom("{ let _ = smelt_value; }"));
         }

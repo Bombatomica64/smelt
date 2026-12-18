@@ -2990,7 +2990,7 @@ function getRoundingMethod(method: "ceil" | "floor" | "round" | "trunc" | undefi
     let function = function_item(&ctx, module, 0)?;
 
     ensure!(
-        !matches!(ctx.krate.types.get(function.return_ty), Some(Type::None)),
+        !matches!(ctx.krate.types.get(function.return_ty), Some(Type::None(_))),
         "expected final return expression to provide the function return type"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
@@ -3476,7 +3476,11 @@ function either(a: boolean, b: boolean): boolean {
             body.exprs
                 .iter()
                 .all(|expr| ctx.krate.types.get(expr.ty) == Some(&Type::Bool)
-                    || ctx.krate.types.get(expr.ty) == Some(&Type::None)),
+                    || ctx
+                        .krate
+                        .types
+                        .get(expr.ty)
+                        .is_some_and(Type::is_bare_absent)),
             "a boolean `&&`/`||` must stay boolean all the way down"
         );
     }

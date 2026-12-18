@@ -247,7 +247,7 @@ impl ModuleBuilder<'_> {
     /// Check the receiver at invocation time. All receiver-binding forms
     /// invoke this same closure, including a detached call with no receiver.
     fn require_promise_receiver(&mut self, builtin: &str, span: Span, body: &mut Body) {
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let check = body.push_expr(Expr {
             kind: ExprKind::RequirePromiseReceiver {
                 builtin: builtin.to_owned(),

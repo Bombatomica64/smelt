@@ -170,7 +170,7 @@ impl ModuleBuilder<'_> {
                 // The runtime's clock counts in `float`s; an `int` duration
                 // converts as `float(n)` does.
                 let duration = self.promote_int_to_float(given, body);
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 let ty = self.intern_type(Type::Future(none_ty));
                 Ok(Some(body.push_expr(HirExpr {
                     kind: ExprKind::AsyncOp {

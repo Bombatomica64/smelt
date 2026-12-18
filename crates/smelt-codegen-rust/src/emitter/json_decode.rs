@@ -170,7 +170,7 @@ impl FunctionEmitter<'_> {
                 | Type::Float
                 | Type::String
                 | Type::PyStr
-                | Type::None
+                | Type::None(_)
                 | Type::Unknown
                 | Type::IndexedAccess { .. },
             ) => true,
@@ -287,7 +287,7 @@ impl FunctionEmitter<'_> {
             Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => Some("smelt_decode_index"),
             Some(Type::Float) => Some("smelt_decode_number"),
             Some(Type::String | Type::PyStr) => Some("smelt_decode_string"),
-            Some(Type::None) => Some("smelt_decode_null"),
+            Some(Type::None(_)) => Some("smelt_decode_null"),
             Some(Type::Unknown) => Some("smelt_decode_unknown"),
             Some(Type::Class { .. }) if self.json_decode_passes_through(ty) => {
                 Some("smelt_decode_unknown")
@@ -797,7 +797,7 @@ pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
         Some(Type::FixedInt(_)) => "integer".to_owned(),
         Some(Type::Float) => "number".to_owned(),
         Some(Type::String | Type::PyStr) => "string".to_owned(),
-        Some(Type::None) => "null".to_owned(),
+        Some(Type::None(_)) => "null".to_owned(),
         Some(Type::Unknown) => "unknown".to_owned(),
         Some(Type::List(item)) => {
             let item_text = ts_type_text(mir, *item);

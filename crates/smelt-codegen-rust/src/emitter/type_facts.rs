@@ -507,7 +507,7 @@ impl FunctionEmitter<'_> {
                     | Type::PyStr
                     | Type::Unknown
                     | Type::Never
-                    | Type::None
+                    | Type::None(_)
                     | Type::List(_)
                     | Type::Set(_)
                     | Type::Dict(_, _)
@@ -567,7 +567,7 @@ pub(crate) fn dict_key_uses_js_key_map(mir: &Mir, key_ty: TypeId) -> bool {
             | Type::Class { .. },
         )
         | None => true,
-        Some(Type::None) => false,
+        Some(Type::None(_)) => false,
     }
 }
 

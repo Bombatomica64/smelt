@@ -74,7 +74,7 @@ impl ModuleBuilder<'_> {
                     ty: self.item_expr_type(setter, span)?,
                     span,
                 });
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 body.push_expr(Expr {
                     kind: ExprKind::Call {
                         callee,
@@ -376,7 +376,7 @@ impl ModuleBuilder<'_> {
             body.expr_at(target).map(|expr| &expr.kind),
             self.ctx.krate.types.get(target_ty),
         ) {
-            (Some(ExprKind::Local(local)), Some(Type::None)) => Self::local_ty(body, *local),
+            (Some(ExprKind::Local(local)), Some(Type::None(_))) => Self::local_ty(body, *local),
             _ => target_ty,
         };
         let right_ty_hint = match assign.operator {
@@ -990,7 +990,7 @@ impl ModuleBuilder<'_> {
         let inner_ty = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty).0;
         if matches!(
             self.ctx.krate.types.get(observed_ty),
-            Some(Type::Optional(..) | Type::None | Type::Unknown)
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown)
         ) {
             return None;
         }

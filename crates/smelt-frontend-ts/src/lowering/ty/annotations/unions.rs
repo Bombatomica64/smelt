@@ -26,9 +26,10 @@ impl ModuleBuilder<'_> {
                     .flat_map(|item| self.flatten_union_member_types(item))
                     .collect()
             }
-            Some(Type::Optional(inner, _)) => {
-                let inner_ty = *inner;
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+            // An optional layer is the arm of its own absent value.
+            Some(Type::Optional(inner, absence)) => {
+                let (inner_ty, absence) = (*inner, *absence);
+                let none_ty = self.ctx.krate.types.intern(Type::None(absence));
                 let mut out = self.flatten_union_member_types(inner_ty);
                 if !out.contains(&none_ty) {
                     out.push(none_ty);
@@ -51,27 +52,21 @@ impl ModuleBuilder<'_> {
     /// type merge, and function arms whose call shapes disagree become one
     /// variadic erased signature.
     ///
-    /// The members carry no source spelling here, so a bare absent member
-    /// counts as `undefined`; a member that is itself optional contributes
-    /// the absent values of its layers (`Type::Optional`'s `Absence`).
+    /// A bare absent member is its own absent value (`Type::None`'s
+    /// `Absence`), and a member that is itself optional contributes the
+    /// absent values of its layers (`Type::Optional`'s).
     pub(in crate::lowering) fn union_of_member_types(
         &mut self,
         members: &[smelt_hir::TypeId],
     ) -> smelt_hir::TypeId {
         let (mut admits_undefined, mut admits_null) = (false, false);
         for member_ty in members {
-            let (_, undefined, null) =
-                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, *member_ty);
-            admits_undefined |= undefined;
-            admits_null |= null;
-            if !undefined
-                && !null
-                && self
-                    .flatten_union_member_types(*member_ty)
-                    .iter()
-                    .any(|flat| matches!(self.ctx.krate.types.get(*flat), Some(Type::None)))
-            {
-                admits_undefined = true;
+            for flat in self.flatten_union_member_types(*member_ty) {
+                match self.ctx.krate.types.get(flat) {
+                    Some(Type::None(smelt_hir::Absence::Undefined)) => admits_undefined = true,
+                    Some(Type::None(smelt_hir::Absence::Null)) => admits_null = true,
+                    _ => {}
+                }
             }
         }
         self.union_of_member_types_with_absence(members, admits_undefined, admits_null)
@@ -104,7 +99,7 @@ impl ModuleBuilder<'_> {
             for flat_ty in self.flatten_union_member_types(*member_ty) {
                 if matches!(self.ctx.krate.types.get(flat_ty), Some(Type::Never)) {
                     saw_never = true;
-                } else if matches!(self.ctx.krate.types.get(flat_ty), Some(Type::None)) {
+                } else if matches!(self.ctx.krate.types.get(flat_ty), Some(Type::None(_))) {
                     if !nullish.contains(&flat_ty) {
                         nullish.push(flat_ty);
                     }
@@ -187,6 +182,20 @@ impl ModuleBuilder<'_> {
             lowered.remove(0)
         } else if lowered.is_empty() && nullish.is_empty() && saw_never {
             self.ctx.krate.types.intern(Type::Never)
+        } else if lowered.is_empty() && !nullish.is_empty() {
+            // Only absent values: the bare one, or `null | undefined`'s
+            // optional `null`.
+            let base = self.ctx.krate.types.intern(if admits_null {
+                Type::NULL
+            } else {
+                Type::UNDEFINED
+            });
+            smelt_hir::type_normalize::rebuild_optional(
+                &mut self.ctx.krate.types,
+                base,
+                admits_null && admits_undefined,
+                false,
+            )
         } else if nullish.is_empty()
             || lowered.len() < 2
             || !lowered
@@ -432,39 +441,10 @@ impl ModuleBuilder<'_> {
                 // A deferred `T[K]` is settled per call, like the type
                 // parameter it reads: no storage of its own here.
                 | Type::IndexedAccess { .. }
-                | Type::None
+                | Type::None(_)
                 | Type::Optional(..),
             )
             | None => false,
-        }
-    }
-}
-
-impl ModuleBuilder<'_> {
-    /// Which absent values the union member `member` (lowered to `member_ty`)
-    /// contributes: `(undefined, null)`.
-    ///
-    /// The keywords answer for themselves (`void` is `undefined`). A member
-    /// whose lowering is an optional (an alias of `T | null`, a parenthesised
-    /// union) contributes the absences of its optional layers. Any other
-    /// member contributes neither.
-    pub(in crate::lowering) fn ts_member_absences(
-        &self,
-        member: &oxc::ast::ast::TSType<'_>,
-        member_ty: smelt_hir::TypeId,
-    ) -> (bool, bool) {
-        use oxc::ast::ast::TSType;
-        match member {
-            TSType::TSNullKeyword(_) => (false, true),
-            TSType::TSUndefinedKeyword(_) | TSType::TSVoidKeyword(_) => (true, false),
-            TSType::TSParenthesizedType(inner) => {
-                self.ts_member_absences(&inner.type_annotation, member_ty)
-            }
-            _ => {
-                let (_, undefined, null) =
-                    smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, member_ty);
-                (undefined, null)
-            }
         }
     }
 }

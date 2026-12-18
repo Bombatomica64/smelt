@@ -402,7 +402,7 @@ impl ModuleBuilder<'_> {
         if !self.test_counts_assertions {
             return;
         }
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let hir_span = self.span(span.start, span.end);
         let actual = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
@@ -429,7 +429,7 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) {
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let hir_span = self.span(span.start, span.end);
         let actual = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
@@ -1116,7 +1116,7 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         match self.ctx.krate.types.get(Self::expr_ty(body, actual)) {
             Some(Type::Optional(..)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let none = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty: none_ty,
@@ -1405,7 +1405,7 @@ impl ModuleBuilder<'_> {
                 span: actual_span,
             });
         }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let literal = if matcher_name == "toBeNull" {
             Literal::None
         } else {
@@ -1894,7 +1894,7 @@ impl ModuleBuilder<'_> {
         self.push_stmt_to_sink(body, did_throw_stmt);
 
         let try_block = if let Some(Argument::ArrowFunctionExpression(arrow)) = actual_arg {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             let mut callee = self.arrow_closure_body_expr(arrow, &[], none_ty, body)?;
             let function = FunctionType {
                 params: Vec::new(),
@@ -1952,7 +1952,7 @@ impl ModuleBuilder<'_> {
                     rest: None,
                     required_params: Some(0),
                     mutable_params: Vec::new(),
-                    return_ty: self.ctx.krate.types.intern(Type::None),
+                    return_ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                     is_async: false,
                     may_throw: true,
                 },
@@ -2246,7 +2246,7 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(lhs_ty),
                 self.ctx.krate.types.get(rhs_ty)
             ),
-            (Some(Type::Optional(..)), Some(Type::None))
+            (Some(Type::Optional(..)), Some(Type::None(_)))
         );
         if lhs_ty != rhs_ty
             && self.assertion_type_contains_unknown(lhs_ty)

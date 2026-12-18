@@ -30,6 +30,67 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// The Rust value of the absent value `absence` (a bare `null` or
+    /// `undefined` source value) at the type `target`.
+    ///
+    /// The bare absent types' own units (`JsNull`, `()`), the erased tag, an
+    /// optional's `None` when its outer layer is that absent value, and
+    /// `Some(..)` of the inner layer's value when only an inner layer admits it
+    /// (`null` in a `T | null | undefined` is `Some(None)`, in a
+    /// `null | undefined` is `Some(JsNull)`, in an erased payload
+    /// `Some(SmeltUnknown::Null)`). Any other target takes its default, which
+    /// no valid source program reads.
+    pub(super) fn absent_value_at(
+        &self,
+        target: TypeId,
+        absence: smelt_hir::Absence,
+    ) -> Result<RustExpr, EmitError> {
+        match self.mir.types.get(target) {
+            Some(Type::Unknown) => {
+                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(absence))))
+            }
+            _ => match self.absent_payload_at(target, absence)? {
+                Some(payload) => Ok(payload),
+                None => self.default_value(target),
+            },
+        }
+    }
+
+    /// The `Some(..)` an optional `target` holds `absence` as, when only an
+    /// inner layer admits it (`null` in a `T | null | undefined` is
+    /// `Some(None)`); `None` when `target` is not such an optional, so the
+    /// value is the optional's own `None`.
+    pub(super) fn absent_payload_at(
+        &self,
+        target: TypeId,
+        absence: smelt_hir::Absence,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        match self.mir.types.get(target) {
+            Some(&Type::Optional(inner, outer))
+                if outer != absence && self.admits_absence(inner, absence) =>
+            {
+                Ok(Some(RustExpr::chain(format!(
+                    "Some({})",
+                    self.absent_value_at(inner, absence)?.delimited()
+                ))))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether a value of `ty` can be the absent value `absence`: its bare
+    /// type, an optional with a layer of it, or the erased carrier.
+    fn admits_absence(&self, ty: TypeId, absence: smelt_hir::Absence) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Unknown) => true,
+            Some(Type::None(own)) => *own == absence,
+            Some(&Type::Optional(inner, outer)) => {
+                outer == absence || self.admits_absence(inner, absence)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a value of `ty` holds a `T | null` (a `null`-absent optional)
     /// somewhere a Rust-type-chosen runtime impl would convert or print it:
     /// at the top, or inside an optional, a list, a set, a map, a record or a
@@ -70,7 +131,7 @@ impl FunctionEmitter<'_> {
                 | Type::PyStr
                 | Type::Symbol
                 | Type::PropKey
-                | Type::None
+                | Type::None(_)
                 | Type::Never
                 | Type::Unknown
                 | Type::IndexedAccess { .. }
@@ -216,7 +277,7 @@ impl FunctionEmitter<'_> {
                 | Type::PyStr
                 | Type::Symbol
                 | Type::PropKey
-                | Type::None
+                | Type::None(_)
                 | Type::Never
                 | Type::Unknown
                 | Type::IndexedAccess { .. }

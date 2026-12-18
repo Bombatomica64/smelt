@@ -833,16 +833,6 @@ impl ModuleBuilder<'_> {
         if let Expression::FunctionExpression(function) = &property.value {
             return self.function_expression_value(function, type_hint, property.span, body);
         }
-        if matches!(&property.value, Expression::Identifier(identifier) if identifier.name == "undefined")
-            && type_hint.is_none()
-        {
-            let ty = self.erase_with(ErasureReason::MissingAnnotation, "undefined property");
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Undefined),
-                ty,
-                span: self.span(property.value.span().start, property.value.span().end),
-            }));
-        }
         self.expression_with_hint(&property.value, body, type_hint)
     }
 
@@ -1178,7 +1168,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         matches!(
             self.ctx.krate.types.get(source_ty),
-            Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::None)
+            Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::None(_))
         )
     }
 

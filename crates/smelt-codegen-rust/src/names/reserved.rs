@@ -77,6 +77,7 @@ pub(crate) fn is_rust_prelude_name(name: &str) -> bool {
             | "main"
             | "JsString"
             | "JsStr"
+            | "JsNull"
             | "AsRef"
             | "Clone"
             | "Copy"

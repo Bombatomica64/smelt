@@ -271,93 +271,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The per-entry value erasure for a dict operand crossing into `unknown`.
-    ///
-    /// Identical to `erase_rendered` except for the one case the type cannot
-    /// answer: a `Dict<_, None>` whose defining literal held `undefined`, not
-    /// `null`. `{ a: undefined }` must erase to `SmeltUnknown::Undefined` so
-    /// `typeof o.a === 'undefined'` and `Object.values(o)[0] !== null` stay
-    /// true across the boundary. This is the dict twin of the recovery the list
-    /// arm does, sharing
-    /// [`Self::container_local_all_undefined_constants`] with it.
-    pub(super) fn dict_erased_value_wrap(
-        &self,
-        operand: &Operand,
-        item: TypeId,
-    ) -> Result<RustExpr, EmitError> {
-        if matches!(self.mir.types.get(item), Some(Type::None))
-            && self.container_local_all_undefined_constants(operand)?
-        {
-            return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
-        }
-        self.erase_rendered(&RustExpr::path("smelt_value"), item)
-    }
-
-    /// Report whether a `Type::None`-holding CONTAINER operand was defined by a
-    /// literal whose held values are *all* the `undefined` literal.
-    ///
-    /// `null` and `undefined` both collapse to MIR `Type::None`, so a
-    /// `List<None>`, a `Tuple` of `None` or a `Dict<_, None>` carries no
-    /// type-level hint about which JS singleton it holds; the distinction
-    /// survives only as the per-value [`Constant::Undefined`] (see
-    /// `specs/distinct-undefined.md`). When such a container is erased, the
-    /// generic per-type erase would pick `SmeltUnknown::Null` for every held
-    /// value — wrong for an `[undefined, …]` / `{ k: undefined }` literal,
-    /// whose values must compare equal to the `undefined` any other producer
-    /// yields (`typeof o.k === 'undefined'`, `isJSONValue(undefined) === false`).
-    ///
-    /// We recover the lost distinction by inspecting the operand's *defining*
-    /// rvalue (mirroring [`Self::erased_call_assignment_expr`]): if every held
-    /// value is the `undefined` constant, the whole container erases to
-    /// `Undefined`. Mixed or all-`null` literals erase to `Null`, as does any
-    /// operand with no single literal definition (the same conservatism as the
-    /// list path).
-    ///
-    /// One helper for all three container shapes on purpose: the list arm grew
-    /// this recovery first, the dict arm reproduced the bug because it did not,
-    /// and a tuple arm would have been the third.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "single-shape recogniser: only a list, tuple or dict literal defines the held values; any other definition is not a literal"
-    )]
-    pub(super) fn container_local_all_undefined_constants(
-        &self,
-        operand: &Operand,
-    ) -> Result<bool, EmitError> {
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
-        else {
-            return Ok(false);
-        };
-        let mut defining_values: Option<Vec<&Operand>> = None;
-        for block in &self.function.blocks {
-            for statement in &block.statements {
-                if let Statement::Assign { dest, value } = statement
-                    && dest == local
-                {
-                    // A reassignment of the same local would make the erasure
-                    // ambiguous; only trust a single defining container literal.
-                    match value {
-                        Rvalue::List(items) | Rvalue::Tuple(items) => {
-                            defining_values = Some(items.iter().collect());
-                        }
-                        Rvalue::Dict(entries) => {
-                            defining_values =
-                                Some(entries.iter().map(|(_, value)| value).collect());
-                        }
-                        _ => return Ok(false),
-                    }
-                }
-            }
-        }
-        let Some(values) = defining_values else {
-            return Ok(false);
-        };
-        Ok(!values.is_empty()
-            && values
-                .iter()
-                .all(|value| matches!(value, Operand::Const(Constant::Undefined))))
-    }
-
     /// Re-render a typed callback local from its erased callable source when it
     /// is immediately being boxed back into `SmeltUnknown`.
     ///
@@ -458,10 +371,16 @@ impl FunctionEmitter<'_> {
             }
             // As in `rendered_at_type`: erase the `void` value, but run the
             // expression that produced it.
-            Some(Type::None | Type::Never) | None if !value_text.is_unit() => {
+            // A bare `null` or `undefined` erases to its own tag; `never` and
+            // a missing type have no value and keep `null`.
+            Some(Type::None(absence)) if !value_text.is_unit() => {
+                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("{{ let _ = {value_text}; {tag} }}", value_text = value_text.delimited(), tag = Self::absent_tag(*absence)))))
+            }
+            Some(Type::None(absence)) => Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(*absence)))),
+            Some(Type::Never) | None if !value_text.is_unit() => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("{{ let _ = {value_text}; SmeltUnknown::Null }}", value_text = value_text.delimited()))))
             }
-            Some(Type::None | Type::Never) | None => Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null"))),
+            Some(Type::Never) | None => Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null"))),
             Some(Type::Bool) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Bool({value_text})", value_text = value_text.delimited())))),
             Some(Type::BigInt) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::BigInt({smelt_owned_value})", smelt_owned_value = smelt_owned_value.delimited())))),
             // A symbol erases to the carrier's `Symbol` tag with its spelling,
@@ -665,10 +584,18 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// The erased tag of the absent value `absence`.
+    pub(in crate::emitter) const fn absent_tag(absence: smelt_hir::Absence) -> &'static str {
+        match absence {
+            smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
+            smelt_hir::Absence::Null => "SmeltUnknown::Null",
+        }
+    }
+
     /// The erased `null` tag of `SmeltUnknown`.
     ///
-    /// This is the canonical boxed *value* `null`: a `Type::None` value the
-    /// source spelled, a `None` return, the default of an erased target. It is
+    /// This is the canonical boxed *value* `null`: a bare `null` value the
+    /// source spelled, the default of an erased target. It is
     /// NOT the answer for a property that does not exist — JavaScript
     /// distinguishes the two, and `===`/`Object.is` see the difference, so an
     /// absent property asks for [`Self::absent_value`] instead. Keeping
@@ -1304,18 +1231,28 @@ impl FunctionEmitter<'_> {
         let args =
             self.function_args_from_smelt_args_text(function, ErasedCallTargetAbi::Declared)?;
         let call_text = RustExpr::atom(format!("(smelt_function_value)({args})"));
-        let return_text = if self.mir.types.get(function.return_ty) == Some(&Type::None) {
-            // A `void`-returning callback erased to a callable value
-            // returns JavaScript `undefined`, not `null`, so `!== undefined`
-            // guards on the result behave as in JS.
+        let return_text = if let Some(&Type::None(absence)) = self.mir.types.get(function.return_ty)
+        {
+            // A callback answering a bare absent value erased to a callable
+            // value returns that value's tag (`undefined` for `void`, not
+            // `null`), so `!== undefined` guards on the result behave as in JS.
+            let tag = Self::absent_tag(absence);
             if function.may_throw {
-                self.carrier_format(self.carrier()?, format_args!(
-                    "{{ {call_text}?; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}", call_text = call_text.tight()
-                ))
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "{{ {call_text}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
+                        call_text = call_text.tight()
+                    ),
+                )
             } else {
-                self.carrier_format(self.carrier()?, format_args!(
-                    "{{ {call_text}; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}", call_text = call_text.delimited()
-                ))
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "{{ {call_text}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
+                        call_text = call_text.delimited()
+                    ),
+                )
             }
         } else if matches!(
             self.mir.types.get(function.return_ty),

@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let hir_span = self.span(span.start, span.end);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let none = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: none_ty,

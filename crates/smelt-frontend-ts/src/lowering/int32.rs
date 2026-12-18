@@ -1084,7 +1084,7 @@ impl ModuleBuilder<'_> {
             }
             if matches!(
                 self.ctx.krate.types.get(body.exprs[entry.0 as usize].ty),
-                Some(Type::None)
+                Some(Type::None(_))
             ) {
                 continue;
             }
@@ -1344,7 +1344,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<ExprId, SmeltError> {
         let value_ty = body.exprs[value.0 as usize].ty;
         // An absent value stored into an optional slot is not a number at all.
-        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::None)) {
+        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::None(_))) {
             return Ok(value);
         }
         // Already converted (a store reached twice through a shared expression).

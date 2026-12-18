@@ -153,7 +153,7 @@ impl ModuleBuilder<'_> {
             })));
         }
         if name == "undefined" {
-            let ty = self.ctx.krate.types.intern(Type::None);
+            let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Undefined),
                 ty,
@@ -996,7 +996,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let unknown_ty = self.erase_with(ErasureReason::ByName, "timer function value");
         let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let arms = matches!(op, AsyncOp::SetTimeout | AsyncOp::SetInterval);
         let declared: Vec<(&str, smelt_hir::TypeId)> = if arms {
             vec![("callback", unknown_ty), ("delayMs", float_ty)]
@@ -2146,7 +2146,7 @@ impl ModuleBuilder<'_> {
         }
         let kind = match self.ctx.krate.types.get(ty) {
             Some(Type::Dict(_, _) | Type::JsMap(_, _)) => ExprKind::DictLit(Vec::new()),
-            Some(Type::None | Type::Optional(..)) => ExprKind::Literal(Literal::None),
+            Some(Type::None(_) | Type::Optional(..)) => ExprKind::Literal(Literal::None),
             Some(Type::Bool) => ExprKind::Literal(Literal::Bool(false)),
             Some(Type::Int) => ExprKind::Literal(Literal::Int(0)),
             Some(Type::Float) => ExprKind::Literal(Literal::Float(0.0)),
@@ -2183,7 +2183,7 @@ impl ModuleBuilder<'_> {
             ConstCollectionValue::UnknownNull => {
                 let none = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
-                    ty: self.ctx.krate.types.intern(Type::None),
+                    ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                     span,
                 });
                 body.push_expr(Expr {
@@ -2269,7 +2269,7 @@ impl ModuleBuilder<'_> {
                     }),
                     Err(_) => body.push_expr(Expr {
                         kind: ExprKind::Literal(Literal::None),
-                        ty: self.ctx.krate.types.intern(Type::None),
+                        ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                         span,
                     }),
                 }
@@ -2340,7 +2340,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let kind = match self.ctx.krate.types.get(ty).cloned() {
-            Some(Type::None) => ExprKind::Literal(Literal::None),
+            Some(Type::None(_)) => ExprKind::Literal(Literal::None),
             Some(Type::Bool) => ExprKind::Literal(Literal::Bool(false)),
             Some(Type::Int) => ExprKind::Literal(Literal::Int(0)),
             Some(Type::Float) => ExprKind::Literal(Literal::Float(0.0)),
@@ -2348,7 +2348,7 @@ impl ModuleBuilder<'_> {
             Some(Type::List(_)) => ExprKind::ListLit(Vec::new()),
             Some(Type::Dict(_, _) | Type::JsMap(_, _)) => ExprKind::DictLit(Vec::new()),
             Some(Type::Optional(..)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty: none_ty,
@@ -2403,7 +2403,7 @@ impl ModuleBuilder<'_> {
                 // `return`, so an expression of the declared type is still
                 // needed as the (unreachable) operand. `None` is the smallest
                 // one that type-checks and can never be observed.
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty: none_ty,
@@ -2416,7 +2416,7 @@ impl ModuleBuilder<'_> {
             // the first arm with a representable default is used, so a
             // `string | number` stub answers `""` rather than blocking.
             Some(Type::Union(arms)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 if arms.contains(&none_ty) {
                     return Ok(body.push_expr(Expr {
                         kind: ExprKind::Literal(Literal::None),
@@ -2529,7 +2529,7 @@ impl ModuleBuilder<'_> {
     /// Creates a new `console_log` stub item in the HIR on each call.
     pub(in crate::lowering) fn ensure_console_log_item(&mut self, span: Span) -> smelt_hir::ItemId {
         let name = self.ctx.krate.symbols.intern(smelt_hir::CONSOLE_LOG_SYMBOL);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,

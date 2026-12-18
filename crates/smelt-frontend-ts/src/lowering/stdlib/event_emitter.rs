@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
         };
         let params = class.event_listener_string_params(&js_str_text(event.value))?;
         let string_ty = self.ctx.krate.types.intern(Type::String);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         Some(
             self.ctx
                 .krate

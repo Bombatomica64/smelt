@@ -427,7 +427,13 @@ impl ModuleBuilder<'_> {
                 let fallback_ty = Self::expr_ty(body, fallback);
                 let value = if let Some(value) = value {
                     let value_ty = Self::expr_ty(body, value);
-                    if self.ctx.krate.types.get(value_ty) == Some(&Type::None) {
+                    if self
+                        .ctx
+                        .krate
+                        .types
+                        .get(value_ty)
+                        .is_some_and(Type::is_bare_absent)
+                    {
                         fallback
                     } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown)
                         && !self.checker_types_binding_concretely(&assign.left)

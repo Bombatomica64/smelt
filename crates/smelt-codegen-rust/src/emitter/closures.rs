@@ -293,19 +293,22 @@ impl FunctionEmitter<'_> {
                 // return type (`target_return_ty` above), so that is the type
                 // the adapter erases: a body returning `any` behind a declared
                 // `(...args: U[]) => V` yields a real `V` when `V` is lifted.
-                let returns_nothing = [source_closure.return_ty, function.return_ty]
+                // The closure's own bare absent answer, else the declared
+                // one (a `void` slot answers `undefined` whatever it returns).
+                let returned_absence = [source_closure.return_ty, function.return_ty]
                     .iter()
-                    .any(|ty| self.mir.types.get(*ty) == Some(&Type::None));
-                let return_text = if returns_nothing {
-                    // A `void`-returning closure erased to a callable value
-                    // returns JavaScript `undefined`, not `null`. Yield
-                    // `SmeltUnknown::Undefined` so `!== undefined` guards on
-                    // the callback result behave as in JS.
+                    .find_map(|ty| self.mir.types.get(*ty).and_then(Type::bare_absence));
+                let return_text = if let Some(absence) = returned_absence {
+                    // A closure answering a bare absent value erased to a
+                    // callable value yields its tag: `undefined` for a `void`
+                    // closure, not `null`, so `!== undefined` guards on the
+                    // callback result behave as in JS.
                     self.carrier_format(
                         self.carrier()?,
                         format_args!(
-                            "{{ {call}; SmeltUnknown::Undefined }}",
-                            call = call.delimited()
+                            "{{ {call}; {tag} }}",
+                            call = call.delimited(),
+                            tag = Self::absent_tag(absence)
                         ),
                     )
                 } else {
@@ -1289,8 +1292,10 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         if self.function.return_ty == self.none_ty {
-            if !matches!(operand, Operand::Const(Constant::None))
-                && self.operand_ty(operand)? != self.none_ty
+            if !matches!(
+                operand,
+                Operand::Const(Constant::None | Constant::Undefined)
+            ) && !self.is_bare_absent(self.operand_ty(operand)?)
             {
                 out.push_str(&format!(
                     "    {};\n",
@@ -1578,8 +1583,10 @@ impl FunctionEmitter<'_> {
             }
             Terminator::Return(operand) => {
                 if self.function.return_ty == self.none_ty {
-                    if !matches!(operand, Operand::Const(Constant::None))
-                        && self.operand_ty(operand)? != self.none_ty
+                    if !matches!(
+                        operand,
+                        Operand::Const(Constant::None | Constant::Undefined)
+                    ) && !self.is_bare_absent(self.operand_ty(operand)?)
                     {
                         out.push_str(&format!(
                             "    {};\n",

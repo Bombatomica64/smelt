@@ -182,7 +182,7 @@ impl ModuleBuilder<'_> {
                 .narrow_out_absence(local_ty, strict.then_some(literal))
                 .map(|narrowed| (name.to_owned(), narrowed)),
             Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let remaining = items
                     .into_iter()
                     .filter(|item| *item != none_ty)
@@ -271,7 +271,7 @@ impl ModuleBuilder<'_> {
                 .narrow_out_absence(local_ty, strict.then_some(literal))
                 .map(|narrowed| (name.to_owned(), narrowed)),
             Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let remaining = items
                     .into_iter()
                     .filter(|item| *item != none_ty)
@@ -405,7 +405,7 @@ impl ModuleBuilder<'_> {
                 Some(smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty).0)
             }
             Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let remaining = items
                     .into_iter()
                     .filter(|item| *item != none_ty)
@@ -453,7 +453,7 @@ impl ModuleBuilder<'_> {
         };
         Some((
             identifier.name.to_string(),
-            self.ctx.krate.types.intern(Type::None),
+            self.ctx.krate.types.intern(Type::UNDEFINED),
         ))
     }
 
@@ -486,8 +486,12 @@ impl ModuleBuilder<'_> {
         let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return None;
         };
-        self.type_is_always_truthy_object_surface(inner)
-            .then(|| (name.to_owned(), self.ctx.krate.types.intern(Type::None)))
+        self.type_is_always_truthy_object_surface(inner).then(|| {
+            (
+                name.to_owned(),
+                self.ctx.krate.types.intern(Type::UNDEFINED),
+            )
+        })
     }
 
     /// Recognize bare truthiness guards that remove `undefined`/`None` from locals.
@@ -518,7 +522,7 @@ impl ModuleBuilder<'_> {
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty).0,
             )),
             Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let remaining = items
                     .into_iter()
                     .filter(|item| *item != none_ty)

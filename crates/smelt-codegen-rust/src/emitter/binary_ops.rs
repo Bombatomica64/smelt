@@ -300,8 +300,8 @@ impl FunctionEmitter<'_> {
         let rhs_ty = self.operand_ty(rhs)?;
         let lhs_is_erased = self.has_dynamic_shape(lhs_ty);
         let rhs_is_erased = self.has_dynamic_shape(rhs_ty);
-        let lhs_is_none = self.mir.types.get(lhs_ty) == Some(&Type::None);
-        let rhs_is_none = self.mir.types.get(rhs_ty) == Some(&Type::None);
+        let lhs_is_none = self.mir.types.get(lhs_ty).is_some_and(Type::is_bare_absent);
+        let rhs_is_none = self.mir.types.get(rhs_ty).is_some_and(Type::is_bare_absent);
         let strict = matches!(
             op,
             smelt_hir::BinOp::StrictEq | smelt_hir::BinOp::StrictNotEq
@@ -311,53 +311,35 @@ impl FunctionEmitter<'_> {
             smelt_hir::BinOp::JsStrictEq | smelt_hir::BinOp::JsStrictNotEq
         );
         let strict_nullish = strict || js_strict;
-        // Pick the erased nullish tag for a `None`-typed literal: the `undefined`
-        // literal matches `Undefined`, every other `None`-typed operand (the
-        // `null` literal or a unit value) matches `Null`. Used by the
-        // erased-vs-none arms where the none side is essentially always a literal.
-        let nullish_pattern = |operand: &Operand| {
+        // Which absent value each bare absent operand is (its type says), and
+        // the erased tag a strict comparison against it matches. Python has one
+        // absent value, so an erased `null` or `undefined` is its `None`.
+        let lhs_absence = self.mir.types.get(lhs_ty).and_then(Type::bare_absence);
+        let rhs_absence = self.mir.types.get(rhs_ty).and_then(Type::bare_absence);
+        let nullish_pattern = |operand_absence: Option<smelt_hir::Absence>| {
             self.context.note_carrier_use();
-            if strict_nullish {
-                if matches!(operand, Operand::Const(Constant::Undefined)) {
-                    "SmeltUnknown::Undefined"
-                } else {
-                    "SmeltUnknown::Null"
+            match operand_absence {
+                Some(absence) if strict_nullish && self.indexes_utf16() => {
+                    Self::absent_tag(absence)
                 }
-            } else {
-                "SmeltUnknown::Null | SmeltUnknown::Undefined"
+                _ => "SmeltUnknown::Null | SmeltUnknown::Undefined",
             }
         };
-        // `null` and `undefined` are byte-identical in MIR (both `Type::None`), so
-        // the JS nullish kind can only be proven from an explicit literal:
-        // `Constant::None` is `null`, `Constant::Undefined` is `undefined`. Two
-        // `None`-typed operands therefore strict-differ ONLY when one is provably
-        // the `null` literal and the other provably the `undefined` literal. In
-        // every other case — including a unit temporary produced by an
-        // `undefined`-valued expression such as `clone(undefined)` compared
-        // against the `undefined` literal — they share the same nullish value and
-        // strict-equal.
-        let provably_null = |operand: &Operand| matches!(operand, Operand::Const(Constant::None));
-        let provably_undefined =
-            |operand: &Operand| matches!(operand, Operand::Const(Constant::Undefined));
         let text = if lhs_is_none && rhs_is_none {
-            if strict_nullish {
-                let distinct = (provably_null(lhs) && provably_undefined(rhs))
-                    || (provably_undefined(lhs) && provably_null(rhs));
-                RustExpr::path((!distinct).to_string())
-            } else {
-                RustExpr::path("true")
-            }
+            // Two bare absent values are loosely equal, and strictly equal
+            // when they are the same absent value.
+            RustExpr::path((!strict_nullish || lhs_absence == rhs_absence).to_string())
         } else if lhs_is_erased && rhs_is_none {
             RustExpr::atom(format!(
                 "matches!({}, {})",
                 self.erased_nullish_scrutinee(lhs)?.delimited(),
-                nullish_pattern(rhs)
+                nullish_pattern(rhs_absence)
             ))
         } else if rhs_is_erased && lhs_is_none {
             RustExpr::atom(format!(
                 "matches!({}, {})",
                 self.erased_nullish_scrutinee(rhs)?.delimited(),
-                nullish_pattern(lhs)
+                nullish_pattern(lhs_absence)
             ))
         } else if let Some(hole_test) =
             self.number_hole_nullish_expr(lhs, rhs, lhs_is_none, strict_nullish)?
@@ -504,7 +486,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let text = if let Some(inner) = lhs_inner
-            && self.operand_ty(rhs)? == self.none_ty
+            && self.is_bare_absent(self.operand_ty(rhs)?)
         {
             // Every presence test below only inspects the optional.
             let lhs_text = self.operand_borrow_expr(lhs)?;
@@ -522,7 +504,7 @@ impl FunctionEmitter<'_> {
                 lhs_text.postfix(".is_none()")
             }
         } else if let Some(inner) = rhs_inner
-            && self.operand_ty(lhs)? == self.none_ty
+            && self.is_bare_absent(self.operand_ty(lhs)?)
         {
             let rhs_text = self.operand_borrow_expr(rhs)?;
             if let Some(text) =
@@ -581,7 +563,7 @@ impl FunctionEmitter<'_> {
         singleton: &Operand,
         strict_nullish: bool,
     ) -> Option<RustExpr> {
-        if inner != self.none_ty {
+        if !self.is_bare_absent(inner) {
             return None;
         }
         let is_null = match singleton {
@@ -620,7 +602,11 @@ impl FunctionEmitter<'_> {
         if !matches!(
             self.mir.types.get(self.operand_ty(number)?),
             Some(Type::Float)
-        ) || self.mir.types.get(self.operand_ty(nullish)?) != Some(&Type::None)
+        ) || self
+            .mir
+            .types
+            .get(self.operand_ty(nullish)?)
+            .is_none_or(|ty| !ty.is_bare_absent())
         {
             return Ok(None);
         }
@@ -660,7 +646,7 @@ impl FunctionEmitter<'_> {
         };
         let (base, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, optional_ty);
-        if base == self.none_ty {
+        if self.is_bare_absent(base) {
             return None;
         }
         // A payload on the erased carrier can hold a nullish tag of its own.
@@ -1973,27 +1959,47 @@ impl FunctionEmitter<'_> {
             ) => true,
             (
                 Some(
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::PyStr | Type::None,
+                    Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_),
                 ),
                 Some(
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::PyStr | Type::None,
+                    Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_),
                 ),
             ) => {
                 !matches!(
                     (self.mir.types.get(left), self.mir.types.get(right)),
                     (Some(Type::Int | Type::Float), Some(Type::Int | Type::Float))
-                        | (Some(Type::None), Some(Type::None))
+                        | (Some(Type::None(_)), Some(Type::None(_)))
                 ) && self.mir.types.get(left) != self.mir.types.get(right)
             }
             (
                 Some(Type::Class { .. }),
                 Some(
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::PyStr | Type::None,
+                    Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_),
                 ),
             )
             | (
                 Some(
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::PyStr | Type::None,
+                    Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+                    | Type::None(_),
                 ),
                 Some(Type::Class { .. }),
             ) => true,

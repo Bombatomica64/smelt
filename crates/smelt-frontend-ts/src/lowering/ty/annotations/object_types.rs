@@ -358,13 +358,13 @@ impl ModuleBuilder<'_> {
             admits_undefined |= member_undefined;
             admits_null |= member_null;
             for arm in self.flatten_union_member_types(member_ty) {
-                if matches!(self.ctx.krate.types.get(arm), Some(Type::None))
+                if matches!(self.ctx.krate.types.get(arm), Some(Type::None(_)))
                     && !member_undefined
                     && !member_null
                 {
                     admits_undefined = true;
                 }
-                if matches!(self.ctx.krate.types.get(arm), Some(Type::None)) {
+                if matches!(self.ctx.krate.types.get(arm), Some(Type::None(_))) {
                     nullable = true;
                 } else if !value_tys.contains(&arm) {
                     value_tys.push(arm);
@@ -377,12 +377,12 @@ impl ModuleBuilder<'_> {
             return Ok(record_ty);
         }
         let value_ty = match value_tys.as_slice() {
-            [] => self.ctx.krate.types.intern(Type::None),
+            [] => self.ctx.krate.types.intern(Type::UNDEFINED),
             [single] => *single,
             _ => self.ctx.krate.types.intern(Type::Union(value_tys)),
         };
         let value_ty =
-            if nullable && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::None)) {
+            if nullable && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::None(_))) {
                 smelt_hir::type_normalize::rebuild_optional(
                     &mut self.ctx.krate.types,
                     value_ty,

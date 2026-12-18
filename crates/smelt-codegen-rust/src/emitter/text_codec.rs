@@ -186,7 +186,7 @@ impl FunctionEmitter<'_> {
                     }
                     None => "0".to_owned(),
                 };
-                let none_ty = self.type_id(Type::None)?;
+                let none_ty = self.type_id(Type::UNDEFINED)?;
                 (
                     receiver.postfix(format!(
                         ".set_from(&{source_text}, {offset})",

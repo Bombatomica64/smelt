@@ -879,7 +879,7 @@ impl FunctionEmitter<'_> {
                 "dict update argument must match the receiver dict type",
             ));
         }
-        if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("dict update destination must be None"));
         }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = dict else {

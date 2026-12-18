@@ -103,7 +103,7 @@ fn function_returning_none_lowers() -> Result<(), String> {
     };
     ensure_eq(
         &ctx.krate.types.get(func.return_ty),
-        &Some(&Type::None),
+        &Some(&Type::UNDEFINED),
         "resolved None return type",
     )?;
     Ok(())

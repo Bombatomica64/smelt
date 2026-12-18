@@ -1769,9 +1769,9 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::Int | Type::Float | Type::None | Type::Unknown | Type::TypeParam { .. }) => {
-                true
-            }
+            Some(
+                Type::Int | Type::Float | Type::None(_) | Type::Unknown | Type::TypeParam { .. },
+            ) => true,
             Some(Type::Optional(item, _)) => self.string_split_limit_type_is_supported(*item),
             Some(Type::Union(items)) => items
                 .iter()

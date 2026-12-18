@@ -566,7 +566,7 @@ impl ModuleBuilder<'_> {
     fn http_handler_type(&mut self) -> smelt_hir::TypeId {
         let message_ty = self.incoming_message_type();
         let response_ty = self.server_response_type();
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx
             .krate
             .types
@@ -586,7 +586,7 @@ impl ModuleBuilder<'_> {
     /// Throwing for the same reason the handler is: `listen` runs this callback
     /// in the same turn, so an exception it raises leaves through `listen`.
     fn http_listening_callback_type(&mut self) -> smelt_hir::TypeId {
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx
             .krate
             .types

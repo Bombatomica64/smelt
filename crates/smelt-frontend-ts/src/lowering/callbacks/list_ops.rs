@@ -161,28 +161,33 @@ impl ModuleBuilder<'_> {
         if right_ty == item_ty {
             return Some(item_ty);
         }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
-        if right_ty == none_ty {
-            if matches!(self.ctx.krate.types.get(item_ty), Some(Type::Optional(..))) {
-                return Some(item_ty);
-            }
-            return Some(
-                self.ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(item_ty, smelt_hir::Absence::Undefined)),
-            );
+        // A bare absent value on either side makes the other side optional
+        // with that absence (`number[]` concat `[null]` is `(number | null)[]`).
+        if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(right_ty)
+            .and_then(Type::bare_absence)
+        {
+            return Some(smelt_hir::type_normalize::optional_with(
+                &mut self.ctx.krate.types,
+                item_ty,
+                absence,
+            ));
         }
-        if item_ty == none_ty {
-            if matches!(self.ctx.krate.types.get(right_ty), Some(Type::Optional(..))) {
-                return Some(right_ty);
-            }
-            return Some(
-                self.ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(right_ty, smelt_hir::Absence::Undefined)),
-            );
+        if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(item_ty)
+            .and_then(Type::bare_absence)
+        {
+            return Some(smelt_hir::type_normalize::optional_with(
+                &mut self.ctx.krate.types,
+                right_ty,
+                absence,
+            ));
         }
         if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(item_ty)
             && *inner == right_ty
@@ -295,7 +300,12 @@ impl ModuleBuilder<'_> {
                 span: self.span(right_argument.span().start, right_argument.span().end),
             })
         } else if self.erased_or_union_surface(right_ty)
-            || self.ctx.krate.types.get(right_ty) == Some(&Type::None)
+            || self
+                .ctx
+                .krate
+                .types
+                .get(right_ty)
+                .is_some_and(Type::is_bare_absent)
         {
             if self.ctx.krate.types.get(right_ty) != Some(&Type::List(item_ty)) {
                 right = body.push_expr(Expr {
@@ -641,7 +651,7 @@ impl ModuleBuilder<'_> {
             | ListCallbackOp::FindLastIndex
             | ListCallbackOp::Some
             | ListCallbackOp::Every => bool_ty,
-            ListCallbackOp::ForEach => self.ctx.krate.types.intern(Type::None),
+            ListCallbackOp::ForEach => self.ctx.krate.types.intern(Type::UNDEFINED),
         };
         let callback_param_tys = [element_ty, index_ty, list_ty];
         self.type_rest_from_fixed_arguments(callback_argument, &callback_param_tys);
@@ -706,7 +716,7 @@ impl ModuleBuilder<'_> {
                 self.require_callback_ty(callback.return_ty, bool_ty, call, "array every")?;
                 bool_ty
             }
-            ListCallbackOp::ForEach => self.ctx.krate.types.intern(Type::None),
+            ListCallbackOp::ForEach => self.ctx.krate.types.intern(Type::UNDEFINED),
             ListCallbackOp::FlatMap => {
                 let Some(Type::List(item_ty)) = self.ctx.krate.types.get(callback.return_ty) else {
                     return Err(SmeltError::unsupported(

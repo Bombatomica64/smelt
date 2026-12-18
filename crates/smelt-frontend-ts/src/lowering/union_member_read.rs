@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut plans = Vec::with_capacity(arms.len());
         for arm in &arms {
             let Some(read) = self.union_arm_read(*arm, field) else {
@@ -254,7 +254,7 @@ impl ModuleBuilder<'_> {
             }
             // A primitive arm carries no user members at all, so the read is
             // `undefined` — `(5).headers` in JavaScript, not an error.
-            Type::Float | Type::Int | Type::Bool | Type::None => Some(ArmRead::Absent),
+            Type::Float | Type::Int | Type::Bool | Type::None(_) => Some(ArmRead::Absent),
             _ => None,
         }
     }
@@ -328,7 +328,7 @@ impl ModuleBuilder<'_> {
         let mut members: Vec<TypeId> = Vec::new();
         for (_, _, read) in plans {
             let mut ty = read.ty(none_ty);
-            if matches!(self.ctx.krate.types.get(ty), Some(Type::None)) {
+            if matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))) {
                 optional = true;
                 continue;
             }
@@ -383,7 +383,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match read {
             ArmRead::Absent => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Undefined),
                     ty: none_ty,

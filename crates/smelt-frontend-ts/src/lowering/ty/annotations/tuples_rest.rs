@@ -290,7 +290,7 @@ impl ModuleBuilder<'_> {
             TSTupleElement::TSNeverKeyword(_) => Ok(self.ctx.krate.types.intern(Type::Never)),
             TSTupleElement::TSNullKeyword(_)
             | TSTupleElement::TSUndefinedKeyword(_)
-            | TSTupleElement::TSVoidKeyword(_) => Ok(self.ctx.krate.types.intern(Type::None)),
+            | TSTupleElement::TSVoidKeyword(_) => Ok(self.ctx.krate.types.intern(Type::UNDEFINED)),
             TSTupleElement::TSArrayType(array) => {
                 let element_ty = self.ts_type_to_hir(&array.element_type)?;
                 Ok(self.ctx.krate.types.intern(Type::List(element_ty)))

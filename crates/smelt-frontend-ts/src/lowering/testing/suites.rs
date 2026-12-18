@@ -905,7 +905,7 @@ impl ModuleBuilder<'_> {
         let name = self.intern_source_name(&test_name);
         let body_id = self.ctx.krate.push_body(body);
         self.test_plan.add_test(body_id);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -1047,7 +1047,7 @@ impl ModuleBuilder<'_> {
         let name = self.intern_source_name(test_name);
         let body_id = self.ctx.krate.push_body(body);
         self.test_plan.add_test(body_id);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -1154,7 +1154,7 @@ impl ModuleBuilder<'_> {
         let name = self.intern_source_name(test_name);
         let body_id = self.ctx.krate.push_body(body);
         self.test_plan.add_test(body_id);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,

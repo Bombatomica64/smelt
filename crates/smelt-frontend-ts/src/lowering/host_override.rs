@@ -159,7 +159,7 @@ impl ModuleBuilder<'_> {
     fn host_global_write_value_is_supported(&self, value_ty: smelt_hir::TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(value_ty),
-            Some(Type::None | Type::Unknown | Type::Function(_) | Type::Class { .. })
+            Some(Type::None(_) | Type::Unknown | Type::Function(_) | Type::Class { .. })
         )
     }
 

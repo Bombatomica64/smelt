@@ -258,7 +258,7 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let span = global.span;
-        let unit = self.intern_type(Type::None);
+        let unit = self.intern_type(Type::UNDEFINED);
         Some(body.push_expr(HirExpr {
             kind: ExprKind::GlobalGet { item },
             ty: unit,

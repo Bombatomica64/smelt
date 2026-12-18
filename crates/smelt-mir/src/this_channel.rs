@@ -359,7 +359,7 @@ impl ThisChannelPlan {
             | Type::Symbol
             | Type::PropKey
             | Type::Never
-            | Type::None => false,
+            | Type::None(_) => false,
             Type::Unknown
             | Type::Function(_)
             | Type::Future(_)

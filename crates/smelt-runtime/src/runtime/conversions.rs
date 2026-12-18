@@ -141,14 +141,16 @@ impl IntoSmeltUnknown for JsString {
 // @smelt:end
 }
 
+//~ Rust `()` is a value typed exactly `undefined` (or `void`); a bare `null`
+//~ is `JsNull`. So `()` erases to `undefined`, and like any `undefined` it has
+//~ no JSON text: an object omits it, an array writes `null`.
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 // @smelt:if json_typed
-    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
-        out.push_str("null");
-        Ok(true)
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, _out: &mut String) -> Result<bool, &'static str> {
+        Ok(false)
     }
 // @smelt:end
 }
@@ -258,11 +260,10 @@ impl SmeltFromUnknown for JsString {
     }
 }
 
-//~ The mirror of `IntoSmeltUnknown for ()`: Rust `()` is the collapsed
-//~ JavaScript nullish type (`null` and `undefined` both lower to
-//~ `Type::None`), so any erased value un-erases to it. Needed when a
-//~ generic is instantiated at an all-nullish element type
-//~ (`uniq([null, undefined])` binds `T = ()`).
+//~ The mirror of `IntoSmeltUnknown for ()`: a value un-erased at the bare
+//~ `undefined` type was `undefined`, so any erased value un-erases to it.
+//~ Needed when a generic is instantiated at that type
+//~ (`constant(undefined)` binds `T = ()`).
 impl SmeltFromUnknown for () {
     fn smelt_from_unknown(_value: SmeltUnknown) -> Self {
         

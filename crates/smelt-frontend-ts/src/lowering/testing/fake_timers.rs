@@ -27,7 +27,7 @@ impl ModuleBuilder<'_> {
         if !is_test_mock_namespace(&object.name) {
             return Ok(None);
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         match member.property.name.as_str() {
             "setSystemTime" => {
                 let [timestamp] = call.arguments.as_slice() else {
@@ -193,7 +193,7 @@ impl ModuleBuilder<'_> {
         for argument in &call.arguments {
             self.argument(argument, body)?;
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty,

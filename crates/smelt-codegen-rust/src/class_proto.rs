@@ -212,7 +212,7 @@ fn param_crosses_erased_call(
                 // rendering is the erased carrier itself.
                 && (matches!(
                     mir.types.get(callback.return_ty),
-                    Some(Type::None | Type::Never)
+                    Some(Type::None(_) | Type::Never)
                 ) || type_supports_from_unknown(mir, context, callback.return_ty))
         }
         None => type_supports_from_unknown(mir, context, ty),
@@ -425,7 +425,7 @@ fn erased_callable_adapter(
         emitter
             .erased_future_text(&RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()
-    } else if matches!(mir.types.get(function.return_ty), Some(Type::None)) {
+    } else if matches!(mir.types.get(function.return_ty), Some(Type::None(_))) {
         // A `void` method evaluates to `undefined` in JavaScript.
         "{ let () = smelt_result; SmeltUnknown::Undefined }".to_owned()
     } else if matches!(

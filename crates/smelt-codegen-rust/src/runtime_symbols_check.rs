@@ -92,15 +92,15 @@ pub(crate) fn names_the_carrier<'a>(sources: impl IntoIterator<Item = &'a str>) 
 /// `__smelt_*` items, so a check of `smelt_`/`Smelt` alone missed exactly the
 /// reference a released ordinal leaves behind.
 ///
-/// The runtime also declares two types without the prefix, the JavaScript
-/// string and its borrowed slice. The name allocator keeps every source name off
-/// them (`tests::reserved_name_tests`), so a use of either is the runtime's too.
+/// The runtime also declares three types without the prefix: the JavaScript
+/// string, its borrowed slice, and the bare `null` value. The name allocator
+/// keeps every source name off them (`tests::reserved_name_tests`), so a use of either is the runtime's too.
 fn is_runtime_symbol(name: &str) -> bool {
     crate::names::reserved::has_emitter_prefix(name) || UNPREFIXED_RUNTIME_TYPES.contains(&name)
 }
 
 /// The runtime types whose names carry no emitter prefix.
-const UNPREFIXED_RUNTIME_TYPES: &[&str] = &["JsString", "JsStr"];
+const UNPREFIXED_RUNTIME_TYPES: &[&str] = &["JsString", "JsStr", "JsNull"];
 
 /// Whether an identifier in this position introduces a name.
 fn binds_a_name(

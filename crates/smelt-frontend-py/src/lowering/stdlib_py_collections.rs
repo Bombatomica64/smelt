@@ -428,7 +428,7 @@ impl ModuleBuilder<'_> {
                         self.py_int_as_size(bound_operand, body)
                     }
                     _ => {
-                        let none_ty = self.intern_type(Type::None);
+                        let none_ty = self.intern_type(Type::UNDEFINED);
                         body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span })
                     }
                 };
@@ -631,7 +631,7 @@ impl ModuleBuilder<'_> {
             None => self.expression(&attr.value, body)?,
         };
         let receiver_ty = Self::expr_ty(body, receiver);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let bool_ty = self.intern_type(Type::Bool);
         let int_ty = self.intern_type(Type::PyInt);
         let first = container.first;
@@ -870,7 +870,7 @@ impl ModuleBuilder<'_> {
         } else {
             smelt_hir::PyCollectionMethod::Set
         };
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let store = Self::py_collection_op(method, receiver, vec![index, stored], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(store));
         Ok(true)
@@ -918,7 +918,7 @@ impl ModuleBuilder<'_> {
         } else {
             smelt_hir::PyCollectionMethod::Set
         };
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let store = Self::py_collection_op(method, receiver, vec![index, updated], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(store));
         Ok(true)
@@ -982,7 +982,7 @@ impl ModuleBuilder<'_> {
         } else {
             smelt_hir::PyCollectionMethod::MappingDelete
         };
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let delete = Self::py_collection_op(method, receiver, vec![key], none_ty, span, body);
         body.push_stmt_to_block(block, HirStmt::Expr(delete));
         Ok(true)

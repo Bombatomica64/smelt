@@ -91,7 +91,8 @@ impl FunctionEmitter<'_> {
             Type::PropKey => Ok(RustExpr::atom("SmeltPropKey::default()").delegating_default()),
             Type::Unknown | Type::IndexedAccess { .. } => Ok(self.null_value()?),
             Type::Never => Ok(self.null_value()?),
-            Type::None => Ok(RustExpr::unit()),
+            Type::None(smelt_hir::Absence::Undefined) => Ok(RustExpr::unit()),
+            Type::None(smelt_hir::Absence::Null) => Ok(RustExpr::js_null()),
             // Annotate the element type: a bare `Vec::new()` is uninferable when
             // the default is used as a `.into_iter()`/`.map()` receiver whose
             // element type is not otherwise constrained (E0282).
@@ -337,8 +338,8 @@ impl FunctionEmitter<'_> {
                 return_ty,
                 next_ty,
                 ..
-            } if matches!(self.mir.types.get(*return_ty), Some(Type::None))
-                && matches!(self.mir.types.get(*next_ty), Some(Type::None)) =>
+            } if matches!(self.mir.types.get(*return_ty), Some(Type::None(_)))
+                && matches!(self.mir.types.get(*next_ty), Some(Type::None(_))) =>
             {
                 Ok(RustExpr::atom("smelt_live_iterator(|_| None)"))
             }

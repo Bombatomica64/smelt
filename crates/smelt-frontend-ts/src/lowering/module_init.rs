@@ -564,7 +564,7 @@ impl ModuleBuilder<'_> {
     /// A module body has no early `return` to skip it — `return` at module
     /// scope is not legal TypeScript — so appending once at the end is enough.
     fn append_module_exit_drain(&mut self, body: &mut Body, span: Span) {
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let future_ty = self.ctx.krate.types.intern(Type::Future(none_ty));
         let sleep = body.push_expr(Expr {
             kind: ExprKind::AsyncOp {

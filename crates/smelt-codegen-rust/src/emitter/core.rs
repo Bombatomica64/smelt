@@ -489,11 +489,18 @@ impl<'mir> FunctionEmitter<'mir> {
         self.function.absent()
     }
 
+    /// Whether `ty` is a bare absent type: exactly `undefined` (or `void`),
+    /// exactly `null`, or Python's `None`.
+    pub(super) fn is_bare_absent(&self, ty: TypeId) -> bool {
+        self.mir.types.get(ty).is_some_and(Type::is_bare_absent)
+    }
+
     /// Which absent value the `None` of the optional type `ty` is: the tag of
-    /// its outer layer, `undefined` for any other type.
+    /// its outer layer, or the one value of a bare `null`/`undefined` type;
+    /// `undefined` for any other type.
     pub(super) fn optional_absence(&self, ty: TypeId) -> smelt_hir::Absence {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(_, absence)) => *absence,
+            Some(Type::Optional(_, absence) | Type::None(absence)) => *absence,
             _ => smelt_hir::Absence::Undefined,
         }
     }

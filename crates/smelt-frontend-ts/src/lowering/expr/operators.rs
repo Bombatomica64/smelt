@@ -384,7 +384,7 @@ impl ModuleBuilder<'_> {
         self.lower_in_place(body, span, |this, body| {
             let operand = this.expression(&unary.argument, body)?;
             this.push_stmt_to_sink(body, Stmt::Expr(operand));
-            let ty = this.ctx.krate.types.intern(Type::None);
+            let ty = this.ctx.krate.types.intern(Type::UNDEFINED);
             Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(result),
                 ty,
@@ -1102,7 +1102,7 @@ impl ModuleBuilder<'_> {
                 kinds.string = true;
                 kinds.symbol = true;
             }
-            Some(Type::None | Type::Never) => {}
+            Some(Type::None(_) | Type::Never) => {}
             Some(Type::Optional(inner, _)) => self.collect_value_kinds(*inner, kinds, depth + 1),
             Some(Type::Union(members)) => {
                 for member in members {

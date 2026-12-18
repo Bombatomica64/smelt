@@ -866,7 +866,7 @@ fn whole_erased_slot(mir: &Mir, ty: TypeId) -> bool {
                             | Type::PyStr
                             | Type::Symbol
                             | Type::PropKey
-                            | Type::None
+                            | Type::None(_)
                             | Type::Never
                     )
                 )

@@ -98,7 +98,7 @@ impl ModuleBuilder<'_> {
                     });
                 }
                 ArrayExpressionElement::NullLiteral(_) => {
-                    let ty = self.ctx.krate.types.intern(Type::None);
+                    let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                     items.push(ConstCollectionItem {
                         value: ConstCollectionValue::Expr(ExprKind::Literal(Literal::None)),
                         ty,
@@ -244,7 +244,7 @@ impl ModuleBuilder<'_> {
             Expression::Identifier(identifier) if identifier.name == "undefined" => {
                 ConstCollectionItem {
                     value: ConstCollectionValue::Expr(ExprKind::Literal(Literal::Undefined)),
-                    ty: self.ctx.krate.types.intern(Type::None),
+                    ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                 }
             }
             Expression::ArrayExpression(_) | Expression::NewExpression(_) => ConstCollectionItem {

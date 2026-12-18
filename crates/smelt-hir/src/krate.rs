@@ -242,7 +242,7 @@ impl Crate {
         if !self.can_create_promise() {
             return;
         }
-        let none_ty = self.types.intern(crate::Type::None);
+        let none_ty = self.types.intern(crate::Type::UNDEFINED);
         let future_ty = self.types.intern(crate::Type::Future(none_ty));
         let Some(body) = usize::try_from(body_id.0)
             .ok()

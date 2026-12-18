@@ -122,7 +122,7 @@ impl ModuleBuilder<'_> {
             // overload, with an indexed access over a type parameter kept for
             // each call to evaluate (`ty/deferred_index.rs`).
             let (return_ty, deferred_return) = if assertion_return.is_some() {
-                (self.ctx.krate.types.intern(Type::None), None)
+                (self.ctx.krate.types.intern(Type::UNDEFINED), None)
             } else {
                 function
                     .return_type

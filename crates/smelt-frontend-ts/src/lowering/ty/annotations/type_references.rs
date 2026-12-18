@@ -51,7 +51,7 @@ impl ModuleBuilder<'_> {
             };
             let return_ty = match args.get(1) {
                 Some(returned) => self.ts_type_to_hir(returned)?,
-                None => self.ctx.krate.types.intern(Type::None),
+                None => self.ctx.krate.types.intern(Type::UNDEFINED),
             };
             // An iterator interface's open `TNext` is `undefined`, as the
             // same annotation gives any other function (so the generator
@@ -64,7 +64,7 @@ impl ModuleBuilder<'_> {
                     "Iterator" | "IterableIterator" | "Iterable"
                 ) =>
                 {
-                    self.ctx.krate.types.intern(Type::None)
+                    self.ctx.krate.types.intern(Type::UNDEFINED)
                 }
                 None => self.erase(ErasureReason::UnfilledGeneric),
             };
@@ -230,7 +230,7 @@ impl ModuleBuilder<'_> {
             }
             ("BodyInit", []) => {
                 let string_ty = self.ctx.krate.types.intern(Type::String);
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let mut members = vec![string_ty];
                 // The spec's `BodyInit` is
                 // `ReadableStream | XMLHttpRequestBodyInit`, and the second is
@@ -420,11 +420,11 @@ impl ModuleBuilder<'_> {
                 let yield_ty = self.ts_type_to_hir(yielded)?;
                 let return_ty = match rest.first() {
                     Some(returned) => self.ts_type_to_hir(returned)?,
-                    None => self.ctx.krate.types.intern(Type::None),
+                    None => self.ctx.krate.types.intern(Type::UNDEFINED),
                 };
                 let next_ty = match rest.get(1) {
                     Some(resumed) => self.ts_type_to_hir(resumed)?,
-                    None => self.ctx.krate.types.intern(Type::None),
+                    None => self.ctx.krate.types.intern(Type::UNDEFINED),
                 };
                 Ok(self.ctx.krate.types.intern(Type::Generator {
                     is_async: false,
@@ -440,7 +440,7 @@ impl ModuleBuilder<'_> {
                 let yield_ty = self.ts_type_to_hir(yielded)?;
                 let return_ty = match rest.first() {
                     Some(returned) => self.ts_type_to_hir(returned)?,
-                    None => self.ctx.krate.types.intern(Type::None),
+                    None => self.ctx.krate.types.intern(Type::UNDEFINED),
                 };
                 Ok(self.ctx.krate.types.intern(Type::GeneratorResult {
                     yield_ty,
@@ -449,7 +449,7 @@ impl ModuleBuilder<'_> {
             }
             ("IteratorYieldResult", [yielded]) => {
                 let yield_ty = self.ts_type_to_hir(yielded)?;
-                let return_ty = self.ctx.krate.types.intern(Type::None);
+                let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(self.ctx.krate.types.intern(Type::GeneratorResult {
                     yield_ty,
                     return_ty,
@@ -457,7 +457,7 @@ impl ModuleBuilder<'_> {
             }
             (kind @ ("Generator" | "AsyncGenerator"), [yielded]) => {
                 let yield_ty = self.ts_type_to_hir(yielded)?;
-                let return_ty = self.ctx.krate.types.intern(Type::None);
+                let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let next_ty = self.erase(ErasureReason::UnfilledGeneric);
                 Ok(self.ctx.krate.types.intern(Type::Generator {
                     is_async: kind == "AsyncGenerator",

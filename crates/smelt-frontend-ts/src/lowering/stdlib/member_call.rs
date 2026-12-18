@@ -52,7 +52,7 @@ impl ModuleBuilder<'_> {
                 // `.done` and `.value` read that protocol, and a field of those
                 // names on an `Optional` value is that value's own field.
                 let yield_ty = *item_ty;
-                let return_ty = self.ctx.krate.types.intern(Type::None);
+                let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let ty = self.ctx.krate.types.intern(Type::GeneratorResult {
                     yield_ty,
                     return_ty,

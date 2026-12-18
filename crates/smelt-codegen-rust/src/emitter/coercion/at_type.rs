@@ -244,8 +244,8 @@ impl FunctionEmitter<'_> {
             {
                 return self.operand_expr(operand);
             }
-            if self.mir.types.get(operand_ty) == Some(&Type::None) {
-                return Ok(RustExpr::path("None"));
+            if let Some(absence) = self.mir.types.get(operand_ty).and_then(Type::bare_absence) {
+                return self.absent_value_at(target, absence);
             }
             // A union with a `null`/`undefined` arm is stored erased, and its
             // nullish values are the slot's ABSENT case. Wrapping the whole
@@ -257,7 +257,7 @@ impl FunctionEmitter<'_> {
             // tests for nullish first.
             if matches!(
                 self.mir.types.get(operand_ty),
-                Some(Type::Union(items)) if items.iter().any(|item| matches!(self.mir.types.get(*item), Some(Type::None)))
+                Some(Type::Union(items)) if items.iter().any(|item| matches!(self.mir.types.get(*item), Some(Type::None(_))))
             ) {
                 return self.extract(operand, target, scope);
             }
@@ -405,7 +405,9 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?) {
             let value_text =
                 self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
-            let absent = self.absent_value_at(self.operand_ty(operand)?, target)?;
+            // The optional's own absent value, at the target.
+            let absent =
+                self.absent_value_at(target, self.optional_absence(self.operand_ty(operand)?))?;
             return Ok({
                 let receiver = self.operand_expr(operand)?;
                 receiver.postfix(format!(
@@ -445,20 +447,6 @@ impl FunctionEmitter<'_> {
                     "Into::<SmeltList<_>>::into({text})",
                     text = text.delimited()
                 )));
-            }
-            // A `List<None>` erased element-wise would become `Null`, but an
-            // `[undefined, …]` literal must erase to `Undefined` (the type lost
-            // the distinction; only the defining constants carry it). Recover it
-            // from the def-site so genuine `null` arrays keep the `Null` path.
-            let target_item_is_erased = self.has_dynamic_shape(*target_item);
-            if matches!(self.mir.types.get(*source_item), Some(Type::None))
-                && target_item_is_erased
-                && self.container_local_all_undefined_constants(operand)?
-            {
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnknown::Undefined).collect::<Vec<_>>()) }}",
-                    op = self.operand_expr(operand)?.cloned_value().tight()
-                ))));
             }
             // A target element that is a GENERATED union (`number | number[]`
             // stored as `SmeltUnionN`) is concrete storage, not the erased
@@ -861,7 +849,7 @@ impl FunctionEmitter<'_> {
             // A completion read at an `undefined` return type (the lib's open
             // `TReturn` of an `Iterator<T>` slot) carries nothing.
             let completed = if source_return != target_return
-                && matches!(self.mir.types.get(target_return), Some(Type::None))
+                && matches!(self.mir.types.get(target_return), Some(Type::None(_)))
             {
                 RustExpr::atom("{ let _ = smelt_value; }")
             } else {
@@ -1064,8 +1052,8 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
         smelt_owned_value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if self.mir.types.get(source) == Some(&Type::None) {
-            return self.default_value(target);
+        if let Some(absence) = self.mir.types.get(source).and_then(Type::bare_absence) {
+            return self.absent_value_at(target, absence);
         }
         if matches!(self.mir.types.get(source), Some(Type::Function(_)))
             && !matches!(
@@ -1203,7 +1191,7 @@ impl FunctionEmitter<'_> {
         // own layer, `undefined` outside and `null` inside.
         if let (base, true, true) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, target)
-            && base != self.none_ty
+            && !self.is_bare_absent(base)
             && matches!(self.mir.types.get(source), Some(Type::Unknown))
         {
             let mapped_value =
@@ -1248,7 +1236,7 @@ impl FunctionEmitter<'_> {
             && matches!(self.mir.types.get(*inner), Some(Type::Optional(..)))
             && !matches!(
                 self.mir.types.get(source),
-                Some(Type::Optional(..) | Type::None)
+                Some(Type::Optional(..) | Type::None(_))
             )
         {
             let mapped_value = self.rendered_at_type(value_text, source, *inner, scope)?;
@@ -1258,8 +1246,8 @@ impl FunctionEmitter<'_> {
             )));
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(target) {
-            if self.mir.types.get(source) == Some(&Type::None) {
-                return Ok(RustExpr::path("None"));
+            if let Some(absence) = self.mir.types.get(source).and_then(Type::bare_absence) {
+                return self.absent_value_at(target, absence);
             }
             if self.can_coerce_to_optional_inner(source, *inner) {
                 let mapped_value = self.rendered_at_type(value_text, source, *inner, scope)?;
@@ -1282,28 +1270,12 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
             return Ok(smelt_owned_value.postfix(format!(
                 ".map_or({}, |smelt_value| {mapped_value})",
-                self.absent_value_at(source, target)?.delimited(),
+                self.absent_value_at(target, self.optional_absence(source))?
+                    .delimited(),
                 mapped_value = mapped_value.delimited()
             )));
         }
         self.rendered_across_containers(value_text, source, target, scope)
-    }
-
-    /// The value an absent `optional` stands for at `target`.
-    ///
-    /// The target's default, except where `target` is the erased carrier and
-    /// `optional` is a `T | null` (`type_normalize::optional_with(.., Absence::Null)`): its
-    /// only absent value is `null`, so at that dynamic boundary its `None` is
-    /// `SmeltUnknown::Null`, as the erasure of the value itself answers
-    /// (`erase::optional_absent_value`). `[1, null]` handed to an
-    /// `unknown[]` parameter kept `null === null` false otherwise.
-    fn absent_value_at(&self, optional: TypeId, target: TypeId) -> Result<RustExpr, EmitError> {
-        if self.mir.types.absent_is_null(optional)
-            && matches!(self.mir.types.get(target), Some(Type::Unknown))
-        {
-            return Ok(self.carrier_expr(self.carrier()?, &RustExpr::path("SmeltUnknown::Null")));
-        }
-        self.default_value(target)
     }
 
     /// Conversions between container kinds: a tuple, list, dict or record read as another.

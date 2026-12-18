@@ -243,7 +243,7 @@ impl FunctionEmitter<'_> {
             {
                 let item_text = if matches!(
                     self.mir.types.get(*item_ty),
-                    Some(Type::Unknown | Type::Never | Type::None | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::Never | Type::None(_) | Type::TypeParam { .. })
                 ) {
                     "smelt_value".to_owned()
                 } else {

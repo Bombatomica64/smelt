@@ -142,8 +142,10 @@ fn writes_json_in(
         // `null` for `undefined` too. A position that does not (an object
         // VALUE of a dictionary, a union arm) must reject `Absence::Null`.
         Some(Type::Optional(inner, _)) => {
-            !matches!(mir.types.get(*inner), Some(Type::Optional(..) | Type::None))
-                && writes_json_in(mir, context, *inner, position, visiting)
+            !matches!(
+                mir.types.get(*inner),
+                Some(Type::Optional(..) | Type::None(_))
+            ) && writes_json_in(mir, context, *inner, position, visiting)
         }
         Some(Type::List(item)) => {
             context.demand().has(Need::SmeltList)

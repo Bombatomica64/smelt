@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
                     Some(
                         Type::Union(_)
                             | Type::Never
-                            | Type::None
+                            | Type::None(_)
                             | Type::Bool
                             | Type::List(_)
                             | Type::Tuple(_)
@@ -160,7 +160,7 @@ impl ModuleBuilder<'_> {
                 )
             }
             Some(Type::Union(items)) => items.iter().copied().all(|item| {
-                matches!(self.ctx.krate.types.get(item), Some(Type::None))
+                matches!(self.ctx.krate.types.get(item), Some(Type::None(_)))
                     || self.primitive_cast_accepts_operand(op, item)
             }),
             Some(Type::Optional(item, _)) => self.primitive_cast_accepts_operand(op, *item),

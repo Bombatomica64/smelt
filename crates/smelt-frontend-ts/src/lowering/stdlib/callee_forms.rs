@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
                 value
             });
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let callee_item =
             self.ensure_console_log_item(self.span(member.span.start, member.span.end));
         let callee = body.push_expr(Expr {

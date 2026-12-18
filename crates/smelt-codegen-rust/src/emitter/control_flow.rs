@@ -484,10 +484,10 @@ impl FunctionEmitter<'_> {
                 // (A slot that itself holds a unit value keeps the ordinary
                 // read.)
                 if let Rvalue::GlobalGet { global } = value
-                    && matches!(self.mir.types.get(local.ty), Some(Type::None))
+                    && matches!(self.mir.types.get(local.ty), Some(Type::None(_)))
                     && !matches!(
                         self.mir.types.get(self.global_ty(*global)?),
-                        Some(Type::None)
+                        Some(Type::None(_))
                     )
                 {
                     out.push_str(&format!(
@@ -921,8 +921,10 @@ impl FunctionEmitter<'_> {
             // `Result<(), _>` whenever the function is fallible *or*
             // async (async lowering always produces a `Result` output),
             // so wrap the terminator in `Ok(())` in both those cases.
-            if !matches!(operand, Operand::Const(Constant::None))
-                && self.operand_ty(operand)? != self.none_ty
+            if !matches!(
+                operand,
+                Operand::Const(Constant::None | Constant::Undefined)
+            ) && !self.is_bare_absent(self.operand_ty(operand)?)
             {
                 out.push_str(&format!(
                     "    {};\n",
@@ -946,8 +948,10 @@ impl FunctionEmitter<'_> {
             // future whose `Output` is `Result<T, _>` even when the
             // source body never throws, so a bare `return value;` would
             // mismatch the `Result` output (E0308).
-            if matches!(operand, Operand::Const(Constant::None))
-                && self.has_plain_default_value(body_return_ty)
+            if matches!(
+                operand,
+                Operand::Const(Constant::None | Constant::Undefined)
+            ) && self.has_plain_default_value(body_return_ty)
             {
                 let value = self.default_value(body_return_ty)?;
                 if self.function.is_generator {

@@ -66,7 +66,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .copied()
                 .any(|item| self.type_matches_typeof(item, kind)),
-            Some(Type::None | Type::Optional(..)) => matches!(kind, "undefined" | "object"),
+            Some(Type::None(_) | Type::Optional(..)) => matches!(kind, "undefined" | "object"),
             Some(concrete) => concrete
                 .runtime_kind()
                 .is_some_and(|actual| actual.typeof_name() == kind),
@@ -204,7 +204,7 @@ impl ModuleBuilder<'_> {
                         }))
                     })
             }
-            "undefined" => self.ctx.krate.types.intern(Type::None),
+            "undefined" => self.ctx.krate.types.intern(Type::UNDEFINED),
             // `typeof x === 'object'` on a UNION keeps the object-kinded arms
             // rather than erasing the value. Answering `Unknown` here threw
             // away everything the union knew — Hono's
@@ -318,7 +318,7 @@ impl ModuleBuilder<'_> {
                     // narrows to the real object-shaped arm, not `string[] | null`.
                     //
                     // A dynamic member is any kind at run time, so it stays.
-                    !matches!(self.ctx.krate.types.get(*item), Some(Type::None))
+                    !matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))
                         && (matches!(self.ctx.krate.types.get(*item), Some(Type::Unknown))
                             || kinds
                                 .iter()

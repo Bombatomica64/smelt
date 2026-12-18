@@ -1,6 +1,5 @@
 //! Array literals: element types, contextual hints and spreads.
 
-use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::{
@@ -58,7 +57,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             ArrayExpressionElement::NullLiteral(lit) => {
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::NULL);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
@@ -337,15 +336,10 @@ impl ModuleBuilder<'_> {
             // `lowering::open_array_hint`.
             self.fill_open_array_hint(hint, &items, body)
         } else if !items.is_empty() {
-            // Elements with no common type take the union TypeScript proved,
-            // except when they mix `null` and `undefined` (see
-            // `array_literal_mixes_nullish_spellings`).
-            let item_ty = if Self::array_literal_mixes_nullish_spellings(&items, body) {
-                None
-            } else {
-                self.checker_mixed_array_item_type(array.span, &items, body)
-            };
-            let item_ty = item_ty.unwrap_or_else(|| self.array_literal_item_type(&items, body));
+            // Elements with no common type take the union TypeScript proved.
+            let item_ty = self
+                .checker_mixed_array_item_type(array.span, &items, body)
+                .unwrap_or_else(|| self.array_literal_item_type(&items, body));
             self.ctx.krate.types.intern(Type::List(item_ty))
         } else {
             let item_ty = self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");
@@ -381,127 +375,26 @@ impl ModuleBuilder<'_> {
         let Some(first_ty) = item_tys.first().copied() else {
             return self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");
         };
-        if let Some(nullish) = self.null_and_undefined_item_type(items, body) {
-            return nullish;
-        }
         if item_tys.iter().all(|item_ty| *item_ty == first_ty) {
             return first_ty;
         }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
-        let non_nullish = item_tys
-            .iter()
-            .copied()
-            .filter(|item_ty| *item_ty != none_ty)
-            .collect::<Vec<_>>();
-        if let Some(first_non_nullish) = non_nullish.first().copied()
-            && non_nullish
-                .iter()
-                .all(|item_ty| *item_ty == first_non_nullish)
-            && item_tys.contains(&none_ty)
-            && !Self::array_literal_mixes_nullish_spellings(items, body)
-        {
-            // `[2, null]` holds `null` where an element is absent, as the
-            // annotation `(number | null)[]` does; `[2, undefined]` holds
-            // `undefined`.
-            let absence = if Self::array_literal_writes_null(items, body) {
-                smelt_hir::Absence::Null
-            } else {
-                smelt_hir::Absence::Undefined
-            };
-            return self
+        // One present type and absent values (`[2, null]`, `[2, undefined]`,
+        // `[null, undefined]`): the optional of the present type with a layer
+        // per absent value the elements hold, as the annotation
+        // `(number | null | undefined)[]` lowers.
+        let mut present = item_tys.iter().copied().filter(|item_ty| {
+            !self
                 .ctx
                 .krate
                 .types
-                .intern(Type::Optional(first_non_nullish, absence));
+                .get(*item_ty)
+                .is_some_and(Type::is_bare_absent)
+        });
+        let first_present = present.next();
+        if present.all(|item_ty| Some(item_ty) == first_present) {
+            return self.union_of_member_types(&item_tys);
         }
         self.erase_with(ErasureReason::DynamicOperator, "mixed array literal")
-    }
-
-    /// The item type of an array literal whose every element is nullish and
-    /// which writes both `null` and `undefined` (`[null, undefined]`):
-    /// `null | undefined`'s optional, whose present unit is `null`, as the
-    /// annotation `(null | undefined)[]` lowers. `None` for any other literal.
-    ///
-    /// A bare `None` item type erased every element as the same value
-    /// (es-toolkit's `uniq([null, undefined, null, undefined])` answered one
-    /// item where JavaScript answers two).
-    pub(in crate::lowering) fn null_and_undefined_item_type(
-        &mut self,
-        items: &[smelt_hir::ExprId],
-        body: &Body,
-    ) -> Option<smelt_hir::TypeId> {
-        // Read, not interned: most literals are not all-nullish, and interning
-        // `None` here would renumber every crate's type table.
-        let all_nullish = items.iter().all(|item| {
-            matches!(
-                self.ctx.krate.types.get(Self::expr_ty(body, *item)),
-                Some(Type::None)
-            )
-        });
-        if !all_nullish || !Self::array_literal_mixes_nullish_spellings(items, body) {
-            return None;
-        }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
-        Some(
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(none_ty, smelt_hir::Absence::Undefined)),
-        )
-    }
-
-    /// Whether an array literal writes a `null` literal element.
-    fn array_literal_writes_null(items: &[smelt_hir::ExprId], body: &Body) -> bool {
-        items.iter().any(|item| {
-            body.expr_at(*item)
-                .is_some_and(|expr| matches!(expr.kind, ExprKind::Literal(Literal::None)))
-        })
-    }
-
-    /// Report whether an array literal writes BOTH `null` and `undefined`.
-    ///
-    /// `null` and `undefined` share one HIR type (`Type::None`), so a literal
-    /// mixing them looks uniformly nullish to the element-type join above and
-    /// would collapse into `Optional(T)`. `Option` has a single empty state, so
-    /// both spellings would lower to the same `None` and the distinction would be
-    /// gone by the time the list erases to `SmeltUnknown` -- es-toolkit's
-    /// `isEqualWith` primitives table depends on `[null, undefined, false]`
-    /// differing from `[null, null, true]`.
-    ///
-    /// The literals themselves stay distinct (`Literal::None` vs
-    /// `Literal::Undefined`), so the mix is recoverable here. When it is
-    /// present the join falls through to its existing heterogeneous answer,
-    /// `Unknown`, which keeps each element's own tag.
-    ///
-    /// `Unknown` is a genuine dynamic boundary here, not a convenience: the
-    /// type system has no concrete spelling for `T | null | undefined`.
-    /// `Optional(T)` holds one empty state. `Optional(Optional(T))` would hold
-    /// two, but `smelt_hir::type_normalize` canonically flattens it back to
-    /// `Optional(T)` (`normalize_optional_type`), and a whole-MIR pass applies
-    /// that normalization to every type. `Union([T, None])` is flattened by the
-    /// same pass (`flatten_union_none`), so a generated `SmeltUnion` enum
-    /// cannot carry the two spellings either, and a scoped generic only defers
-    /// the same choice to its instantiation. `NormalizeOptions` does expose
-    /// `preserve_observable_absence`, which would suppress both flattenings,
-    /// but nothing enables it -- making it meaningful is a global change to the
-    /// canonical form and is tracked separately. `flattens_nested_optional_types`
-    /// and `flattens_union_none_into_optional` in `smelt_hir::type_normalize`
-    /// pin that limitation, and `mixed_nullish_array_literal_keeps_both_spellings`
-    /// below pins the behaviour this boundary buys.
-    fn array_literal_mixes_nullish_spellings(items: &[smelt_hir::ExprId], body: &Body) -> bool {
-        let mut has_null = false;
-        let mut has_undefined = false;
-        for item in items {
-            let Some(expr) = body.expr_at(*item) else {
-                continue;
-            };
-            match &expr.kind {
-                ExprKind::Literal(Literal::None) => has_null = true,
-                ExprKind::Literal(Literal::Undefined) => has_undefined = true,
-                _ => {}
-            }
-        }
-        has_null && has_undefined
     }
 
     /// Drop a tuple element hint whose arity does not match an inner array

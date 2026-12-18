@@ -203,7 +203,7 @@ impl ModuleBuilder<'_> {
         if !erased_list {
             return None;
         }
-        let is_hole = |ty: TypeId| matches!(types.get(ty), Some(Type::Unknown | Type::None));
+        let is_hole = |ty: TypeId| matches!(types.get(ty), Some(Type::Unknown | Type::None(_)));
         let returned = if is_hole(function.return_ty) {
             ReturnHole::Hole
         } else if let Some(Type::Future(inner)) = types.get(function.return_ty)

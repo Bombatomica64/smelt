@@ -1280,7 +1280,7 @@ impl<'mir> Analysis<'mir> {
                     | Type::PyStr
                     | Type::Symbol
                     | Type::PropKey
-                    | Type::None
+                    | Type::None(_)
                     | Type::List(_)
                     | Type::Set(_)
                     | Type::Dict(..)

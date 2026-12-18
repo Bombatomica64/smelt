@@ -138,7 +138,7 @@ impl FunctionEmitter<'_> {
         let throws = self.call_is_throwing(self.function);
         let returns_unit = matches!(
             self.mir.types.get(self.function.return_ty),
-            Some(Type::None)
+            Some(Type::None(_))
         );
         let recovered = |text: &str| -> Result<String, EmitError> {
             if returns_unit {

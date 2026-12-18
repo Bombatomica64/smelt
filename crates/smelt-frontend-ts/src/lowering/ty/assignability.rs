@@ -39,7 +39,7 @@ impl ModuleBuilder<'_> {
             return false;
         };
         match (actual_ty, expected_ty) {
-            (Type::Never, _) | (Type::None, Type::Optional(..)) => true,
+            (Type::Never, _) | (Type::None(_), Type::Optional(..)) => true,
             (_, Type::Never) | (Type::Int, Type::Float) => false,
             (_, Type::Unknown) | (Type::Unknown, _) => true,
             // An unconstrained generic parameter (constrained ones were already
@@ -277,7 +277,7 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(expected), Some(Type::Unknown))
             || matches!(self.ctx.krate.types.get(actual), Some(Type::Unknown))
         {
-            return !matches!(self.ctx.krate.types.get(actual), Some(Type::None));
+            return !matches!(self.ctx.krate.types.get(actual), Some(Type::None(_)));
         }
         // A property-key record takes ANY key: JavaScript converts whatever is
         // used as a key with `ToPropertyKey`, and so does codegen at the site.
@@ -353,7 +353,11 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(items)) => {
                 let items = items.clone();
                 items.iter().copied().all(|item| {
-                    self.ctx.krate.types.get(item) == Some(&Type::None)
+                    self.ctx
+                        .krate
+                        .types
+                        .get(item)
+                        .is_some_and(Type::is_bare_absent)
                         || self.is_numeric_like_type(item)
                 }) && items
                     .iter()

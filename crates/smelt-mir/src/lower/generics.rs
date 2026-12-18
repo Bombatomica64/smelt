@@ -265,7 +265,7 @@ pub(super) fn substitute_type_id(
             | Type::PropKey
             | Type::Unknown
             | Type::Never
-            | Type::None,
+            | Type::None(_),
         )
         | None => ty,
     }

@@ -25,7 +25,13 @@ impl FunctionEmitter<'_> {
             self.mark_local_declared(dest);
             return Ok(());
         }
-        if !self.local_has_uses(dest) && self.mir.types.get(local.ty) == Some(&Type::None) {
+        if !self.local_has_uses(dest)
+            && self
+                .mir
+                .types
+                .get(local.ty)
+                .is_some_and(Type::is_bare_absent)
+        {
             // A discarded (void) call still needs the convert-in-place adapter
             // when it forwards a `&mut` list whose element type differs from the
             // callee's: the callee mutates the erased temporary and those
@@ -234,9 +240,15 @@ impl FunctionEmitter<'_> {
     fn await_attempt(&self, future: &Operand, dest: LocalId) -> Result<Attempt, EmitError> {
         let ty = self.local_decl(dest)?.ty;
         let awaited = self.await_operand_expr(future)?;
-        let is_unit = self.mir.types.get(ty) == Some(&Type::None);
+        let is_unit = self.mir.types.get(ty).is_some_and(Type::is_bare_absent);
         let value = if is_unit {
-            RustExpr::atom("{ let _ = __smelt_value; }")
+            // The block answers `()`; a bare `null` destination its `JsNull`.
+            let unit = self.default_value(ty)?;
+            if unit.as_str() == "()" {
+                RustExpr::atom("{ let _ = __smelt_value; }")
+            } else {
+                RustExpr::atom(format!("{{ let _ = __smelt_value; {} }}", unit.as_str()))
+            }
         } else {
             self.rendered_at_type(
                 &RustExpr::path("__smelt_value"),

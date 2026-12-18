@@ -379,7 +379,7 @@ impl ModuleBuilder<'_> {
                 | Type::Int
                 | Type::String
                 | Type::Bool
-                | Type::None
+                | Type::None(_)
                 // A plain object/record value (`transform(obj): Record<…>`)
                 // carries no nominal class identity in Smelt's record model, so
                 // `value instanceof UserClass` resolves through the concrete
@@ -501,7 +501,7 @@ impl ModuleBuilder<'_> {
             if absent_is_null
                 && matches!(
                     self.ctx.krate.types.get(value_ty),
-                    Some(Type::Optional(..) | Type::None)
+                    Some(Type::Optional(..) | Type::None(_))
                 )
             {
                 let check = body.push_expr(Expr {
@@ -589,7 +589,7 @@ impl ModuleBuilder<'_> {
         if absent_is_null && expected == "object" {
             let span = self.span(binary.span.start, binary.span.end);
             let check = match self.ctx.krate.types.get(value_ty).cloned() {
-                Some(Type::None) => Some(body.push_expr(Expr {
+                Some(Type::None(_)) => Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(true)),
                     ty: bool_ty,
                     span,
@@ -965,7 +965,7 @@ impl ModuleBuilder<'_> {
             // it is `undefined`, as in the `Optional` arm above.
             // `type_matches_typeof` answers "may be" (`object` or `undefined`),
             // which is not a fold.
-            Some(Type::None) => Some(expected == "undefined"),
+            Some(Type::None(_)) => Some(expected == "undefined"),
             Some(_) => Some(self.type_matches_typeof(resolved_ty, expected)),
             None => None,
         }
@@ -991,7 +991,7 @@ impl ModuleBuilder<'_> {
             return Some("function");
         }
         match self.ctx.krate.types.get(ty) {
-            Some(Type::None) => Some("undefined"),
+            Some(Type::None(_)) => Some("undefined"),
             Some(Type::Optional(..) | Type::Future(_)) | None => None,
             Some(concrete) => concrete.runtime_kind().map(UnknownKind::typeof_name),
         }
@@ -1064,7 +1064,7 @@ impl ModuleBuilder<'_> {
                 } else {
                     Literal::None
                 }),
-                ty: self.ctx.krate.types.intern(Type::None),
+                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                 span: self.span(binary.span.start, binary.span.end),
             });
             let op = match binary.operator {

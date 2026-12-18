@@ -102,7 +102,7 @@ impl ModuleBuilder<'_> {
                 | Type::Bool
                 | Type::String
                 | Type::BigInt
-                | Type::None
+                | Type::None(_)
                 | Type::Never,
             ) => true,
             Some(Type::Optional(inner, _)) => self.clone_is_identity(*inner),

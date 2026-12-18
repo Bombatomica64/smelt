@@ -995,7 +995,13 @@ impl ModuleBuilder<'_> {
             "value" => {
                 let value_ty = if yield_ty == return_ty {
                     yield_ty
-                } else if self.ctx.krate.types.get(return_ty) == Some(&Type::None) {
+                } else if self
+                    .ctx
+                    .krate
+                    .types
+                    .get(return_ty)
+                    .is_some_and(Type::is_bare_absent)
+                {
                     self.ctx
                         .krate
                         .types

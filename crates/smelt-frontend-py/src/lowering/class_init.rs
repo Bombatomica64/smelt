@@ -171,7 +171,7 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let (fn_body, params) = self.with_fn_scope(FnKind::Sync, |this| {
             let mut fn_body = Body::new(None, span);
             let mut params: Vec<Param> = Vec::new();
