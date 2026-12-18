@@ -168,6 +168,16 @@ raised the count by 7: `pipe.rs` +5, where a union field read builds its entries
 `&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
 remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
+#677 raised Remeda's avoidable count by 1, from 12,688 to 12,689; the owner approved the rise on
+2026-12-18. A record read by a key that may be missing is now `Option<V>`, as Node's `undefined`
+requires. In `funnel.reference-batch.test.ts` the resolver `(response, _, word) => response[word]`
+reads a `Record<string, number>`, and `batch` takes its result through a type parameter that is
+erased at that call. The `Option<f64>` therefore enters the erased slot as
+`map_or(SmeltUnknown::Undefined, |value| SmeltUnknown::Number(value))`, one erased token more than
+main's `SmeltUnknown::Number(value)`. Main's form turned a missing key into a number; the new
+one keeps `undefined`. The token stays counted as avoidable: it goes once `batch` keeps its
+type parameter at that call. The same change lowered es-toolkit and Hono by 1 each.
+
 Instantiating overload implementations at the signatures their calls resolve to
 (`decls/overload_bodies.rs`) lowered avoidable erasure from 15,072 to 12,691 (Remeda) and from
 13,058 to 12,679 (es-toolkit), and both baselines were re-snapshotted with it. Legitimate
