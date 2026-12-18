@@ -32,7 +32,6 @@ mod object_assign;
 mod object_integrity;
 mod objects;
 pub(in crate::lowering) mod optional_call;
-mod overload_object_literals;
 mod overload_resolution;
 mod primitive_casts;
 mod promise;

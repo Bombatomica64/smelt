@@ -48,6 +48,10 @@ impl ModuleBuilder<'_> {
         if let Some(hint) = hint
             && self.iterable_thunk_iterator(hint).is_some()
         {
+            let span = Self::body_expr_span(body, value);
+            let value = self
+                .erased_protocol_object(value, span, body)
+                .unwrap_or(value);
             return Ok(self.iterable_at_slot(value, hint, body)?.unwrap_or(value));
         }
         if let Some(hint) = hint

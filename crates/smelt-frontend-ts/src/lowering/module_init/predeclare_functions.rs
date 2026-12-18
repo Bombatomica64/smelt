@@ -2,6 +2,7 @@
 //! types and predeclared function items, so a body can call a function declared
 //! further down.
 
+use super::super::checker_types::iterator_shape::returned_expression_spans;
 use super::super::support::is_implemented_overload_signature;
 use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
@@ -80,9 +81,6 @@ impl ModuleBuilder<'_> {
         )?;
         let result = (|| {
             let mut params = Vec::new();
-            // Recorded alongside the lowered type because the lowering erases
-            // it: `[A, B]`, `[T, ...T[]]` and `T[]` are all `Type::List`.
-            let mut param_lengths = Vec::new();
             for param in &function.params.items {
                 let annotation = param.type_annotation.as_ref().ok_or_else(|| {
                     SmeltError::unsupported(
@@ -90,12 +88,8 @@ impl ModuleBuilder<'_> {
                         "overload parameters must have explicit type annotations",
                     )
                 })?;
-                param_lengths.push(Self::parameter_length_requirement(
-                    &annotation.type_annotation,
-                ));
                 params.push(self.ts_type_to_hir(&annotation.type_annotation)?);
             }
-            let mut min_rest = 0;
             if let Some(rest) = &function.params.rest {
                 let annotation = rest.type_annotation.as_ref().ok_or_else(|| {
                     SmeltError::unsupported(
@@ -103,12 +97,8 @@ impl ModuleBuilder<'_> {
                         "overload rest parameters must have explicit type annotations",
                     )
                 })?;
-                min_rest = Self::rest_parameter_min_arity(&annotation.type_annotation);
                 let rest_ty = self.ts_type_to_hir(&annotation.type_annotation)?;
                 params.push(self.type_param_constraint_or_self(rest_ty));
-                // A rest parameter's length lives in `min_rest`, so the
-                // parallel vector carries no separate requirement for it.
-                param_lengths.push(None);
             }
             // An ASSERTION overload (`asserts condition`) returns void at runtime,
             // exactly as `function_declaration` records for the implementation
@@ -146,16 +136,16 @@ impl ModuleBuilder<'_> {
                         )
                     })?
             };
+            let name_start = function.id.as_ref().map_or(0, |id| id.span.start);
             Ok(OverloadSignature {
+                declared_at: (self.path.clone(), name_start),
                 type_params,
                 params,
-                param_lengths,
                 rest: function
                     .params
                     .rest
                     .as_ref()
                     .map(|_| function.params.items.len()),
-                min_rest,
                 required_params: Some(
                     function
                         .params
@@ -398,7 +388,7 @@ impl ModuleBuilder<'_> {
                 let span = self.span(return_type.span.start, return_type.span.end);
                 return Ok(Some(self.erased_element_type(declared, span)));
             }
-            return Ok(Some(declared));
+            return Ok(Some(self.unrelated_return(function, declared)));
         }
         if let Some(signature) = self.functions.last_overload(name_text) {
             let last_return = signature.return_ty;
@@ -418,6 +408,64 @@ impl ModuleBuilder<'_> {
             ));
         }
         Ok(None)
+    }
+
+    /// What `function` returns when it is declared to return its own type
+    /// parameter and no `return` in it has anything to do with that parameter:
+    /// the union of the types they return; `declared` otherwise.
+    ///
+    /// ```ts
+    /// function sumOf<T extends bigint[] | number[]>(data: T): T[number] {
+    ///   let out = typeof data[0] === "bigint" ? 0n : 0;
+    ///   for (const value of data) out += value; // @ts-expect-error
+    ///   return out;
+    /// }
+    /// ```
+    ///
+    /// returns the number `0` for an empty `bigint[]`. No concrete type is
+    /// assignable to a type parameter, so TypeScript let the `return` through
+    /// unchecked and the declaration says nothing about the value.
+    fn unrelated_return(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        declared: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if function.r#async
+            || function.generator
+            || !matches!(
+                self.ctx.krate.types.get(declared),
+                Some(Type::TypeParam { .. })
+            )
+        {
+            return declared;
+        }
+        let mut arms = Vec::new();
+        for (start, end) in returned_expression_spans(function) {
+            let ty = self
+                .ts_facts
+                .and_then(|facts| facts.type_id_at(&self.path, start, end))
+                .and_then(|id| self.checker_type_spelled(id));
+            match ty {
+                Some(ty)
+                    if !self.type_mentions_unknown(ty)
+                        && !self.type_mentions_type_param(ty)
+                        && !self.type_mentions_void(ty) =>
+                {
+                    match self.ctx.krate.types.get(ty).cloned() {
+                        Some(Type::Union(items)) => arms.extend(items),
+                        _ => arms.push(ty),
+                    }
+                }
+                _ => return declared,
+            }
+        }
+        arms.sort_unstable_by_key(|arm| arm.0);
+        arms.dedup();
+        match arms.as_slice() {
+            [] => declared,
+            [only] => *only,
+            _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        }
     }
 
     /// Reserve HIR item slots for hoisted top-level function declarations.

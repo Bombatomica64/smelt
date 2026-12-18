@@ -310,7 +310,7 @@ impl ManifestLowering {
                 }
             }
         }
-        let ts_check = crate::ts_facts::analyze_graph(&graph, &stubs);
+        let ts_check = crate::ts_facts::analyze_graph(&graph, &stubs)?;
         let typescript_providers = graph.cross_language_providers(Language::TypeScript);
         if !typescript_providers.is_empty() {
             let lowered = self.lower_subset(

@@ -16,11 +16,6 @@
 //!   constraint may reference the parameters of its own declaration
 //!   (`<T, U extends T>`), so the name scope has to be visible while the
 //!   constraints are being lowered.
-//! * **A constraint-only scope is its own operation.** Overload selection
-//!   deliberately pushes constraints with no matching name scope, so that path
-//!   uses [`TypeScope::push_constraint_scope`] /
-//!   [`TypeScope::pop_constraint_scope`] and is visible as an exception rather
-//!   than looking like an unbalanced paired push.
 //! * **Namespace qualification is a stack, not a string.** `qualify` is the only
 //!   way to read it, so a type declared inside `namespace A.B` cannot be
 //!   registered under an unqualified name by accident.
@@ -161,22 +156,6 @@ impl TypeScope {
         self.param_constraint_scopes.pop();
     }
 
-    /// Push a constraint scope with no matching name scope.
-    ///
-    /// Overload selection tests one candidate signature at a time and only needs
-    /// its constraints; this is the documented exception to the paired stack.
-    pub(in crate::lowering) fn push_constraint_scope(
-        &mut self,
-        constraints: HashMap<Symbol, TypeId>,
-    ) {
-        self.param_constraint_scopes.push(constraints);
-    }
-
-    /// Pop a scope pushed by [`Self::push_constraint_scope`].
-    pub(in crate::lowering) fn pop_constraint_scope(&mut self) {
-        self.param_constraint_scopes.pop();
-    }
-
     /// Resolve a type parameter by source name, innermost scope first.
     pub(in crate::lowering) fn param_type(&self, name: &str) -> Option<TypeId> {
         self.param_scopes
@@ -214,20 +193,6 @@ mod tests {
         scope.pop_param_scope();
         assert_eq!(scope.param_type("T"), None);
         assert_eq!(scope.param_constraint(Symbol(1)), None);
-    }
-
-    /// A constraint-only scope is independent of the paired stack.
-    #[test]
-    fn constraint_only_scope_does_not_touch_param_names() {
-        let mut scope = TypeScope::default();
-        scope.push_param_types(HashMap::from([("T".to_owned(), TypeId(1))]));
-        scope.push_param_constraints(HashMap::new());
-        scope.push_constraint_scope(HashMap::from([(Symbol(9), TypeId(3))]));
-
-        assert_eq!(scope.param_constraint(Symbol(9)), Some(TypeId(3)));
-        scope.pop_constraint_scope();
-        assert_eq!(scope.param_constraint(Symbol(9)), None);
-        assert_eq!(scope.param_type("T"), Some(TypeId(1)));
     }
 
     /// Namespace qualification composes the active path.

@@ -20,29 +20,15 @@ workspace = true
 # default feature below) so `cargo build`/`cargo test`/CI exercise the Python
 # pipeline unchanged. The complete Python frontend, including ty-backed type
 # resolution, is publishable from crates.io.
-default = ["ty", "ts7"]
+default = ["ty"]
 python = ["dep:smelt-frontend-py"]
 
 # Resolve Python types via Astral's `ty` instead of requiring explicit
 # annotations (issue #93). Implies `python`. ON by default so the CLI resolves
 # Python types via ty end to end out of the box (issue #109). Build with
-# `--no-default-features --features ts7` for a TypeScript-only CLI, or
-# `--features python,ts7` for Python with explicit annotations but without ty.
-# (Plain `--no-default-features` also drops `ts7`; see below.)
+# `--no-default-features` for a TypeScript-only CLI, or `--no-default-features
+# --features python` for Python with explicit annotations but without ty.
 ty = ["python", "smelt-frontend-py/ty"]
-
-# Embed the TypeScript 7 checker (tsrs, via `smelt-ts-types`). ON by default.
-# It is not only for `smelt ts7-parity-report`: every TypeScript lowering reads
-# the checker's type facts (`src/ts_facts.rs`, `src/lowering.rs`), and the type
-# gate (`src/type_gate.rs`) counts on it to vouch for TypeScript sources.
-# Without it the sources are `Unverified`, so under the default
-# `[build] type-errors = "deny"` every `smelt build` of a TypeScript project is
-# refused unless `--allow-type-errors` is given, and what is lowered sees
-# annotations only. tsrs is only available as a git dependency, which
-# crates.io rejects even for optional dependencies, so a crates.io publish of
-# this crate must first drop this feature and dependency (or tsrs must be
-# published or vendored).
-ts7 = ["dep:smelt-ts-types"]
 
 [[bin]]
 name = "smelt"
@@ -60,7 +46,11 @@ smelt-codegen-rust = { path = "../smelt-codegen-rust", version = "0.1.1" }
 smelt-frontend-py = { path = "../smelt-frontend-py", version = "0.1.1", optional = true }
 smelt-frontend-ts = { path = "../smelt-frontend-ts", version = "0.1.1" }
 smelt-ts-model = { path = "../smelt-ts-model", version = "0.1.1" }
-smelt-ts-types = { path = "../smelt-ts-types", optional = true }
+# The TypeScript 7 checker (tsrs), whose facts every TypeScript lowering reads
+# (`src/ts_facts.rs`). tsrs is only available as a git dependency, which
+# crates.io rejects, so publishing this crate waits for tsrs to be published
+# or vendored.
+smelt-ts-types = { path = "../smelt-ts-types" }
 smelt-hir = { path = "../smelt-hir", version = "0.1.1" }
 smelt-mir = { path = "../smelt-mir", version = "0.1.1" }
 smelt-specialize = { path = "../smelt-specialize", version = "0.1.1" }

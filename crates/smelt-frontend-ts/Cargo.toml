@@ -26,6 +26,9 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 pico-args = "0.5"
+# The checker whose facts a lowering of overloaded calls reads. Path only, so a
+# publish leaves it out: smelt-ts-types is not on crates.io.
+smelt-ts-types = { path = "../smelt-ts-types" }
 
 [[example]]
 name = "ts_parser"

@@ -447,17 +447,33 @@ impl<'checker> Converter<'checker> {
             .collect()
     }
 
-    /// Converts one signature.
+    /// Converts `signature` with a budget of its own.
+    pub(crate) fn signature_root(&mut self, signature: P<Signature>) -> TsSignature {
+        self.budget = STRUCTURAL_EXPANSION_BUDGET;
+        self.signature(signature)
+    }
+
+    /// Converts `signature`, a rest parameter of a fixed tuple type
+    /// (`...args: [A, B]`) as the parameters it stands for.
     pub(crate) fn signature(&mut self, signature: P<Signature>) -> TsSignature {
         let type_parameters = signature
             .type_parameters()
             .iter()
             .map(|&parameter| self.convert(parameter))
             .collect();
-        let parameters = signature
-            .parameters()
-            .iter()
-            .map(|&parameter| {
+        let expanded = self
+            .checker
+            .get_expanded_parameters_exported(signature, true)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        // A rest parameter left as it is declared, such as a union of tuples.
+        let unexpanded = signature.has_rest_parameter()
+            && expanded.len() == signature.parameters().len()
+            && expanded.last().copied() == signature.parameters().last().copied();
+        let parameters = expanded
+            .into_iter()
+            .map(|parameter| {
                 let parameter_ty = self.checker.get_type_of_symbol_exported(parameter);
                 TsParameter {
                     name: parameter.name().to_owned(),
@@ -468,14 +484,44 @@ impl<'checker> Converter<'checker> {
         let return_ty = self
             .checker
             .get_return_type_of_signature_exported(signature);
+        let min_argument_count = self.min_argument_count(signature, unexpanded);
         TsSignature {
             type_parameters,
             parameters,
-            min_argument_count: signature.min_argument_count(),
-            has_rest: self
-                .checker
-                .has_effective_rest_parameter_exported(signature),
+            min_argument_count,
+            has_rest: unexpanded
+                || self
+                    .checker
+                    .has_effective_rest_parameter_exported(signature),
             return_type: self.convert(return_ty),
+        }
+    }
+
+    /// How many arguments a call of `signature` must pass. A rest parameter
+    /// instantiated as a tuple (`(...args: A) => R` with `A` the tuple `[x:
+    /// number]`) requires the tuple's leading required elements, which the
+    /// signature's own count, taken from its declaration, leaves out.
+    fn min_argument_count(&mut self, signature: P<Signature>, unexpanded: bool) -> usize {
+        let declared = signature.min_argument_count();
+        if !signature.has_rest_parameter() || unexpanded {
+            return declared;
+        }
+        let Some(&rest) = signature.parameters().last() else {
+            return declared;
+        };
+        let leading = signature.parameters().len().saturating_sub(1);
+        let rest_ty = self.checker.get_type_of_symbol_exported(rest);
+        let rest_id = self.convert(rest_ty);
+        match self.kind_of_converted(rest_id) {
+            Some(TsTypeKind::Tuple { elements, .. }) => declared.max(
+                leading.saturating_add(
+                    elements
+                        .iter()
+                        .take_while(|element| element.kind == TsTupleElementKind::Required)
+                        .count(),
+                ),
+            ),
+            _ => declared,
         }
     }
 

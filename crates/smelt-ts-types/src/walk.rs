@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use smelt_ts_model::TsTypeKind;
+use smelt_ts_model::{OverloadCall, TsTypeKind};
 use tsrs_ast::{self as ast, Kind, Node, SourceFile, Symbol};
 use tsrs_checker::Type;
 use tsrs_core::P;
@@ -188,6 +188,49 @@ pub(crate) fn collect_file_types(
     }
     collected.evolved_arrays = evolving.into_evolved_types(converter);
     collected
+}
+
+/// The calls in `file` of an overloaded function one of `inputs` (program path
+/// to input path) implements, with the signature the checker resolved each to.
+pub(crate) fn collect_overload_calls(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+    inputs: &HashMap<String, &str>,
+) -> HashMap<SpanKey, OverloadCall> {
+    let mut calls = HashMap::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        if node.kind() != Kind::CallExpression {
+            continue;
+        }
+        let Some(key) = span_key(file.text(), node) else {
+            continue;
+        };
+        let signature = converter.checker().get_resolved_signature_exported(node);
+        let declared_at = signature
+            .declaration()
+            .filter(|declaration| {
+                declaration.kind() == Kind::FunctionDeclaration && declaration.body().is_none()
+            })
+            .and_then(|declaration| crate::convert::location_of(declaration.name()?))
+            .and_then(|name| Some(((*inputs.get(&name.file)?).to_owned(), name.start)));
+        if let Some(overload) = declared_at {
+            let passed = node.arguments();
+            let spread = passed
+                .iter()
+                .any(|argument| argument.kind() == Kind::SpreadElement);
+            calls.insert(
+                key,
+                OverloadCall {
+                    overload,
+                    signature: converter.signature_root(signature),
+                    arguments: (!spread).then_some(passed.len()),
+                },
+            );
+        }
+    }
+    calls
 }
 
 /// The array type holding every element type of `reads`, the evolved types of

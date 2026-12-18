@@ -1040,7 +1040,8 @@ export function pick(value: unknown, index: number): unknown {
 /// result every surviving overload agreed on. New requirement: `__` is a real
 /// `symbol`, a number argument cannot be one, so the call selects
 /// `(t1: T1, t2: T2): R` and its result is `R` itself (`number`) -- still
-/// never `Curried1`, and still passing both arguments to the erased callable.
+/// never `Curried1`, and still passing both arguments to the erased callable,
+/// each at the number the selected signature types it as.
 #[test]
 fn ambiguous_same_arity_call_signatures_answer_the_erased_call_result() {
     let source = source_for(&format!(
@@ -1052,7 +1053,7 @@ const total = curried(2, 3);
 
     assert!(
         source.contains(
-            "smelt_callback.call(vec![(smelt_arg0.clone()).into_smelt_unknown(), (smelt_arg1.clone()).into_smelt_unknown()])"
+            "smelt_callback.call(vec![SmeltUnknown::Number(smelt_arg0 as f64), SmeltUnknown::Number(smelt_arg1 as f64)])"
         ),
         "both arguments must reach the erased callable:\n{source}"
     );

@@ -330,7 +330,7 @@ jobs:
   lint:
     steps:
       - run: cargo clippy --workspace --all-targets > c.json; python3 scripts/check_clippy_ratchet.py
-      - run: cargo check -p smelt-transpiler --lib --no-default-features --features ts7
+      - run: cargo check -p smelt-transpiler --lib --no-default-features
   build:
     steps:
       - run: cargo nextest archive --workspace --archive-file t.tar.zst
@@ -519,7 +519,7 @@ class CiGates(unittest.TestCase):
     def test_removing_a_gate_step_is_refused(self):
         for gate in ("check_clippy_ratchet.py", "publish-crates.sh", "runtime-ratchet", "compile-pin",
                      "cargo test --doc", "ci_test_shard.py serial",
-                     "cargo fmt --all -- --check", "--features ts7", "ci_corpus.py report",
+                     "cargo fmt --all -- --check", "--no-default-features", "ci_corpus.py report",
                      "ci_corpus.py diff", "name: corpus-gen-", "ci_corpus.py generate radash"):
             found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(gate, "true"))
             self.assertEqual(len(found), 1, (gate, found))

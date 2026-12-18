@@ -33,7 +33,7 @@ platforms = [
 
 # Left out of the hack although their features differ between members, because
 # every member depends on the hack: listing them would make a TypeScript-only
-# build (`-p smelt-transpiler --no-default-features --features ts7`) compile the
+# build (`-p smelt-transpiler --no-default-features`) compile the
 # ty stack's salsa/ruff crates, and a Python-only one (`-p smelt-py-types`)
 # compile oxc. Their feature sets are still identical across `-p smelt-py-types`,
 # `--workspace` and test builds, which share one build of `ty_python_semantic`.

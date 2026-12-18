@@ -23,7 +23,11 @@ use std::{
 };
 
 use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
-use smelt_frontend_ts::{HirCtx, to_hir};
+use smelt_frontend_ts::HirCtx;
+
+#[path = "checked_lowering.rs"]
+mod checked_lowering;
+pub(crate) use checked_lowering::to_hir;
 use smelt_hir::FileId;
 
 /// Emit `source` as a program crate named `crate_name` into `crate_dir`.

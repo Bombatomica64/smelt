@@ -50,7 +50,7 @@ def build():
     rs = g.node(xs[1] + 60, Y + BH + 46, 450, 78, [
         L("checker_evaluated_or → checker_annotation_type", cls="good"),
         S("tsrs evaluates the span to string[]; the TypeLevel record"),
-        S("is dropped. Without facts (no ts7, SMELT_TS7=0) it stays."),
+        S("is dropped."),
     ], kind="good", href="crates/smelt-frontend-ts/src/lowering/checker_types.rs", cls="node good")
     g.path(f"M{st2['cx'] + 40:.0f},{rs['y']} V{st2['b'] + 2}", cls="edge good", marker="arr-good")
     g.path(f"M{st3['cx']:.0f},{rs['y']} V{st3['b'] + 2}", cls="edge good", marker="arr-good")

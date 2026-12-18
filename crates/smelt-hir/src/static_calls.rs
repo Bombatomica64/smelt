@@ -121,7 +121,83 @@ pub fn specialize_calls_in(
     current: Option<FileId>,
 ) -> usize {
     let files = typescript_files(krate, current);
+    settle_branches(krate, &files, body);
     specialize_body(krate, &files, body, return_ty)
+}
+
+/// Keep only the branch a constant condition takes (`if (args.length === 2)`
+/// in the body of a two-argument overload), and nothing after a `return`.
+fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
+    let Some(slot) = krate.bodies.get_mut(id.0 as usize) else {
+        return;
+    };
+    let mut body = std::mem::replace(slot, Body::new(None, Span::new(FileId(0), 0, 0)));
+    let source = body.clone();
+    let mut evaluator = Evaluator {
+        krate,
+        typescript_files,
+        caller: &source,
+        decided: 0,
+    };
+    let env = source
+        .locals
+        .iter()
+        .zip(0_u32..)
+        .filter(|(local, _)| !local.mutable)
+        .map(|(local, id)| (LocalId(id), Value::CallerLocal(LocalId(id), local.ty)))
+        .collect::<HashMap<_, _>>();
+    let mut constant = |expr: ExprId| match evaluator.expr(&source, expr, &env, MAX_DEPTH) {
+        Some(Value::Const(Literal::Bool(taken), _)) => Some(taken),
+        _ => None,
+    };
+    for node in &mut body.exprs {
+        while let ExprKind::Conditional {
+            cond,
+            then_expr,
+            else_expr,
+        } = node.kind
+            && let Some(taken) = constant(cond)
+            && let Some(branch) = source
+                .exprs
+                .get((if taken { then_expr } else { else_expr }).0 as usize)
+        {
+            *node = branch.clone();
+        }
+    }
+    for index in 0..body.blocks.len() {
+        let mut pending = source.blocks[index].stmts.clone();
+        pending.reverse();
+        let mut kept = Vec::new();
+        while let Some(id) = pending.pop() {
+            let stmt = source.stmts.get(id.0 as usize);
+            if let Some(Stmt::If {
+                cond,
+                then_block,
+                else_block,
+            }) = stmt
+                && let Some(taken) = constant(*cond)
+            {
+                let branch = if taken {
+                    Some(*then_block)
+                } else {
+                    *else_block
+                };
+                let stmts = branch
+                    .and_then(|block| source.blocks.get(block.0 as usize))
+                    .map_or(&[][..], |block| &block.stmts);
+                pending.extend(stmts.iter().rev());
+                continue;
+            }
+            kept.push(id);
+            if matches!(stmt, Some(Stmt::Return(_))) {
+                break;
+            }
+        }
+        body.blocks[index].stmts = kept;
+    }
+    if let Some(slot) = krate.bodies.get_mut(id.0 as usize) {
+        *slot = body;
+    }
 }
 
 /// The files of the crate's TypeScript modules, with `current`.
@@ -186,6 +262,8 @@ struct Reached {
     exprs: Vec<ExprId>,
     /// The declared types of the reachable `let`s.
     let_types: Vec<TypeId>,
+    /// The values of the reachable `return`s.
+    returns: Vec<ExprId>,
 }
 
 impl Reached {
@@ -193,6 +271,7 @@ impl Reached {
     fn of(body: &Body) -> Option<Self> {
         let mut stack = Vec::new();
         let mut let_types = Vec::new();
+        let mut returns = Vec::new();
         let mut blocks = vec![body.root];
         while let Some(block) = blocks.pop() {
             let block = body.blocks.get(block.0 as usize)?;
@@ -205,7 +284,10 @@ impl Reached {
                     }
                     Stmt::Assign { target, value } => stack.extend([*target, *value]),
                     Stmt::Expr(expr) | Stmt::Throw(expr) => stack.push(*expr),
-                    Stmt::Return(value) => stack.extend(*value),
+                    Stmt::Return(value) => {
+                        returns.extend(*value);
+                        stack.extend(*value);
+                    }
                     Stmt::If {
                         cond,
                         then_block,
@@ -274,7 +356,11 @@ impl Reached {
                 Ok::<_, ()>(child)
             }));
         }
-        Some(Self { exprs, let_types })
+        Some(Self {
+            exprs,
+            let_types,
+            returns,
+        })
     }
 }
 
@@ -436,6 +522,111 @@ fn returned_exprs(body: &Body) -> Vec<ExprId> {
             Stmt::Return(Some(value)) => Some(*value),
             _ => None,
         })
+        .collect()
+}
+
+/// The values `body` produces where it can be reached.
+///
+/// What its `return`s and its root block's tail evaluate to, through what only
+/// forwards a value: both branches of a conditional, a block's tail, and each value stored into
+/// a local (a conditional and a local are typed at what they were asked for,
+/// so only the branches and the stored values say what is produced). A local
+/// nothing stores into (a parameter) is produced itself. Empty for an unknown
+/// body.
+#[must_use]
+pub fn produced_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let Some(reached) = Reached::of(body) else {
+        return Vec::new();
+    };
+    let mut stored: Vec<(LocalId, ExprId)> = Vec::new();
+    for stmt in &body.stmts {
+        match stmt {
+            Stmt::Let {
+                pat,
+                value: Some(value),
+                ..
+            } => {
+                if let Some(Pattern::Binding(local)) = body.patterns.get(pat.0 as usize) {
+                    stored.push((*local, *value));
+                }
+            }
+            Stmt::Assign { target, value } => {
+                if let Some(ExprKind::Local(local)) =
+                    body.exprs.get(target.0 as usize).map(|expr| &expr.kind)
+                {
+                    stored.push((*local, *value));
+                }
+            }
+            _ => {}
+        }
+    }
+    let tail = body
+        .blocks
+        .get(body.root.0 as usize)
+        .and_then(|block| block.tail);
+    let mut pending: Vec<ExprId> = reached.returns.into_iter().chain(tail).collect();
+    let mut seen: Vec<LocalId> = Vec::new();
+    let mut produced = Vec::new();
+    while let Some(expr) = pending.pop() {
+        let local = match body.exprs.get(expr.0 as usize).map(|expr| &expr.kind) {
+            Some(ExprKind::Local(local)) => *local,
+            Some(ExprKind::Conditional {
+                then_expr,
+                else_expr,
+                ..
+            }) => {
+                pending.extend([*then_expr, *else_expr]);
+                continue;
+            }
+            Some(ExprKind::Block(block)) => {
+                match body
+                    .blocks
+                    .get(block.0 as usize)
+                    .and_then(|block| block.tail)
+                {
+                    Some(tail) => pending.push(tail),
+                    None => produced.push(expr),
+                }
+                continue;
+            }
+            _ => {
+                produced.push(expr);
+                continue;
+            }
+        };
+        let values: Vec<ExprId> = stored
+            .iter()
+            .filter(|(target, _)| *target == local)
+            .map(|(_, value)| *value)
+            .collect();
+        if values.is_empty() {
+            produced.push(expr);
+        } else if !seen.contains(&local) {
+            seen.push(local);
+            pending.extend(values);
+        }
+    }
+    produced
+}
+
+/// The types of the values `body` returns where it can be reached; none for an
+/// unknown body.
+#[must_use]
+pub fn returned_types(krate: &Crate, body: BodyId) -> Vec<TypeId> {
+    let Some((body, reached)) = krate
+        .bodies
+        .get(body.0 as usize)
+        .and_then(|body| Some((body, Reached::of(body)?)))
+    else {
+        return Vec::new();
+    };
+    reached
+        .returns
+        .into_iter()
+        .filter_map(|expr| Some(body.exprs.get(expr.0 as usize)?.ty))
         .collect()
 }
 

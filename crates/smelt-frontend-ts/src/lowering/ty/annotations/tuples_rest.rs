@@ -4,7 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
-use oxc::ast::ast::{TSTupleElement, TSType, TSTypeName};
+use oxc::ast::ast::{TSTupleElement, TSType};
 use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, Type};
 
@@ -161,130 +161,6 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(Some(self.ctx.krate.types.intern(Type::List(element_ty))))
-    }
-
-    /// Return how many leading arguments a rest parameter's source type requires.
-    ///
-    /// HIR lowers both `...rest: T[]` and `...rest: [T, ...T[]]` to the same
-    /// `Type::List(T)`, erasing the required-prefix arity. Overload selection
-    /// still needs that arity so a required prefix does not match an empty rest
-    /// tail vacuously, so this inspects the *source* annotation:
-    ///
-    /// * a required-prefix tuple `[A, B, ...T[]]` returns the number of required
-    ///   leading elements (`>= 1`).
-    /// * Plain `T[]`, `Array<T>`, `ReadonlyArray<T>`, and all-rest tuples
-    ///   `[...T[]]` accept an empty tail and return `0`.
-    ///
-    /// `Readonly`/`Required`/parenthesized wrappers are transparent, matching how
-    /// `ts_type_to_hir` already unwraps them.
-    pub(in crate::lowering) fn rest_parameter_min_arity(ty: &TSType<'_>) -> usize {
-        match ty {
-            TSType::TSParenthesizedType(parenthesized) => {
-                Self::rest_parameter_min_arity(&parenthesized.type_annotation)
-            }
-            TSType::TSTypeOperatorType(operator)
-                if operator.operator == oxc::ast::ast::TSTypeOperatorOperator::Readonly =>
-            {
-                Self::rest_parameter_min_arity(&operator.type_annotation)
-            }
-            TSType::TSTypeReference(reference) => match &reference.type_name {
-                // `Readonly<…>`/`Required<…>` are transparent wrappers.
-                TSTypeName::IdentifierReference(name)
-                    if matches!(name.name.as_str(), "Readonly" | "Required") =>
-                {
-                    reference
-                        .type_arguments
-                        .as_ref()
-                        .and_then(|args| args.params.first())
-                        .map_or(0, Self::rest_parameter_min_arity)
-                }
-                _ => 0,
-            },
-            // A tuple type's required-prefix length, e.g. `[A, B, ...T[]]` => 2.
-            // All-rest tuples (`[...T[]]`) and fixed tuples without a rest tail
-            // are not required-prefix rests for this purpose, so they yield 0.
-            TSType::TSTupleType(tuple) => {
-                let has_rest_tail = matches!(
-                    tuple.element_types.last(),
-                    Some(TSTupleElement::TSRestType(_))
-                );
-                if !has_rest_tail {
-                    return 0;
-                }
-                tuple
-                    .element_types
-                    .iter()
-                    .take_while(|item| !matches!(item, TSTupleElement::TSRestType(_)))
-                    .count()
-            }
-            _ => 0,
-        }
-    }
-
-    /// Read the length an ordinary (non-rest) parameter's annotation demands.
-    ///
-    /// Companion to [`Self::rest_parameter_min_arity`], which answers the same
-    /// question for a `...rest` parameter as a plain count. A *fixed* parameter
-    /// position needs the distinction between "exactly n" and "at least n":
-    ///
-    /// * a rest-less tuple `[A, B]` => `Exact(2)` (and `[]` => `Exact(0)`),
-    /// * a required-prefix tuple `[T, ...T[]]` => `AtLeast(1)`,
-    /// * everything else (`T[]`, `Array<T>`, non-array types) => `None`.
-    ///
-    /// `Readonly`/`Required`/parenthesized wrappers and the `readonly` operator
-    /// are transparent, matching `ts_type_to_hir`.
-    pub(in crate::lowering) fn parameter_length_requirement(
-        ty: &TSType<'_>,
-    ) -> Option<crate::context::ParamLength> {
-        use crate::context::ParamLength;
-        match ty {
-            TSType::TSParenthesizedType(parenthesized) => {
-                Self::parameter_length_requirement(&parenthesized.type_annotation)
-            }
-            TSType::TSTypeOperatorType(operator)
-                if operator.operator == oxc::ast::ast::TSTypeOperatorOperator::Readonly =>
-            {
-                Self::parameter_length_requirement(&operator.type_annotation)
-            }
-            TSType::TSTypeReference(reference) => match &reference.type_name {
-                TSTypeName::IdentifierReference(name)
-                    if matches!(name.name.as_str(), "Readonly" | "Required") =>
-                {
-                    reference
-                        .type_arguments
-                        .as_ref()
-                        .and_then(|args| args.params.first())
-                        .and_then(Self::parameter_length_requirement)
-                }
-                _ => None,
-            },
-            TSType::TSTupleType(tuple) => {
-                // Every non-rest element is one element the argument must
-                // supply, wherever the rest sits: `[T, ...T[]]` and
-                // `[...T[], U]` both demand at least one. A rest element or an
-                // optional element makes the length a minimum; without either,
-                // the tuple pins it exactly.
-                let mut fixed = 0_usize;
-                let mut optional = 0_usize;
-                let mut has_rest = false;
-                for element in &tuple.element_types {
-                    match element {
-                        TSTupleElement::TSRestType(_) => has_rest = true,
-                        TSTupleElement::TSOptionalType(_) => {
-                            fixed += 1;
-                            optional += 1;
-                        }
-                        _ => fixed += 1,
-                    }
-                }
-                if has_rest || optional > 0 {
-                    Some(ParamLength::AtLeast(fixed.saturating_sub(optional)))
-                } else {
-                    Some(ParamLength::Exact(fixed))
-                }
-            }
-            _ => None,
-        }
     }
 
     /// Lower tuple aliases with a non-`never` rest tail to list metadata.
