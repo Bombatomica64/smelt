@@ -3,8 +3,8 @@
 
 use super::super::ModuleBuilder;
 use crate::SmeltError;
-use crate::lowering::peel::{Wrappers, peel};
 use crate::context::QualifiedExport;
+use crate::lowering::peel::{Wrappers, peel};
 use crate::module_graph::{ExportResolution, ExportTarget, runs_code};
 use crate::module_shapes::aliased_name;
 use oxc::ast::ast::{BindingPattern, Expression};
@@ -255,8 +255,10 @@ impl ModuleBuilder<'_> {
     /// The class this module's export `alias` is a second name of; see
     /// [`Self::names_class_in_time`].
     fn class_named_in_time(&self, alias: &str) -> Option<QualifiedExport> {
-        let ExportResolution::Found(ExportTarget::Binding(class)) =
-            self.ctx.module_graph.resolve_export(&self.module_key, alias)
+        let ExportResolution::Found(ExportTarget::Binding(class)) = self
+            .ctx
+            .module_graph
+            .resolve_export(&self.module_key, alias)
         else {
             return None;
         };

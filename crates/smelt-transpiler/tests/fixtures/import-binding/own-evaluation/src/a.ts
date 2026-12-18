@@ -22,7 +22,21 @@ try {
   console.log("local threw", e instanceof ReferenceError);
 }
 
+// Named, not called: its body does not run here.
+const registry = { named };
+test(() => named());
+
+function test(run: () => number): string {
+  return typeof run;
+}
+
 export const K = 5;
+const NAMED = 3;
+
+function named(): number {
+  return NAMED;
+}
+
 const LATE = 2;
 
 function readLate(): number {
@@ -38,4 +52,4 @@ function one(): number {
 export default one;
 
 show();
-console.log(callDefault(), readLate());
+console.log(callDefault(), readLate(), registry.named());

@@ -408,7 +408,16 @@ fn copies_of_classes_and_bindings() -> TestResult {
 /// in Node.
 #[test]
 fn reads_while_the_declaring_module_runs() -> TestResult {
-    verify("own-evaluation", &["build"], |_| Ok(()))
+    verify("own-evaluation", &["build"], |rust| {
+        // `named` is only named, or handed to a function, before `NAMED`.
+        let text = rust.text("src/a.ts")?;
+        ensure(
+            !text
+                .to_lowercase()
+                .contains("smelt_check_initialized__named"),
+            format!("a read only named before its declaration is checked\n{text}"),
+        )
+    })
 }
 
 /// A copy of a class read through an import cycle before the copying module

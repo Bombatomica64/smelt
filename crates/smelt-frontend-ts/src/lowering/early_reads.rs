@@ -23,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, ChainElement, ChainExpression, Class,
-    ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression, IdentifierReference, LogicalExpression,
-    Statement,
+    ConditionalExpression, Declaration, ExportDefaultDeclarationKind, Expression,
+    IdentifierReference, LogicalExpression, Statement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;

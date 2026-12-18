@@ -521,7 +521,11 @@ fn functions_typed_by_body(program: &Program<'_>) -> HashSet<String> {
             Some(Declaration::VariableDeclaration(variable)) => {
                 for declarator in &variable.declarations {
                     let untyped = declarator.type_annotation.is_none()
-                        && match declarator.init.as_ref().map(Expression::without_parentheses) {
+                        && match declarator
+                            .init
+                            .as_ref()
+                            .map(Expression::without_parentheses)
+                        {
                             Some(Expression::ArrowFunctionExpression(arrow)) => {
                                 arrow.return_type.is_none()
                             }
@@ -544,7 +548,10 @@ fn functions_typed_by_body(program: &Program<'_>) -> HashSet<String> {
 /// Whether evaluating `expression` calls or constructs one of the functions
 /// `names` by name. A function or class in it calls them when it is called.
 fn calls_any(expression: &Expression<'_>, names: &HashSet<String>) -> bool {
-    let mut found = CallsAny { names, found: false };
+    let mut found = CallsAny {
+        names,
+        found: false,
+    };
     found.visit_expression(expression);
     found.found
 }

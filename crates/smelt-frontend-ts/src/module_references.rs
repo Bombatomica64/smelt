@@ -19,13 +19,13 @@
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    Class, ClassElement, Declaration, Expression, Function, IdentifierReference, Program,
-    Statement, StaticMemberExpression, TSClassImplements, TSInterfaceDeclaration, TSType,
-    TSTypeAliasDeclaration, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
-    VariableDeclarator,
+    CallExpression, Class, ClassElement, Declaration, Expression, Function, IdentifierReference,
+    NewExpression, Program, Statement, StaticMemberExpression, TSClassImplements,
+    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterDeclaration,
+    TSTypeParameterInstantiation, TaggedTemplateExpression, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder};
@@ -40,6 +40,14 @@ pub(crate) struct BindingRead {
     pub(crate) path: String,
     /// Where the name starts in the source.
     pub(crate) start: u32,
+    /// Whether the read runs what it names, or hands it to code that may: the
+    /// callee of a call, `new` or tagged template, one of their arguments, or
+    /// the whole initializer of a constant, which copies it. Naming a function
+    /// any other way does not run its body.
+    pub(crate) runs: bool,
+    /// Whether the read is in a function handed to code the evaluation runs
+    /// (`test("..", () => ..)`), which may call it now or later.
+    pub(crate) handed_over: bool,
 }
 
 /// The value reads of a module's top-level bindings; see the module docs.
@@ -63,6 +71,7 @@ impl ModuleReferences {
             owner: None,
             in_function: false,
             escapes: true,
+            running: HashSet::new(),
             references: Self::default(),
         };
         for statement in &program.body {
@@ -82,6 +91,8 @@ struct Collector<'s> {
     in_function: bool,
     /// Whether a function met here may run during the evaluation.
     escapes: bool,
+    /// Where each name that [`BindingRead::runs`] starts.
+    running: HashSet<u32>,
     /// The reads found.
     references: ModuleReferences,
 }
@@ -123,11 +134,28 @@ impl Collector<'_> {
 
     /// Visit a top-level declarator.
     fn declarator(&mut self, declarator: &VariableDeclarator<'_>) {
+        if let Some(init) = &declarator.init {
+            self.mark_running(init);
+        }
         let binding = declarator.id.get_binding_identifier();
         let escapes = declarator.init.as_ref().is_some_and(runs_code);
         self.owned(binding.map(|id| id.name.as_str()), escapes, |this| {
             this.visit_variable_declarator(declarator);
         });
+    }
+
+    /// Note that `expression`, when it is a name or a dotted name, runs what
+    /// it names ([`BindingRead::runs`]).
+    fn mark_running(&mut self, expression: &Expression<'_>) {
+        let start = match expression.without_parentheses() {
+            Expression::Identifier(name) => name.span.start,
+            Expression::StaticMemberExpression(member) => match read_path(member) {
+                Some((reference, _)) => reference.span.start,
+                None => return,
+            },
+            _ => return,
+        };
+        self.running.insert(start);
     }
 
     /// Visit a part of the module that belongs to `owner`.
@@ -167,6 +195,8 @@ impl Collector<'_> {
         let read = BindingRead {
             path,
             start: reference.span.start,
+            runs: self.running.contains(&reference.span.start),
+            handed_over: self.in_function && self.escapes,
         };
         if !self.in_function || self.escapes {
             self.references.evaluation.push(read.clone());
@@ -228,6 +258,31 @@ impl<'a> Visit<'a> for Collector<'_> {
                 other => self.visit_class_element(other),
             }
         }
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        self.mark_running(&call.callee);
+        for argument in &call.arguments {
+            if let Some(argument) = argument.as_expression() {
+                self.mark_running(argument);
+            }
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+        self.mark_running(&new.callee);
+        for argument in &new.arguments {
+            if let Some(argument) = argument.as_expression() {
+                self.mark_running(argument);
+            }
+        }
+        walk::walk_new_expression(self, new);
+    }
+
+    fn visit_tagged_template_expression(&mut self, tagged: &TaggedTemplateExpression<'a>) {
+        self.mark_running(&tagged.tag);
+        walk::walk_tagged_template_expression(self, tagged);
     }
 
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {

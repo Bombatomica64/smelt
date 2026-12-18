@@ -545,7 +545,12 @@ impl ModuleGraph {
                 .iter()
                 .filter(|(local, _)| !record.type_only_imports.contains(*local))
                 .filter_map(|(_, import)| {
-                    match self.resolve_request(importer, import, Aliases::Follow, &mut HashSet::new()) {
+                    match self.resolve_request(
+                        importer,
+                        import,
+                        Aliases::Follow,
+                        &mut HashSet::new(),
+                    ) {
                         ExportResolution::Found(target) => Some(target),
                         _ => None,
                     }
@@ -615,7 +620,10 @@ impl ModuleGraph {
         // top-level read that reached it. What is reached earlier finds at least
         // as much uninitialized, so it is followed again only from an earlier
         // moment.
-        let mut followed = HashMap::<QualifiedExport, (usize, u32)>::new();
+        // A declaration a read only names is followed too, for the reads an
+        // import cycle makes early (reaching is naming, below), but what it
+        // reads runs now only when a read runs it ([`crate::module_references::BindingRead::runs`]).
+        let mut followed = HashMap::<(QualifiedExport, bool), (usize, u32)>::new();
         for (index, module) in order.iter().enumerate() {
             let Some(own) = references.get(module) else {
                 continue;
@@ -623,9 +631,12 @@ impl ModuleGraph {
             let mut pending = own
                 .evaluation
                 .iter()
-                .map(|read| (module.clone(), read, read.start))
+                // A function handed over may run later: only a read the
+                // evaluation surely makes, or a call it surely makes, is taken
+                // as a read of the module's own later declaration.
+                .map(|read| (module.clone(), read, read.start, !read.handed_over))
                 .collect::<Vec<_>>();
-            while let Some((reader, read, origin)) = pending.pop() {
+            while let Some((reader, read, origin, live)) = pending.pop() {
                 let Some(target) = self.read_target(&reader, &read.path) else {
                     continue;
                 };
@@ -637,7 +648,8 @@ impl ModuleGraph {
                         let is_later = (position
                             .get(&declared.module)
                             .is_some_and(|declaring| *declaring > index)
-                            || (declared.module == *module
+                            || (live
+                                && declared.module == *module
                                 && self.modules.get(module).is_some_and(|record| {
                                     record.initializes_after(&declared.name, origin)
                                 })))
@@ -705,16 +717,16 @@ impl ModuleGraph {
                         .get(&declared.module)
                         .and_then(|declaring| declaring.deferred.get(&declared.name));
                     let moment = (index, origin);
-                    if followed
-                        .get(&declared)
-                        .is_none_or(|earliest| moment < *earliest)
+                    let runs = live && read.runs;
+                    let key = (declared.clone(), runs);
+                    if followed.get(&key).is_none_or(|earliest| moment < *earliest)
                         && let Some(reads) = reads
                     {
-                        followed.insert(declared.clone(), moment);
+                        followed.insert(key, moment);
                         pending.extend(
                             reads
                                 .iter()
-                                .map(|next| (declared.module.clone(), next, origin)),
+                                .map(|next| (declared.module.clone(), next, origin, runs)),
                         );
                     }
                 }
@@ -1514,15 +1526,19 @@ fn take_variable<'a>(
 /// later may not be the one the binding was initialized with.
 fn evaluates_in_place(declarator: &VariableDeclarator<'_>, record: &ModuleRecord) -> bool {
     !initializes_its_binding(declarator)
-        || declarator.init.as_ref().is_some_and(|init| {
-            runs_code(init) || reads_any(init, &record.reassignable)
-        })
+        || declarator
+            .init
+            .as_ref()
+            .is_some_and(|init| runs_code(init) || reads_any(init, &record.reassignable))
 }
 
 /// Whether evaluating `expression` reads one of the module bindings `names`.
 /// What a function or class in it reads is read when it is called.
 fn reads_any(expression: &Expression<'_>, names: &HashSet<String>) -> bool {
-    let mut found = ReadsAny { names, found: false };
+    let mut found = ReadsAny {
+        names,
+        found: false,
+    };
     oxc::ast_visit::Visit::visit_expression(&mut found, expression);
     found.found
 }
