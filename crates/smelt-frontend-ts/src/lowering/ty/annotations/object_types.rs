@@ -167,6 +167,14 @@ impl ModuleBuilder<'_> {
         // from its own entries and lost the rest: remeda's `Comparable`
         // (`... | { valueOf(): ComparablePrimitive }`) turned each `Date` into
         // a record of no-op callbacks, so `firstBy`/`sortBy` compared `NaN`s.
+        // The empty object literal of a literal binding being retyped from the
+        // checker (`ModuleBuilder::empty_literal_lowering`) is a record with no
+        // field: one JavaScript object of known, empty, layout.
+        if self.empty_literal_lowering == crate::lowering::EmptyLiteralLowering::NoFieldRecord
+            && literal.members.is_empty()
+        {
+            return Ok(self.mint_anonymous_record(Vec::new(), Vec::new()));
+        }
         if Self::type_literal_is_object_prototype_surface(literal) {
             return Ok(self.erase(ErasureReason::OpenLayout));
         }

@@ -1,5 +1,6 @@
 //! `Object.assign` onto records, classes and callable values.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{LONE_SURROGATE_NAME, has_lone_surrogate, js_str_text};
 use crate::lowering::support::source_spelling;
@@ -156,6 +157,38 @@ impl ModuleBuilder<'_> {
             ));
         };
         let mut target = self.argument_with_hint(target_arg, body, Some(record_ty))?;
+        // A dictionary target of another value type is still the object the
+        // call writes into: JavaScript copies each source ONTO it. Casting the
+        // target to the sources' record type built a copy, merged into that,
+        // and dropped every added key (`const out = {}; Object.assign(out,
+        // { a: 1 })` left `out` empty). The sources are what convert: each is
+        // read, never kept.
+        let target_ty = Self::expr_ty(body, target);
+        if target_ty != record_ty
+            && matches!(self.ctx.krate.types.get(target_ty), Some(Type::Dict(_, _)))
+        {
+            for source in &mut sources {
+                if Self::expr_ty(body, *source) != target_ty {
+                    let span = body.expr_at(*source).map_or_else(
+                        || self.span(call.span.start, call.span.end),
+                        |expr| expr.span,
+                    );
+                    *source = body.push_expr(Expr {
+                        kind: ExprKind::UnknownCast {
+                            value: *source,
+                            target: target_ty,
+                        },
+                        ty: target_ty,
+                        span,
+                    });
+                }
+            }
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::DictAssign { target, sources },
+                ty: target_ty,
+                span: self.span(call.span.start, call.span.end),
+            })));
+        }
         if Self::expr_ty(body, target) != record_ty
             && self.object_assign_castable_target(Self::expr_ty(body, target))
         {

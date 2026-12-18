@@ -1438,7 +1438,17 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::TypeId> {
         let fields = self.contextual_record_literal_fields(candidate)?;
         if fields.is_empty() {
-            return None;
+            // A record with no member at all (the empty record an empty
+            // literal binding takes, or `interface Empty {}`) is built by the
+            // empty literal itself, with nothing to invent. One with methods
+            // or parents still needs values the literal does not write.
+            let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(candidate) else {
+                return None;
+            };
+            let empty_record = self.find_interface(*name).is_some_and(|interface| {
+                interface.methods.is_empty() && interface.extends.is_empty()
+            });
+            return (empty_record && entries.is_empty()).then_some(candidate);
         }
         // A REQUIRED field is fine as long as the literal supplies it
         // (`const h: Entry = { handler: 'x', score: 1 }` is `Entry { .. }`);

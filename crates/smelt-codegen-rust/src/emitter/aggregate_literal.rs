@@ -733,7 +733,10 @@ impl FunctionEmitter<'_> {
         let Some(fields) = self.structural_record_fields(dest_ty) else {
             return Ok(None);
         };
-        if fields.is_empty() {
+        // A record with no field is built only by the empty literal (`{}` a
+        // literal binding took the empty record for); any key would be one
+        // the record does not declare.
+        if fields.is_empty() && !entries.is_empty() {
             return Ok(None);
         }
 

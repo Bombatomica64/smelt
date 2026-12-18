@@ -4986,3 +4986,56 @@ fn purry_folding() -> TestResult {
     }
     Ok(())
 }
+
+/// An unannotated empty object literal takes its own record with no field
+/// wherever every use keeps it typed, and `Object.assign` writes into its
+/// target.
+///
+/// Behaviour, against Node: identity across an alias and a generic call,
+/// printing and JSON of the empty object and of one nested in a property, a
+/// key-set observation (`Object.keys`, `in`, a spread) on a literal that keeps
+/// the dictionary, and `Object.assign` onto an empty literal, a record literal
+/// and a dictionary, each of which gains the keys.
+///
+/// Type preservation, on the same source: `plain` and its alias are the one
+/// empty record struct, `holder` is a struct whose `inner` field is that
+/// record, and the literals `Object.assign` grows keep the dictionary (a
+/// callee returning `T & U` adds keys no struct holds).
+#[test]
+fn empty_object_literal() -> TestResult {
+    let program = verified_program("empty_object_literal", &[])?;
+    let declared = |name: &str| -> Option<String> {
+        let prefix = format!("let {name}: ");
+        program.lines().find_map(|line| {
+            let rest = line.trim_start().strip_prefix(&prefix)?;
+            Some(rest.split([';', ' ']).next()?.to_owned())
+        })
+    };
+    let empty = declared("plain").ok_or("missing `plain`")?;
+    ensure(
+        empty.starts_with("SmeltRecord") && !empty.contains('<'),
+        format!("`plain` is no record struct: `{empty}`"),
+    )?;
+    ensure(
+        program.contains(&format!("struct {empty}Inner {{\n}}"))
+            || program.contains(&format!("struct {empty} {{\n}}")),
+        format!("`{empty}` is not a record with no field"),
+    )?;
+    ensure(
+        declared("alias").as_deref() == Some(empty.as_str()),
+        "`alias` is not the empty record",
+    )?;
+    let holder = declared("holder").ok_or("missing `holder`")?;
+    ensure(
+        program.contains(&format!("struct {holder} {{\n    inner: {empty},"))
+            || program.contains(&format!("struct {holder}Inner {{\n    inner: {empty},")),
+        format!("`{holder}` does not hold `inner: {empty}`"),
+    )?;
+    for map in ["spread", "grown", "g"] {
+        ensure(
+            declared(map).is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
+            format!("`{map}` does not keep the dictionary"),
+        )?;
+    }
+    Ok(())
+}

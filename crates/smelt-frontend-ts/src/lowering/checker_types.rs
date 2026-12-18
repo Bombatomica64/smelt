@@ -637,6 +637,13 @@ impl ModuleBuilder<'_> {
             let declined = |disqualifier| (disqualifier, *slot);
             match *slot {
                 SlotUse::Argument(argument) => {
+                    // A callee that returns its argument merged with more
+                    // (`assign<T, U>(target: T, source: U): T & U`) writes the
+                    // keys it adds into the caller's object, which a record
+                    // struct, or a view of one, has no room for.
+                    if self.checker_callee_extends_argument(&argument) {
+                        return Err(declined(Disqualifier::Keys));
+                    }
                     if self.checker_argument_shares(&argument) {
                         continue;
                     }
@@ -983,6 +990,26 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether some signature of the callee at `argument` returns that
+    /// argument's own type intersected with another
+    /// ([`signature_extends_parameter`]).
+    fn checker_callee_extends_argument(&self, argument: &ArgumentUse) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(callee) = facts.type_id_at(&self.path, argument.callee_start, argument.callee_end)
+        else {
+            return false;
+        };
+        callee_signatures(facts, callee, argument.construct, 0).is_some_and(|signatures| {
+            signatures.iter().any(|signature| {
+                signature_parameter(facts, signature, argument.index).is_some_and(|parameter| {
+                    signature_extends_parameter(facts, signature, parameter)
+                })
+            })
+        })
+    }
+
     /// Whether the callee of `argument` shares the caller's object at that
     /// argument position: every signature the checker resolved for it takes,
     /// there, a slot a record crosses into without being converted to
@@ -1276,13 +1303,17 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
-        let lowered = self
-            .respell_and_lower_spelling(facts, id, start, end, true)
-            .filter(|ty| {
-                self.ctx.krate.erasures.len() == records_before
-                    && !self.type_mentions_never(*ty)
-                    && !self.type_mentions_union(*ty)
-            });
+        let previous = std::mem::replace(
+            &mut self.empty_literal_lowering,
+            super::EmptyLiteralLowering::NoFieldRecord,
+        );
+        let lowered = self.respell_and_lower_spelling(facts, id, start, end, true);
+        self.empty_literal_lowering = previous;
+        let lowered = lowered.filter(|ty| {
+            self.ctx.krate.erasures.len() == records_before
+                && !self.type_mentions_never(*ty)
+                && !self.type_mentions_union(*ty)
+        });
         if lowered.is_none() {
             self.ctx.krate.erasures.truncate(records_before);
         }
@@ -1650,6 +1681,12 @@ impl Respeller<'_, '_> {
                     None
                 }
             }
+            // The literal binding itself is an empty object literal (`const
+            // seen = {}`): its own, empty, record. `respell` hands its
+            // structure `depth + 1`, so the binding's own type arrives at 1.
+            TsTypeKind::Object(object) if self.records && depth == 1 && is_empty_object(object) => {
+                Some("{}".to_owned())
+            }
             TsTypeKind::Object(object) => self.callable(object, depth).or_else(|| {
                 self.records
                     .then(|| self.plain_record(object, depth))
@@ -1779,6 +1816,15 @@ impl Respeller<'_, '_> {
                     && let Some(member) = self.symbol_iterator_member(property.ty)
                 {
                     member
+                } else if let Some(TsTypeKind::Object(value)) =
+                    self.facts.types.get(property.ty).map(|ty| &ty.kind)
+                    && is_empty_object(value)
+                {
+                    // A property holding an empty object literal (`{ inner:
+                    // {} }`): rule 1 of `literal_record_uses` admits only
+                    // literals spelled in place here, so the empty object type
+                    // is that literal's, and it is its own empty record.
+                    "{}".to_owned()
                 } else {
                     self.respell(property.ty, depth)?
                 };
@@ -2445,4 +2491,29 @@ fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) ->
             .all(|member| checker_type_is_primitive(facts, *member, depth + 1)),
         _ => false,
     }
+}
+
+/// Whether `object` is the empty object type: no property and no call,
+/// construct or index signature (what the checker gives an empty object
+/// literal, and what a source `{}` type annotation spells).
+fn is_empty_object(object: &TsObjectType) -> bool {
+    object.properties.is_empty()
+        && object.call_signatures.is_empty()
+        && object.construct_signatures.is_empty()
+        && object.index_signatures.is_empty()
+}
+
+/// Whether `signature` returns its parameter typed `parameter` merged with
+/// more: an intersection one of whose members is that very type
+/// (`assign<T, U>(target: T, source: U): T & U`, `defaults(obj: T, ..): T &
+/// D`). Such a callee adds keys to the object it is handed.
+fn signature_extends_parameter(
+    facts: &TsTypeFacts,
+    signature: &smelt_ts_model::model::TsSignature,
+    parameter: TsTypeId,
+) -> bool {
+    matches!(
+        facts.types.get(signature.return_type).map(|ty| &ty.kind),
+        Some(TsTypeKind::Intersection(members)) if members.len() > 1 && members.contains(&parameter)
+    )
 }
