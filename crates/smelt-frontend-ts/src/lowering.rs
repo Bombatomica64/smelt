@@ -11,6 +11,7 @@ mod checker_types;
 mod conditional_base;
 mod early_reads;
 mod erasure;
+mod function_consts;
 mod function_names;
 mod function_statics;
 mod hoisting;
@@ -545,6 +546,8 @@ pub fn to_hir_with_options(
     link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
+    // A module's generic function constants are the functions they name.
+    function_consts::rewrite_generic_function_consts(&mut program, &allocator);
 
     if let Some((name, span)) = hoisting::duplicate_function_implementation(&program) {
         return Err(vec![SmeltError::ill_typed(
@@ -703,6 +706,8 @@ pub fn predeclare_type_declarations_with_facts(
     link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
+    // A module's generic function constants are the functions they name.
+    function_consts::rewrite_generic_function_consts(&mut program, &allocator);
     // The predeclaration pass only records type and method surfaces; it never
     // classifies value imports, so it needs no exclusion list.
     let mut builder = ModuleBuilder::new(

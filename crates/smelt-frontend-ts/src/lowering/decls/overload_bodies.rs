@@ -19,6 +19,13 @@
 //! - where that has no body, at the signature the checker resolved each call
 //!   of the overload to, once per distinct signature.
 //!
+//! A generic function without overloads whose Rust definition cannot carry a
+//! type parameter (one no argument binds, such as the `S` of `partition<T, S
+//! extends T>(data: T[], predicate: (value: T) => value is S): [S[], T[]]`) is
+//! lowered the same way at each call's resolved signature, its type
+//! parameters in scope as what the call binds them to. A generic `const`
+//! arrow or function expression is such a function (`lowering/function_consts.rs`).
+//!
 //! Each fixed parameter takes the signature's type at its position, a rest
 //! parameter the TUPLE of the remaining ones (`lowering::tuple_rest`), so
 //! `args.length` is the number of arguments and `smelt_hir::static_calls`
@@ -31,8 +38,15 @@
 //!   same arguments. An overload is only a claim about it: a body whose
 //!   returned values are not all values of the claimed return (`sum` of an
 //!   empty `bigint[]` returns the number `0`) is dropped.
-//! - **Types.** Nothing in a kept body is erased. One that still holds an erased
-//!   value is the implementation over again, and is dropped.
+//! - **Types.** Nothing in a kept body is erased, and each value stored into a
+//!   local is one the local's type accepts. One that still holds an erased
+//!   value is the implementation over again, and one that stores a value its
+//!   signature does not admit would convert it as if it were erased: both are
+//!   dropped. So is one asserting a type unrelated to its operand's
+//!   (`Object.keys(obj) as K[]` at `K = number`): the assertion is erased at
+//!   run time, and the instance would convert the strings it holds.
+
+use std::collections::HashMap;
 
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
@@ -53,7 +67,8 @@ enum Answers {
 
 impl ModuleBuilder<'_> {
     /// Instantiate the implementation `function` (`name_text`) at its overloads
-    /// and its calls (see the module docs).
+    /// and its calls, or a generic `function` whose Rust definition cannot
+    /// carry its type parameters at its calls (see the module docs).
     pub(in crate::lowering) fn lower_overload_bodies(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -62,6 +77,7 @@ impl ModuleBuilder<'_> {
     ) {
         let overloads = self.functions.overloads(name_text).cloned();
         let Some(overloads) = overloads.filter(|list| !list.is_empty()) else {
+            self.lower_generic_instances(function, name_text, implementation);
             return;
         };
         if !self.implementation_takes_overload_bodies(function, implementation) {
@@ -77,22 +93,61 @@ impl ModuleBuilder<'_> {
             })
             .map(|(index, overload)| (overload.clone(), Answers::Overload(index)))
             .collect();
-        self.lower_instances(function, name_text, own);
-        let Some(facts) = self.ts_facts else {
-            return;
-        };
-        let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
-        for overload in self
+        let recursive = self.calls_itself(function, &overloads);
+        self.lower_instances(function, name_text, own, recursive);
+        let bodiless: Vec<_> = self
             .functions
             .overloads(name_text)
             .cloned()
             .unwrap_or_default()
+            .into_iter()
+            .filter(|overload| overload.body.is_none())
+            .collect();
+        let wanted = self.instances_at_calls(&bodiless);
+        self.lower_instances(function, name_text, wanted, recursive);
+    }
+
+    /// Instantiate the generic `function` (`name_text`), lowered as
+    /// `implementation`, at the signature the checker resolved each of its
+    /// calls to, where Rust cannot infer one of its type parameters from the
+    /// arguments (`partition<T, S extends T>(data: T[], predicate: (value: T)
+    /// => value is S): [S[], T[]]`, whose `S` only the predicate's claim
+    /// names): the definition is erased there, and a port writes the function
+    /// at the types it is used at.
+    fn lower_generic_instances(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        name_text: &str,
+        implementation: &Function,
+    ) {
+        if implementation.type_params.is_empty()
+            || self.type_params_inferable_from_arguments(implementation)
+            || !Self::takes_instances(function)
         {
-            if overload.body.is_some() {
-                continue;
-            }
-            for (path, span, call) in facts.calls_of_overload(&overload.declared_at) {
-                let Some(signature) = self.overload_at_call(&overload, call) else {
+            return;
+        }
+        let Ok(own) = self.overload_signature(function) else {
+            return;
+        };
+        let own = [own];
+        let recursive = self.calls_itself(function, &own);
+        let wanted = self.instances_at_calls(&own);
+        self.lower_instances(function, name_text, wanted, recursive);
+    }
+
+    /// One signature per distinct instantiation the checker resolved a call
+    /// of one of `signatures` to, with the calls it answers.
+    fn instances_at_calls(
+        &mut self,
+        signatures: &[OverloadSignature],
+    ) -> Vec<(OverloadSignature, Answers)> {
+        let Some(facts) = self.ts_facts else {
+            return Vec::new();
+        };
+        let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
+        for declared in signatures {
+            for (path, span, call) in facts.calls_of_overload(&declared.declared_at) {
+                let Some(signature) = self.overload_at_call(declared, call) else {
                     continue;
                 };
                 let site = (path.to_owned(), span);
@@ -104,11 +159,10 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        let wanted = wanted
+        wanted
             .into_iter()
             .map(|(signature, sites)| (signature, Answers::Calls(sites)))
-            .collect();
-        self.lower_instances(function, name_text, wanted);
+            .collect()
     }
 
     /// Lower one body per signature of `wanted` and have it answer its calls.
@@ -121,8 +175,8 @@ impl ModuleBuilder<'_> {
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
         wanted: Vec<(OverloadSignature, Answers)>,
+        recursive: bool,
     ) {
-        let recursive = self.calls_itself(function, name_text);
         let mut kept = Vec::new();
         for (index, (mut signature, answers)) in wanted.into_iter().enumerate() {
             let name = match &answers {
@@ -197,13 +251,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the body of `function` calls one of its own overloads.
-    fn calls_itself(&self, function: &oxc::ast::ast::Function<'_>, name_text: &str) -> bool {
+    /// Whether the body of `function` calls itself through one of `signatures`.
+    fn calls_itself(
+        &self,
+        function: &oxc::ast::ast::Function<'_>,
+        signatures: &[OverloadSignature],
+    ) -> bool {
         let Some(facts) = self.ts_facts else {
             return false;
         };
-        let overloads = self.functions.overloads(name_text).into_iter().flatten();
-        overloads
+        signatures
+            .iter()
             .flat_map(|overload| facts.calls_of_overload(&overload.declared_at))
             .any(|(path, (start, end), _)| {
                 path == self.path && function.span.start <= start && end <= function.span.end
@@ -220,7 +278,9 @@ impl ModuleBuilder<'_> {
         signature: &OverloadSignature,
     ) -> Option<Function> {
         let erasures = self.ctx.krate.erasures.len();
+        self.push_instance_scope(function, signature);
         let lowered = self.lower_function_declaration(function, name, Some(signature));
+        self.pop_type_parameter_scope();
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
@@ -232,6 +292,36 @@ impl ModuleBuilder<'_> {
             Some(self.file_id),
         );
         Some(lowered)
+    }
+
+    /// Put each type parameter `function` declares in scope as what
+    /// `signature` binds it to, for its body to read; a carried array
+    /// parameter (`ty/element_params.rs`) as the list of its bound element.
+    /// Pop it with [`Self::pop_type_parameter_scope`].
+    fn push_instance_scope(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        signature: &OverloadSignature,
+    ) {
+        let mut scope = HashMap::new();
+        for param in function
+            .type_parameters
+            .iter()
+            .flat_map(|declared| &declared.params)
+        {
+            let name = self.intern_declared_type_param(param);
+            let Some(&(_, bound)) = signature.bindings.iter().find(|(own, _)| *own == name) else {
+                continue;
+            };
+            let bound = if self.ctx.element_carried_type_params.contains(&name) {
+                self.ctx.krate.types.intern(Type::List(bound))
+            } else {
+                bound
+            };
+            scope.insert(param.name.name.to_string(), bound);
+        }
+        self.types.push_param_types(scope);
+        self.types.push_param_constraints(HashMap::new());
     }
 
     /// The return `instance` keeps where the signature claims less than it
@@ -351,6 +441,59 @@ impl ModuleBuilder<'_> {
         Some(self.ctx.krate.types.intern(Type::Tuple(held)))
     }
 
+    /// Whether every value `body` stores into a local is one the local's type
+    /// accepts. The signature is a claim about the body, as its return is: a
+    /// `last: S | undefined` assigned an item of `T` nothing narrowed to `S`
+    /// holds a `T` the instance at `S = string` would convert as if erased.
+    fn stores_only_accepted(&mut self, body: BodyId) -> bool {
+        let Some(lowered) = self
+            .ctx
+            .krate
+            .bodies
+            .get(usize::try_from(body.0).unwrap_or(usize::MAX))
+        else {
+            return false;
+        };
+        let stored = static_calls::stored_values(lowered);
+        let slots: Vec<TypeId> = lowered.locals.iter().map(|local| local.ty).collect();
+        stored.into_iter().all(|(local, value)| {
+            let Some(&slot) = slots.get(usize::try_from(local.0).unwrap_or(usize::MAX)) else {
+                return true;
+            };
+            self.value_type(body, value)
+                .is_none_or(|ty| self.type_accepts_all_of(slot, ty))
+        })
+    }
+
+    /// Whether every type assertion in `body` relates its operand's type and
+    /// the asserted one, one accepting all of the other. An assertion is
+    /// erased at run time: `Object.keys(obj) as K[]` still holds strings, and
+    /// an instance at `K = number` would hold them as numbers. The definition
+    /// erases `K`, so only the instance can assert disjoint types.
+    fn asserts_only_related(&self, body: BodyId) -> bool {
+        let Some(lowered) = self
+            .ctx
+            .krate
+            .bodies
+            .get(usize::try_from(body.0).unwrap_or(usize::MAX))
+        else {
+            return false;
+        };
+        lowered.exprs.iter().all(|expr| {
+            let ExprKind::TypeAssert { value } = expr.kind else {
+                return true;
+            };
+            let Some(operand) = usize::try_from(value.0)
+                .ok()
+                .and_then(|index| lowered.exprs.get(index))
+                .map(|operand| operand.ty)
+            else {
+                return false;
+            };
+            self.type_accepts_all_of(expr.ty, operand) || self.type_accepts_all_of(operand, expr.ty)
+        })
+    }
+
     /// Whether `instance` is kept: it holds no erased value, and it returns
     /// what its signature says. The body of one that is not is emptied.
     fn settles(&mut self, instance: &Function) -> bool {
@@ -366,6 +509,8 @@ impl ModuleBuilder<'_> {
                 .produced_types(instance.return_ty, id)
                 .into_iter()
                 .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
+            && self.stores_only_accepted(id)
+            && self.asserts_only_related(id)
             && self.type_params_inferable_from_arguments(instance);
         if !kept
             && let Some(slot) = self
@@ -514,6 +659,19 @@ impl ModuleBuilder<'_> {
         function: &oxc::ast::ast::Function<'_>,
         implementation: &Function,
     ) -> bool {
+        let wider = implementation
+            .params
+            .iter()
+            .map(|param| param.ty)
+            .chain(std::iter::once(implementation.return_ty))
+            .any(|ty| self.erases_an_overload_type(ty));
+        function.type_parameters.is_none() && wider && Self::takes_instances(function)
+    }
+
+    /// Whether the body of `function` may be lowered again at a signature:
+    /// it is neither async nor a generator, binds each parameter to a plain
+    /// name with no default, and does not read `arguments`.
+    fn takes_instances(function: &oxc::ast::ast::Function<'_>) -> bool {
         let plain_params = function.params.items.iter().all(|param| {
             matches!(param.pattern, BindingPattern::BindingIdentifier(_))
                 && param.initializer.is_none()
@@ -523,18 +681,10 @@ impl ModuleBuilder<'_> {
             function.params.rest.as_ref().is_none_or(|rest| {
                 matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
             });
-        let wider = implementation
-            .params
-            .iter()
-            .map(|param| param.ty)
-            .chain(std::iter::once(implementation.return_ty))
-            .any(|ty| self.erases_an_overload_type(ty));
         !function.r#async
             && !function.generator
-            && function.type_parameters.is_none()
             && plain_params
             && plain_rest
-            && wider
             && !Self::function_reads_arguments(function)
     }
 

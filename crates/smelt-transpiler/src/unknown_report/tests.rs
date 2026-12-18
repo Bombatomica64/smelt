@@ -905,6 +905,17 @@ fn live_container_erasure_is_a_boundary() {
     );
 }
 
+#[test]
+fn shared_type_param_erasure_is_a_boundary() {
+    assert_eq!(
+        line_category(
+            "    let smelt_push_item = (value.clone()).smelt_into_shared_unknown();",
+            false
+        ),
+        Category::LegitimateBoundary
+    );
+}
+
 /// Program storage and signatures classify as avoidable erasure.
 #[test]
 fn classifies_avoidable_erasure() {

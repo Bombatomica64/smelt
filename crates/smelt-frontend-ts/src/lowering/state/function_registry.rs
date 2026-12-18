@@ -26,6 +26,10 @@ use smelt_hir::{Symbol, TypeId};
 
 use crate::OverloadSignature;
 use crate::lowering::type_predicates::PredicateKind;
+
+/// What a name narrows by as a predicate and as an assertion.
+pub(in crate::lowering) type SavedNarrowings =
+    (Option<AssertionNarrowing>, Option<AssertionNarrowing>);
 use crate::lowering::{AssertionNarrowing, RestParam};
 
 /// Forward-visible signature of a hoisted function declaration.
@@ -162,6 +166,26 @@ impl FunctionRegistry {
         self.predicates.insert(name, narrowing);
     }
 
+    /// Remove and return what the name `name` narrows by as a predicate and
+    /// as an assertion, for a binding that hides it to restore with
+    /// [`Self::restore_narrowings`].
+    pub(in crate::lowering) fn take_narrowings(&mut self, name: &str) -> SavedNarrowings {
+        (self.predicates.remove(name), self.assertions.remove(name))
+    }
+
+    /// Put back what [`Self::take_narrowings`] took for `name`.
+    pub(in crate::lowering) fn restore_narrowings(&mut self, name: String, saved: SavedNarrowings) {
+        let (predicate, assertion) = saved;
+        match predicate {
+            Some(narrowing) => self.predicates.insert(name.clone(), narrowing),
+            None => self.predicates.remove(&name),
+        };
+        match assertion {
+            Some(narrowing) => self.assertions.insert(name, narrowing),
+            None => self.assertions.remove(&name),
+        };
+    }
+
     /// Record the narrowing of a predicate another module declares, under its
     /// local name here.
     pub(in crate::lowering) fn set_imported_predicate(
@@ -221,6 +245,7 @@ mod tests {
             is_async: false,
             param_names: Vec::new(),
             body: None,
+            bindings: Vec::new(),
         }
     }
 

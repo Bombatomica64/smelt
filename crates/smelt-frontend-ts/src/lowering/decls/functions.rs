@@ -251,6 +251,8 @@ impl ModuleBuilder<'_> {
             if overload.is_none() {
                 type_params.extend(this.push_hoisted_return_type_params(function.return_type.as_deref())?);
             }
+            let shadowed = this.bind_parameter_predicates(&function.params);
+            let result = (|| {
             let assertion_return = match function
                 .return_type
                 .as_ref()
@@ -567,6 +569,9 @@ impl ModuleBuilder<'_> {
                 Ok((body, params, rest, required_params, errors, rebuilt_params))
             });
             Ok((type_params, assertion_return, predicate_return, declared_return_ty, lowered))
+            })();
+            this.restore_parameter_predicates(shadowed);
+            result
         })?;
         let (body, params, rest, required_params, errors, rebuilt_params) = lowered?;
 

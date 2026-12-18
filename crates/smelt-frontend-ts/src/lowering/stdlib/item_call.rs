@@ -107,17 +107,17 @@ impl ModuleBuilder<'_> {
         }
         // A call the checker resolved to an overload reaches a body typed at
         // its signature: the checker's answer binds what the arguments leave open.
+        // So does a call of a generic function instantiated at its calls.
         let checked = overload.is_some();
         let claimed = overload.clone();
-        let instance = overload
-            .as_ref()
-            .filter(|_| {
+        let instance = Some(())
+            .filter(|()| {
                 !Self::call_has_spread_arguments(call) && !self.call_suppresses_type_errors(call)
             })
-            .and_then(|overload| {
+            .and_then(|()| {
                 let site = (self.path.clone(), (call.span.start, call.span.end));
                 let own = self.ctx.call_instances.get(&site).copied();
-                self.item_callee(own.or(overload.body)?)
+                self.item_callee(own.or_else(|| overload.as_ref()?.body)?)
             });
         // A generic body's parameters, as the checker instantiated them for this
         // call: the type each argument is lowered at.

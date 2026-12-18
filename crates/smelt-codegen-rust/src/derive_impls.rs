@@ -45,7 +45,10 @@ pub(crate) const EMITTED_TRAITS: &[(&str, &[&str])] = &[
         "IntoSmeltUnknown",
         &["into_smelt_unknown", "smelt_json_write"],
     ),
-    ("SmeltFromUnknown", &["smelt_from_unknown"]),
+    (
+        "SmeltFromUnknown",
+        &["smelt_from_unknown", "smelt_into_shared_unknown"],
+    ),
     ("SmeltJsKeyEq", &["same_js_key", "js_key_hash"]),
     (
         "SmeltReferenceHandle",

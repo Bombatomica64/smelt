@@ -173,6 +173,7 @@ impl ModuleBuilder<'_> {
                     })
                     .collect(),
                 body: None,
+                bindings: Vec::new(),
             })
         })();
         self.pop_type_parameter_scope();

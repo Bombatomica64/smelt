@@ -5103,7 +5103,7 @@ describe("forEach", () => {
 }
 
 #[test]
-fn lowers_module_symbol_const_used_by_arrow_closure() -> Result<(), String> {
+fn lowers_module_symbol_const_used_by_generic_const_arrow() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r#"
@@ -5115,7 +5115,8 @@ const read = <T>(): T => Marker as T;
     let _module = module(&ctx, module_id)?;
 
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_exprs!(&ctx, SymbolUnique, Closure);
+    ensure_exprs!(&ctx, SymbolUnique);
+    ensure_signature(&ctx, "read", "read<T>() -> T")?;
     Ok(())
 }
 
@@ -9109,7 +9110,12 @@ const isObjKey = <T extends object>(key: string | symbol | number, obj: T): key 
         &mut ctx,
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_exprs!(&ctx, DictContainsKey, Closure);
+    ensure_exprs!(&ctx, DictContainsKey);
+    ensure_signature(
+        &ctx,
+        "is_obj_key",
+        "is_obj_key<T>(key: String | Symbol | Float, obj: T) -> Bool",
+    )?;
     Ok(())
 }
 

@@ -379,6 +379,50 @@ impl FunctionEmitter<'_> {
         // A fixed-arity target cannot say which trailing optional
         // arguments were omitted, so an omitted one is an `undefined`
         // element.
+        //
+        // A target with a rest list of its own (a typed slot `(arg0, ...rest:
+        // T[])` holding `(first, ...others: U[]) => ..`) passes its fixed
+        // arguments from the source's rest index on, then every element of
+        // its own list, each converted to the source's element: the list the
+        // source binds is the same argument list JavaScript would bind.
+        if let Some((rest, element)) = source_rest
+            && index == rest
+            && let Some((target_rest, target_element)) = self.trailing_rest_element(target_function)
+            && target_rest >= rest
+        {
+            let fixed = target_function
+                .params
+                .iter()
+                .enumerate()
+                .take(target_rest)
+                .skip(rest)
+                .map(|(target_index, &target_param)| {
+                    let base = if self.param_passed_by_mut_ref(target_function, target_index)
+                        || self.callback_param_is_shared_reference(
+                            target_function,
+                            target_index,
+                            target_param,
+                        ) {
+                        RustExpr::path(format!("smelt_arg{target_index}")).cloned_value()
+                    } else {
+                        RustExpr::path(format!("smelt_arg{target_index}"))
+                    };
+                    self.rendered_at_type(&base, target_param, element, scope)
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(", ");
+            let spread = self.rendered_at_type(
+                &RustExpr::path("smelt_rest_item"),
+                target_element,
+                element,
+                scope,
+            )?;
+            let text = format!(
+                "{{ let mut smelt_rest_items = vec![{fixed}]; smelt_rest_items.extend(smelt_arg{target_rest}.borrow().iter().cloned().map(|smelt_rest_item| {spread})); SmeltList::from(smelt_rest_items) }}",
+                spread = spread.delimited()
+            );
+            return Ok(self.callback_call_arg_expr(source_function, index, source_param, text));
+        }
         if let Some((rest, element)) = source_rest
             && index == rest
         {

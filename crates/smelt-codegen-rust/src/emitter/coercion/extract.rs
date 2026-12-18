@@ -961,9 +961,30 @@ impl FunctionEmitter<'_> {
                 None => self.generated_record_from_unknown_expr(text, target),
             };
         }
-        if self.conversions.record_conversion_stack.borrow().is_empty()
-            && let Some(call) = self.hoisted_record_conversion(text, target)?
-        {
+        // Every conversion of a record type that has a module-level spelling
+        // calls that type's hoisted helper, the nested ones too (a field of a
+        // record being converted, a callable slot's result). Inlining the
+        // nested ones copied each record's whole conversion into every record
+        // that reaches it, which grows with the product of the reaching
+        // paths: typed callable slots returning their own builder class
+        // (`get: (..) => App` on an `App` whose every route method is such a
+        // slot) made one helper hundreds of megabytes.
+        //
+        // Requirement: the call is the inlined conversion moved behind a
+        // name, so runtime behaviour is the same (same field reads, same
+        // missing-field and wrong-type errors, same identity reuse), the
+        // emitted types are the same (the helper returns the record's own
+        // type), and the output is smaller. The helper's body is
+        // rendered with the expansion stack set aside, exactly as an
+        // outermost conversion renders it, so it is the same text wherever it
+        // is first reached; a type already being converted further out is
+        // reached through its reserved helper, as the recursion arm above
+        // does.
+        let hoisted = {
+            let _outer = helper_reservation::suspend(&self.conversions.record_conversion_stack);
+            self.hoisted_record_conversion(text, target)?
+        };
+        if let Some(call) = hoisted {
             return Ok(RustExpr::chain(call));
         }
         match self.inline_record_conversion(text, target, scope)? {

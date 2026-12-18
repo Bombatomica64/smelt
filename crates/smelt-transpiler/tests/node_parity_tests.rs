@@ -906,6 +906,29 @@ fn record_identity_generic() -> TestResult {
     verify_node_parity("record_identity_generic")
 }
 
+/// A string-keyed record handed to a LIFTED generic body that erases its `T`
+/// (`stash<T>` pushes it into an `unknown[]`, `assignInto<T>` writes through
+/// it) stays one object: the erased handle is a live view of the record, not
+/// a copy (`SmeltFromUnknown::smelt_into_shared_unknown`).
+#[test]
+fn record_identity_erased_generic() -> TestResult {
+    let program = verified_program("record_identity_erased_generic", &[])?;
+    // Type preservation, on the same source: both bodies stay Rust generics,
+    // and the record keeps its declared value type.
+    for expected in [
+        "fn stash<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(",
+        "fn assign_into<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(",
+        "(value.clone()).smelt_into_shared_unknown()",
+        "SmeltRecord<JsString, bool>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `console.log` follows `util.inspect`: quoting, depth, grouping, line breaks,
 /// absent optional properties, class prefixes, tuples and collections.
 #[test]
@@ -4746,6 +4769,101 @@ fn overload_open_bounds() -> TestResult {
         ensure(
             program.contains(signature),
             format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A record nested four deep (`Tree` -> `Trunk` -> `Branch` -> `Leaf`),
+/// converted from an erased value (`JSON.parse` held as `unknown`, and an
+/// object literal held as `unknown`) at one `as Tree`, prints what Node
+/// prints, and each level converts through its own record's hoisted helper:
+/// the `Tree` helper calls the `Trunk` helper, which calls the `Branch`
+/// helper, which calls the `Leaf` helper, and none builds the inner record
+/// inline. Planted defect (2026-12-18, restored after): hoisting only the
+/// outermost conversion (`record_conversion_stack` empty) inlines `Trunk`,
+/// `Branch` and `Leaf` into the `Tree` helper, and the helper check fails.
+#[test]
+fn nested_record_helpers() -> TestResult {
+    let program = verified_program("nested_record_helpers", &[])?;
+    let helper = |record: &str| -> TestResult<(String, String)> {
+        let line = program
+            .lines()
+            .find(|line| {
+                line.starts_with("fn __smelt_from_unknown_record_")
+                    && line.ends_with(&format!("(smelt_value: SmeltUnknown) -> {record} {{"))
+            })
+            .ok_or_else(|| format!("no conversion helper for `{record}`"))?;
+        let name = line
+            .trim_start_matches("fn ")
+            .split('(')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        Ok((
+            name.clone(),
+            generated_fn_body(&program, &format!("{name}("))?.to_owned(),
+        ))
+    };
+    let (_, tree) = helper("Tree")?;
+    let (trunk_call, trunk) = helper("Trunk")?;
+    let (branch_call, branch) = helper("Branch")?;
+    let (leaf_call, _) = helper("Leaf")?;
+    for (outer, body, inner_call, inner) in [
+        ("Tree", tree, trunk_call, "Trunk"),
+        ("Trunk", trunk, branch_call, "Branch"),
+        ("Branch", branch, leaf_call, "Leaf"),
+    ] {
+        ensure(
+            body.contains(&format!("{inner_call}(")),
+            format!("`{outer}`'s conversion must call `{inner}`'s helper `{inner_call}`:\n{body}"),
+        )?;
+        ensure(
+            !body.contains(&format!("{inner} {{")),
+            format!("`{outer}`'s conversion must not build `{inner}` inline:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A generic function Rust cannot infer a type parameter of from the
+/// arguments (`S`, named only by the predicate's claim and the return) is
+/// instantiated at the types the checker resolves each call to, written as a
+/// declaration, a `const` arrow or a `const` function expression alike; and a
+/// parameter of a predicate function type narrows its argument where a call of
+/// it answers `true`, as a named predicate does.
+///
+/// Behaviour, against Node: the kept and rest lists, the first and last
+/// matches, `undefined` where nothing matches. Type preservation, on the same
+/// source: each call reaches a body at its own types (`S` is `string` for a
+/// `string | number` list), and an inferable generic constant stays generic.
+#[test]
+fn generic_function_instances() -> TestResult {
+    let program = verified_program("generic_function_instances", &[])?;
+    for signature in [
+        "fn partition_by_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2, f64) -> bool) -> (SmeltList<JsString>, SmeltList<SmeltUnion2>)",
+        "fn partition_by_at_1(data: SmeltList<f64>, predicate: &dyn Fn(f64, f64) -> bool) -> (SmeltList<f64>, SmeltList<f64>)",
+        "fn first_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_0(data: SmeltList<SmeltUnion2>, predicate: &dyn Fn(SmeltUnion2) -> bool) -> Option<JsString>",
+        "fn last_of_at_1(data: SmeltList<JsString>, predicate: &dyn Fn(JsString) -> bool) -> Option<JsString>",
+        "fn doubled<T: ",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    for instance in [
+        "partition_by_at_0(",
+        "partition_by_at_1(",
+        "first_of_at_0(",
+        "first_of_at_1(",
+        "last_of_at_0(",
+        "last_of_at_1(",
+    ] {
+        ensure(
+            program.matches(instance).count() >= 2,
+            format!("no call reaches `{instance}`:\n{program}"),
         )?;
     }
     Ok(())
