@@ -4413,6 +4413,155 @@ fn telemetry_batch() -> TestResult {
     )
 }
 
+/// Reading a record by a key nothing proves present gives `undefined` when the
+/// key is missing, whatever the checker's type says. Every form of the read
+/// prints what Node prints, for a record that is typed in Rust and for one a
+/// library-shaped overload erases, with the key present and missing.
+///
+/// Type preservation, on the same source: the binding is `Option<Product>` in
+/// both, never the erased value, and its test is a presence test, not a
+/// constant.
+///
+/// Planted defect (Dec 17): casting the erased read to the checker's `Product`
+/// again in `checker_typed_erased_binding` makes `erased constGuard missing`
+/// throw instead of printing `-1`; `missing_record_key_text` fails with it too.
+#[test]
+fn missing_record_key() -> TestResult {
+    let name = "missing_record_key";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for record in ["typed", "erased"] {
+        for form in [
+            "const_guard",
+            "const_loose",
+            "plain",
+            "destr",
+            "destr_plain",
+            "param",
+            "let",
+            "reassign",
+            "reassign_b",
+            "chain_bound",
+            "truthy",
+            "not_truthy",
+            "bang_guard",
+            "typeof",
+            "pass_bound",
+            "dotted_bound",
+            "closure",
+        ] {
+            let body = generated_fn_body(&program, &format!("{record}_{form}("))?;
+            ensure(
+                body.contains("p: Option<Product>"),
+                format!("`{record}_{form}` must bind `Option<Product>`:\n{body}"),
+            )?;
+        }
+        let guard = generated_fn_body(&program, &format!("{record}_const_guard("))?;
+        ensure(
+            guard.contains("= p.is_none();"),
+            format!("the comparison with `undefined` must test presence:\n{guard}"),
+        )?;
+        let plain = generated_fn_body(&program, &format!("{record}_plain("))?;
+        ensure(
+            plain.contains("smelt_throw_absent(\"Cannot read properties of undefined"),
+            format!("a member of an absent value throws JavaScript's error:\n{plain}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Writes, arithmetic, calls, iteration, spreads, class fields and `try` over
+/// record reads whose key may be missing match Node.
+///
+/// Reads that are not such lookups keep their type: an element of an array or
+/// a string (in range here; an out-of-range one is an open decision) and a key
+/// the record's type lists.
+#[test]
+fn missing_record_key_uses() -> TestResult {
+    let name = "missing_record_key_uses";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let element = generated_fn_body(&program, "arr(")?;
+    ensure(
+        element.contains("let x: f64 = xs.get("),
+        format!("an array element keeps its type:\n{element}"),
+    )?;
+    let listed = generated_fn_body(&program, "fixed_key(")?;
+    ensure(
+        listed.contains("let v: f64"),
+        format!("a key the record's type lists keeps its type:\n{listed}"),
+    )
+}
+
+/// The text of a record read whose key may be missing matches Node for every
+/// kind of value, and so do the same reads made by nested, defaulted and
+/// parameter patterns. A field a type declares as required keeps its type when
+/// a pattern takes it.
+#[test]
+fn missing_record_key_text() -> TestResult {
+    let name = "missing_record_key_text";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let declared = generated_fn_body(&program, "declared(")?;
+    ensure(
+        !declared.contains("Option<") && !declared.contains("smelt_throw_absent"),
+        format!("a declared field is always present:\n{declared}"),
+    )
+}
+
+/// The value of a record read whose key may be missing keeps its absence
+/// through `||`, `??`, a ternary and a callback's result, and a missing
+/// function or object throws JavaScript's `TypeError` where it is used.
+#[test]
+fn missing_record_key_flow() -> TestResult {
+    let name = "missing_record_key_flow";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for function in ["or_p(", "or_pt(", "nc_p(", "tern("] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.contains("p: Option<P>"),
+            format!("`{function}..)` must bind `Option<P>`:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A record read whose key may be missing, where the value itself may be
+/// `null`: the missing key is `undefined` and not `null`, and a loose
+/// comparison with either holds for both.
+///
+/// Planted defect (Dec 17): a loose comparison of an object with `null` made
+/// strict again in `loose_equality_op` prints `zz false` for `p == null`.
+#[test]
+fn missing_record_key_nullable() -> TestResult {
+    let name = "missing_record_key_nullable";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    let loose = generated_fn_body(&program, "loose(")?;
+    ensure(
+        loose.contains("p: Option<Option<P>>"),
+        format!("a missing key and a `null` value are two absences:\n{loose}"),
+    )
+}
+
+/// A record read whose key may be missing, where the value is a union: a
+/// `typeof` test picks an arm of the typed union, and its truth is the arm's.
+#[test]
+fn missing_record_key_unions() -> TestResult {
+    let name = "missing_record_key_unions";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for function in ["f1(", "f2(", "f3(", "f4(", "kinds("] {
+        let body = generated_fn_body(&program, function)?;
+        ensure(
+            body.contains("v: Option<SmeltUnion") || body.contains("v: Option<Option<SmeltUnion"),
+            format!("`{function}..)` must bind an optional union:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `value.constructor` on a statically typed value (a host `Blob`, `File` or
 /// `Date`, a program class) reads the class that built it, as on an erased
 /// value; it once answered `null` whenever the value had a static type.

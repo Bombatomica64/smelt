@@ -5525,7 +5525,7 @@ pub(crate) fn header_of(arg: SmeltUnion17, name: JsString) -> JsString {
     _smelt_tmp_10 = match _smelt_tmp_5 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_7 = _smelt_tmp_10.headers.clone();
     }
-    _smelt_tmp_4 = match _smelt_tmp_7.clone().map(|smelt_value| smelt_value.into_smelt_unknown()) { None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true };
+    _smelt_tmp_4 = _smelt_tmp_7.is_some();
     } else {
     _smelt_tmp_4 = false;
     }

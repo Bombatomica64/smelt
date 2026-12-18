@@ -1102,35 +1102,14 @@ impl<'mir> FunctionEmitter<'mir> {
                 ))))
             }
             // A keyed RECORD read (`rec[key]`) misses exactly like an element
-            // read: a missing key is `undefined`, which the record's own
-            // `get` already answers as `None` (an owned `Option<V>` for the
-            // `SmeltRecord` a string-keyed record is; other key types render
-            // other maps and keep the caller's ordinary coercion).
-            Some(Type::Dict(key_ty, value_ty)) if self.dict_uses_smelt_record(key_ty) => {
+            // read: a missing key is `undefined`, which the store's own `get`
+            // already answers as `None`.
+            Some(Type::Dict(key_ty, value_ty)) => {
                 let base_text = self.local_value(*base)?;
                 let key_text = self.dict_key_reference_expr(index, key_ty)?;
-                let read =
-                    base_text.postfix(format!(".get({key_text})", key_text = key_text.delimited()));
-                if value_ty == inner {
-                    return Ok(Some(read));
-                }
-                if self.mir.types.get(value_ty)
-                    == Some(&Type::Optional(inner, smelt_hir::Absence::Undefined))
-                {
-                    return Ok(Some(read.postfix(".flatten()")));
-                }
-                let Ok(mapped) = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    value_ty,
-                    inner,
-                    &self.render_scope(),
-                ) else {
-                    return Ok(None);
-                };
-                Ok(Some(read.postfix(format!(
-                    ".map(|smelt_value| {mapped})",
-                    mapped = mapped.delimited()
-                ))))
+                Ok(self
+                    .dict_entry_option_expr(&base_text, &key_text, (key_ty, value_ty), inner)
+                    .ok())
             }
             _ => Ok(None),
         }
@@ -2135,8 +2114,16 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let store_text =
                     base_text.postfix(format!(".{}", smelt_hir::CLASS_INDEX_STORE_FIELD));
-                let optional_read =
-                    self.dict_index_optional_read_expr(&store_text, key_ty, value_ty, index)?;
+                let result_ty = match self.mir.types.get(value_ty) {
+                    Some(Type::Optional(inner, _)) => *inner,
+                    _ => value_ty,
+                };
+                let optional_read = self.dict_index_optional_read_expr(
+                    &store_text,
+                    (key_ty, value_ty),
+                    index,
+                    result_ty,
+                )?;
                 // An optional store value has already been flattened by
                 // the read, so the result IS the value type — a missing
                 // key and a stored `undefined` are the same `None`. Its

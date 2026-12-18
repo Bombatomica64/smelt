@@ -1043,7 +1043,7 @@ impl ModuleBuilder<'_> {
         value: Option<smelt_hir::ExprId>,
         body: &Body,
     ) -> Option<smelt_hir::TypeId> {
-        let Some(value) = value.filter(|value| self.reads_absent_static(body, *value)) else {
+        let Some(value) = value.filter(|value| self.reads_absent_value(body, *value)) else {
             return annotated_ty;
         };
         let value_ty = Self::expr_ty(body, value);
@@ -1051,6 +1051,17 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let declared = annotated_ty.unwrap_or(present);
+        // `const p: P | null = record[key]`: the missing key is `undefined`,
+        // which is neither a `P` nor `null`.
+        if matches!(
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared),
+            (_, false, true)
+        ) {
+            return Some(smelt_hir::type_normalize::admit_undefined(
+                &mut self.ctx.krate.types,
+                declared,
+            ));
+        }
         if self.is_nullishable_type(declared)
             || matches!(
                 self.ctx.krate.types.get(declared),
@@ -1092,7 +1103,7 @@ impl ModuleBuilder<'_> {
         let Some(slot) = slot else {
             return value;
         };
-        if !self.reads_absent_static(body, value) {
+        if !self.reads_absent_value(body, value) {
             return value;
         }
         let Some(Type::Optional(present, _)) = self
@@ -1104,21 +1115,41 @@ impl ModuleBuilder<'_> {
         else {
             return value;
         };
-        if present != slot {
+        // A slot of another type (a generic parameter, a wider union) takes the
+        // present value through its ordinary conversion, which has no place for
+        // a missing record entry either.
+        if present != slot && !self.record_read_may_miss(body, value) {
             return value;
         }
-        let fallback = match self.ctx.krate.types.get(slot) {
+        if self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Unknown | Type::None)
+            )
+        {
+            // A slot that can hold an absent value keeps it: a `T | null` as
+            // its absent case, an erased value or `T` as `undefined`.
+            return value;
+        }
+        let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
-            _ => return value,
+            // No use of an absent object does anything but throw.
+            _ => {
+                return self.present_value(
+                    value,
+                    "Cannot read properties of undefined".to_owned(),
+                    body,
+                );
+            }
         };
         let span = body
             .expr_at(value)
             .map_or_else(|| self.span(0, 0), |expr| expr.span);
         let fallback = body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::Literal(fallback),
-            ty: slot,
+            ty: present,
             span,
         });
         body.push_expr(smelt_hir::Expr {
@@ -1126,9 +1157,15 @@ impl ModuleBuilder<'_> {
                 optional: value,
                 fallback,
             },
-            ty: slot,
+            ty: present,
             span,
         })
+    }
+
+    /// Whether `value` may be `undefined` although its source type hides it: a
+    /// static nothing assigned yet, or a missing record entry.
+    fn reads_absent_value(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        self.reads_absent_static(body, value) || self.record_read_may_miss(body, value)
     }
 
     /// Whether `value` reads a static whose declared type hides that it is

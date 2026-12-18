@@ -25,7 +25,9 @@ impl ModuleBuilder<'_> {
         // A value from a Python module (a call result passed straight on) is
         // seen at its TypeScript view, as every other expression is.
         let lowered = self.in_own_language_view(lowered, body);
-        Ok(self.kept_map_literal_at_record(argument.span(), lowered, body))
+        let lowered = self.kept_map_literal_at_record(argument.span(), lowered, body);
+        let span = self.span(argument.span().start, argument.span().end);
+        Ok(self.present_at_object_position(lowered, span, body))
     }
 
     /// Lower one call argument; see [`Self::argument`].

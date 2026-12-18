@@ -904,6 +904,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -4256,6 +4260,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -5487,14 +5496,16 @@ fn main() {
     let mut __smelt_logical_value_6: Option<JsString>;
     let mut _smelt_tmp_13: usize;
     let mut _smelt_tmp_14: bool;
-    let mut _smelt_tmp_17: bool;
+    let mut _smelt_tmp_17: Option<SmeltUnion9>;
     let mut _smelt_tmp_18: bool;
-    let mut _smelt_tmp_20: bool;
-    let mut _smelt_tmp_21: SmeltList<JsString>;
-    let mut _smelt_tmp_22: SmeltList<JsString>;
-    let mut _smelt_tmp_23: f64;
-    let mut _smelt_tmp_24: Option<SmeltUnion9>;
-    let mut _smelt_tmp_25: bool;
+    let mut _smelt_tmp_19: bool;
+    let mut _smelt_tmp_20: Option<SmeltUnion9>;
+    let mut _smelt_tmp_22: bool;
+    let mut _smelt_tmp_23: SmeltList<JsString>;
+    let mut _smelt_tmp_24: SmeltList<JsString>;
+    let mut _smelt_tmp_25: f64;
+    let mut _smelt_tmp_26: Option<SmeltUnion9>;
+    let mut _smelt_tmp_27: bool;
     let mut results: SmeltRecord<JsString, SmeltUnion9> = SmeltRecord::from([]);
     let _smelt_tmp_8: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("hey")]; smelt_list_items }));
     let _smelt_tmp_9: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("ho")]; smelt_list_items }));
@@ -5509,25 +5520,27 @@ fn main() {
     name = (usize::try_from(0_i64).ok()).and_then(|smelt_index| __smelt_for_item.clone().borrow().get(smelt_index).cloned());
     value = (usize::try_from(1_i64).ok()).and_then(|smelt_index| __smelt_for_item.borrow().get(smelt_index).cloned());
     if closure_arg_0 {
-    _smelt_tmp_17 = match results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())).clone().into_smelt_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
-    if _smelt_tmp_17 {
-    _smelt_tmp_18 = matches!(results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())), SmeltUnion9::M1(_));
+    _smelt_tmp_17 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
+    _smelt_tmp_18 = _smelt_tmp_17.as_ref().is_some_and(|smelt_value| match smelt_value { SmeltUnion9::M0(smelt_arm) => !smelt_arm.is_empty(), SmeltUnion9::M1(_) => true });
+    if _smelt_tmp_18 {
+    _smelt_tmp_20 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
+    _smelt_tmp_19 = _smelt_tmp_20.as_ref().is_some_and(|smelt_value| matches!(smelt_value, SmeltUnion9::M1(_)));
     } else {
-    _smelt_tmp_18 = false;
+    _smelt_tmp_19 = false;
     }
-    _smelt_tmp_20 = !(_smelt_tmp_18);
-    if _smelt_tmp_20 {
-    _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_21));
+    _smelt_tmp_22 = !(_smelt_tmp_19);
+    if _smelt_tmp_22 {
+    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_23));
     } else {
     }
-    _smelt_tmp_22 = Into::<SmeltList<_>>::into(match results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone())).unwrap_or(SmeltUnion9::M0(JsString::new())) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
-    _smelt_tmp_23 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_22.borrow_mut().push(smelt_push_item); _smelt_tmp_22.len() as f64 };
-    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_22));
+    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_25 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
+    results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
     } else {
-    _smelt_tmp_24 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
-    _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    if _smelt_tmp_25 {
+    _smelt_tmp_26 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));
+    _smelt_tmp_27 = _smelt_tmp_26.is_none();
+    if _smelt_tmp_27 {
     __smelt_logical_value_6 = value;
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), __smelt_logical_value_6.clone().map_or(SmeltUnion9::M0(JsString::new()), |smelt_value| SmeltUnion9::M0(smelt_value)));
     } else {
@@ -5557,22 +5570,22 @@ use super::*;
 
 pub(crate) fn get_pattern(label: JsString) -> (JsString, JsString, bool) {
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_5: Option<(JsString, JsString, bool)>;
+    let _smelt_tmp_5: (JsString, JsString, bool);
     let mut _smelt_tmp_6: SmeltList<JsString>;
     let _smelt_tmp_7: f64;
     let _smelt_tmp_8: SmeltRecord<JsString, (JsString, JsString, bool)>;
-    let _smelt_tmp_9: Option<(JsString, JsString, bool)>;
+    let _smelt_tmp_9: (JsString, JsString, bool);
     let _smelt_tmp_1: SmeltRecord<JsString, (JsString, JsString, bool)> = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: Option<(JsString, JsString, bool)> = _smelt_tmp_1.get(&label.clone());
-    let _smelt_tmp_3: bool = !(_smelt_tmp_2.is_some());
+    let _smelt_tmp_2: bool = _smelt_tmp_1.contains_key(&label);
+    let _smelt_tmp_3: bool = !(_smelt_tmp_2);
     if _smelt_tmp_3 {
     _smelt_tmp_4 = { let smelt_len_units = label.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; label.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_5 = Some((label.clone(), _smelt_tmp_4.clone(), true));
-    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = label.clone();              let smelt_global_value = _smelt_tmp_5.expect("optional value was absent after narrowing");              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
+    _smelt_tmp_5 = (label.clone(), _smelt_tmp_4, true);
+    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = label.clone();              let smelt_global_value = _smelt_tmp_5;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     _smelt_tmp_6 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone()));
     _smelt_tmp_7 = { let smelt_push_item = label.clone(); _smelt_tmp_6.borrow_mut().push(smelt_push_item); _smelt_tmp_6.len() as f64 };
     }
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_9 = _smelt_tmp_8.get(&label);
-    return _smelt_tmp_9.clone().unwrap_or_else(|| (JsString::new(), JsString::new(), false));
+    _smelt_tmp_9 = _smelt_tmp_8.get(&label).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
+    return _smelt_tmp_9;
 }

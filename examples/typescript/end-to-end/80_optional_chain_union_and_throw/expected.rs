@@ -5033,8 +5033,8 @@ impl Registry {
     }
     fn has(&self, key: JsString) -> JsString {
     let mut _smelt_tmp_4: JsString;
-    let _smelt_tmp_2: SmeltRecord<JsString, bool> = self.0.borrow()._seen.clone();
-    let _smelt_tmp_3: bool = (_smelt_tmp_2.get(&key)).is_none();
+    let _smelt_tmp_2: Option<bool> = self.0.borrow()._seen.clone().get(&key);
+    let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
     let _smelt_tmp_4: JsString = if _smelt_tmp_3 { JsString::from("absent") } else { JsString::from("present") };
     return _smelt_tmp_4;
     }

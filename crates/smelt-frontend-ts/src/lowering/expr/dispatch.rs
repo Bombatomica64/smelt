@@ -70,7 +70,8 @@ impl ModuleBuilder<'_> {
         // A hand-written iterator in an `Iterator<T>` slot, or an iterable in
         // an `Iterable<T>` one, is converted as the protocol converts it.
         let lowered = self.protocol_value_at_slot(lowered, type_hint, body)?;
-        Ok(self.in_own_language_view(lowered, body))
+        let lowered = self.in_own_language_view(lowered, body);
+        Ok(self.present_at_object_position(lowered, anchor, body))
     }
 
     /// `lowered`, the value spelled at `span`, as the binding's own record

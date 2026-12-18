@@ -23,44 +23,48 @@ async fn main_ (FuncId(1)) -> None
     %3 temp: Future<String>
     %4 temp: String
     %5 temp: Dict<String, Future<String>>
-    %6 temp: Bool
-    %7 temp: Dict<String, Future<String>>
-    %8 temp: Bool
-    %9 temp: None
-    %10 temp: Memo
-    %11 temp: Future<Float>
-    %12 temp: Float
+    %6 temp: Optional<Future<String>>
+    %7 temp: Bool
+    %8 temp: Dict<String, Future<String>>
+    %9 temp: Optional<Future<String>>
+    %10 temp: Bool
+    %11 temp: None
+    %12 temp: Memo
     %13 temp: Future<Float>
-    %14 temp: Bool
-    %15 temp: Dict<String, Future<String>>
-    %16 temp: List<String>
-    %17 temp: Float
-    %18 temp: None
+    %14 temp: Float
+    %15 temp: Future<Float>
+    %16 temp: Bool
+    %17 temp: Dict<String, Future<String>>
+    %18 temp: List<String>
+    %19 temp: Float
+    %20 temp: None
   bb0:
     %3 = call fn0("a") -> bb1
   bb1:
     %0 = move %3
     %4 = await copy %0
     %5 = global_get #0
-    %6 = copy %5["a"] == copy %0
-    %7 = global_get #0
-    %8 = copy %7["a!"] == move %0
-    %9 = call @console_log(move %4, move %6, move %8) -> bb2
+    %6 = move %5?.["a"]
+    %7 = move %6 == copy %0
+    %8 = global_get #0
+    %9 = move %8?.["a!"]
+    %10 = move %9 == move %0
+    %11 = call @console_log(move %4, move %7, move %10) -> bb2
   bb2:
-    %10 = call fn3() -> bb3
+    %12 = call fn3() -> bb3
   bb3:
-    %1 = move %10
-    %11 = call fn2(copy %1, "abc") -> bb4
+    %1 = move %12
+    %13 = call fn2(copy %1, "abc") -> bb4
   bb4:
-    %2 = move %11
-    %12 = await copy %2
-    %13 = call fn2(move %1, "abc") -> bb5
+    %2 = move %13
+    %14 = await copy %2
+    %15 = call fn2(move %1, "abc") -> bb5
   bb5:
-    %14 = move %13 == move %2
-    %15 = global_get #0
-    %16 = dict_keys move %15
-    %17 = len move %16
-    %18 = call @console_log(move %12, move %14, move %17) -> bb6
+    %16 = move %15 == move %2
+    %17 = global_get #0
+    %18 = dict_keys move %17
+    %19 = len move %18
+    %20 = call @console_log(move %14, move %16, move %19) -> bb6
   bb6:
     return none
 

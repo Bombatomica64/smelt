@@ -538,8 +538,14 @@ export function read(table: Record<string, Pair | Triple>): string {
     // inspect it through a borrow (`match &first`) and nothing erases it. The
     // guarantee is unchanged and now holds by construction: neither read
     // consumes `first`.
+    //
+    // `first` is a record read by a key that may be missing, so each site first
+    // asserts it present (`_smelt_tmp_N`, a `TypeError` otherwise) and inspects
+    // that value. Old requirement: `first` itself, at the record's default when
+    // the key was missing.
+    assert!(source.contains("let first: Option<SmeltUnion"), "{source}");
     assert!(
-        source.matches("match &first {").count() >= 2,
+        source.matches("match &_smelt_tmp_").count() >= 2,
         "the union local must be inspected at both sites, by reference: {source}"
     );
     assert!(

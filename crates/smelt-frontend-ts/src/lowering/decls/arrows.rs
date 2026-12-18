@@ -203,7 +203,7 @@ impl ModuleBuilder<'_> {
                             let value = body.push_expr(Expr {
                                 kind: ExprKind::Local(local),
                                 ty,
-                                span: param_span,
+                                span: this.span(pattern.span().start, pattern.span().end),
                             });
                             let root = body.root;
                             this.binding_declaration(

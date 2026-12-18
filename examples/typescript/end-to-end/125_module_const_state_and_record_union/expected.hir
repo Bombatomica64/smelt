@@ -74,3 +74,4 @@ interned types
   t17 = List<List<String>>
   t18 = Optional<String>
   t19 = Optional<String | List<String>>
+  t20 = Optional<List<String>>

@@ -904,6 +904,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
     static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -4279,6 +4283,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -5474,14 +5483,14 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_3: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
     let path_data: Option<(f64, SmeltList<(JsString, f64)>)> = _smelt_tmp_3.get(&path);
     let seed: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
-    let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = path_data.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = path_data.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
     let _smelt_tmp_7: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_6.1.clone());
     let _smelt_tmp_9: SmeltRecord<JsString, f64> = _smelt_tmp_7.borrow().iter().enumerate().rev().fold(seed, |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &_smelt_tmp_7; { let smelt_callback = ::std::rc::Rc::new({
     let path_data = path_data.clone();
     move |mut closure_arg_0: SmeltRecord<JsString, f64>, closure_arg_1: (JsString, f64), closure_arg_2: i64, _arg0: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_1.0.clone();
     let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1.with(|smelt_value| smelt_value.borrow().clone()));
-    let _smelt_tmp_7: (f64, SmeltList<(JsString, f64)>) = path_data.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_7: (f64, SmeltList<(JsString, f64)>) = path_data.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
     let _smelt_tmp_8: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_7.1.clone());
     let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), 0.0)).1.clone();
     let _smelt_tmp_10: f64 = _smelt_tmp_6.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
@@ -5521,8 +5530,7 @@ pub(crate) fn last_minus_rest(values: SmeltList<f64>) -> f64 {
 
 pub(crate) fn handler_index(path: JsString) -> f64 {
     let _smelt_tmp_1: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: Option<(f64, SmeltList<(JsString, f64)>)> = _smelt_tmp_1.get(&path);
-    let _smelt_tmp_3: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_2.expect("optional value was absent after narrowing");
-    let _smelt_tmp_4: f64 = _smelt_tmp_3.0.clone();
-    return _smelt_tmp_4;
+    let _smelt_tmp_2: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_1.get(&path).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
+    let _smelt_tmp_3: f64 = _smelt_tmp_2.0.clone();
+    return _smelt_tmp_3;
 }

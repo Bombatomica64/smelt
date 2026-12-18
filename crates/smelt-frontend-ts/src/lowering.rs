@@ -26,6 +26,7 @@ mod peel;
 mod postfix_deferral;
 mod presence_tested_locals;
 mod promise_resolution;
+mod record_reads;
 mod resolve;
 mod scoped_references;
 mod source_facts;

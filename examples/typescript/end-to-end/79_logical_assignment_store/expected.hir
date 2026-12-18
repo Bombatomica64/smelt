@@ -18,12 +18,12 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     %12 const __smelt_logical_value_12: Float
     %13 const orField: Float
     %14 const leaves: Dict<String, Leaf>
-    %15 let __smelt_logical_15: Optional<Leaf>
+    %15 let __smelt_logical_15: Leaf
     %16 const __smelt_logical_value_16: Leaf
-    %17 const leaf: Optional<Leaf>
-    %18 let __smelt_logical_18: Optional<Leaf>
+    %17 const leaf: Leaf
+    %18 let __smelt_logical_18: Leaf
     %19 const __smelt_logical_value_19: Leaf
-    %20 const kept: Optional<Leaf>
+    %20 const kept: Leaf
     %21 const nullish: Dict<String, Float>
     %22 const __smelt_logical_value_22: Float
     %23 const conjunction: Dict<String, Float>
@@ -92,7 +92,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #52: String = Add #50, #51
     #53: Dict<String, Float> = %4
     #54: String = "a"
-    #55: Float = #53[#54]
+    #55: Optional<Float> = #53[#54]
     #56: String = primitive_cast_string #55
     #57: String = Add #52, #56
     #58: None = @4(console_log)
@@ -154,20 +154,20 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #114: Dict<String, Leaf> = {}
     #115: Dict<String, Leaf> = %14
     #116: String = "a"
-    #117: Optional<Leaf> = #115[#116]
-    #118: None = none
-    #119: Bool = NotEq #117, #118
+    #117: Leaf = #115[#116]
+    #118: Optional<Leaf> = #115[#116]
+    #119: Bool = dict_contains_key #115, #116, own
     #120: Bool = Not #119
     #121: String = "first"
     #122: Leaf = new Leaf(#121)
     #123: Leaf = %16
-    #124: Optional<Leaf> = %15
+    #124: Leaf = %15
     #125: Leaf = %16
-    #126: Optional<Leaf> = %15
-    #127: Optional<Leaf> = %15
+    #126: Leaf = %15
+    #127: Leaf = %15
     #128: String = "or element: "
-    #129: Optional<Leaf> = %17
-    #130: Optional<String> = #129?.tag
+    #129: Leaf = %17
+    #130: String = #129.tag
     #131: String = Add #128, #130
     #132: String = " "
     #133: String = Add #131, #132
@@ -180,20 +180,20 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #140: None = call #139(#138)
     #141: Dict<String, Leaf> = %14
     #142: String = "a"
-    #143: Optional<Leaf> = #141[#142]
-    #144: None = none
-    #145: Bool = NotEq #143, #144
+    #143: Leaf = #141[#142]
+    #144: Optional<Leaf> = #141[#142]
+    #145: Bool = dict_contains_key #141, #142, own
     #146: Bool = Not #145
     #147: String = "second"
     #148: Leaf = new Leaf(#147)
     #149: Leaf = %19
-    #150: Optional<Leaf> = %18
+    #150: Leaf = %18
     #151: Leaf = %19
-    #152: Optional<Leaf> = %18
-    #153: Optional<Leaf> = %18
+    #152: Leaf = %18
+    #153: Leaf = %18
     #154: String = "or element again: "
-    #155: Optional<Leaf> = %20
-    #156: Optional<String> = #155?.tag
+    #155: Leaf = %20
+    #156: String = #155.tag
     #157: String = Add #154, #156
     #158: String = " "
     #159: String = Add #157, #158
@@ -223,7 +223,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #183: String = Add #181, #182
     #184: Dict<String, Float> = %21
     #185: String = "a"
-    #186: Float = #184[#185]
+    #186: Optional<Float> = #184[#185]
     #187: String = primitive_cast_string #186
     #188: String = Add #183, #187
     #189: None = @9(console_log)
@@ -257,7 +257,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #217: String = "and present: "
     #218: Dict<String, Float> = %25
     #219: String = "a"
-    #220: Float = #218[#219]
+    #220: Optional<Float> = #218[#219]
     #221: String = primitive_cast_string #220
     #222: String = Add #217, #221
     #223: None = @11(console_log)
@@ -340,17 +340,17 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s32: #117 = #123
     s33: #124 = #125
     s34: #126 = #117
-    s35: let %15: Optional<Leaf>
+    s35: let %15: Leaf
     s36: if #120 then BlockId(8) else BlockId(9)
-    s37: let %17: Optional<Leaf> = #127
+    s37: let %17: Leaf = #127
     s38: #140
     s39: let %19: Leaf = #148
     s40: #143 = #149
     s41: #150 = #151
     s42: #152 = #143
-    s43: let %18: Optional<Leaf>
+    s43: let %18: Leaf
     s44: if #146 then BlockId(10) else BlockId(11)
-    s45: let %20: Optional<Leaf> = #153
+    s45: let %20: Leaf = #153
     s46: #166
     s47: let %21: Dict<String, Float> = #167
     s48: let %22: Float = #174
@@ -388,15 +388,14 @@ interned types
   t1 = Float
   t2 = Dict<String, Float>
   t3 = List<Float>
-  t4 = Bool
-  t5 = Leaf
-  t6 = Dict<String, Leaf>
-  t7 = List<Leaf>
-  t8 = Optional<Leaf>
-  t9 = None
-  t10 = Optional<Float>
+  t4 = Optional<Float>
+  t5 = Bool
+  t6 = Leaf
+  t7 = Dict<String, Leaf>
+  t8 = List<Leaf>
+  t9 = Optional<Leaf>
+  t10 = None
   t11 = Dict<String, Optional<Float>>
   t12 = List<Optional<Float>>
   t13 = Unknown
   t14 = List<String>
-  t15 = Optional<String>

@@ -61,7 +61,7 @@ async fn digest_length (FuncId(2)) -> Float
     %1 = move %6
     goto bb3
   bb2:
-    %1 = unknown_cast move %0 as t40
+    %1 = unknown_cast move %0 as t41
     goto bb3
   bb3:
     %8 = crypto_digest "SHA-256", move %1
@@ -161,146 +161,156 @@ async fn main (FuncId(6)) -> None throws
     %6 user head: Optional<List<String>>
     %7 temp: List<String>
     %8 temp: Dict<String, String>
-    %9 temp: Bool
+    %9 temp: Optional<String>
     %10 temp: Bool
-    %11 temp: Bool
-    %12 temp: None
-    %13 temp: List<String>
-    %14 temp: Dict<String, String>
-    %15 temp: (String, Dict<String, String>)
+    %11 temp: Optional<String>
+    %12 temp: Bool
+    %13 temp: Optional<String>
+    %14 temp: Bool
+    %15 temp: None
     %16 temp: List<String>
     %17 temp: Dict<String, String>
     %18 temp: (String, Dict<String, String>)
-    %19 temp: List<(String, Dict<String, String>)>
+    %19 temp: List<String>
     %20 temp: Dict<String, String>
-    %21 temp: Bool
-    %22 temp: Dict<String, String>
-    %23 temp: Bool
-    %24 temp: None
-    %25 temp: List<String>
-    %26 temp: Bool
-    %27 temp: Bool
-    %28 temp: None
-    %29 temp: List<String>
-    %30 temp: Bool
-    %31 temp: List<String>
+    %21 temp: (String, Dict<String, String>)
+    %22 temp: List<(String, Dict<String, String>)>
+    %23 temp: Dict<String, String>
+    %24 temp: Optional<String>
+    %25 temp: Bool
+    %26 temp: Dict<String, String>
+    %27 temp: Optional<String>
+    %28 temp: Bool
+    %29 temp: None
+    %30 temp: List<String>
+    %31 temp: Bool
     %32 temp: Bool
     %33 temp: None
-    %34 temp: List<String | File>
-    %35 temp: Float
-    %36 temp: Float
-    %37 temp: String
+    %34 temp: List<String>
+    %35 temp: Bool
+    %36 temp: List<String>
+    %37 temp: Bool
     %38 temp: None
-    %39 temp: RegExp
-    %40 temp: None
-    %41 temp: Future<None>
-    %42 temp: None
-    %43 temp: List<Float>
-    %44 temp: Uint8Array
-    %45 temp: List<Float>
-    %46 temp: String
-    %47 temp: List<Float>
-    %48 temp: Float
-    %49 temp: None
+    %39 temp: List<String | File>
+    %40 temp: Float
+    %41 temp: Float
+    %42 temp: String
+    %43 temp: None
+    %44 temp: RegExp
+    %45 temp: None
+    %46 temp: Future<None>
+    %47 temp: None
+    %48 temp: List<Float>
+    %49 temp: Uint8Array
     %50 temp: List<Float>
-    %51 temp: fn(Float, Int, List<Float>) -> String
-    %52 temp: List<String>
-    %53 temp: String
+    %51 temp: String
+    %52 temp: List<Float>
+    %53 temp: Float
     %54 temp: None
-    %55 temp: List<String>
-    %56 temp: List<String>
-    %57 temp: List<List<String>>
-    %58 temp: Optional<List<String>>
-    %59 temp: Bool
-    %60 temp: String
+    %55 temp: List<Float>
+    %56 temp: fn(Float, Int, List<Float>) -> String
+    %57 temp: List<String>
+    %58 temp: String
+    %59 temp: None
+    %60 temp: List<String>
     %61 temp: List<String>
-    %62 temp: String
-    %63 temp: None
-    %64 temp: Future<None>
-    %65 temp: None
+    %62 temp: List<List<String>>
+    %63 temp: Optional<List<String>>
+    %64 temp: Bool
+    %65 temp: String
+    %66 temp: List<String>
+    %67 temp: String
+    %68 temp: None
+    %69 temp: Future<None>
+    %70 temp: None
   bb0:
     %7 = ["a"]
     %8 = call fn0(move %7) -> bb1
   bb1:
     %0 = move %8
-    %9 = copy %0["id"] == undefined
-    %10 = copy %0["a"] == undefined
-    %11 = copy %0["a"] != undefined
-    %12 = call @console_log(move %9, move %10, move %11) -> bb2
+    %9 = copy %0?.["id"]
+    %10 = move %9 == undefined
+    %11 = copy %0?.["a"]
+    %12 = move %11 == undefined
+    %13 = move %0?.["a"]
+    %14 = move %13 != undefined
+    %15 = call @console_log(move %10, move %12, move %14) -> bb2
   bb2:
-    %13 = []
-    %14 = call fn0(move %13) -> bb3
+    %16 = []
+    %17 = call fn0(move %16) -> bb3
   bb3:
-    %15 = ("x", move %14)
-    %16 = ["id"]
-    %17 = call fn0(move %16) -> bb4
+    %18 = ("x", move %17)
+    %19 = ["id"]
+    %20 = call fn0(move %19) -> bb4
   bb4:
-    %18 = ("y", move %17)
-    %1 = [move %15, move %18]
-    %20 = tuple_index copy %1[0.0], 1
-    %21 = copy %20["id"] == undefined
-    %22 = tuple_index copy %1[1.0], 1
-    %23 = copy %22["id"] == none
-    %24 = call @console_log(move %21, move %23) -> bb5
+    %21 = ("y", move %20)
+    %1 = [move %18, move %21]
+    %23 = tuple_index copy %1[0.0], 1
+    %24 = move %23?.["id"]
+    %25 = move %24 == undefined
+    %26 = tuple_index copy %1[1.0], 1
+    %27 = move %26?.["id"]
+    %28 = move %27 == none
+    %29 = call @console_log(move %25, move %28) -> bb5
   bb5:
     %2 = ["q"]
-    %26 = copy %2[3.0] == undefined
-    %27 = copy %2[0.0] == undefined
-    %28 = call @console_log(move %26, move %27) -> bb6
+    %31 = copy %2[3.0] == undefined
+    %32 = copy %2[0.0] == undefined
+    %33 = call @console_log(move %31, move %32) -> bb6
   bb6:
-    %29 = [""]
-    %30 = call fn1(move %29) -> bb7
+    %34 = [""]
+    %35 = call fn1(move %34) -> bb7
   bb7:
-    %31 = ["/a"]
-    %32 = call fn1(move %31) -> bb8
+    %36 = ["/a"]
+    %37 = call fn1(move %36) -> bb8
   bb8:
-    %33 = call @console_log(move %30, move %32) -> bb9
+    %38 = call @console_log(move %35, move %37) -> bb9
   bb9:
     %3 = ["a"]
-    %35 = call fn3(copy %3, "b") -> bb10
+    %40 = call fn3(copy %3, "b") -> bb10
   bb10:
-    %36 = len copy %3
-    %37 = typeof copy %3[1.0]
-    %38 = call @console_log(move %36, move %37, copy %3[1.0]) -> bb11
+    %41 = len copy %3
+    %42 = typeof copy %3[1.0]
+    %43 = call @console_log(move %41, move %42, copy %3[1.0]) -> bb11
   bb11:
-    %39 = external_new38("a/b", "")
-    %40 = call @console_log(copy %39.field29) -> bb12
+    %44 = external_new38("a/b", "")
+    %45 = call @console_log(copy %44.field29) -> bb12
   bb12:
-    %41 = call fn5() -> bb13
+    %46 = call fn5() -> bb13
   bb13:
-    %42 = async_spawn_local(move %41)
-    %43 = [1.0, 171.0, 255.0]
-    %4 = typed_array_new Uint8Array move %43
-    %45 = byte_array_elements copy %4
-    %46 = string_join move %45, "-"
-    %47 = byte_array_elements move %4
-    %48 = list_find move %47, 171.0
-    %49 = call @console_log(move %46, move %48) -> bb14
+    %47 = async_spawn_local(move %46)
+    %48 = [1.0, 171.0, 255.0]
+    %4 = typed_array_new Uint8Array move %48
+    %50 = byte_array_elements copy %4
+    %51 = string_join move %50, "-"
+    %52 = byte_array_elements move %4
+    %53 = list_find move %52, 171.0
+    %54 = call @console_log(move %51, move %53) -> bb14
   bb14:
-    %50 = [10.0, 255.0]
-    %51 = closure ClosureId(0) []
-    %52 = list_map move %50, move %51
-    %53 = string_join move %52, ","
-    %54 = call @console_log(move %53) -> bb15
+    %55 = [10.0, 255.0]
+    %56 = closure ClosureId(0) []
+    %57 = list_map move %55, move %56
+    %58 = string_join move %57, ","
+    %59 = call @console_log(move %58) -> bb15
   bb15:
-    %55 = ["a", "b"]
-    %56 = ["c"]
-    %5 = [move %55, move %56]
+    %60 = ["a", "b"]
+    %61 = ["c"]
+    %5 = [move %60, move %61]
     %6 = list_shift move %5
-    %59 = copy %6 != none
-    switch move %59 ? bb16 : bb17
+    %64 = copy %6 != none
+    switch move %64 ? bb16 : bb17
   bb16:
-    %61 = move %6
-    %60 = string_join move %61, ","
+    %66 = move %6
+    %65 = string_join move %66, ","
     goto bb18
   bb17:
-    %60 = "none"
+    %65 = "none"
     goto bb18
   bb18:
-    %63 = call @console_log(move %60) -> bb19
+    %68 = call @console_log(move %65) -> bb19
   bb19:
-    %64 = async_exit_drain()
-    %65 = await move %64
+    %69 = async_exit_drain()
+    %70 = await move %69
     return none
 
 closure ClosureId(0) -> String

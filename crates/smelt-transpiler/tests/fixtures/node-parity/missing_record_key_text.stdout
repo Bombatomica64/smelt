@@ -1,0 +1,131 @@
+num big 1e+21
+numadd big v1e+21
+numbound big v1e+211e+211e+21
+numjoin big 1e+21
+numts big 1e+21
+numfix big 1e+21
+tag big undefinedundefined
+tagadd big vundefined
+plain big undefined
+url big undefined
+re big undefined
+set big undefined
+list big undefinedundefined
+listadd big vundefined
+date big threw true
+union big undefinedvundefined
+num small 1e-7
+numadd small v1e-7
+numbound small v1e-71e-71e-7
+numjoin small 1e-7
+numts small 1e-7
+numfix small 0.0
+tag small undefinedundefined
+tagadd small vundefined
+plain small undefined
+url small undefined
+re small undefined
+set small undefined
+list small undefinedundefined
+listadd small vundefined
+date small threw true
+union small undefinedvundefined
+num neg 0
+numadd neg v0
+numbound neg v000
+numjoin neg 0
+numts neg 0
+numfix neg 0.0
+tag neg undefinedundefined
+tagadd neg vundefined
+plain neg undefined
+url neg undefined
+re neg undefined
+set neg undefined
+list neg undefinedundefined
+listadd neg vundefined
+date neg threw true
+union neg undefinedvundefined
+num n 5
+numadd n v5
+numbound n v555
+numjoin n 5
+numts n 5
+numfix n 5.0
+tag n undefinedundefined
+tagadd n vundefined
+plain n undefined
+url n undefined
+re n undefined
+set n undefined
+list n undefinedundefined
+listadd n vundefined
+date n threw true
+union n undefinedvundefined
+num a undefined
+numadd a vundefined
+numbound a vundefinedundefinedundefined
+numjoin a 
+numts a threw true
+numfix a threw true
+tag a tag:xtag:x
+tagadd a vtag:x
+plain a [object Object]
+url a https://e.com/x
+re a /q/g
+set a [object Set]
+list a 1,21,2
+listadd a v1,2
+date a 0
+union a 1e+21v1e+21
+num zz undefined
+numadd zz vundefined
+numbound zz vundefinedundefinedundefined
+numjoin zz 
+numts zz threw true
+numfix zz threw true
+tag zz undefinedundefined
+tagadd zz vundefined
+plain zz undefined
+url zz undefined
+re zz undefined
+set zz undefined
+list zz undefinedundefined
+listadd zz vundefined
+date zz threw true
+union zz undefinedvundefined
+nested t none
+nested e none
+nestedDot t noneApple
+nestedDot e noneApple
+viaConst none
+declared aApple
+dflt Bun
+rest Appleb
+rest0 none
+arrow NaN
+keys threw true
+values threw true
+entries 1
+undefined undefined undefined undefined undefined undefined undefined
+undefined
+{} undefined [null]
+-0 -0 undefined undefined undefined undefined undefined
+undefined
+{"a":0,"c":0} 0 [0]
+5 5 10n s [ 1, -0 ] { x: 1, y: 2 } true
+-0
+in x
+in y
+in2 x
+in2 y
+{"a":5,"b":[1,0],"c":5} 5 [5]
+Infinity Infinity undefined undefined undefined undefined undefined
+undefined
+{"a":null,"c":null} null [null]
+NaN NaN undefined undefined undefined undefined undefined
+undefined
+{"a":null,"c":null} null [null]
+undefined undefined undefined undefined undefined undefined undefined
+undefined
+{} undefined [null]

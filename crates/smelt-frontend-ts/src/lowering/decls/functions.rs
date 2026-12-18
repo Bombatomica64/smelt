@@ -9,6 +9,7 @@ use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
+use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
     Param, Pattern, Span, Stmt, Type,
@@ -508,7 +509,7 @@ impl ModuleBuilder<'_> {
                     let value = body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty,
-                        span: this.span(function.span.start, function.span.end),
+                        span: this.span(pattern.span().start, pattern.span().end),
                     });
                     if let Err(error) =
                         this.binding_declaration(pattern, Some(value), Some(ty), false, &mut body, root)
@@ -851,7 +852,7 @@ impl ModuleBuilder<'_> {
         let (Some(annotation), Some(facts)) = (&param.type_annotation, self.ts_facts) else {
             return false;
         };
-        let span = oxc::span::GetSpan::span(&annotation.type_annotation);
+        let span = GetSpan::span(&annotation.type_annotation);
         facts
             .type_node_at(&self.path, span.start, span.end)
             .is_some_and(|ty| matches!(&ty.kind, smelt_ts_model::TsTypeKind::Object(object) if !object.properties.is_empty()))

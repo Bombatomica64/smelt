@@ -11,7 +11,8 @@ use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
 use crate::module_graph::EarlyReads;
 use crate::module_references::ModuleReferences;
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
+    Crate as HirCrate, ExprKind, Field, FileId, FunctionType, ItemId, Literal, Span, TypeId,
+    TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -72,7 +73,7 @@ impl ObjectConstEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IdentitySlotKey {
     /// A folded object constant, by its declaring binding's span.
-    Site(smelt_hir::FileId, u32, u32),
+    Site(FileId, u32, u32),
     /// A const item.
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
@@ -277,6 +278,30 @@ pub struct ItemPredicate {
     pub target: TypeId,
 }
 
+/// A source position, as a set or map key.
+type SourceSpan = (FileId, u32, u32);
+
+/// What lowering knows about reads that may miss; see `lowering::record_reads`.
+#[derive(Debug, Default)]
+pub struct RecordReadFacts {
+    /// The declarations of the locals bound to a read that may miss. A closure
+    /// captures a local under a new id with the same declaration span, so the
+    /// span is what identifies the binding everywhere.
+    pub absent_locals: HashSet<SourceSpan>,
+    /// The expressions used where JavaScript needs an object.
+    pub object_positions: HashMap<SourceSpan, ObjectPosition>,
+}
+
+/// A use of an expression that needs an object.
+#[derive(Clone, Debug)]
+pub struct ObjectPosition {
+    /// The message of the `TypeError` an absent value throws there.
+    pub message: String,
+    /// The name the use is a function of (`Object` in `Object.keys(x)`), when
+    /// it only needs an object if that name is the host's.
+    pub host: Option<String>,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -360,6 +385,9 @@ pub struct HirCtx {
     /// holds before the first assignment is still `undefined` when printed,
     /// compared or used in arithmetic.
     pub absent_static_storage: HashSet<ItemId>,
+    /// The record reads by a key nothing proves present, and the bindings that
+    /// hold one (`lowering::record_reads`).
+    pub record_reads: RecordReadFacts,
     /// The arrow-valued class fields of the crate that lower as methods
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
@@ -402,7 +430,7 @@ pub struct HirCtx {
     /// Exported consts, by declaring file and name, whose source annotation
     /// is itself erased (`export const falsey: unknown[]`); see
     /// `lowering::module_init::identity_slots`.
-    pub source_erased_consts: HashSet<(smelt_hir::FileId, String)>,
+    pub source_erased_consts: HashSet<(FileId, String)>,
     /// Module-level `let`/`var` bindings lifted to a mutable global: the
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
@@ -687,6 +715,7 @@ impl HirCtx {
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
+            record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),

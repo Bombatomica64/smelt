@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13135,
-      "generic": 319,
-      "erased": 4432
+      "concrete": 13244,
+      "generic": 335,
+      "erased": 4437
     },
     "reads": {
-      "concrete": 2157,
-      "generic": 117,
+      "concrete": 2173,
+      "generic": 115,
       "erased": 691
     },
     "calls": {
-      "concrete": 2057,
+      "concrete": 2059,
       "generic": 19,
       "erased": 1493
     }
@@ -81,7 +81,7 @@
     },
     "src/context.ts": {
       "values": {
-        "concrete": 256,
+        "concrete": 259,
         "generic": 50,
         "erased": 27
       },
@@ -115,12 +115,12 @@
     },
     "src/helper/dev/index.ts": {
       "values": {
-        "concrete": 90,
+        "concrete": 91,
         "generic": 3,
         "erased": 17
       },
       "reads": {
-        "concrete": 24,
+        "concrete": 23,
         "generic": 3,
         "erased": 8
       },
@@ -132,7 +132,7 @@
     },
     "src/helper/route/index.ts": {
       "values": {
-        "concrete": 73,
+        "concrete": 75,
         "generic": 0,
         "erased": 8
       },
@@ -302,9 +302,9 @@
     },
     "src/middleware/mount/index.test.ts": {
       "values": {
-        "concrete": 562,
+        "concrete": 557,
         "generic": 0,
-        "erased": 134
+        "erased": 139
       },
       "reads": {
         "concrete": 85,
@@ -642,7 +642,7 @@
     },
     "src/router/pattern-router/router.ts": {
       "values": {
-        "concrete": 75,
+        "concrete": 74,
         "generic": 11,
         "erased": 4
       },
@@ -676,7 +676,7 @@
     },
     "src/router/reg-exp-router/matcher.ts": {
       "values": {
-        "concrete": 12,
+        "concrete": 13,
         "generic": 0,
         "erased": 26
       },
@@ -693,7 +693,7 @@
     },
     "src/router/reg-exp-router/node.ts": {
       "values": {
-        "concrete": 164,
+        "concrete": 166,
         "generic": 0,
         "erased": 4
       },
@@ -703,7 +703,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 3,
+        "concrete": 4,
         "generic": 0,
         "erased": 1
       }
@@ -744,8 +744,8 @@
     },
     "src/router/reg-exp-router/router.ts": {
       "values": {
-        "concrete": 161,
-        "generic": 63,
+        "concrete": 157,
+        "generic": 81,
         "erased": 33
       },
       "reads": {
@@ -754,7 +754,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 11,
+        "concrete": 12,
         "generic": 4,
         "erased": 11
       }
@@ -846,7 +846,7 @@
     },
     "src/router/trie-router/node.test.ts": {
       "values": {
-        "concrete": 724,
+        "concrete": 754,
         "generic": 0,
         "erased": 656
       },
@@ -863,13 +863,13 @@
     },
     "src/router/trie-router/node.ts": {
       "values": {
-        "concrete": 159,
-        "generic": 56,
+        "concrete": 160,
+        "generic": 54,
         "erased": 23
       },
       "reads": {
         "concrete": 33,
-        "generic": 31,
+        "generic": 29,
         "erased": 9
       },
       "calls": {
@@ -948,7 +948,7 @@
     },
     "src/utils/body.test.ts": {
       "values": {
-        "concrete": 632,
+        "concrete": 634,
         "generic": 0,
         "erased": 330
       },
@@ -1033,12 +1033,12 @@
     },
     "src/utils/cookie.test.ts": {
       "values": {
-        "concrete": 383,
+        "concrete": 453,
         "generic": 0,
         "erased": 3
       },
       "reads": {
-        "concrete": 54,
+        "concrete": 71,
         "generic": 0,
         "erased": 0
       },
@@ -1237,7 +1237,7 @@
     },
     "src/utils/mime.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 32,
         "generic": 0,
         "erased": 0
       },
@@ -1271,7 +1271,7 @@
     },
     "src/utils/url.test.ts": {
       "values": {
-        "concrete": 346,
+        "concrete": 347,
         "generic": 0,
         "erased": 43
       },
@@ -1288,7 +1288,7 @@
     },
     "src/utils/url.ts": {
       "values": {
-        "concrete": 327,
+        "concrete": 331,
         "generic": 0,
         "erased": 8
       },

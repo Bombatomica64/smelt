@@ -721,6 +721,34 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// A Smelt `throw` crossing an unwind boundary, keeping its class.
+#[derive(Debug)]
+struct SmeltPanic { class: String, message: String }
+impl ::std::fmt::Display for SmeltPanic { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { write!(formatter, "{}: {}", self.class, self.message) } }
+static SMELT_PANIC_HOOK: ::std::sync::Once = ::std::sync::Once::new();
+thread_local! { static SMELT_PANIC_CATCH_DEPTH: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) }; }
+/// Arm a Smelt `catch` around the call about to unwind into it.
+#[allow(dead_code)]
+fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() + 1)); }
+/// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
+#[allow(dead_code)]
+fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
+/// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
+/// instead, so one test's throw fails that test and not the whole harness.
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+/// Report a Smelt error through the panic channel, keeping its identity.
+fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
+/// Recover the message text a `catch` observes from a caught panic.
+fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
+/// Recover the error class a `catch` observes from a caught panic.
+fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Build the unwind payload for a crate with no erased values.
+fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { SmeltPanic { class: "Error".to_owned(), message: error.to_string() } }
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -1213,11 +1241,11 @@ pub(crate) fn zero() -> f64 {
 pub(crate) fn read_p(key: JsString) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)> = SMELT_GLOBAL_P_2.with(|smelt_value| smelt_value.borrow().clone());
     let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(&key);
-    let _smelt_tmp_4: (f64, JsString) = entry.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_4: (f64, JsString) = entry.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0.clone();
     let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(":");
-    let _smelt_tmp_8: (f64, JsString) = entry.expect("optional value was absent after narrowing");
+    let _smelt_tmp_8: (f64, JsString) = entry.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
     let _smelt_tmp_9: JsString = _smelt_tmp_8.1.clone();
     let _smelt_tmp_10: JsString = _smelt_tmp_7 + &_smelt_tmp_9;
     return _smelt_tmp_10;
@@ -1229,14 +1257,18 @@ pub(crate) fn greet() -> JsString {
 
 pub(crate) fn lookup(key: JsString) -> f64 {
     let _smelt_tmp_1: SmeltRecord<JsString, f64> = SMELT_GLOBAL_TABLE_3.with(|smelt_value| smelt_value.borrow().clone());
-    return _smelt_tmp_1.get(&key.clone()).unwrap_or(0.0);
+    let _smelt_tmp_2: Option<f64> = _smelt_tmp_1.get(&key);
+    let _smelt_tmp_3: f64 = _smelt_tmp_2.unwrap_or(f64::NAN);
+    return _smelt_tmp_3;
 }
 
 pub(crate) fn snapshot_seed() -> f64 {
     let _smelt_tmp_0: SmeltRecord<JsString, f64> = SMELT_GLOBAL_SNAPSHOT_4.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: f64 = SMELT_GLOBAL_SEED_1.with(::std::cell::Cell::get);
-    let _smelt_tmp_2: f64 = _smelt_tmp_0.get(&JsString::from("seed").clone()).unwrap_or(0.0) + _smelt_tmp_1;
-    return _smelt_tmp_2;
+    let _smelt_tmp_1: Option<f64> = _smelt_tmp_0.get(&JsString::from("seed"));
+    let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(f64::NAN);
+    let _smelt_tmp_3: f64 = SMELT_GLOBAL_SEED_1.with(::std::cell::Cell::get);
+    let _smelt_tmp_4: f64 = _smelt_tmp_2 + _smelt_tmp_3;
+    return _smelt_tmp_4;
 }
 
 pub(crate) fn double__module_main(n: f64) -> f64 {

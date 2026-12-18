@@ -5661,7 +5661,7 @@ fn main() {
     let _smelt_tmp_35: HandlerSet;
     let _smelt_tmp_37: SmeltRecord<JsString, JsString>;
     let mut _smelt_tmp_38: SmeltRecord<JsString, JsString>;
-    let _smelt_tmp_39: SmeltRecord<JsString, JsString>;
+    let _smelt_tmp_39: Option<JsString>;
     let _smelt_tmp_5: Table = Table::new();
     table = _smelt_tmp_5;
     let _ = table.add(JsString::from("get"), JsString::from("get hello"), 1.0);
@@ -5710,8 +5710,8 @@ fn main() {
     _smelt_tmp_38 = full.0.borrow().params.clone();
     _smelt_tmp_38.insert(JsString::from("k"), JsString::from("v"));
     full.0.borrow_mut().params = _smelt_tmp_38;
-    _smelt_tmp_39 = full.0.borrow().params.clone();
-    let _ = { println!("{} {} {}", full.0.borrow().handler.clone(), smelt_console_number(full.0.borrow().score.clone()), _smelt_tmp_39.get(&JsString::from("k").clone()).unwrap_or(JsString::new())); };
+    _smelt_tmp_39 = full.0.borrow().params.clone().get(&JsString::from("k"));
+    let _ = { println!("{} {} {}", full.0.borrow().handler.clone(), smelt_console_number(full.0.borrow().score.clone()), match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return;
 }
 

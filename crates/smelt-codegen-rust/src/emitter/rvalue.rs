@@ -529,6 +529,10 @@ impl FunctionEmitter<'_> {
                 self.string_locale_compare_expr(left, right)
             }
             Rvalue::ObjectToStringTag { operand } => self.object_to_string_tag_expr(operand),
+            Rvalue::PresentValue {
+                value: held,
+                message,
+            } => self.present_value_expr(held, message, dest_ty),
             // `SmeltSymbol::description` answers the `Option<JsString>` an
             // optional string is.
             Rvalue::SymbolUnique { base } => {
@@ -766,9 +770,11 @@ impl FunctionEmitter<'_> {
             } => self.list_with_expr(list, index, replacement, dest_ty),
             Rvalue::ListFlat { list, depth } => self.list_flat_expr(list, depth.as_ref(), dest_ty),
             Rvalue::ListProjection { op, list } => self.list_projection_expr(*op, list, dest_ty),
-            Rvalue::DictEntryPush { entry, item } => {
-                self.dict_entry_push_expr(entry, item, dest_ty)
-            }
+            Rvalue::DictEntryPush {
+                entry,
+                item,
+                absent,
+            } => self.dict_entry_push_expr(entry, item, absent.as_deref(), dest_ty),
             Rvalue::ListPush { list, item } => self.list_push_expr(list, item, dest_ty),
             Rvalue::ListExtend { list, other } => self.list_extend_expr(list, other, dest_ty),
             Rvalue::ListInsert { list, index, item } => {
