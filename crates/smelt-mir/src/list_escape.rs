@@ -1558,6 +1558,20 @@ pub fn rvalue_mutated_list_operands(value: &Rvalue) -> Vec<&Operand> {
         .collect()
 }
 
+/// The receiver operands of `value`: the value an operation is performed ON
+/// (`xs.entries()`, `xs.push(v)`, `s.length`), mutating or not.
+///
+/// Read from the op table's `@RECV`/`@RECV_MUT` fields, so a new operation is
+/// classified once for every client.
+#[must_use]
+pub fn rvalue_receiver_operands(value: &Rvalue) -> Vec<&Operand> {
+    operand_roles(value)
+        .into_iter()
+        .filter(|(_, role)| matches!(role, OperandRole::Receiver { .. }))
+        .map(|(operand, _)| operand)
+        .collect()
+}
+
 /// The operands whose value `value` evaluates to.
 ///
 /// The source of a plain copy, either arm of `??`, the receiver an in-place
