@@ -168,7 +168,7 @@ raised the count by 7: `pipe.rs` +5, where a union field read builds its entries
 `&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
 remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
-#677 raised Remeda's avoidable count by 1, from 12,688 to 12,689; the owner approved the rise on
+#677 raised Remeda's avoidable count by 1, from 12,631 to 12,632 on main `6432f1a42`; the owner approved the rise on
 2026-12-18. A record read by a key that may be missing is now `Option<V>`, as Node's `undefined`
 requires. In `funnel.reference-batch.test.ts` the resolver `(response, _, word) => response[word]`
 reads a `Record<string, number>`, and `batch` takes its result through a type parameter that is
@@ -187,6 +187,20 @@ destination is, and there are now more typed destinations. In library files, 12 
 are new, all `erased-generic` from the backend: a typed body (`all_pass_at_0(data: f64, ..)`) calls
 an implementation whose generics the emitter already erases (a list of callbacks, the lazy
 `purryFromLazy` helpers), so the call carries the erased `T`. No file became less typed.
+
+Typing `NoInfer<T>`, template-literal and string-mapping types, and explicit type arguments
+precisely lowered Remeda's avoidable erasure from 12,688 to 12,631, and its erased values and calls
+by 55 and 22. Remeda's baselines were re-snapshotted with it. Legitimate boundaries rose by 649
+(48,073 -> 48,722). Most of the rise is in `prop_test`, `countBy_test`, `mapKeys_test` and
+`addProp_test`: `prop`'s overloads return `NoInfer<Prop<T, Key>>`, which is now typed, so the tests'
+JSON-like values are converted where they reach that typed result. es-toolkit's avoidable count
+rose by one (12,741 -> 12,742), and that is accepted. The occurrence is in `src/object/mergeWith.ts:77`,
+`mergeWith<any, S[keyof T]>([], sourceValue, merge)`. The explicit `any` makes the `target`
+parameter erased. An erased parameter is no shape to lower an argument into
+(`hint_preserves_argument_shape`), so `[]` is built as a `SmeltList<SmeltUnknown>` and converted at
+the `any` boundary, like any argument passed to an `any` parameter. Before, the literal was typed by
+the callee's own uninstantiated `T`, a type parameter leaking into the caller (`#1: T = []` in the
+HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
@@ -263,3 +277,10 @@ records per reason. Occurrences in generated files that come from no single sour
   `--group 'compat=src/compat/**'` for es-toolkit.
 - The gate still judges the total. A sidecar without the file list (written before 2026-12-17)
   is read as before, without the split.
+
+**Precise explicit type arguments, rebased on #684 after #683/#689 (es-toolkit 12,713 → 12,714, remeda 12,688 → 12,631).**
+The one new avoidable occurrence is in `mergeWith`: `mergeWith<any, S[keyof T]>(targetValue, sourceValue, merge)`
+now lowers the `Array.isArray`-narrowed `targetValue` at the explicitly instantiated `any` parameter, so the list the
+narrowing materialized is erased again (`merge_with(SmeltUnknown::Array(..), SmeltUnknown::Array(..), ..)`, three
+sites, against two of the old one-sided shape). Passing the original erased value instead of re-erasing the narrowed
+list would remove it.

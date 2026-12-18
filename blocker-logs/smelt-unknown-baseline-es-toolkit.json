@@ -1,9 +1,9 @@
 {
   "version": 1,
   "files_scanned": 744,
-  "total": 45299,
+  "total": 45300,
   "category_totals": {
-    "avoidable-erasure": 12712,
+    "avoidable-erasure": 12713,
     "legitimate-boundary": 29925,
     "runtime-prelude": 2662
   },
@@ -79,18 +79,18 @@
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/allKeyed_spec.rs:11"
     },
     {
-      "category": "avoidable-erasure",
-      "shape": "let mut _smelt_tmp_N: SmeltUnknown;",
-      "occurrences": 211,
-      "files": 91,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/allKeyed.rs:11"
-    },
-    {
       "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: SmeltUnknown = SMELT_HOST_OVERRIDE_FILE.with(|smelt_slot| smelt_host_override_write(smelt_slot, { let smelt_value = SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_N.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>({ let smelt_object_value = (smelt_callback)(&({ let smelt_src = smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage()), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| SmeltUnknown::String(smelt_ch)).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null))), _ => panic!(\"S\") } }, _ => panic!(\"S\") } }), match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }, { let smelt_optional_source = smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null); if smelt_unknown_is_undefined(&smelt_optional_source) { None } else { Some(smelt_optional_source) } }); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(smelt_object_value.name.into()))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::Bool(true))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(\"S\".into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) })) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_register_function_classes(&smelt_erased_fn, &[\"S\"]); smelt_erased_fn }); if let SmeltUnknown::Function(smelt_function) = &smelt_value { smelt_mark_constructor(smelt_function); } smelt_value }));",
       "occurrences": 210,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/isFile_spec.rs:23"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let mut _smelt_tmp_N: SmeltUnknown;",
+      "occurrences": 210,
+      "files": 90,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/allKeyed.rs:11"
     },
     {
       "category": "legitimate-boundary",
@@ -192,7 +192,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordfebNcaadNaNfcN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.set({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }, match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }); } }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.clear(); } }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNffNfNaeN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.set({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }, match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }); } }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.clear(); } }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
       "occurrences": 112,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:294"
@@ -359,18 +359,18 @@
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:23765"
     },
     {
+      "category": "avoidable-erasure",
+      "shape": "_smelt_tmp_N = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }));",
+      "occurrences": 86,
+      "files": 66,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/at.rs:30"
+    },
+    {
       "category": "legitimate-boundary",
       "shape": "__smelt_entries.push((\"S\".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({ let smelt_receiver = self.clone(); move |smelt_args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::String(smelt_key)) = smelt_args.first() { smelt_receiver.__smelt_set_field(&smelt_key.to_string(), smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined)); } Ok(SmeltUnknown::Undefined) } }))));",
       "occurrences": 85,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:18018"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "_smelt_tmp_N = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }));",
-      "occurrences": 85,
-      "files": 65,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/at.rs:30"
     },
     {
       "category": "legitimate-boundary",
@@ -445,7 +445,7 @@
     {
       "category": "avoidable-erasure",
       "shape": "let mut _smelt_tmp_N: SmeltList<SmeltUnknown>;",
-      "occurrences": 79,
+      "occurrences": 80,
       "files": 31,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/bindAll.rs:22"
     },
@@ -1564,7 +1564,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordfebNcaadNaNfcN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.set(smelt_argN.clone(), match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get(smelt_argN.clone()).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has(smelt_argN.clone()) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete(smelt_argN.clone()) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.clear() }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNffNfNaeN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.set(smelt_argN.clone(), match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get(smelt_argN.clone()).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has(smelt_argN.clone()) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete(smelt_argN.clone()) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.clear() }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
       "occurrences": 38,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:241"
@@ -2313,7 +2313,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltRecordfebNcaadNaNfcN = SmeltRecordfebNcaadNaNfcN { cache: None::<MemoizeCache<SmeltUnknown, SmeltUnknown>>, get_cache_key: Some({ let smelt_identity_source = _smelt_tmp_N.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_N.clone(); move |smelt_argN: &SmeltUnknown| SmeltUnknown::String(((_smelt_adapted_callback)(&({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; { let smelt_src = smelt_argN.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_item(SmeltUnknown::String(smelt_ch))).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } }))).into()) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }) };",
+      "shape": "let _smelt_tmp_N: SmeltRecordNffNfNaeN = SmeltRecordNffNfNaeN { cache: None::<MemoizeCache<SmeltUnknown, SmeltUnknown>>, get_cache_key: Some({ let smelt_identity_source = _smelt_tmp_N.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_N.clone(); move |smelt_argN: &SmeltUnknown| SmeltUnknown::String(((_smelt_adapted_callback)(&({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; { let smelt_src = smelt_argN.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_item(SmeltUnknown::String(smelt_ch))).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } }))).into()) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }) };",
       "occurrences": 26,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:101"
@@ -3496,7 +3496,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N({ let smelt_value = SmeltUnknown::Function({ let smelt_source_fn = fn__N.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)(match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }) as fN))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }); if let SmeltUnknown::Function(smelt_function) = &smelt_value { smelt_mark_constructor(smelt_function); } smelt_value }, Default::default());",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N({ let smelt_value = SmeltUnknown::Function({ let smelt_source_fn = fn__N.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)(match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }) as fN))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }); if let SmeltUnknown::Function(smelt_function) = &smelt_value { smelt_mark_constructor(smelt_function); } smelt_value }, Default::default());",
       "occurrences": 19,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:152"
@@ -3706,7 +3706,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)(match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), Default::default());",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)(match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), Default::default());",
       "occurrences": 18,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:189"
@@ -4469,7 +4469,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordfebNcaadNaNfcN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.set({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }, match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }); } }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.clear(); } }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNffNfNaeN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.set({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }, match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }); } }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_argN.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } }) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); { let _ = smelt_method_receiver.clear(); } }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
       "occurrences": 14,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:294"
@@ -5575,7 +5575,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordfebNcaadNaNfcN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.set(smelt_argN.clone(), match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get(smelt_argN.clone()).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has(smelt_argN.clone()) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete(smelt_argN.clone()) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.clear() }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = fn_.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_callback)({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }; match (smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into())) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })).into()))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNffNfNaeN { cache: smelt_record_map.get_text(\"S\").cloned().map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); MemoizeCache { size: SmeltAccessor::new({ let smelt_getter_receiver = smelt_struct_value.clone(); let smelt_getter: ::std::rc::Rc<dyn Fn() -> fN> = ::std::rc::Rc::new(move || -> fN { smelt_getter_receiver.__smelt_get_size() }); smelt_getter }), set: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown, &SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.set(smelt_argN.clone(), match smelt_argN.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }); smelt_virtual_method }, get: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<SmeltUnknown>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<SmeltUnknown> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.get(smelt_argN.clone()).clone().map(|smelt_value| SmeltUnknown::String(smelt_value.into())) }); smelt_virtual_method }, has: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> bool { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.has(smelt_argN.clone()) }); smelt_virtual_method }, delete: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> Option<bool>> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown| -> Option<bool> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.delete(smelt_argN.clone()) }); smelt_virtual_method }, clear: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.clear() }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }), get_cache_key: None } });",
       "occurrences": 12,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:241"
@@ -6114,13 +6114,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "_smelt_tmp_N = SmeltUnknown::Array(vec![].into());",
-      "occurrences": 11,
-      "files": 9,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/flattenObject_spec.rs:103"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "fn __smelt_fn_value_N() -> SmeltUnknown {",
       "occurrences": 11,
       "files": 1,
@@ -6419,6 +6412,13 @@
       "occurrences": 10,
       "files": 3,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/mergeWith_spec.rs:128"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "_smelt_tmp_N = SmeltUnknown::Array(vec![].into());",
+      "occurrences": 10,
+      "files": 8,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/flattenObject_spec.rs:103"
     },
     {
       "category": "avoidable-erasure",
@@ -9222,6 +9222,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_with_N(SmeltUnknown::Array(_smelt_tmp_N.into()), SmeltUnknown::Array(_smelt_tmp_N.into()), &*merge);",
+      "occurrences": 6,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/mergeWith.rs:60"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "let _smelt_tmp_N: SmeltUnknown = merge_with_N(SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_N.clone())), source_value, &mut { let _smelt_adapted_callback = _smelt_tmp_N.clone(); move |smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown, smelt_argN: JsString, smelt_argN: &SmeltUnknown, smelt_argN: &SmeltUnknown| (_smelt_adapted_callback)(smelt_argN, smelt_argN).unwrap_or_else(|error| smelt_panic_throw(error)) });",
       "occurrences": 6,
       "files": 1,
@@ -10062,7 +10069,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = now.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)() as fN))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), Default::default());",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = memoize_N(SmeltUnknown::Function({ let smelt_source_fn = now.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)() as fN))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), Default::default());",
       "occurrences": 5,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:60"
@@ -14745,7 +14752,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltCallableObjectNeebNbfNdNdNfN = SmeltCallableObjectNeebNbfNdNdNfN { cache: __smelt_from_unknown_record_N((cache.clone()).into_smelt_unknown()), __smelt_call: { let smelt_identity_source = memoized_fn_N.clone(); let smelt_erased_callback = { let smelt_callback = memoized_fn_N.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_callback)(&(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)))) }; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction { callback: smelt_erased_callback, length: N.N, object: None } } };",
+      "shape": "let _smelt_tmp_N: SmeltCallableObjectNdbNaNfN = SmeltCallableObjectNdbNaNfN { cache: __smelt_from_unknown_record_N((cache.clone()).into_smelt_unknown()), __smelt_call: { let smelt_identity_source = memoized_fn_N.clone(); let smelt_erased_callback = { let smelt_callback = memoized_fn_N.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_callback)(&(smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)))) }; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction { callback: smelt_erased_callback, length: N.N, object: None } } };",
       "occurrences": 3,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize.rs:65"
@@ -15953,13 +15960,6 @@
       "occurrences": 3,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:192"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_with_N(SmeltUnknown::Array(_smelt_tmp_N.into()), SmeltUnknown::Array(_smelt_tmp_N.into()), &*merge);",
-      "occurrences": 3,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/mergeWith.rs:60"
     },
     {
       "category": "avoidable-erasure",
@@ -19099,7 +19099,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "_smelt_tmp_N = SmeltCallableObjecteNeffNaNfbNdNbN { cache: __smelt_from_unknown_record_N((__smelt_callable_prop).into_smelt_unknown()), __smelt_call: { let smelt_identity_source = memoized_N.clone(); let smelt_erased_callback = { let smelt_callback = memoized_N.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_callback)(smelt_args.iter().skip(N).cloned().collect::<SmeltList<_>>()).unwrap_or_else(|error| smelt_panic_throw(error))) }; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction { callback: smelt_erased_callback, length: N.N, object: None } } };",
+      "shape": "_smelt_tmp_N = SmeltCallableObjectNbNdNcNaeNc { cache: __smelt_from_unknown_record_N((__smelt_callable_prop).into_smelt_unknown()), __smelt_call: { let smelt_identity_source = memoized_N.clone(); let smelt_erased_callback = { let smelt_callback = memoized_N.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_callback)(smelt_args.iter().skip(N).cloned().collect::<SmeltList<_>>()).unwrap_or_else(|error| smelt_panic_throw(error))) }; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction { callback: smelt_erased_callback, length: N.N, object: None } } };",
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_1.rs:87"
@@ -22627,7 +22627,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltRecordfebNcaadNaNfcN = SmeltRecordfebNcaadNaNfcN { cache: None::<MemoizeCache<SmeltUnknown, SmeltUnknown>>, get_cache_key: Some({ let smelt_identity_source = _smelt_tmp_N.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_N.clone(); move |smelt_argN: &SmeltUnknown| SmeltUnknown::String(((_smelt_adapted_callback)(&({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; { let smelt_src = smelt_argN.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_item(SmeltUnknown::String(smelt_ch))).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } }))).into()) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }) };",
+      "shape": "let _smelt_tmp_N: SmeltRecordNffNfNaeN = SmeltRecordNffNfNaeN { cache: None::<MemoizeCache<SmeltUnknown, SmeltUnknown>>, get_cache_key: Some({ let smelt_identity_source = _smelt_tmp_N.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_N.clone(); move |smelt_argN: &SmeltUnknown| SmeltUnknown::String(((_smelt_adapted_callback)(&({ let smelt_item = |smelt_value: SmeltUnknown| match smelt_value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"S\") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => fN::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { N.N } else { N.N }, SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => fN::NAN }; { let smelt_src = smelt_argN.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| smelt_item(SmeltUnknown::String(smelt_ch))).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| smelt_item(smelt_value)).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } }))).into()) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }) };",
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_spec.rs:101"
@@ -22932,13 +22932,6 @@
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/mergeWith.rs:77"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_with_N(_smelt_tmp_N, SmeltUnknown::Array(_smelt_tmp_N.into()), &*merge);",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/mergeWith.rs:65"
     },
     {
       "category": "avoidable-erasure",
@@ -25049,7 +25042,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "pub(crate) fn memoize_N(func: SmeltUnknown, resolver: Option<SmeltErasedFunction>) -> Result<SmeltCallableObjecteNeffNaNfbNdNbN, Box<dyn std::error::Error>> {",
+      "shape": "pub(crate) fn memoize_N(func: SmeltUnknown, resolver: Option<SmeltErasedFunction>) -> Result<SmeltCallableObjectNbNdNcNaeNc, Box<dyn std::error::Error>> {",
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize_1.rs:7"
@@ -31783,6 +31776,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltCallableObjectNbNdNcNaeNc {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14349"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltCallableObjectNbaNbadNaNe {",
       "occurrences": 1,
       "files": 1,
@@ -31790,7 +31790,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltCallableObjectNeebNbfNdNdNfN {",
+      "shape": "impl IntoSmeltUnknown for SmeltCallableObjectNdbNaNfN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14962"
@@ -31801,13 +31801,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:12110"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltCallableObjecteNeffNaNfbNdNbN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14349"
     },
     {
       "category": "legitimate-boundary",
@@ -31839,6 +31832,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordNbNddNfNdNd {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14691"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNbNdfNbN {",
       "occurrences": 1,
       "files": 1,
@@ -31867,17 +31867,17 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordNcNbNeNeeNaf {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14585"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNcNcNfNfNdN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15779"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNcNdNedaNbN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15675"
     },
     {
       "category": "legitimate-boundary",
@@ -31906,13 +31906,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:16334"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNdN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:17861"
     },
     {
       "category": "legitimate-boundary",
@@ -31958,20 +31951,6 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNeNcNcN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:16425"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNeNdNdNb {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15870"
-    },
-    {
-      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNebbNcfaNd {",
       "occurrences": 1,
       "files": 1,
@@ -31997,13 +31976,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:16503"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNededNaN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14585"
     },
     {
       "category": "legitimate-boundary",
@@ -32042,6 +32014,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordNffNfNaeN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14914"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordaNaNffcNcabNdN {",
       "occurrences": 1,
       "files": 1,
@@ -32056,6 +32035,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordaNffdbNbfcNbN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15870"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordacNadNeNaNd {",
       "occurrences": 1,
       "files": 1,
@@ -32063,17 +32049,17 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordafNaNecNfcefN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14648"
-    },
-    {
-      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordbadNdN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:12599"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordbbdNfdNcbN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:17861"
     },
     {
       "category": "legitimate-boundary",
@@ -32095,6 +32081,27 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15201"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordcNdN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15675"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordcNdbNfNfbNeN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:16425"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordcNfcNcNcbcN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14648"
     },
     {
       "category": "legitimate-boundary",
@@ -32137,20 +32144,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:15513"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordfbNbaNfNcN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14691"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordfebNcaadNaNfcN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:14914"
     },
     {
       "category": "legitimate-boundary",
@@ -41380,7 +41373,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "pub(crate) fn memoize_N(fn_: SmeltUnknown, options: SmeltRecordfebNcaadNaNfcN) -> SmeltCallableObjectNeebNbfNdNdNfN {",
+      "shape": "pub(crate) fn memoize_N(fn_: SmeltUnknown, options: SmeltRecordNffNfNaeN) -> SmeltCallableObjectNdbNaNfN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/memoize.rs:7"
@@ -42283,13 +42276,13 @@
     }
   ],
   "erasure": {
-    "records": 4117,
-    "avoidable": 3438,
+    "records": 4126,
+    "avoidable": 3447,
     "by_reason": [
       {
         "reason": "explicit-any",
         "class": "avoidable",
-        "count": 1230
+        "count": 1234
       },
       {
         "reason": "erased-generic",
@@ -42302,14 +42295,14 @@
         "count": 297
       },
       {
+        "reason": "type-level",
+        "class": "avoidable",
+        "count": 264
+      },
+      {
         "reason": "source-unknown",
         "class": "legitimate",
         "count": 263
-      },
-      {
-        "reason": "type-level",
-        "class": "avoidable",
-        "count": 260
       },
       {
         "reason": "untyped-builtin",
@@ -42319,7 +42312,7 @@
       {
         "reason": "missing-annotation",
         "class": "avoidable",
-        "count": 231
+        "count": 232
       },
       {
         "reason": "open-layout",
@@ -42377,7 +42370,7 @@
         "count": 7
       }
     ],
-    "avoidable_lines_total": 2698,
+    "avoidable_lines_total": 2707,
     "avoidable_lines": [
       {
         "file": "src/array/xorBy.ts",
@@ -43707,15 +43700,15 @@
         {
           "files": "library",
           "source_files": 559,
-          "avoidable_occurrences": 5736,
-          "records": 2828,
-          "avoidable": 2376,
-          "avoidable_except_explicit_any": 1272,
+          "avoidable_occurrences": 5737,
+          "records": 2837,
+          "avoidable": 2385,
+          "avoidable_except_explicit_any": 1277,
           "by_reason": [
             {
               "reason": "explicit-any",
               "class": "avoidable",
-              "count": 1104
+              "count": 1108
             },
             {
               "reason": "erased-generic",
@@ -43725,7 +43718,7 @@
             {
               "reason": "type-level",
               "class": "avoidable",
-              "count": 255
+              "count": 259
             },
             {
               "reason": "source-unknown",
@@ -43755,7 +43748,7 @@
             {
               "reason": "missing-annotation",
               "class": "avoidable",
-              "count": 96
+              "count": 97
             },
             {
               "reason": "dynamic-operator",
@@ -43892,15 +43885,15 @@
         {
           "files": "library: ungrouped",
           "source_files": 203,
-          "avoidable_occurrences": 1554,
-          "records": 651,
-          "avoidable": 566,
-          "avoidable_except_explicit_any": 340,
+          "avoidable_occurrences": 1555,
+          "records": 660,
+          "avoidable": 575,
+          "avoidable_except_explicit_any": 345,
           "by_reason": [
             {
               "reason": "explicit-any",
               "class": "avoidable",
-              "count": 226
+              "count": 230
             },
             {
               "reason": "erased-generic",
@@ -43913,14 +43906,14 @@
               "count": 63
             },
             {
+              "reason": "type-level",
+              "class": "avoidable",
+              "count": 59
+            },
+            {
               "reason": "source-unknown",
               "class": "legitimate",
               "count": 56
-            },
-            {
-              "reason": "type-level",
-              "class": "avoidable",
-              "count": 55
             },
             {
               "reason": "untyped-builtin",
@@ -43930,7 +43923,7 @@
             {
               "reason": "missing-annotation",
               "class": "avoidable",
-              "count": 40
+              "count": 41
             },
             {
               "reason": "unresolved-class",

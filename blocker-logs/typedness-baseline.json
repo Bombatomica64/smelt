@@ -2,18 +2,18 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9279,
-      "generic": 193,
-      "erased": 56
+      "concrete": 9369,
+      "generic": 201,
+      "erased": 57
     },
     "reads": {
-      "concrete": 999,
-      "generic": 50,
+      "concrete": 1010,
+      "generic": 52,
       "erased": 20
     },
     "calls": {
-      "concrete": 2578,
-      "generic": 16,
+      "concrete": 2605,
+      "generic": 17,
       "erased": 2
     }
   },
@@ -1885,6 +1885,57 @@
       },
       "calls": {
         "concrete": 3,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/210_checker_types_respelled_precisely/input.ts": {
+      "values": {
+        "concrete": 42,
+        "generic": 5,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 8,
+        "generic": 1,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 12,
+        "generic": 1,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/211_nested_record_field_shares_its_name/input.ts": {
+      "values": {
+        "concrete": 9,
+        "generic": 0,
+        "erased": 1
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 2,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "examples/typescript/end-to-end/212_constructed_at_its_contextual_instance/input.ts": {
+      "values": {
+        "concrete": 39,
+        "generic": 3,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 3,
+        "generic": 1,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 13,
         "generic": 0,
         "erased": 0
       }

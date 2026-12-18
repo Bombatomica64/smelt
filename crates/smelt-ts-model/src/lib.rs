@@ -77,6 +77,10 @@ pub struct TsTypeFacts {
     evolved_arrays: HashMap<String, FileTypes>,
     /// Per input path, each call of an overloaded function, by the call's span.
     overload_calls: OverloadCalls,
+    /// Per input path, the instantiation a generic function value takes
+    /// where it is consumed, keyed by the producing call's span (see
+    /// [`Self::consumed_instance_type_id_at`]).
+    consumed_instances: HashMap<String, FileTypes>,
 }
 
 /// A call of an overload: the input path, the call's span, what it resolved to.
@@ -114,6 +118,7 @@ impl TsTypeFacts {
             type_nodes,
             evolved_arrays: HashMap::new(),
             overload_calls: HashMap::new(),
+            consumed_instances: HashMap::new(),
         }
     }
 
@@ -155,6 +160,43 @@ impl TsTypeFacts {
     pub fn with_evolved_arrays(mut self, evolved_arrays: HashMap<String, FileTypes>) -> Self {
         self.evolved_arrays = evolved_arrays;
         self
+    }
+
+    /// Adds the consumed instantiations of generic function values (see
+    /// [`Self::consumed_instance_type_id_at`]).
+    #[must_use]
+    pub fn with_consumed_instances(mut self, instances: HashMap<String, FileTypes>) -> Self {
+        self.consumed_instances = instances;
+        self
+    }
+
+    /// The function type the value of the call spanning `start..end` in
+    /// `path` is instantiated at by the call that consumes it, when the call's
+    /// own type is a GENERIC function (`take(2)` is
+    /// `<T>(array: T) => T[number][]`).
+    ///
+    /// A generic function value has no Rust type: no closure is generic. The
+    /// checker instantiates it where it is used, and that instance is the
+    /// value's type there:
+    ///
+    /// - called at once (`chunk(2)(xs)`): the signature that call resolved to,
+    ///   as a function type;
+    /// - passed as an argument (`pipe(xs, take(2))`): the parameter type the
+    ///   consuming call resolved, when it is a non-generic function type.
+    ///
+    /// `None` for every other call, including a generic value bound to a
+    /// name or consumed where the checker keeps it generic.
+    #[must_use]
+    pub fn consumed_instance_type_id_at(
+        &self,
+        path: &str,
+        start: u32,
+        end: u32,
+    ) -> Option<TsTypeId> {
+        self.consumed_instances
+            .get(path)?
+            .get(&(start, end))
+            .copied()
     }
 
     /// The type TypeScript evolved for the variable whose declaration name

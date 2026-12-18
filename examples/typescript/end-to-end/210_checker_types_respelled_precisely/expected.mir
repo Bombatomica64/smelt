@@ -1,0 +1,155 @@
+interface SmeltRecord386ec0d793bf9f3f
+
+fn keep (FuncId(0)) -> T
+  locals
+    %0 param items: List<T>
+    %1 param fallback: T
+    %2 temp: Float
+    %3 temp: Bool
+    %4 temp: T
+  bb0:
+    %2 = len copy %0
+    %3 = move %2 > 0.0
+    switch move %3 ? bb1 : bb2
+  bb1:
+    %4 = copy %0[0.0]
+    goto bb3
+  bb2:
+    %4 = move %1
+    goto bb3
+  bb3:
+    return move %4
+
+fn apply (FuncId(1)) -> String
+  locals
+    %0 param value: T
+    %1 param render: fn(T) -> String
+    %2 temp: String
+  bb0:
+    %2 = closure_call move %1(move %0)
+    return move %2
+
+fn tag (FuncId(2)) -> String
+  locals
+    %0 param n: Float
+    %1 temp: String
+  bb0:
+    %1 = "item_" + move %0
+    return move %1
+
+fn shout (FuncId(3)) -> String
+  locals
+    %0 param text: String
+    %1 temp: String
+  bb0:
+    %1 = string_upper move %0
+    return move %1
+
+fn tally (FuncId(4)) -> Dict<String, Float>
+  locals
+    %0 param words: List<String>
+    %1 user counts: Dict<String, Float>
+    %2 user word: String
+    %3 temp: Dict<String, Float>
+    %4 temp: usize
+    %5 temp: usize
+    %6 temp: Bool
+    %7 temp: Float
+    %8 temp: Float
+  bb0:
+    %1 = {}
+    %4 = 0
+    goto bb1
+  bb1:
+    %5 = len copy %0
+    %6 = copy %4 < move %5
+    switch move %6 ? bb2 : bb4
+  bb2:
+    %2 = copy %0[copy %4]
+    entry_update %1[copy %2] ?? 0.0 as %7 = move %7 + 1.0
+    goto bb3
+  bb3:
+    %4 = copy %4 + 1
+    goto bb1
+  bb4:
+    return move %1
+
+fn run (FuncId(5)) -> None
+  locals
+    %0 user labelled: SmeltRecord386ec0d793bf9f3f
+    %1 user counts: Dict<String, Float>
+    %2 temp: List<Float>
+    %3 temp: Float
+    %4 temp: List<Float>
+    %5 temp: Float
+    %6 temp: List<String>
+    %7 temp: String
+    %8 temp: None
+    %9 temp: fn(Float) -> String
+    %10 temp: String
+    %11 temp: None
+    %12 temp: String
+    %13 temp: String
+    %14 temp: SmeltRecord386ec0d793bf9f3f
+    %15 temp: Float
+    %16 temp: None
+    %17 temp: List<String>
+    %18 temp: Dict<String, Float>
+    %19 temp: List<String>
+    %20 temp: String
+    %21 temp: None
+  bb0:
+    %2 = [3.0, 4.0]
+    %3 = call fn0(move %2, 9.0) -> bb1
+  bb1:
+    %4 = []
+    %5 = call fn0(move %4, 9.0) -> bb2
+  bb2:
+    %6 = ["a"]
+    %7 = call fn0(move %6, "z") -> bb3
+  bb3:
+    %8 = call @console_log(move %3, move %5, move %7) -> bb4
+  bb4:
+    %9 = closure ClosureId(0) []
+    %10 = call fn1(41.0, move %9) -> bb5
+  bb5:
+    %11 = call @console_log(move %10) -> bb6
+  bb6:
+    %12 = call fn2(7.0) -> bb7
+  bb7:
+    %13 = call fn3("hi") -> bb8
+  bb8:
+    %0 = {"label": move %12, "loud": move %13, "size": 2.0}
+    %15 = copy %0.field24 + 1.0
+    %0.field24 = move %15
+    %16 = call @console_log(copy %0.field22, copy %0.field23, copy %0.field24) -> bb9
+  bb9:
+    %17 = ["x", "y", "x"]
+    %18 = call fn4(move %17) -> bb10
+  bb10:
+    %1 = move %18
+    %1["z"] = 0.0
+    %19 = dict_keys copy %1
+    %20 = string_join move %19, ","
+    %21 = call @console_log(copy %1["x"], copy %1["y"], copy %1["z"], move %20) -> bb11
+  bb11:
+    return none
+
+fn main (FuncId(6)) -> None
+  locals
+    %0 temp: None
+  bb0:
+    %0 = call fn5() -> bb1
+  bb1:
+    return none
+
+closure ClosureId(0) -> String
+  locals
+    %0 param item: Float
+    %1 temp: Float
+    %2 temp: String
+  bb0:
+    %1 = move %0 + 1.0
+    %2 = numeric_format toFixed move %1, Some("1.0") checked=false
+    return move %2
+

@@ -174,10 +174,16 @@ fn erased_value_fits(mir: &Mir, ty: TypeId) -> Option<String> {
 /// A field statement of the snapshot view, with its entry keyed by the
 /// property name's literal instead of an owned copy of it: the live impl's
 /// sinks take `(&'static str, SmeltUnknown)`, so a read allocates no key.
+///
+/// Only the first entry is the field's own. The field's value follows its key,
+/// and a value that is itself a record builds its own `Vec<(String, _)>` of
+/// entries, which may hold a field of the same name (`content.video.content`):
+/// that nested entry keeps its owned key.
 fn static_key_entry(key: &str, statement: &str) -> String {
-    statement.replace(
+    statement.replacen(
         &format!("smelt_object_entries.push(({key:?}.to_owned(), "),
         &format!("smelt_object_entries.push(({key:?}, "),
+        1,
     )
 }
 

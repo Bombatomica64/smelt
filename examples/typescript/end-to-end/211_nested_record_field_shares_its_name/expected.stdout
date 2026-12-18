@@ -1,0 +1,2 @@
+type,id,content
+{"type":"post","id":2,"content":{"body":"yo","video":{"type":"video","id":3,"content":{"src":"clip.mp4"}}}}
