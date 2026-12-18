@@ -5645,7 +5645,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMELT_IDENTITY__ALL_TYPES_DATA_PROVIDER_N.with(|smelt_value| smelt_value.borrow().clone()));",
+      "shape": "let _smelt_tmp_N: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ALL_TYPES_DATA_PROVIDER_N.with(|smelt_value| smelt_value.borrow().clone()));",
       "occurrences": 16,
       "files": 16,
       "example": "target/compat-repos/remeda/dist-smelt/src/isArray_test.rs:22"
@@ -21216,7 +21216,7 @@
       "shape": "let _smelt_tmp_N: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(smelt_host_buffer_record_elements(&_smelt_tmp_N).unwrap_or_else(|| _smelt_tmp_N.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"S\") && !smelt_key.starts_with(\"S\") && !smelt_key.starts_with(\"S\") && smelt_key != \"S\").map(|(_, smelt_value)| smelt_record_own_value(&_smelt_tmp_N, smelt_value)).collect::<Vec<_>>()));",
       "occurrences": 2,
       "files": 2,
-      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19927"
+      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19922"
     },
     {
       "category": "avoidable-erasure",
@@ -31450,7 +31450,7 @@
       "shape": "fn smelt_global_init__all_types_data_provider__N() -> SmeltList<SmeltUnknown> {",
       "occurrences": 1,
       "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19924"
+      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19919"
     },
     {
       "category": "avoidable-erasure",
@@ -35626,6 +35626,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "static SMELT_GLOBAL_ALL_TYPES_DATA_PROVIDER_N: ::std::cell::RefCell<SmeltList<SmeltUnknown>> = ::std::cell::RefCell::new(smelt_global_init__all_types_data_provider__N());",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19716"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "static SMELT_GLOBAL_DATA_N: ::std::cell::RefCell<SmeltList<SmeltRecord<JsString, SmeltUnknown>>> = ::std::cell::RefCell::new(smelt_global_init__data__N());",
       "occurrences": 1,
       "files": 1,
@@ -35637,13 +35644,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19722"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "static SMELT_GLOBAL_SMELT_IDENTITY__ALL_TYPES_DATA_PROVIDER_N: ::std::cell::RefCell<SmeltList<SmeltUnknown>> = ::std::cell::RefCell::new(smelt_global_init__all_types_data_provider__N());",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/main.rs:19716"
     },
     {
       "category": "avoidable-erasure",

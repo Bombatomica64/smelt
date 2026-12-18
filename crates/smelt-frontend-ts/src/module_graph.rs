@@ -847,6 +847,57 @@ impl ModuleGraph {
         found
     }
 
+    /// The bindings whose value some code can change, so every reader has to
+    /// see the one value the declaration makes: an object written through
+    /// (`list.push(1)`, `config.port = 80`) by any module, under any import,
+    /// namespace or re-export, and one read as a whole value anywhere, which
+    /// hands it to code that may write through it (`bump(config)`).
+    ///
+    /// Only the other bindings can be folded into their readers unobserved.
+    pub(crate) fn changing_bindings(
+        &self,
+        references: &HashMap<ModuleKey, ModuleReferences>,
+    ) -> HashSet<QualifiedExport> {
+        let mut changing = HashSet::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "the bindings are collected into a set"
+        )]
+        for (module, own) in references {
+            let written = own.writes.iter().map(|write| (write, true));
+            let read = own.all_reads().map(|read| (read, false));
+            for (access, is_write) in written.chain(read) {
+                match self.read_target(module, &access.path) {
+                    Some(ReadTarget::Binding(declared, members))
+                        if is_write || (members.is_empty() && access.hands_out) =>
+                    {
+                        changing.insert(declared);
+                    }
+                    // A namespace object handed out reaches every binding it
+                    // exports.
+                    Some(ReadTarget::Namespace(namespace)) if access.hands_out => {
+                        changing.extend(self.namespace_exports(&namespace).into_iter().filter_map(
+                            |(_, export)| match export {
+                                ExportTarget::Binding(declared) => Some(declared),
+                                ExportTarget::Namespace(_) => None,
+                            },
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        changing
+    }
+
+    /// The binding the dotted name `path` names in `module`, read as a whole.
+    pub(crate) fn binding_named(&self, module: &ModuleKey, path: &str) -> Option<QualifiedExport> {
+        match self.read_target(module, path)? {
+            ReadTarget::Binding(declared, members) if members.is_empty() => Some(declared),
+            _ => None,
+        }
+    }
+
     /// The binding `declared` holds the value of, read where `declared` is: the
     /// class a second name of a class names, and what `export default <name>`
     /// copies.
@@ -1815,6 +1866,29 @@ pub(crate) fn runs_code(expression: &Expression<'_>) -> bool {
     let mut found = RunsCode(false);
     oxc::ast_visit::Visit::visit_expression(&mut found, expression);
     found.0
+}
+
+/// Whether evaluating `expression` waits (`await load()`), which only the
+/// module body, an async evaluation, can do.
+pub(crate) fn awaits(expression: &Expression<'_>) -> bool {
+    let mut found = Awaits(false);
+    oxc::ast_visit::Visit::visit_expression(&mut found, expression);
+    found.0
+}
+
+/// The visitor behind [`awaits`]: whether one was found.
+struct Awaits(bool);
+
+impl<'a> oxc::ast_visit::Visit<'a> for Awaits {
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_class(&mut self, _: &Class<'a>) {}
+
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        self.0 |= matches!(kind, AstKind::AwaitExpression(_));
+    }
 }
 
 /// The visitor behind [`runs_code`]: whether one was found.

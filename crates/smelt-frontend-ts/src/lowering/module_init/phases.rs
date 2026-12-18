@@ -92,6 +92,8 @@ impl ModuleBuilder<'_> {
                 .is_none()
         });
         self.pending_host_imports = pending;
+        // The module declares no item here, so its own bindings stay unbound.
+        self.pending_self_imports.clear();
         let types = self.declare_module_types(program, imports);
         let bindings = ModuleBindingsCollected {
             facts: types.facts,

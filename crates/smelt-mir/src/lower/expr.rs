@@ -1584,7 +1584,27 @@ impl LoweringCtx<'_> {
             return Ok((Operand::Copy(place), None));
         }
 
-        let local = self.mutated_place_copy(&expr, &place)?;
+        // A field of a record in a module slot (`config.items.push(1)`) is read
+        // the way any read of it is, out of the cell; the write back below
+        // stores it into the cell again. A field projection evaluates nothing,
+        // so reading it a second time runs no code twice.
+        let local = if matches!(
+            place,
+            Place::Global {
+                projection: crate::GlobalProjection::Field(_),
+                ..
+            }
+        ) {
+            let read = self.lower_expr(expr_id)?;
+            let local = self.push_temp(expr.ty, expr.span);
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest: local,
+                value: Rvalue::Use(read),
+            });
+            local
+        } else {
+            self.mutated_place_copy(&expr, &place)?
+        };
         // The receiver's OWN base may itself have been a projection copied into
         // a temporary (`a.b.list.push(x)`); those inner levels commit first, so
         // this receiver's writeback lands in a base that is still live. The

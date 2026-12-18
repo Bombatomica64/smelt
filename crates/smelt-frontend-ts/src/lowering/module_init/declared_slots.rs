@@ -9,7 +9,10 @@
 //!   each name it bound in the name's slot;
 //! * a `let x: T;` is `undefined` until something assigns it, whatever its type
 //!   says. Its slot holds `T | undefined`, as the storage of a static field
-//!   without an initializer does (`HirCtx::absent_static_storage`).
+//!   without an initializer does (`HirCtx::absent_static_storage`);
+//! * an initializer that waits (`export const config = await load()`) can only
+//!   run in the module body, the one evaluation that can wait. The module body
+//!   evaluates it where the source does and stores the value in the slot.
 
 use std::collections::HashSet;
 
@@ -24,6 +27,7 @@ use smelt_hir::{
 
 use super::super::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::module_graph::awaits;
 
 impl ModuleBuilder<'_> {
     /// Give a slot to each module binding without an initializer of its own that
@@ -43,6 +47,14 @@ impl ModuleBuilder<'_> {
         if !self.test_tier_module {
             wanted.extend(item_reads.iter().cloned());
         }
+        // A binding whose initializer waits is read through a slot only from
+        // outside the module body: by an importer or by an item. A write the
+        // body makes needs none, and `collect_mutated_names` counts a write to
+        // any binding of that name, a function's own local included.
+        let mut read_outside_the_body = Self::exported_awaited_names(program);
+        if !self.test_tier_module {
+            read_outside_the_body.extend(item_reads.iter().cloned());
+        }
         for statement in &program.body {
             let variable = match statement {
                 Statement::VariableDeclaration(variable) => variable,
@@ -54,7 +66,14 @@ impl ModuleBuilder<'_> {
             };
             for (declarator, binding) in self.declared_slot_bindings(program, variable) {
                 let name = binding.name.as_str();
-                if !wanted.contains(name) || self.mutable_global_items.contains_key(name) {
+                let wants_slot = if declarator.init.as_ref().is_some_and(awaits)
+                    && matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                {
+                    read_outside_the_body.iter().any(|read| read == name)
+                } else {
+                    wanted.contains(name)
+                };
+                if !wants_slot || self.mutable_global_items.contains_key(name) {
                     continue;
                 }
                 let item = self.declare_declared_slot(declarator, binding);
@@ -85,7 +104,7 @@ impl ModuleBuilder<'_> {
             .declarations
             .iter()
             .filter(|declarator| match (&declarator.id, &declarator.init) {
-                (BindingPattern::BindingIdentifier(_), init) => init.is_none(),
+                (BindingPattern::BindingIdentifier(_), init) => init.as_ref().is_none_or(awaits),
                 (_, Some(init)) => match init.without_parentheses() {
                     Expression::Identifier(source) => {
                         !self.names_function(program, source.name.as_str())
@@ -133,6 +152,9 @@ impl ModuleBuilder<'_> {
         let name = binding.name.as_str();
         let span = self.span(binding.span.start, binding.span.end);
         let is_pattern = !matches!(declarator.id, BindingPattern::BindingIdentifier(_));
+        // The module body stores the value of a pattern or of an initializer
+        // that waits; only a binding with no initializer starts `undefined`.
+        let filled_by_body = is_pattern || declarator.init.is_some();
         let declared = declarator
             .type_annotation
             .as_ref()
@@ -141,7 +163,7 @@ impl ModuleBuilder<'_> {
             .or_else(|| self.checker_binding_type(binding.span.start, binding.span.end))
             .unwrap_or_else(|| self.erase_at(ErasureReason::MissingAnnotation, span, name));
         let holds_undefined = matches!(self.ctx.krate.types.get(declared), Some(Type::Unknown));
-        let ty = if is_pattern || holds_undefined {
+        let ty = if filled_by_body || holds_undefined {
             declared
         } else {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, declared)
@@ -152,7 +174,7 @@ impl ModuleBuilder<'_> {
             Item::MutableGlobal(MutableGlobalItem {
                 name: symbol,
                 ty,
-                init: if is_pattern {
+                init: if filled_by_body {
                     MutableGlobalInit::Pending
                 } else {
                     MutableGlobalInit::Literal(Literal::Undefined)
@@ -166,6 +188,48 @@ impl ModuleBuilder<'_> {
         }
         self.module_globals.insert(name.to_owned(), ty);
         item
+    }
+
+    /// The exported bindings whose initializer waits.
+    fn exported_awaited_names(program: &Program<'_>) -> Vec<String> {
+        Self::exported_declarators(program)
+            .into_iter()
+            .filter(|declarator| declarator.init.as_ref().is_some_and(awaits))
+            .filter_map(|declarator| declarator.id.get_binding_identifier())
+            .map(|binding| binding.name.to_string())
+            .collect()
+    }
+
+    /// Evaluate the waiting initializer `init` of the slot of `binding` here,
+    /// in the module body, and store its value: what every later read reads.
+    /// `false` when `binding` has no such slot.
+    pub(in crate::lowering) fn store_awaited_slot(
+        &mut self,
+        binding: &BindingIdentifier<'_>,
+        init: &Expression<'_>,
+        body: &mut Body,
+        block: BlockId,
+    ) -> Result<bool, crate::SmeltError> {
+        let name = binding.name.as_str();
+        if !awaits(init) || !self.is_lifted_global_declarator(name, binding.span) {
+            return Ok(false);
+        }
+        let Some(slot) = self.mutable_global_ref(name) else {
+            return Ok(false);
+        };
+        let span = self.span(binding.span.start, binding.span.end);
+        let value = self.expression_with_hint(init, body, Some(slot.ty))?;
+        let store = body.push_expr(Expr {
+            kind: ExprKind::GlobalSet {
+                item: slot.item,
+                value,
+            },
+            ty: slot.ty,
+            span,
+        });
+        body.push_stmt_to_block(block, Stmt::Expr(store));
+        self.install_unset_initializer(slot.item, name, span);
+        Ok(true)
     }
 
     /// Whether `declarator` is a pattern whose names have slots that the module

@@ -11,7 +11,7 @@ use super::super::{AssertionNarrowing, ModuleBuilder};
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::support::source_spelling;
 use crate::module_graph::{ExportResolution, ExportTarget};
-use oxc::ast::ast::{Program, Statement};
+use oxc::ast::ast::{Declaration, Program, Statement, VariableDeclarator};
 use smelt_hir::{Item, Type};
 
 impl ModuleBuilder<'_> {
@@ -213,6 +213,30 @@ impl ModuleBuilder<'_> {
             .flat_map(|declarator| declarator.id.get_binding_identifiers())
             .map(|binding| binding.name.to_string())
             .filter(|name| exported.contains(name))
+            .collect()
+    }
+
+    /// The declarators of the bindings this module exports with an `export`
+    /// declaration (`export const box = make()`): the declarations whose one
+    /// value every importer reads. A binding an export specifier names
+    /// (`const box = make(); export { box }`) already reads through its slot,
+    /// made where its declaration runs (`register_class_value_global_decl`).
+    pub(super) fn exported_declarators<'p, 'a>(
+        program: &'p Program<'a>,
+    ) -> Vec<&'p VariableDeclarator<'a>> {
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) if !variable.declare => {
+                        Some(&variable.declarations)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten()
             .collect()
     }
 

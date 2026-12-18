@@ -445,6 +445,7 @@ impl ModuleBuilder<'_> {
                 self.resolve_value(receiver_ident.name.as_str()),
                 ValueBinding::Local(_)
             )
+            && !self.binding_may_change(receiver_ident.name.as_str())
             && let Some(object_const) = self.consts.object(receiver_ident.name.as_str()).cloned()
         {
             let mut key = self.expression(key_expr, body)?;
@@ -862,14 +863,16 @@ impl ModuleBuilder<'_> {
                 member.span.end,
                 body,
             )?)),
-            Item::Const(const_item) => Ok(Some(self.const_item_value_read(
-                item,
-                &const_item,
-                &qualified,
-                member.span.start,
-                member.span.end,
-                body,
-            )?)),
+            Item::Const(const_item) => self
+                .const_item_value_read(
+                    &qualified,
+                    item,
+                    &const_item,
+                    member.span.start,
+                    member.span.end,
+                    body,
+                )
+                .map(Some),
             // A module-level binding with a computed value (`export const string =
             // chainable(..)`) is read through its global, as a named import of it is.
             Item::MutableGlobal(global) => Ok(Some(body.push_expr(Expr {

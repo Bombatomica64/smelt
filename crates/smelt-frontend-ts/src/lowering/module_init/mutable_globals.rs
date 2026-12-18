@@ -6,6 +6,7 @@ use crate::SmeltError;
 use crate::context::MutableGlobalRef;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::specialization::StaticWriteTarget;
+use crate::module_graph::{awaits, runs_code};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use smelt_hir::{
     Body, Expr, ExprKind, Function, FunctionOwner, Item, Literal, Module, Type, Visibility,
@@ -171,7 +172,14 @@ impl ModuleBuilder<'_> {
         test_only_reads: &HashSet<String>,
         module: &mut Module,
     ) {
-        if read_in_items.is_empty() {
+        // An importer reads an export from outside the module body, as an
+        // item does. An initializer that runs code makes the value an importer
+        // reads observably the ONE evaluation the declaration makes (its
+        // effects run once, in source order), so such an export is read
+        // through its slot as well.
+        let mut read_outside_the_body = read_in_items.clone();
+        read_outside_the_body.extend(Self::exported_bindings_running_code(program));
+        if read_outside_the_body.is_empty() {
             return;
         }
         let called = Self::collect_called_identifiers(program);
@@ -217,7 +225,7 @@ impl ModuleBuilder<'_> {
                 Statement::VariableDeclaration(variable) => {
                     self.register_class_value_global_decl(
                         variable,
-                        read_in_items,
+                        &read_outside_the_body,
                         (&called, &later_items, test_only_reads),
                         (&identity_observed, &exported_here, &exported_any),
                         Visibility::Private,
@@ -228,7 +236,7 @@ impl ModuleBuilder<'_> {
                     if let Declaration::VariableDeclaration(variable) = &export.declaration {
                         self.register_class_value_global_decl(
                             variable,
-                            read_in_items,
+                            &read_outside_the_body,
                             (&called, &later_items, test_only_reads),
                             (&identity_observed, &exported_here, &exported_any),
                             Visibility::Public,
@@ -239,6 +247,17 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// The exported bindings whose initializer runs code (`export const config
+    /// = load()`), by [`runs_code`].
+    fn exported_bindings_running_code(program: &Program<'_>) -> Vec<String> {
+        Self::exported_declarators(program)
+            .into_iter()
+            .filter(|declarator| declarator.init.as_ref().is_some_and(runs_code))
+            .filter_map(|declarator| declarator.id.get_binding_identifier())
+            .map(|binding| binding.name.to_string())
+            .collect()
     }
 
     /// Lift each item-read, unfolded binding in one declaration to a module global.
@@ -344,15 +363,36 @@ impl ModuleBuilder<'_> {
             // recorded type; the slot an importer reads takes its
             // initializer's type, as an unannotated `const` does
             // (`collect_module_globals`).
-            let Some(ty) = reserved_ty
+            // An erased inference is the slot's type when the source gives the
+            // binding that type: the checker types it `any` or `unknown`, or its
+            // annotation names a type Smelt does not model (`typeof globalThis`).
+            // Then the value is dynamic and this slot is where it is made once.
+            // Otherwise the erasure is only what inference could see before the
+            // module's bodies were lowered (`make()` of an unannotated `make`),
+            // and the binding is typed by the value it lowers to where its
+            // declaration runs (`force_const_identity_slot`).
+            let source_erased = self
+                .checker_binding_is_dynamic(binding.span.start, binding.span.end)
+                || declarator
+                    .type_annotation
+                    .as_ref()
+                    .is_some_and(|annotation| {
+                        self.ts_type_to_hir(&annotation.type_annotation)
+                            .is_ok_and(|declared| self.type_holds_erasure(declared, 0))
+                    });
+            let ty = reserved_ty
                 .or_else(|| self.module_globals.get(name).copied())
                 .or_else(|| {
                     exported_any
                         .contains(name)
                         .then(|| self.infer_module_global_literal_type(init, binding).ok())
                         .flatten()
-                })
-            else {
+                        .filter(|inferred| {
+                            !matches!(self.ctx.krate.types.get(*inferred), Some(Type::Unknown))
+                                || source_erased
+                        })
+                });
+            let Some(ty) = ty else {
                 continue;
             };
             // Every binding that reaches here is read from an item context and
@@ -485,11 +525,14 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let name = binding.name.as_str();
-            // A binding without an initializer has its slot already
-            // (`declared_slots`).
+            // A binding without an initializer, or whose initializer waits,
+            // may have its slot already (`declared_slots`).
             let Some(init) = &declarator.init else {
                 continue;
             };
+            if awaits(init) && self.mutable_global_items.contains_key(name) {
+                continue;
+            }
             if !mutated.contains(name) {
                 continue;
             }
@@ -650,6 +693,11 @@ impl ModuleBuilder<'_> {
         name: &str,
         init: &Expression<'_>,
     ) -> Result<(), SmeltError> {
+        // The module body evaluates an initializer that waits
+        // (`store_awaited_slot`).
+        if awaits(init) {
+            return Ok(());
+        }
         let Some(item) = self.slot_item(name) else {
             return Ok(());
         };
