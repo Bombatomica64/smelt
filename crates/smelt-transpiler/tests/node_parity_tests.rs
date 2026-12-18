@@ -4986,3 +4986,43 @@ fn purry_folding() -> TestResult {
     }
     Ok(())
 }
+
+/// `f.length` is a property of the function value, fixed when the function
+/// is created (ECMA-262 `FunctionLength`): passing or storing it under any
+/// static type never changes it. Behaviour, against Node: the length read
+/// through an erased-rest parameter, a typed parameter, a closure over one, a
+/// typed variable, an interface field, a record value, a list element, a
+/// returned value, a bound method and a callback argument (the parameter read
+/// answered `0`, the field held a default function). Type preservation, on the
+/// same source: the parameters keep their callable types, owned instead of
+/// borrowed, never `SmeltUnknown`.
+#[test]
+fn function_length_through_handles() -> TestResult {
+    let program = verified_program("function_length_through_handles", &[])?;
+    for signature in [
+        "fn len(f: SmeltErasedFunction) -> f64",
+        "fn len_typed(f: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>) -> f64",
+        "fn later_len(f: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>)",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A remeda `purry`-style dispatcher (`if (args.length === fn.length)`) whose
+/// call is not folded to a typed instance reads the implementation's own
+/// `length` through its erased parameter (it read `0` and threw "bad arity"),
+/// then spreads the arguments into it. The dispatcher's parameter stays the
+/// typed erased-call handle.
+#[test]
+fn arity_dispatch_unfolded() -> TestResult {
+    let program = verified_program("arity_dispatch_unfolded", &["run.ts", "lib.ts"])?;
+    ensure(
+        program.contains("fn dispatch(impl_: SmeltErasedFunction, given: SmeltList<SmeltUnknown>)"),
+        format!("`dispatch` does not take the erased-call handle:\n{program}"),
+    )?;
+    Ok(())
+}

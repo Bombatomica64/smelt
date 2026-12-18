@@ -1,0 +1,5 @@
+param 2 3 1 2 1 1
+typed 0 1 1 0 1
+stored 1 2 2 1 1 1
+through 1 2 1 1 2 2,3,1
+callback 1,1,2
