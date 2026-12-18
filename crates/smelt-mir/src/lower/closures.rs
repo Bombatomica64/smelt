@@ -43,8 +43,8 @@
 //!    `MirClosureCapture::ty` and the closure-body local it targets share the
 //!    (possibly widened) type of the captured source local, so the emitter's
 //!    capture-struct field types agree with the owner's local types. Every
-//!    later retyping pass keeps it (erased-record promotion promotes a capture's
-//!    two ends together), and [`crate::validate`] checks it in every build.
+//!    later retyping pass keeps it, and [`crate::validate`] checks it in every
+//!    build.
 //! 5. **`source_local` is the construction site's operand.** Each capture's
 //!    `source_local` is the local the `Rvalue::Closure` reads at that position;
 //!    `crate::sync_capture_sources` re-derives it after every optimization

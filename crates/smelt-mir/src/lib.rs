@@ -37,8 +37,6 @@ mod closure_sites;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
-/// Promote erased-and-mutated record locals to an erased value representation.
-mod erased_record_promote;
 /// Compact MIR formatting utilities.
 mod format;
 pub mod index;
@@ -70,7 +68,6 @@ mod validate;
 
 pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
 pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};
-pub use erased_record_promote::promote_erased_mutated_records;
 pub use format::format_compact;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
@@ -170,15 +167,21 @@ mod tests {
         }
     }
 
-    /// A mutated record erased by reference AND captured by a closure is
-    /// promoted together with the closure's copy of it, so the capture keeps
-    /// one type on both sides (audit C2).
+    /// A mutated record erased by reference AND captured by a closure keeps
+    /// its declared type on both sides (audit C2): the erasure hands out a
+    /// live view of the one dictionary (codegen `live_view`), so neither the
+    /// local nor the closure's copy is retyped to an erased dictionary.
+    ///
+    /// Corrected expectation: this asserted `Record<string, unknown>` while
+    /// the MIR pass `erased_record_promote` retyped such a record; that
+    /// retyping copied the record back at every typed use, losing writes made
+    /// through the erased alias (`record_identity_generic` node-parity test).
     #[test]
     #[expect(
         clippy::expect_used,
         reason = "test fixtures unwrap and index their own known-good shapes"
     )]
-    fn a_promoted_record_is_promoted_inside_the_closure_that_captures_it() {
+    fn an_erased_record_keeps_its_type_inside_the_closure_that_captures_it() {
         let mir = compile_ts(
             "function keep(x: unknown): unknown { return x; }\nfunction main(): void {\n  const rec: Record<string, number> = { a: 1 };\n  const alias = keep(rec);\n  rec[\"b\"] = 2;\n  const read = (): number => rec[\"a\"] ?? 0;\n  console.log(read(), alias);\n}\nmain();\n",
         );
@@ -186,8 +189,17 @@ mod tests {
         let capture = closure.captures.first().expect("it captures `rec`");
         assert!(
             matches!(mir.types.get(capture.ty), Some(smelt_hir::Type::Dict(_, value))
-                if matches!(mir.types.get(*value), Some(smelt_hir::Type::Unknown))),
-            "the capture follows the promotion:\n{}",
+                if matches!(mir.types.get(*value), Some(smelt_hir::Type::Float))),
+            "the capture keeps `Record<string, number>`:\n{}",
+            format_compact(&mir)
+        );
+        assert!(
+            mir.functions
+                .iter()
+                .flat_map(|function| &function.locals)
+                .any(|local| matches!(local.kind, LocalKind::UserBinding(name) if mir.symbols.get(name) == Some("rec"))
+                    && local.ty == capture.ty),
+            "the record and the closure's copy of it have one type:\n{}",
             format_compact(&mir)
         );
     }

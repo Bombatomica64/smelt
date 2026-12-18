@@ -897,6 +897,15 @@ fn bare_undefined_values() -> TestResult {
     verify_node_parity("bare_undefined_values")
 }
 
+/// A dictionary or object handed to a generic parameter, lifted or erased, is
+/// the caller's object: writes on either side are seen by the other and the
+/// two are `===` (a mutated record is never retyped and copied to fit an
+/// erased slot).
+#[test]
+fn record_identity_generic() -> TestResult {
+    verify_node_parity("record_identity_generic")
+}
+
 /// `console.log` follows `util.inspect`: quoting, depth, grouping, line breaks,
 /// absent optional properties, class prefixes, tuples and collections.
 #[test]

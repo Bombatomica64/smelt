@@ -1009,9 +1009,6 @@ fn run_finalization_passes(mir: &mut Mir, facts: &LoweringFacts) -> Result<(), L
     // closure, and the throwing ABI on every local holding a throwing closure
     // (invariants 3-4 in `closures`) -- jointly, at their fixpoint.
     run_throwing_fixpoint(mir)?;
-    // Requires: final local types (widening retypes function-typed locals).
-    // Establishes: an erased record that is mutated is promoted.
-    crate::promote_erased_mutated_records(mir);
     // Requires: final local types. Establishes: operational type
     // normalization the emitter relies on.
     crate::normalize_operational_types(mir);
