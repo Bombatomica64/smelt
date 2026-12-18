@@ -60,8 +60,8 @@ use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::{BindingPattern, Declaration, Program, Statement};
 use smelt_hir::static_calls::WantedInstance;
 use smelt_hir::{
-    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol,
-    Type, TypeId, static_calls,
+    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol, Type,
+    TypeId, static_calls,
 };
 use smelt_ts_model::SpanKey;
 
@@ -330,7 +330,10 @@ impl ModuleBuilder<'_> {
         {
             return true;
         }
-        let count = known.iter().filter(|known| known.generic == generic).count();
+        let count = known
+            .iter()
+            .filter(|known| known.generic == generic)
+            .count();
         let Some((name, function)) = self
             .items
             .iter()

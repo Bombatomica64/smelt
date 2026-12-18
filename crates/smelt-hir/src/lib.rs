@@ -113,9 +113,8 @@ pub use item::{
 };
 pub use krate::{
     BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_LOG_SYMBOL,
-    CONSOLE_WRITE_SYMBOL,
-    Crate, Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, SourceFile, TestPlan,
-    TestScope,
+    CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest,
+    SourceFile, TestPlan, TestScope,
 };
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.

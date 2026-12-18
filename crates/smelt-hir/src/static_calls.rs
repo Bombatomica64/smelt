@@ -1294,10 +1294,8 @@ impl Evaluator<'_> {
     /// Whether `ty` holds no type parameter and no erased part.
     fn closed(&self, ty: TypeId) -> bool {
         self.krate.types.get(ty).is_some_and(|shape| {
-            !matches!(
-                shape,
-                Type::TypeParam { .. } | Type::Unknown | Type::Never
-            ) && shape.children().all(|child| self.closed(child))
+            !matches!(shape, Type::TypeParam { .. } | Type::Unknown | Type::Never)
+                && shape.children().all(|child| self.closed(child))
         })
     }
 
