@@ -51,25 +51,33 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
 
 ## Reading an absent value at a type without `undefined`
 
-Status: decided by the project owner on 2026-12-18.
+Status: decided by the project owner on 2026-12-18; the second class below is pending.
 
-**Smelt refuses a program in which a read can find a module binding `undefined` at a place whose type does not
-admit `undefined`.** It never puts a made-up value there (`NaN`, `0`, `""`, `{}`, `[]`). Where Smelt can give the
-right behaviour (the value, a `ReferenceError`, or the `TypeError` JavaScript throws when it needs an object), it does
-that instead, and refuses only where the only other choice would be a made-up value.
+A top-level `var` is `undefined` until something writes it, and a top-level `let x: T;` without an initializer is
+`undefined` from its declaration until something writes it. TypeScript types a read of either as `T` all the same.
+Where such a read goes to a parameter, a return value or an assignment whose type has no `undefined`, Rust has no
+value to put there. Smelt never invents one (`NaN`, `0`, `""`, `{}`, `[]`). A read falls in one of three classes
+(`crates/smelt-frontend-ts/src/lowering/absent_reads.rs`):
 
-The reads it refuses are the ones the early-read analysis (`ModuleGraph::early_reads`) finds can run while the
-binding is still `undefined`:
+1. **Definitely absent: refused** (`smelt::absent-read`). All three hold:
+   - no function, arrow, method or class body anywhere in the module writes the binding, in any form (plain,
+     compound or logical assignment, a destructuring target, a `for … in/of` head, `++`/`--`);
+   - the read stands in a top-level statement `S`, or in a function `S` reaches by direct calls (`f()` of a
+     top-level, non-async, non-generator `function`). A function that is only stored, passed or exported is not
+     followed;
+   - no top-level statement that starts at or before `S` writes the binding at any depth (a `var`'s initializer
+     counts), and for a `let`, `S` comes after the declaration.
 
-- a hoisted `var` read before its declaration runs;
-- a top-level `let x: T;` read after its declaration and before the first top-level statement that assigns it
-  (`x = v;`, not inside a condition or a function).
+   Requirement: a refused program has a read that finds `undefined` whenever it runs as part of `S`; no program
+   whose reads cannot find `undefined` is refused. A direct call under a condition (`if (c) f();`) is in this class:
+   whenever the read runs there, it finds `undefined`.
+2. **Possibly absent: pending.** A read the early-read analysis flags that the first class does not prove (reached
+   through a stored or passed function, or a binding written somewhere the rule does not order). It keeps main's
+   behaviour for now: JavaScript's conversion of `undefined` for a primitive (`NaN`, `"undefined"`, `false`), a
+   `TypeError` for an object. `POSSIBLY_ABSENT_READ` in `absent_reads.rs` is the one place that chooses it.
+3. **Never absent: untouched.**
 
-A function reads a binding when it is called, and the analysis counts it as called from the first place the module
-body names it (calls it, passes it, stores it). The read is refused when its value goes to a parameter, a return
-value or an assignment whose type has no `undefined` (`SmeltError::absent_read`, code `smelt::absent-read`). The
-error points at the read, names the binding and where it is declared, and says that the read can run before the
-binding is assigned.
+The error points at the read and names the binding and where it is declared:
 
 ```ts
 function f(): number { return x; }
@@ -89,21 +97,18 @@ console.log(report()); // Node: undefined; Smelt used to print NaN
 total = 3;
 ```
 
-Not refused, because the read either cannot find `undefined` or is read at a type that admits it:
+Not refused, and compiled to what Node prints: a `let` written inside a function called first, in both branches of
+an `if`, in a `try`, as a destructuring target or in a loop, or by an exported setter another module calls; a reader
+stored before the `var` and called after it; reads at a type that admits `undefined` (`number | undefined`,
+`console.log(x)`, `typeof x`, `x === undefined`). `absent_reads.rs` and
+`crates/smelt-frontend-ts/src/tests/absent_read_tests.rs` test the classes; the `absent_read_*` Node-parity fixtures
+compare the programs that are not refused with Node.
 
-- `let x: number; x = 3;` and then a function that reads `x` is called;
-- a function that reads `x` and is called only after `var x = 5` or `x = 3` has run;
-- `function f(): number | undefined { return x; }`, and `console.log(x)`, `typeof x` or `x === undefined` inside a
-  function called early: each prints or answers `undefined`, as Node does.
+Also undecided or not covered:
 
-`crates/smelt-frontend-ts/src/tests/absent_read_tests.rs` tests the refusals, and
-`crates/smelt-transpiler/tests/fixtures/node-parity/absent_read_near_misses.ts` checks the cases above against Node.
-
-Still undecided or not covered:
-
-- A class `static n: number;` with no initializer, read at `number` before anything assigns it, still prints `NaN`.
-  Nothing yet tracks when a static field is first assigned, so refusing it would also refuse programs that assign it
-  before any read.
+- What a possibly absent read does (class 2): `[1].map(reader)` before `var x = 5` prints `[ NaN ]`, Node
+  `[ undefined ]`.
+- A class `static n: number;` with no initializer, read at `number` before anything assigns it, prints `NaN`.
 - Reads past the end of an array or a string (see **Open**).
 - `record[key]` that is not proven present is `V | undefined` ([#677](https://github.com/Bombatomica64/smelt/pull/677)).
 

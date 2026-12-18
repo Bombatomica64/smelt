@@ -112,11 +112,6 @@ pub struct ModuleRecord {
     /// enum of the module ends, which initializes it, and where the first block
     /// of a value namespace starts, which creates its object.
     initialized_at: HashMap<String, u32>,
-    /// Each top-level `let` declared without an initializer (`let x: T;`), with
-    /// where the first top-level statement assigning it (`x = v;`) ends, if
-    /// one does: between its declaration and that statement it is `undefined`
-    /// whatever its type says.
-    unassigned_lets: HashMap<String, Option<u32>>,
     /// Where each top-level class declaration of the module stands: a read of
     /// the class's name inside it reads the class's own binding, which the
     /// class body sees initialized.
@@ -209,13 +204,6 @@ pub(crate) struct EarlyReads {
     /// starts, with the path read: the namespace object has no such property
     /// yet.
     pub(crate) absent_members: HashMap<ModuleKey, BTreeMap<u32, String>>,
-    /// The reads of a top-level `let` declared without an initializer that can
-    /// run after its declaration and before the first statement assigning it,
-    /// which find `undefined`, by module and where the read starts. Nothing is
-    /// checked at run time for them: they are kept apart from `reads` so only
-    /// the refusal of such a read at a type without `undefined` consults them
-    /// (`SmeltError::absent_read`).
-    pub(crate) unassigned: HashMap<ModuleKey, BTreeMap<u32, EarlyRead>>,
 }
 
 /// Whether resolving an export goes on from a constant that is a second name
@@ -793,28 +781,6 @@ impl ModuleGraph {
                                 .insert(declared.name);
                             continue;
                         }
-                        // A `let x: T;` read after its declaration and before
-                        // the first statement assigning it finds `undefined`,
-                        // as a hoisted `var` does.
-                        if !is_later
-                            && members.is_empty()
-                            && declared.module == *module
-                            && self
-                                .modules
-                                .get(module)
-                                .is_some_and(|record| record.unassigned_at(&declared.name, origin))
-                        {
-                            found.unassigned.entry(reader).or_default().insert(
-                                read.start,
-                                EarlyRead {
-                                    binding: declared.clone(),
-                                    spelled: read.path.clone(),
-                                    finds: Uninitialized::Undefined,
-                                    member: None,
-                                },
-                            );
-                            continue;
-                        }
                         if is_later
                             && let Some(early) = self.uninitialized(&declared, &members, &read.path)
                         {
@@ -1149,7 +1115,6 @@ impl ModuleRecord {
             module_syntax |= statement.is_module_declaration();
             record.collect_statement(statement, &mut declared);
             record.collect_initialization(statement);
-            record.collect_first_assignment(statement);
         }
         record.ambient = declaration_file && !module_syntax;
         record.collect_shapes(shapes, &mut declared);
@@ -1310,56 +1275,6 @@ impl ModuleRecord {
             })
             .cloned()
             .collect()
-    }
-
-    /// Record a top-level `let` without an initializer, and the first top-level
-    /// statement that assigns one (`x = v;`, nothing conditional about it).
-    fn collect_first_assignment(&mut self, statement: &Statement<'_>) {
-        let declaration = match statement {
-            Statement::ExportDeclaration(export) => Some(&export.declaration),
-            other => other.as_declaration(),
-        };
-        if let Some(Declaration::VariableDeclaration(variable)) = declaration {
-            if variable.kind == VariableDeclarationKind::Let && !variable.declare {
-                for declarator in &variable.declarations {
-                    if declarator.init.is_none()
-                        && let BindingPattern::BindingIdentifier(binding) = &declarator.id
-                    {
-                        self.unassigned_lets.insert(binding.name.to_string(), None);
-                    }
-                }
-            }
-            return;
-        }
-        let Statement::ExpressionStatement(expression) = statement else {
-            return;
-        };
-        let Expression::AssignmentExpression(assignment) =
-            expression.expression.without_parentheses()
-        else {
-            return;
-        };
-        if assignment.operator != AssignmentOperator::Assign {
-            return;
-        }
-        if let AssignmentTarget::AssignmentTargetIdentifier(target) = &assignment.left
-            && let Some(assigned) = self.unassigned_lets.get_mut(target.name.as_str())
-            && assigned.is_none()
-        {
-            *assigned = Some(statement.span().end);
-        }
-    }
-
-    /// Whether a top-level `let` declared without an initializer is still
-    /// `undefined` at the place `at` of the module's source: its declaration ran
-    /// and no top-level statement has assigned it yet.
-    fn unassigned_at(&self, name: &str, at: u32) -> bool {
-        self.unassigned_lets.get(name).is_some_and(|assigned| {
-            self.initialized_at
-                .get(name)
-                .is_some_and(|declared| *declared <= at)
-                && assigned.is_none_or(|end| at < end)
-        })
     }
 
     /// Record where each binding `statement` declares is initialized.

@@ -3,10 +3,10 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::absent_reads::{POSSIBLY_ABSENT_READ, PossiblyAbsentRead};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_text, static_name_text};
-use crate::module_graph::Uninitialized;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
@@ -1098,13 +1098,11 @@ impl ModuleBuilder<'_> {
     /// `0`/`""`, matches no use at all. Any other value, or slot, is
     /// returned unchanged.
     ///
-    /// A read that the early-read analysis proves can run while the binding
-    /// still holds `undefined` (a hoisted `var` read before its declaration
-    /// runs, a `let x: T;` read before the first statement assigning it) is
-    /// refused instead: JavaScript hands the slot `undefined`, which its type
-    /// cannot hold, and any value put there would be invented
-    /// (`SmeltError::absent_read`). A read the analysis does not flag runs only
-    /// once the binding is assigned, so its conversion is never taken.
+    /// A definitely absent read (`absent_reads`: it finds `undefined` whenever
+    /// it runs) is refused instead (`SmeltError::absent_read`): no value of the
+    /// slot's type stands for `undefined`. A possibly absent one takes the
+    /// behaviour `absent_reads::POSSIBLY_ABSENT_READ` chooses, which is the
+    /// conversion above until the owner decides.
     pub(in crate::lowering) fn absent_static_at_slot(
         &self,
         value: smelt_hir::ExprId,
@@ -1145,6 +1143,10 @@ impl ModuleBuilder<'_> {
         if let Some(error) = self.absent_read_at_slot(body, value) {
             return Err(error);
         }
+        // A possibly absent read: the one place its behaviour is chosen.
+        match POSSIBLY_ABSENT_READ {
+            PossiblyAbsentRead::Convert => {}
+        }
         let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
@@ -1177,37 +1179,32 @@ impl ModuleBuilder<'_> {
     }
 
     /// The refusal of `value`, put in a slot that cannot hold `undefined`, when
-    /// it reads a module binding at a place the early-read analysis
-    /// (`ModuleGraph::early_reads`) finds it still `undefined`.
+    /// it is a definitely absent read of a module binding
+    /// (`absent_reads::definitely_absent_reads`).
     fn absent_read_at_slot(&self, body: &Body, value: smelt_hir::ExprId) -> Option<SmeltError> {
         let expr = body.expr_at(value)?;
         let smelt_hir::ExprKind::GlobalGet { item } = expr.kind else {
             return None;
         };
-        let reads = &self.ctx.early_reads;
-        let at = expr.span.start;
-        let early = reads
-            .reads
-            .get(&self.module_key)
-            .and_then(|reads| reads.get(&at))
-            .filter(|early| early.finds == Uninitialized::Undefined && early.member.is_none())
-            .or_else(|| {
-                reads
-                    .unassigned
-                    .get(&self.module_key)
-                    .and_then(|reads| reads.get(&at))
-            })?;
-        let declared = usize::try_from(item.0)
+        if !self.definitely_absent_reads.contains(&expr.span.start) {
+            return None;
+        }
+        let smelt_hir::Item::MutableGlobal(global) = usize::try_from(item.0)
             .ok()
-            .and_then(|index| self.ctx.krate.items.get(index))
-            .and_then(|declared| match declared {
-                smelt_hir::Item::MutableGlobal(global) => Some(global.span),
-                _ => None,
-            })?;
+            .and_then(|index| self.ctx.krate.items.get(index))?
+        else {
+            return None;
+        };
+        let name = self
+            .ctx
+            .krate
+            .symbols
+            .get(global.name)
+            .unwrap_or("<binding>");
         Some(SmeltError::absent_read(
             expr.span,
-            &early.spelled,
-            self.line_column(declared.start),
+            name,
+            self.line_column(global.span.start),
         ))
     }
 

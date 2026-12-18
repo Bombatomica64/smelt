@@ -190,6 +190,8 @@ impl ModuleBuilder<'_> {
         item_reads.extend(self.specifier_exported_names(program));
         // So does a module an import cycle lowered before this one.
         item_reads.extend(self.reserved_names());
+        self.definitely_absent_reads =
+            crate::lowering::absent_reads::definitely_absent_reads(program);
         self.collect_declared_slots(program, &item_reads, module);
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
