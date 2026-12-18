@@ -42,6 +42,7 @@
 //!   structure, so it lowers to the struct the same literal written in source
 //!   lowers to).
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
@@ -960,6 +961,28 @@ impl ModuleBuilder<'_> {
             })
     }
 
+    /// Whether some parameter of the signatures the checker gives `call`'s
+    /// callee names a type parameter, by its source name: `None` without
+    /// facts or a signature to read. A parameter whose type the facts do not
+    /// spell out (deferred, truncated) is taken to name every one.
+    pub(in crate::lowering) fn checker_callee_parameters_name(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<impl Fn(&str) -> bool + use<>> {
+        use oxc::span::GetSpan as _;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let signatures = callee_signatures(facts, callee, false, 0)?;
+        let mut names = TypeParameterNames::default();
+        for signature in signatures {
+            for parameter in &signature.parameters {
+                collect_type_parameter_names(facts, parameter.ty, &mut names, 0);
+            }
+        }
+        Some(move |name: &str| names.opaque || names.found.contains(name))
+    }
+
     /// Whether the callee of `argument` shares the caller's object at that
     /// argument position: every signature the checker resolved for it takes,
     /// there, a slot a record crosses into without being converted to
@@ -1866,6 +1889,110 @@ fn callee_signatures(
         _ => return None,
     };
     (!signatures.is_empty()).then_some(signatures)
+}
+
+/// The type parameters a checker type names, by source name.
+#[derive(Default)]
+struct TypeParameterNames {
+    /// Source names of the free type parameters found.
+    found: HashSet<String>,
+    /// Whether some part is a type the facts do not spell out, which may name
+    /// any of them.
+    opaque: bool,
+}
+
+/// Collect into `names` the type parameters `id` names, structurally.
+fn collect_type_parameter_names(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+    names: &mut TypeParameterNames,
+    depth: usize,
+) {
+    if names.opaque {
+        return;
+    }
+    let Some(ty) = facts.types.get(id).filter(|_| depth <= 16) else {
+        names.opaque = true;
+        return;
+    };
+    // An alias names its arguments whether or not the expansion still does:
+    // `Record<K, V>` over a free `K` expands to an object with no member.
+    let alias_arguments = ty
+        .alias
+        .as_ref()
+        .map_or(&[][..], |alias| &alias.type_arguments[..]);
+    for argument in alias_arguments {
+        collect_type_parameter_names(facts, *argument, names, depth + 1);
+    }
+    let signature = |signature: &smelt_ts_model::model::TsSignature,
+                     into: &mut TypeParameterNames| {
+        for parameter in &signature.parameters {
+            collect_type_parameter_names(facts, parameter.ty, into, depth + 1);
+        }
+        collect_type_parameter_names(facts, signature.return_type, into, depth + 1);
+    };
+    match &ty.kind {
+        TsTypeKind::TypeParameter { name, is_this, .. } => {
+            if !is_this {
+                names.found.insert(name.clone());
+            }
+        }
+        TsTypeKind::Deferred(_) | TsTypeKind::Truncated => names.opaque = true,
+        TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members) => {
+            for member in members {
+                collect_type_parameter_names(facts, *member, names, depth + 1);
+            }
+        }
+        TsTypeKind::Array { element, .. } => {
+            collect_type_parameter_names(facts, *element, names, depth + 1);
+        }
+        TsTypeKind::Tuple { elements, .. } => {
+            for element in elements {
+                collect_type_parameter_names(facts, element.ty, names, depth + 1);
+            }
+        }
+        TsTypeKind::Named {
+            type_arguments,
+            call_signatures,
+            ..
+        } => {
+            for argument in type_arguments {
+                collect_type_parameter_names(facts, *argument, names, depth + 1);
+            }
+            for call in call_signatures {
+                signature(call, names);
+            }
+        }
+        // A mapped type over a free parameter, written without an alias,
+        // expands to the same empty object: which parameters it maps over is
+        // not spelled.
+        TsTypeKind::Object(object)
+            if alias_arguments.is_empty()
+                && object.properties.is_empty()
+                && object.call_signatures.is_empty()
+                && object.construct_signatures.is_empty()
+                && object.index_signatures.is_empty() =>
+        {
+            names.opaque = true;
+        }
+        TsTypeKind::Object(object) => {
+            for property in &object.properties {
+                collect_type_parameter_names(facts, property.ty, names, depth + 1);
+            }
+            for index in &object.index_signatures {
+                collect_type_parameter_names(facts, index.key, names, depth + 1);
+                collect_type_parameter_names(facts, index.value, names, depth + 1);
+            }
+            for call in object
+                .call_signatures
+                .iter()
+                .chain(&object.construct_signatures)
+            {
+                signature(call, names);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The type `signature` gives the argument at `index`: the parameter there,

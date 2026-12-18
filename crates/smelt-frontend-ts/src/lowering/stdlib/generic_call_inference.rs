@@ -160,14 +160,30 @@ impl ModuleBuilder<'_> {
                     .take(args.len())
                     .any(|param| builder.type_param_in_value_position(*param, name))
         };
+        // The checker's result binds a parameter the lowered parameters name,
+        // and one only the return names in SOURCE (`emptyOf<T>(): T[]`,
+        // `take(n): <T>(items: T[]) => T[]`, whose `T` is hoisted from the
+        // returned signature): no argument infers it, the checker's instance
+        // of the call is its one source, and the emitted call names it in a
+        // turbofish. A parameter a source parameter names that lowering
+        // dropped is neither: `invert<K, V>(obj: Record<K, V>): Record<V, K>`
+        // stores `obj`'s keys as property keys, and the `K` the checker binds
+        // from them (`1 | 2` for `{ 1: 'a' }`) is a claim about values that
+        // are strings at run time (`Object.keys(obj) as K[]`).
+        let source_parameters_name = self.checker_callee_parameters_name(call);
+        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, _| {
+            params
+                .iter()
+                .any(|param| builder.mentions_type_param_named(*param, name))
+                || source_parameters_name.as_ref().is_some_and(|named| {
+                    crate::lowering::support::source_spelling(&builder.ctx.krate, name)
+                        .is_some_and(|spelled| !named(spelled))
+                })
+        };
         let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol, _| true;
         let bindable: (Bindable<'_>, Bindable<'_>) =
-            // A parameter only the return names (`take(n): <T>(items: T[]) =>
-            // T[]`, whose `T` is hoisted from the returned signature) has no
-            // argument to infer it from: the checker's instance of the call is
-            // its one source, and the emitted call names it in a turbofish.
             if checked || self.signature_keeps_its_type_params(params, return_ty) {
-                (&any, &any)
+                (&named, &any)
             } else {
                 (&held, &held)
             };

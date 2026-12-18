@@ -269,6 +269,11 @@ meets its erased rest (`...rest: any`) leave its hoisted `T` unbound, and now ca
 `SmeltUnknown` with no record, so those occurrences were counted as legitimate. The raised
 baseline is that reattribution. `identity` itself stays erased: its body returns
 `identityImplementation`, a constant typed by the generic alias, as a value.
+Only a parameter no SOURCE parameter names binds from the checker's result: `invert<K, V>(obj:
+Record<K, V>): Record<V, K>` stores its keys as property keys, and the `K` TypeScript binds from
+them (`1 | 2` for `{ 1: 'a' }`) only holds through `Object.keys(obj) as K[]`. es-toolkit's
+`invert` specs convert the result to `K`'s `PropertyKey` union again, where they converted it to
+the claimed `JsString` or `f64` through a longer match (legitimate 30,002 -> 29,942).
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
