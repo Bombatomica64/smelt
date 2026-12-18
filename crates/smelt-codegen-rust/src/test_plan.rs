@@ -39,13 +39,15 @@ pub(crate) fn test_body_name(test_name: &str) -> String {
 }
 
 /// Whether `function` is a step a test plan calls besides the tests: a scope
-/// hook, a scope's collection step or a test module's body.
+/// hook, a scope's collection step, a test module's body or the body of a
+/// module it imports.
 pub(crate) fn is_plan_step(mir: &Mir, function: &MirFunction) -> bool {
     let HirOrigin::Body(body) = function.origin else {
         return false;
     };
     mir.test_plans.iter().any(|plan| {
         plan.module_body == Some(body)
+            || plan.import_bodies.contains(&body)
             || plan.scopes.iter().any(|scope| {
                 scope.collect == Some(body)
                     || scope.before_all.contains(&body)
@@ -127,6 +129,11 @@ pub(crate) fn emit_test_runners(
                 scope.saturating_add(offset)
             }
         };
+        for function in import_steps(context, plan, &by_body) {
+            runner
+                .setup
+                .push(step_text(context, function, homes, &home)?);
+        }
         if let Some(body) = plan.module_body
             && let Some(function) = by_body.get(&body)
         {
@@ -205,6 +212,40 @@ pub(crate) fn emit_test_runners(
         .collect()
 }
 
+/// The functions running the bodies of the modules `plan`'s file imports, in
+/// the order they evaluate.
+///
+/// The crate's `main` runs the start-up bodies itself before its own
+/// (`crate::startup`), so when it is one of them, the start-up bodies are not
+/// steps of their own: each body still runs once.
+fn import_steps<'mir>(
+    context: &EmitContext,
+    plan: &smelt_hir::TestPlan,
+    by_body: &HashMap<BodyId, &'mir MirFunction>,
+) -> Vec<&'mir MirFunction> {
+    let functions = plan
+        .import_bodies
+        .iter()
+        .filter_map(|body| by_body.get(body).copied())
+        .collect::<Vec<_>>();
+    if !functions
+        .iter()
+        .any(|function| is_emitted_main(context, function))
+    {
+        return functions;
+    }
+    functions
+        .into_iter()
+        .filter(|function| {
+            is_emitted_main(context, function)
+                || !context
+                    .startup()
+                    .iter()
+                    .any(|body| body.function == function.id)
+        })
+        .collect()
+}
+
 /// Every free function by the HIR body it was lowered from.
 fn functions_by_body(mir: &Mir) -> HashMap<BodyId, &MirFunction> {
     let mut by_body = HashMap::new();
@@ -246,10 +287,16 @@ fn step_text(
     // A function of another module (the crate's `main`, the module body of a
     // program whose entry is the test file) is reached through the crate
     // root, which defines or re-exports every free function.
-    let path = if homes.get(&function.id) == Some(runner_home) {
-        name
-    } else {
-        format!("crate::{name}")
+    // Named through its own module when it has one: through the root's glob
+    // re-export, a body named like a root item (the tuple struct of a class)
+    // would resolve to that item instead (`crate::startup`).
+    let path = match homes.get(&function.id) {
+        Some(home) if home == runner_home => name,
+        Some(Some(module)) => format!(
+            "crate::{}::{name}",
+            crate::module_map::generated_source_module_ident(module)
+        ),
+        _ => format!("crate::{name}"),
     };
     // The crate's `main` builds its own async runtime inside a synchronous
     // signature (`FunctionEmitter`'s `main` emission), so it is a sync step

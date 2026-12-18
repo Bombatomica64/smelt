@@ -783,12 +783,20 @@ fn link_module<'a>(
     module_graph::export_declarations(
         program,
         &record,
+        // A read in a function of the initializer happens when that function
+        // is called (and is checked there), not where the binding is
+        // initialized; an initializer that calls one runs code, and stays
+        // where it stands for that.
         |init| {
             let span = init.span();
+            let functions = module_graph::function_spans(init);
             reads.is_some_and(|reads| {
-                reads
-                    .keys()
-                    .any(|read| (span.start..span.end).contains(read))
+                reads.keys().any(|read| {
+                    (span.start..span.end).contains(read)
+                        && !functions
+                            .iter()
+                            .any(|function| (function.start..function.end).contains(read))
+                })
             })
         },
         allocator,

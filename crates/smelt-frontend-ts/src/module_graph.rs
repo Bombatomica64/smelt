@@ -1674,6 +1674,29 @@ impl<'a> oxc::ast_visit::Visit<'a> for ReadsAny<'_> {
     }
 }
 
+/// The spans of the functions and arrows in `expression`, outermost only:
+/// what is written in them is done when they are called, not when
+/// `expression` is evaluated. A class stays out: its static initializers run
+/// where it stands.
+pub(crate) fn function_spans(expression: &Expression<'_>) -> Vec<Span> {
+    let mut found = FunctionSpans(Vec::new());
+    oxc::ast_visit::Visit::visit_expression(&mut found, expression);
+    found.0
+}
+
+/// The visitor behind [`function_spans`].
+struct FunctionSpans(Vec<Span>);
+
+impl<'a> oxc::ast_visit::Visit<'a> for FunctionSpans {
+    fn visit_function(&mut self, function: &Function<'a>, _: ScopeFlags) {
+        self.0.push(function.span);
+    }
+
+    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
+        self.0.push(arrow.span);
+    }
+}
+
 /// Whether `declarator` gives one name an initializer of its own.
 fn initializes_its_binding(declarator: &VariableDeclarator<'_>) -> bool {
     matches!(declarator.id, BindingPattern::BindingIdentifier(_)) && declarator.init.is_some()

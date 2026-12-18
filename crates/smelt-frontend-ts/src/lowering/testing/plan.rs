@@ -57,6 +57,7 @@ impl Default for TestPlanBuilder {
         Self {
             plan: TestPlan {
                 module_body: None,
+                import_bodies: Vec::new(),
                 scopes: vec![TestScope::default()],
                 tests: Vec::new(),
             },

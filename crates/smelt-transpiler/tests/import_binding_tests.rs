@@ -16,8 +16,9 @@ use std::{
 };
 
 use common::{
-    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
-    node_runs_typescript, output_within, program_run_limit, smelt_in, tool_missing, workspace_root,
+    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, cargo_test_manifest, ensure,
+    ensure_eq, node_runs_typescript, output_within, program_run_limit, smelt_in, tool_missing,
+    workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -563,6 +564,30 @@ fn reads_through_callbacks_and_stored_functions() -> TestResult {
 #[test]
 fn copies_of_imported_lets() -> TestResult {
     verify("changing-imports", &["build"], |_| Ok(()))
+}
+
+/// A test file's run evaluates the modules it imports first, each once, in
+/// the order Node does: a stored function's checked read of a later binding
+/// then finds it initialized, and a module body's effects are seen.
+#[test]
+fn test_files_evaluate_their_imports() -> TestResult {
+    verify("test-file-imports", &["build"], |_| Ok(()))?;
+    for order in [ImportOrder::Written, ImportOrder::Reversed] {
+        let project = project("test-file-imports", order)?;
+        let root = project.path();
+        let manifest = fs::read_to_string(root.join("Smelt.toml"))?.replace(
+            "entries = [\"src/main.ts\"]",
+            "roots = [\"src\"]\nentries = [\"src/main.ts\"]\ntest-globs = [\"**/*.test.ts\"]",
+        );
+        fs::write(root.join("Smelt.toml"), manifest)?;
+        smelt_in(root, &["build"])?;
+        let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
+        ensure(
+            printed.contains("test result: ok. 2 passed"),
+            format!("test-file-imports {order:?}: generated tests\n{printed}"),
+        )?;
+    }
+    Ok(())
 }
 
 /// Two Python modules that define the same name, imported from TypeScript. The

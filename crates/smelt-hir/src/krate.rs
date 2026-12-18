@@ -103,6 +103,12 @@ pub struct TestPlan {
     /// The module body evaluated once before the module's first test, when the
     /// module has one.
     pub module_body: Option<BodyId>,
+    /// The bodies of the modules the file imports, directly or through other
+    /// modules, in the order they evaluate (a module's imports before it).
+    /// Node evaluates them before the file's own body, so the plan runs them
+    /// first, each once.
+    #[serde(default)]
+    pub import_bodies: Vec<BodyId>,
     /// The `describe` scopes; scope 0 is the file itself, and every other
     /// scope's parent precedes it.
     pub scopes: Vec<TestScope>,

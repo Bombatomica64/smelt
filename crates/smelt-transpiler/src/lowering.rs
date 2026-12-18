@@ -420,6 +420,7 @@ fn lower_run(
             mut lowering,
         } = prepare_run(run, inputs.ts_facts)?;
         let mut modules = Vec::new();
+        let mut source_modules = vec![None; run.sources.len()];
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
             let module = lowering
                 .lower_source(source, *file_id, inputs)
@@ -428,11 +429,15 @@ fn lower_run(
                 && let Some(module_value) = lowering.krate_mut().modules.get_mut(module_idx)
             {
                 module_value.name.clone_from(name);
-                module_value.run_order = run
+                let position = run
                     .sources
                     .iter()
-                    .position(|candidate| std::ptr::eq(candidate, *source))
-                    .and_then(|index| run.run_order.get(index).copied().flatten());
+                    .position(|candidate| std::ptr::eq(candidate, *source));
+                module_value.run_order =
+                    position.and_then(|index| run.run_order.get(index).copied().flatten());
+                if let Some(slot) = position.and_then(|index| source_modules.get_mut(index)) {
+                    *slot = Some(module);
+                }
             }
             modules.push((source.path.display().to_string(), module));
         }
@@ -441,6 +446,7 @@ fn lower_run(
             None => modules,
         };
         let sources = LoweredSources::of(&ordered, &run.file_ids);
+        plan_test_imports(&run.sources, &source_modules, lowering.krate_mut());
         smelt_hir::static_calls::specialize_static_calls(lowering.krate_mut());
         lowering.krate_mut().drain_promises_at_exit();
         Ok(LoweredCrate {
@@ -736,29 +742,53 @@ pub(crate) fn module_run_order(
     sources: &[ManifestSource],
     entries: &[PathBuf],
 ) -> Vec<Option<u32>> {
-    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let index: HashMap<PathBuf, usize> = sources
+    let index = source_index(sources);
+    let roots = entries
+        .iter()
+        .filter_map(|entry| index.get(&canonical_path(entry)).copied());
+    let mut order = vec![None; sources.len()];
+    for (next, position) in evaluation_order(sources, &index, roots)
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(slot) = order.get_mut(position) {
+            *slot = u32::try_from(next).ok();
+        }
+    }
+    order
+}
+
+/// A path canonicalized when it exists, so a manifest spelling and the
+/// closure's resolved path of the same file agree.
+fn canonical_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Each source's position in `sources`, by canonical path.
+fn source_index(sources: &[ManifestSource]) -> HashMap<PathBuf, usize> {
+    sources
         .iter()
         .enumerate()
-        .map(|(position, source)| (canonical(&source.path), position))
-        .collect();
-    let mut order = vec![None; sources.len()];
+        .map(|(position, source)| (canonical_path(&source.path), position))
+        .collect()
+}
+
+/// The positions of the modules evaluating `roots` evaluates, in the order
+/// they run: depth-first, each module once, a module's imports (in source
+/// order) before its own body.
+fn evaluation_order(
+    sources: &[ManifestSource],
+    index: &HashMap<PathBuf, usize>,
+    roots: impl Iterator<Item = usize>,
+) -> Vec<usize> {
+    let mut order = Vec::new();
     let mut entered = vec![false; sources.len()];
-    let mut next = 0_u32;
-    for entry in entries {
-        let Some(&root) = index.get(&canonical(entry)) else {
-            continue;
-        };
+    for root in roots {
         // Iterative post-order: (module, whether its imports are done).
         let mut stack = vec![(root, false)];
         while let Some((current, imports_done)) = stack.pop() {
             if imports_done {
-                if order.get(current).is_some_and(Option::is_none)
-                    && let Some(slot) = order.get_mut(current)
-                {
-                    *slot = Some(next);
-                    next = next.saturating_add(1);
-                }
+                order.push(current);
                 continue;
             }
             if entered.get(current).copied().unwrap_or(true) {
@@ -773,7 +803,7 @@ pub(crate) fn module_run_order(
             };
             // Pushed in reverse so the first import runs first.
             for dependency in source.dependencies.iter().rev() {
-                if let Some(&target) = index.get(&canonical(dependency))
+                if let Some(&target) = index.get(&canonical_path(dependency))
                     && !entered.get(target).copied().unwrap_or(true)
                 {
                     stack.push((target, false));
@@ -782,6 +812,48 @@ pub(crate) fn module_run_order(
         }
     }
     order
+}
+
+/// Gives each test plan the bodies of the modules its file imports, in the
+/// order they evaluate, as Node evaluates them before the file's own body.
+///
+/// `modules` holds each source's lowered module, by position in `sources`.
+fn plan_test_imports(
+    sources: &[ManifestSource],
+    modules: &[Option<ModuleId>],
+    krate: &mut smelt_hir::Crate,
+) {
+    let body_of = |lowered: &smelt_hir::Crate, position: usize| {
+        let module = modules.get(position).copied().flatten()?;
+        lowered.modules.get(usize::try_from(module.0).ok()?)?.body
+    };
+    let index = source_index(sources);
+    let mut imports = Vec::new();
+    for position in 0..sources.len() {
+        let Some(body) = body_of(krate, position) else {
+            continue;
+        };
+        if !krate
+            .test_plans
+            .iter()
+            .any(|plan| plan.module_body == Some(body))
+        {
+            continue;
+        }
+        let bodies = evaluation_order(sources, &index, std::iter::once(position))
+            .into_iter()
+            .filter(|&imported| imported != position)
+            .filter_map(|imported| body_of(krate, imported))
+            .collect::<Vec<_>>();
+        imports.push((body, bodies));
+    }
+    for (body, bodies) in imports {
+        for plan in &mut krate.test_plans {
+            if plan.module_body == Some(body) {
+                plan.import_bodies.clone_from(&bodies);
+            }
+        }
+    }
 }
 
 /// Marks every source whose path is one of `entries` as a program entry.
