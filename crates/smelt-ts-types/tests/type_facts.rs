@@ -110,6 +110,88 @@ export const b = probe(1);
 
 /// A mock keeps its implementation's signature, so a callback typed through
 /// `Parameters<F>` of that mock gets the implementation's parameter type.
+/// The single call signature of the consumed instance of the call `needle`.
+fn consumed_signature<'facts>(
+    facts: &'facts TsTypeFacts,
+    source: &str,
+    needle: &str,
+) -> Result<&'facts smelt_ts_types::model::TsSignature, String> {
+    let (start, end) = span_of(source, needle, 0)?;
+    let id = facts
+        .consumed_instance_type_id_at(FILE, start, end)
+        .ok_or_else(|| format!("no consumed instance for `{needle}`"))?;
+    let consumed = kind(facts, id)?;
+    let TsTypeKind::Object(object) = consumed else {
+        return Err(format!("expected a function type, got {consumed:?}"));
+    };
+    match object.call_signatures.as_slice() {
+        [only] if only.type_parameters.is_empty() => Ok(only),
+        other => Err(format!("expected one non-generic signature, got {other:?}")),
+    }
+}
+
+#[test]
+fn generic_function_value_takes_its_consumers_instance() -> Result<(), String> {
+    // `take(2)` is a generic function value (`<T>(items: T[]) => T[]`); no
+    // closure is generic, so its type is the instance its consumer uses.
+    let source = r#"
+declare function take(n: number): <T>(items: T[]) => T[];
+declare function apply<A, B>(data: A, f: (input: A) => B): B;
+declare function applyAll<A>(data: A, ...fs: Array<(input: A) => A>): A;
+export const called = take(2)([1, 2, 3]);
+export const passed = apply(["a"], take(1));
+export const rest = applyAll([true], take(3), take(4));
+export const bound = take(5);
+"#;
+    let facts = facts(source)?;
+    // Called at once: the signature the call resolved to.
+    let called = consumed_signature(&facts, source, "take(2)")?;
+    let [items] = called.parameters.as_slice() else {
+        return Err(format!(
+            "expected one parameter, got {:?}",
+            called.parameters
+        ));
+    };
+    let TsTypeKind::Array { element, .. } = kind(&facts, items.ty)? else {
+        return Err("parameter is not an array".to_owned());
+    };
+    assert_eq!(kind(&facts, *element)?, &TsTypeKind::Number);
+    // Passed: the parameter type the consumer resolved, `(input: string[]) => string[]`.
+    let passed = consumed_signature(&facts, source, "take(1)")?;
+    let TsTypeKind::Array {
+        element: passed_item,
+        ..
+    } = kind(&facts, passed.return_type)?
+    else {
+        return Err("return is not an array".to_owned());
+    };
+    assert_eq!(kind(&facts, *passed_item)?, &TsTypeKind::String);
+    // Through a rest parameter, at each position.
+    for needle in ["take(3)", "take(4)"] {
+        let rest = consumed_signature(&facts, source, needle)?;
+        let TsTypeKind::Array {
+            element: rest_item, ..
+        } = kind(&facts, rest.return_type)?
+        else {
+            return Err("rest return is not an array".to_owned());
+        };
+        assert_eq!(kind(&facts, *rest_item)?, &TsTypeKind::Boolean, "{needle}");
+    }
+    // Bound to a name: nothing consumes it, it stays generic.
+    let (bound_start, bound_end) = span_of(source, "take(5)", 0)?;
+    assert_eq!(
+        facts.consumed_instance_type_id_at(FILE, bound_start, bound_end),
+        None
+    );
+    // A call whose value is not generic records nothing.
+    let (plain_start, plain_end) = span_of(source, r#"apply(["a"], take(1))"#, 0)?;
+    assert_eq!(
+        facts.consumed_instance_type_id_at(FILE, plain_start, plain_end),
+        None
+    );
+    Ok(())
+}
+
 #[test]
 fn no_infer_carries_the_type_it_wraps() -> Result<(), String> {
     // `prop` returns `NoInfer<T[K]>`; instantiated, the checker keeps the
