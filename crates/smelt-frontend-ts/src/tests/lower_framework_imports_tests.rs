@@ -1741,12 +1741,11 @@ const templated = capitalize("prefix_123" as `prefix_${number}`);
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
-    let body = module_body(&ctx, module)?;
+    // A module's generic `const` arrow lowers as the function it names
+    // (`lowering/function_consts.rs`).
+    let implementation = named_function_item(&ctx, module, "capitalize_implementation")?;
     ensure!(
-        body.locals.iter().any(|local| {
-            local.name.and_then(|name| ctx.krate.names.get(name))
-                == Some("capitalizeImplementation")
-        }),
+        implementation.body.is_some() && !implementation.type_params.is_empty(),
         "expected generic string-constrained implementation const to lower"
     );
     Ok(())

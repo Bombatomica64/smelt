@@ -42,7 +42,9 @@
 //!   local is one the local's type accepts. One that still holds an erased
 //!   value is the implementation over again, and one that stores a value its
 //!   signature does not admit would convert it as if it were erased: both are
-//!   dropped.
+//!   dropped. So is one asserting a type unrelated to its operand's
+//!   (`Object.keys(obj) as K[]` at `K = number`): the assertion is erased at
+//!   run time, and the instance would convert the strings it holds.
 
 use std::collections::HashMap;
 
@@ -463,6 +465,35 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether every type assertion in `body` relates its operand's type and
+    /// the asserted one, one accepting all of the other. An assertion is
+    /// erased at run time: `Object.keys(obj) as K[]` still holds strings, and
+    /// an instance at `K = number` would hold them as numbers. The definition
+    /// erases `K`, so only the instance can assert disjoint types.
+    fn asserts_only_related(&self, body: BodyId) -> bool {
+        let Some(lowered) = self
+            .ctx
+            .krate
+            .bodies
+            .get(usize::try_from(body.0).unwrap_or(usize::MAX))
+        else {
+            return false;
+        };
+        lowered.exprs.iter().all(|expr| {
+            let ExprKind::TypeAssert { value } = expr.kind else {
+                return true;
+            };
+            let Some(operand) = usize::try_from(value.0)
+                .ok()
+                .and_then(|index| lowered.exprs.get(index))
+                .map(|operand| operand.ty)
+            else {
+                return false;
+            };
+            self.type_accepts_all_of(expr.ty, operand) || self.type_accepts_all_of(operand, expr.ty)
+        })
+    }
+
     /// Whether `instance` is kept: it holds no erased value, and it returns
     /// what its signature says. The body of one that is not is emptied.
     fn settles(&mut self, instance: &Function) -> bool {
@@ -479,6 +510,7 @@ impl ModuleBuilder<'_> {
                 .into_iter()
                 .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
             && self.stores_only_accepted(id)
+            && self.asserts_only_related(id)
             && self.type_params_inferable_from_arguments(instance);
         if !kept
             && let Some(slot) = self
