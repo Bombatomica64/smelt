@@ -120,12 +120,13 @@ fn consumed_signature<'facts>(
     let id = facts
         .consumed_instance_type_id_at(FILE, start, end)
         .ok_or_else(|| format!("no consumed instance for `{needle}`"))?;
-    match kind(facts, id)? {
-        TsTypeKind::Object(object) => match object.call_signatures.as_slice() {
-            [only] if only.type_parameters.is_empty() => Ok(only),
-            other => Err(format!("expected one non-generic signature, got {other:?}")),
-        },
-        other => Err(format!("expected a function type, got {other:?}")),
+    let consumed = kind(facts, id)?;
+    let TsTypeKind::Object(object) = consumed else {
+        return Err(format!("expected a function type, got {consumed:?}"));
+    };
+    match object.call_signatures.as_slice() {
+        [only] if only.type_parameters.is_empty() => Ok(only),
+        other => Err(format!("expected one non-generic signature, got {other:?}")),
     }
 }
 
@@ -157,24 +158,37 @@ export const bound = take(5);
     assert_eq!(kind(&facts, *element)?, &TsTypeKind::Number);
     // Passed: the parameter type the consumer resolved, `(input: string[]) => string[]`.
     let passed = consumed_signature(&facts, source, "take(1)")?;
-    let TsTypeKind::Array { element, .. } = kind(&facts, passed.return_type)? else {
+    let TsTypeKind::Array {
+        element: passed_item,
+        ..
+    } = kind(&facts, passed.return_type)?
+    else {
         return Err("return is not an array".to_owned());
     };
-    assert_eq!(kind(&facts, *element)?, &TsTypeKind::String);
+    assert_eq!(kind(&facts, *passed_item)?, &TsTypeKind::String);
     // Through a rest parameter, at each position.
     for needle in ["take(3)", "take(4)"] {
         let rest = consumed_signature(&facts, source, needle)?;
-        let TsTypeKind::Array { element, .. } = kind(&facts, rest.return_type)? else {
+        let TsTypeKind::Array {
+            element: rest_item, ..
+        } = kind(&facts, rest.return_type)?
+        else {
             return Err("rest return is not an array".to_owned());
         };
-        assert_eq!(kind(&facts, *element)?, &TsTypeKind::Boolean, "{needle}");
+        assert_eq!(kind(&facts, *rest_item)?, &TsTypeKind::Boolean, "{needle}");
     }
     // Bound to a name: nothing consumes it, it stays generic.
-    let (start, end) = span_of(source, "take(5)", 0)?;
-    assert_eq!(facts.consumed_instance_type_id_at(FILE, start, end), None);
+    let (bound_start, bound_end) = span_of(source, "take(5)", 0)?;
+    assert_eq!(
+        facts.consumed_instance_type_id_at(FILE, bound_start, bound_end),
+        None
+    );
     // A call whose value is not generic records nothing.
-    let (start, end) = span_of(source, r#"apply(["a"], take(1))"#, 0)?;
-    assert_eq!(facts.consumed_instance_type_id_at(FILE, start, end), None);
+    let (plain_start, plain_end) = span_of(source, r#"apply(["a"], take(1))"#, 0)?;
+    assert_eq!(
+        facts.consumed_instance_type_id_at(FILE, plain_start, plain_end),
+        None
+    );
     Ok(())
 }
 
