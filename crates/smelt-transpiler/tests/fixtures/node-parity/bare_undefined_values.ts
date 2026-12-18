@@ -78,3 +78,20 @@ const eitherHolder: { foo: null | undefined } = { foo: null };
 const erasedNullHolder: unknown = nullHolder;
 console.log(nullHolder, JSON.stringify(nullHolder), eitherHolder, eitherHolder.foo === null);
 console.log((erasedNullHolder as Record<string, unknown>).foo === null);
+
+// A union whose absent arms are bare narrows by the test written: a loose
+// `== null` rules out both, a strict one only the value it names.
+type Criterion = ((x: number) => unknown) | string | string[] | null | undefined;
+function describeCriterion(c: Criterion | { key: string }): string {
+  if (c !== null && typeof c === "object") {
+    return Array.isArray(c) ? "list" : "key " + c.key;
+  }
+  if (c == null) return "nullish " + String(c);
+  return typeof c;
+}
+function strictAbsent(c: Criterion): string {
+  if (c !== null) return c === undefined ? "undefined" : typeof c;
+  return "null " + String(c);
+}
+console.log(describeCriterion(null), describeCriterion(undefined), describeCriterion(["a"]), describeCriterion({ key: "k" }), describeCriterion("s"));
+console.log(strictAbsent(null), strictAbsent(undefined), strictAbsent("s"));

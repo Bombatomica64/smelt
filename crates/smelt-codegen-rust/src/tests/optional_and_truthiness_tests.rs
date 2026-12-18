@@ -28,6 +28,14 @@ use super::*;
 /// requirement is unchanged: `d` and `backoff` are `b` itself at
 /// `Option<..>` (no erasure, no rebuild), and the narrowed read yields the
 /// present value; Node parity in `truthiness_absence_identity`.
+///
+/// Expectation corrected 2026-12 (a truthiness test removes a bare `null`
+/// arm too): `if (d)` now narrows `d` to `number` (and `backoff` to its
+/// function), so the read is the narrowing's own unwrap into a temporary.
+/// That unwrap renders the operand it moves, with no copy: old
+/// `d.unwrap_or(0.0) + 1.0` and `backoff.clone().unwrap_or_else(..)`, new
+/// `_smelt_tmp_4 = d.unwrap_or(0.0)` then `_smelt_tmp_4 + 1.0`, and
+/// `backoff.unwrap_or_else(..)`. The requirement is unchanged.
 #[test]
 fn a_nullish_fallback_of_null_keeps_the_optional_value() {
     let source = source_for(
@@ -53,14 +61,16 @@ export function keepFunction(b?: (count: number) => number): number {
         r"fn keep_number(b: Option<f64>) -> f64 {
 let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
+let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
 let _smelt_tmp_3: bool = d.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = d.unwrap_or(0.0) + 1.0;
-return _smelt_tmp_4;
-} else {
-_smelt_tmp_5 = -1.0;
+_smelt_tmp_4 = d.unwrap_or(0.0);
+_smelt_tmp_5 = _smelt_tmp_4 + 1.0;
 return _smelt_tmp_5;
+} else {
+_smelt_tmp_6 = -1.0;
+return _smelt_tmp_6;
 }
 }
 
@@ -71,7 +81,7 @@ let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
+_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
@@ -86,6 +96,8 @@ return _smelt_tmp_6;
 ///
 /// Expectation corrected 2026-12: the trailing `.clone()` of the owned
 /// unwrapped callback is gone (see `a_nullish_fallback_of_null_keeps_the_optional_value`).
+/// Corrected again 2026-12: the unwrap moves `backoff` instead of copying it
+/// first (`backoff.unwrap_or_else(..)`, was `backoff.clone().unwrap_or_else(..)`).
 #[test]
 fn a_narrowed_optional_function_unwraps_to_its_function() {
     let source = source_for(
@@ -106,7 +118,7 @@ let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
+_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {

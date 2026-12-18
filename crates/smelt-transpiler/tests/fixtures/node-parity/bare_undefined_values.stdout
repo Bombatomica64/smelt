@@ -25,3 +25,5 @@ null undefined string object
 { a: undefined } {} undefined
 { foo: null } {"foo":null} { foo: null } true
 true
+nullish null nullish undefined list key k string
+null null undefined string

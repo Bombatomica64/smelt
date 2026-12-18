@@ -32,6 +32,17 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   function that returns without a value, and Python's `None` are `Type::UNDEFINED`.
 - A union with an erased arm (`object | string | null`) is the erased value, which holds `null` and `undefined`
   itself (`SmeltUnknown::Null`/`Undefined`). Its absent arms stay arms and never become optional layers.
+- A union of two or more present arms with a bare `null` arm (`string | string[] | fn | null`) keeps that arm as an
+  arm. Only an optional layer's `null` (`Option<T>` for `T | null` joined into a wider union) wraps the union in a
+  layer. Absent arms come last, `null` before `undefined`, so the annotation and the normalizer give the same union
+  one id.
+- A record member typed `null` stays `null` (`{ foo: null }` is `SmeltRecord<JsString, JsNull>`).
+- Narrowing removes exactly the absent values a test rules out. `x == null`, `x != null` and a truthiness test treat
+  both; `x === null` and `x === undefined` treat only the value they name. The branch where `x == null` holds sees
+  the absent values `x` admits: `null`, `undefined`, or `null | undefined` (`Option<JsNull>`), so a `null` there
+  still prints and compares as `null`. An erased value read at `Option<JsNull>` is `None` only for
+  `SmeltUnknown::Undefined`; `SmeltUnknown::Null` is `Some(JsNull)`.
+- A function that returns without a value returns `undefined` in TypeScript and `None` in Python.
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 

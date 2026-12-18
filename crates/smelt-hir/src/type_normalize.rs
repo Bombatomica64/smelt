@@ -312,6 +312,9 @@ fn normalize_union_type(
     let mut normalized = Vec::new();
     let mut has_none = false;
     let mut has_null = false;
+    // Whether a `null` came from an optional layer (`Optional(_, Null)`)
+    // rather than from a bare `null` arm.
+    let mut null_layer = false;
     for item in items {
         let item = normalize_type(types, item, options);
         match types.get(item) {
@@ -332,6 +335,7 @@ fn normalize_union_type(
             let (base, undefined, null) = peel_optional(types, item);
             has_none |= undefined;
             has_null |= null;
+            null_layer |= null;
             base
         } else {
             item
@@ -369,15 +373,20 @@ fn normalize_union_type(
         ([], _) => none_ty,
         ([single], true) => rebuild_optional(types, *single, has_none, has_null),
         ([single], false) => *single,
-        // A union with an erased arm is the erased value, which holds both
-        // absent values itself (`SmeltUnknown::Null`/`Undefined`): its absent
-        // arms stay arms, as an `undefined` arm always has, instead of
-        // wrapping the erased value in optional layers.
+        // Two or more present arms. A `null` that an optional layer carried
+        // stays a layer around the present union. A bare absent arm stays an
+        // arm, as a bare `undefined` arm always has: the annotation lowering
+        // keeps such a union as written when an arm is stored erased
+        // (`union_arm_has_concrete_storage`), and normalizing must not undo
+        // that choice. A union with an erased arm is the erased value, which
+        // holds both absent values itself (`SmeltUnknown::Null`/`Undefined`),
+        // so a layer's `null` becomes an arm there too. The absent arms come
+        // last, `null` before `undefined`, so the same union has one id.
         (_, true) if !options.preserve_observable_absence => {
             let erased = normalized
                 .iter()
                 .any(|arm| matches!(types.get(*arm), Some(Type::Unknown)));
-            if has_null && !erased {
+            if null_layer && !erased {
                 let union = types.intern(Type::Union(normalized));
                 return rebuild_optional(types, union, has_none, true);
             }

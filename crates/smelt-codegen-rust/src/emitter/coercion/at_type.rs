@@ -393,14 +393,20 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?)
             && *inner == target
         {
-            // As above: one clone, and the default only on the absent path.
-            return Ok({
-                let receiver = self.operand_borrow_expr(operand)?;
-                receiver.postfix(format!(
-                    ".clone().unwrap_or_else(|| {})",
-                    self.default_value(target)?.delimited()
-                ))
-            });
+            // The operand's own owned value (a move is not copied), and a
+            // default built only on the absent path unless it is a scalar
+            // literal, which costs nothing to build.
+            let receiver = self.operand_expr(operand)?;
+            let default = self.default_value(target)?;
+            let unwrap = if matches!(
+                self.mir.types.get(target),
+                Some(Type::Float | Type::Int | Type::PyInt | Type::Bool)
+            ) {
+                format!(".unwrap_or({})", default.delimited())
+            } else {
+                format!(".unwrap_or_else(|| {})", default.delimited())
+            };
+            return Ok(receiver.postfix(unwrap));
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?) {
             let value_text =

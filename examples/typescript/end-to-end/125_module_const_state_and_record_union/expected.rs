@@ -5553,7 +5553,7 @@ fn main() {
     } else {
     }
     _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
-    _smelt_tmp_25 = { let smelt_push_item = value.clone().unwrap_or_else(|| JsString::new()); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
+    _smelt_tmp_25 = { let smelt_push_item = value.unwrap_or_else(|| JsString::new()); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
     } else {
     _smelt_tmp_26 = results.clone().get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()));

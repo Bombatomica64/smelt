@@ -5210,7 +5210,7 @@ fn main() {
     session.0.borrow_mut().renew = Some(_smelt_tmp_8.clone());
     let _smelt_tmp_9: JsString = session.label();
     let _ = { println!("{}", _smelt_tmp_9); };
-    _smelt_tmp_11 = session.0.borrow().renew.clone().clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(Session) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: Session| -> JsString { JsString::new() }); smelt_default_callback });
+    _smelt_tmp_11 = session.0.borrow().renew.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(Session) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: Session| -> JsString { JsString::new() }); smelt_default_callback });
     _smelt_tmp_12 = (_smelt_tmp_11)(session);
     let _ = { println!("{}", _smelt_tmp_12); };
     let _smelt_tmp_14: Cell<JsString> = Cell::new(JsString::from("held"));

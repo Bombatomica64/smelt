@@ -52,7 +52,7 @@ impl ModuleBuilder<'_> {
             out.insert(name, target);
         } else if let Some((name, target)) = self.instanceof_local_guard(expression, body) {
             out.insert(name, target);
-        } else if let Some((name, target)) = self.null_guard(expression) {
+        } else if let Some((name, target)) = self.null_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.optional_some_guard(expression, body) {
             out.insert(name, target);
@@ -146,6 +146,32 @@ impl ModuleBuilder<'_> {
         ))
     }
 
+    /// `items` without the bare absent arms a nullish test rules out: both for
+    /// a loose test or a truthiness test (`literal` `None`), and only the
+    /// value a strict test names (`!== undefined` keeps a `null` arm,
+    /// `!== null` keeps an `undefined` arm). `None` when nothing is removed
+    /// or nothing remains.
+    pub(in crate::lowering) fn union_without_absent_arms(
+        &mut self,
+        items: &[smelt_hir::TypeId],
+        literal: Option<smelt_hir::Absence>,
+    ) -> Option<smelt_hir::TypeId> {
+        let remaining = items
+            .iter()
+            .copied()
+            .filter(|item| match self.ctx.krate.types.get(*item) {
+                Some(Type::None(absence)) => literal.is_some_and(|named| named != *absence),
+                _ => true,
+            })
+            .collect::<Vec<_>>();
+        match remaining.as_slice() {
+            _ if remaining.len() == items.len() => None,
+            [single] => Some(*single),
+            [] => None,
+            _ => Some(self.ctx.krate.types.intern(Type::Union(remaining))),
+        }
+    }
+
     /// Recognize `value !== undefined/null` guards.
     pub(in crate::lowering) fn optional_some_guard(
         &mut self,
@@ -181,21 +207,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(..)) => self
                 .narrow_out_absence(local_ty, strict.then_some(literal))
                 .map(|narrowed| (name.to_owned(), narrowed)),
-            Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let remaining = items
-                    .into_iter()
-                    .filter(|item| *item != none_ty)
-                    .collect::<Vec<_>>();
-                match remaining.as_slice() {
-                    [single] => Some((name.to_owned(), *single)),
-                    [] => None,
-                    _ => Some((
-                        name.to_owned(),
-                        self.ctx.krate.types.intern(Type::Union(remaining)),
-                    )),
-                }
-            }
+            Some(Type::Union(items)) => self
+                .union_without_absent_arms(&items, strict.then_some(literal))
+                .map(|narrowed| (name.to_owned(), narrowed)),
             _ => None,
         }
     }
@@ -270,21 +284,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(..)) => self
                 .narrow_out_absence(local_ty, strict.then_some(literal))
                 .map(|narrowed| (name.to_owned(), narrowed)),
-            Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let remaining = items
-                    .into_iter()
-                    .filter(|item| *item != none_ty)
-                    .collect::<Vec<_>>();
-                match remaining.as_slice() {
-                    [single] => Some((name.to_owned(), *single)),
-                    [] => None,
-                    _ => Some((
-                        name.to_owned(),
-                        self.ctx.krate.types.intern(Type::Union(remaining)),
-                    )),
-                }
-            }
+            Some(Type::Union(items)) => self
+                .union_without_absent_arms(&items, strict.then_some(literal))
+                .map(|narrowed| (name.to_owned(), narrowed)),
             _ => None,
         }
     }
@@ -404,18 +406,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(..)) => {
                 Some(smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty).0)
             }
-            Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let remaining = items
-                    .into_iter()
-                    .filter(|item| *item != none_ty)
-                    .collect::<Vec<_>>();
-                match remaining.as_slice() {
-                    [single] => Some(*single),
-                    [] => None,
-                    _ => Some(self.ctx.krate.types.intern(Type::Union(remaining))),
-                }
-            }
+            Some(Type::Union(items)) => self.union_without_absent_arms(&items, None),
             _ => None,
         }
     }
@@ -436,6 +427,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn null_guard(
         &mut self,
         expression: &Expression<'_>,
+        body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
         let Expression::BinaryExpression(binary) = expression else {
             return None;
@@ -451,10 +443,53 @@ impl ModuleBuilder<'_> {
         else {
             return None;
         };
-        Some((
-            identifier.name.to_string(),
-            self.ctx.krate.types.intern(Type::UNDEFINED),
-        ))
+        let name = identifier.name.to_string();
+        // `x === null` holds only `null`.
+        if binary.operator == BinaryOperator::StrictEquality {
+            return Some((name, self.ctx.krate.types.intern(Type::NULL)));
+        }
+        // `x == null` holds whichever absent values `x` admits: `null`,
+        // `undefined`, or either (`Option<JsNull>`), so a `null` read there
+        // still prints and compares as `null`.
+        let (undefined, null) = self.scope.lookup(&name).map_or((false, false), |local| {
+            let local_ty = self
+                .narrowed_type(&name)
+                .unwrap_or_else(|| Self::local_ty(body, local));
+            self.admitted_absences(local_ty)
+        });
+        let absent = if null {
+            let base = self.ctx.krate.types.intern(Type::NULL);
+            smelt_hir::type_normalize::rebuild_optional(
+                &mut self.ctx.krate.types,
+                base,
+                undefined,
+                false,
+            )
+        } else {
+            // Only `undefined`, or a type stating neither: the `undefined`
+            // reading a loose test always had.
+            self.ctx.krate.types.intern(Type::UNDEFINED)
+        };
+        Some((name, absent))
+    }
+
+    /// Which absent values (`undefined`, `null`) a type admits: its optional
+    /// layers, plus what the peeled base admits as a union's bare absent arms
+    /// or as a bare absent type itself (`null | undefined` is the optional
+    /// `null`).
+    fn admitted_absences(&self, ty: smelt_hir::TypeId) -> (bool, bool) {
+        let types = &self.ctx.krate.types;
+        let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, ty);
+        let arms = match types.get(base) {
+            Some(Type::Union(items)) => items.as_slice(),
+            _ => std::slice::from_ref(&base),
+        };
+        arms.iter()
+            .fold((undefined, null), |(u, n), arm| match types.get(*arm) {
+                Some(Type::None(smelt_hir::Absence::Undefined)) => (true, n),
+                Some(Type::None(smelt_hir::Absence::Null)) => (u, true),
+                _ => (u, n),
+            })
     }
 
     /// Recognize a bare local that tests FALSY while its present payload is
@@ -486,12 +521,25 @@ impl ModuleBuilder<'_> {
         let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return None;
         };
-        self.type_is_always_truthy_object_surface(inner).then(|| {
-            (
-                name.to_owned(),
-                self.ctx.krate.types.intern(Type::UNDEFINED),
-            )
-        })
+        if !self.type_is_always_truthy_object_surface(inner) {
+            return None;
+        }
+        // The falsy branch holds the optional's own absent values: `null`,
+        // `undefined`, or either (`null | undefined`'s optional `null`).
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty);
+        let base = self
+            .ctx
+            .krate
+            .types
+            .intern(if null { Type::NULL } else { Type::UNDEFINED });
+        let absent = smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            base,
+            undefined && null,
+            false,
+        );
+        Some((name.to_owned(), absent))
     }
 
     /// Recognize bare truthiness guards that remove `undefined`/`None` from locals.
@@ -521,21 +569,11 @@ impl ModuleBuilder<'_> {
                 name.to_owned(),
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty).0,
             )),
-            Some(Type::Union(items)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let remaining = items
-                    .into_iter()
-                    .filter(|item| *item != none_ty)
-                    .collect::<Vec<_>>();
-                match remaining.as_slice() {
-                    [single] => Some((name.to_owned(), *single)),
-                    [] => None,
-                    _ => Some((
-                        name.to_owned(),
-                        self.ctx.krate.types.intern(Type::Union(remaining)),
-                    )),
-                }
-            }
+            // A truthy value is neither `null` nor `undefined`: both bare
+            // absent arms go.
+            Some(Type::Union(items)) => self
+                .union_without_absent_arms(&items, None)
+                .map(|narrowed| (name.to_owned(), narrowed)),
             _ => None,
         }
     }

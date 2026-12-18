@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14643,
+      "concrete": 14651,
       "generic": 566,
-      "erased": 6787
+      "erased": 6783
     },
     "reads": {
       "concrete": 323,
@@ -1828,9 +1828,9 @@
     },
     "packages/remeda/src/hasProp.test.ts": {
       "values": {
-        "concrete": 51,
+        "concrete": 52,
         "generic": 0,
-        "erased": 23
+        "erased": 22
       },
       "reads": {
         "concrete": 0,
@@ -1862,9 +1862,9 @@
     },
     "packages/remeda/src/hasSubObject.test.ts": {
       "values": {
-        "concrete": 54,
+        "concrete": 55,
         "generic": 0,
-        "erased": 38
+        "erased": 37
       },
       "reads": {
         "concrete": 0,
@@ -3137,9 +3137,9 @@
     },
     "packages/remeda/src/isDeepEqual.test.ts": {
       "values": {
-        "concrete": 306,
+        "concrete": 308,
         "generic": 1,
-        "erased": 141
+        "erased": 139
       },
       "reads": {
         "concrete": 0,
@@ -3256,7 +3256,7 @@
     },
     "packages/remeda/src/isEmptyish.ts": {
       "values": {
-        "concrete": 39,
+        "concrete": 43,
         "generic": 0,
         "erased": 4
       },
@@ -3562,7 +3562,7 @@
     },
     "packages/remeda/src/isObjectType.ts": {
       "values": {
-        "concrete": 3,
+        "concrete": 2,
         "generic": 0,
         "erased": 2
       },
@@ -3817,7 +3817,7 @@
     },
     "packages/remeda/src/join.test.ts": {
       "values": {
-        "concrete": 35,
+        "concrete": 36,
         "generic": 0,
         "erased": 14
       },

@@ -215,6 +215,13 @@ fn typeof_null() -> TestResult {
     verify_node_parity("typeof_null")
 }
 
+/// `typeof x === "object"` keeps a union's type-parameter arm, which may be
+/// an array or a class instance, in an `if` guard and a `switch` arm.
+#[test]
+fn typeof_object_generic_arm() -> TestResult {
+    verify_node_parity("typeof_object_generic_arm")
+}
+
 /// A user function runs as written whatever its name: no library helper's
 /// spelling is rewritten.
 #[test]

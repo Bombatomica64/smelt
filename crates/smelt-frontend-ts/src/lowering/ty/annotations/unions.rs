@@ -206,7 +206,15 @@ impl ModuleBuilder<'_> {
             // optional, and a union with an arm the generated crate
             // stores erased (`unknown`, a type parameter, a class
             // nothing declares) is the erased value, which already
-            // holds `null` and `undefined`: the union stays as written.
+            // holds `null` and `undefined`: the union stays as written,
+            // its absent arms last, `null` before `undefined`, as the HIR
+            // normalizer orders them (one union, one id).
+            nullish.sort_by_key(|arm| {
+                !matches!(
+                    self.ctx.krate.types.get(*arm),
+                    Some(Type::None(smelt_hir::Absence::Null))
+                )
+            });
             lowered.extend(nullish);
             self.ctx.krate.types.intern(Type::Union(lowered))
         } else {

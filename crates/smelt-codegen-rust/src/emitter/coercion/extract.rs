@@ -404,6 +404,21 @@ impl FunctionEmitter<'_> {
         self.has_dynamic_shape(inner)
     }
 
+    /// Whether an optional's payload holds `null` as one of its own values: a
+    /// bare `null`, or a union with a bare `null` arm.
+    fn payload_admits_null(&self, inner: TypeId) -> bool {
+        match self.mir.types.get(inner) {
+            Some(Type::None(smelt_hir::Absence::Null)) => true,
+            Some(Type::Union(items)) => items.iter().any(|item| {
+                matches!(
+                    self.mir.types.get(*item),
+                    Some(Type::None(smelt_hir::Absence::Null))
+                )
+            }),
+            _ => false,
+        }
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -432,7 +447,14 @@ impl FunctionEmitter<'_> {
         let cast_text = if self.renders_erased(target)? {
             self.erase(unknown_value)?
         } else {
-            self.extract(unknown_value, target, &self.render_scope())?
+            let extracted = self.extract(unknown_value, target, &self.render_scope())?;
+            // An extraction is an owned value at `target`: read there, it is
+            // done. Re-rendering it as a same-type function copied the
+            // freshly unwrapped callback a second time.
+            if target == dest_ty {
+                return Ok(extracted);
+            }
+            extracted
         };
         self.rendered_at_type(&cast_text, target, dest_ty, &self.render_scope())
     }
@@ -660,13 +682,18 @@ impl FunctionEmitter<'_> {
                 inner_text = inner_text.delimited()
             ))));
         }
-        if self.optional_inner_preserves_erased_singletons(inner) {
+        if self.optional_inner_preserves_erased_singletons(inner)
+            || (absence == smelt_hir::Absence::Undefined && self.payload_admits_null(inner))
+        {
             // The slot keeps an explicit `null` as a present
             // `Some(SmeltUnknown::Null)`, but `undefined` IS the absent
             // case: `None`, as every other producer of such a slot
             // spells it (a missing record key reads `None`). Wrapping
             // it in `Some` made an absent erased property read present
             // (`!!(value as { then?: Function })?.then` on a number).
+            // A payload that itself holds `null` (`null | undefined`'s
+            // `Option<JsNull>`) splits the same way: a loose nullish test
+            // read an erased `null` as the slot's `undefined`.
             if text.is_trivial_place() {
                 let inner_text = self.extract_rendered(text, inner, scope)?;
                 return Ok(RustExpr::loose(format!(
