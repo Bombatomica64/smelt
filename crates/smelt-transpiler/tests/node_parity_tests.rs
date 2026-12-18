@@ -4982,6 +4982,11 @@ fn purry_folding() -> TestResult {
         ensure(
             program.matches(instance).count() >= 2,
             format!("no call reaches `{instance}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// An unannotated empty object literal takes its own record with no field
 /// wherever every use keeps it typed, and `Object.assign` writes into its
 /// target.

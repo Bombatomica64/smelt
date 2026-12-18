@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14657,
+      "concrete": 14635,
       "generic": 471,
-      "erased": 6492
+      "erased": 6513
     },
     "reads": {
-      "concrete": 399,
+      "concrete": 394,
       "generic": 58,
-      "erased": 935
+      "erased": 940
     },
     "calls": {
-      "concrete": 2326,
+      "concrete": 2328,
       "generic": 77,
-      "erased": 1048
+      "erased": 1046
     }
   },
   "test_files": [
@@ -10152,9 +10152,9 @@
     },
     "src/object/findKey.spec.ts": {
       "values": {
-        "concrete": 52,
+        "concrete": 53,
         "generic": 0,
-        "erased": 11
+        "erased": 10
       },
       "reads": {
         "concrete": 2,
@@ -10339,9 +10339,9 @@
     },
     "src/object/merge.spec.ts": {
       "values": {
-        "concrete": 118,
+        "concrete": 111,
         "generic": 0,
-        "erased": 80
+        "erased": 87
       },
       "reads": {
         "concrete": 0,
@@ -10373,9 +10373,9 @@
     },
     "src/object/mergeWith.spec.ts": {
       "values": {
-        "concrete": 103,
+        "concrete": 96,
         "generic": 0,
-        "erased": 77
+        "erased": 84
       },
       "reads": {
         "concrete": 0,
@@ -10441,9 +10441,9 @@
     },
     "src/object/omitBy.spec.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 40,
         "generic": 0,
-        "erased": 11
+        "erased": 9
       },
       "reads": {
         "concrete": 0,
@@ -10451,9 +10451,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 5,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "src/object/omitBy.ts": {
@@ -10509,9 +10509,9 @@
     },
     "src/object/pickBy.spec.ts": {
       "values": {
-        "concrete": 37,
+        "concrete": 41,
         "generic": 0,
-        "erased": 11
+        "erased": 9
       },
       "reads": {
         "concrete": 0,
@@ -10519,9 +10519,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 5,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "src/object/pickBy.ts": {
@@ -10611,14 +10611,14 @@
     },
     "src/object/toMerged.spec.ts": {
       "values": {
-        "concrete": 171,
+        "concrete": 154,
         "generic": 0,
-        "erased": 81
+        "erased": 93
       },
       "reads": {
-        "concrete": 18,
+        "concrete": 13,
         "generic": 0,
-        "erased": 11
+        "erased": 16
       },
       "calls": {
         "concrete": 0,

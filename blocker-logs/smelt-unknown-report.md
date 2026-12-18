@@ -290,10 +290,13 @@ another type (`Object.assign(t, s): T & U`, es-toolkit's `merge`, `mergeWith` an
 `(target: T, source: S): T & S`) now keeps the dictionary: the result may be the argument itself
 with keys added (`merge` writes `source`'s keys into `target`), which no struct holds, and the
 signature cannot say which callees copy first. That raises es-toolkit's avoidable count from
-12,600 to 12,668, all in the `merge`, `mergeWith` and `toMerged` specs whose literal targets and
-sources were structs. Legitimate falls from 29,942 to 29,432, because those specs no longer
-decode structs from `SmeltUnknown`, so the total falls by 442. The raised baseline is that
-correction. Remeda's avoidable count falls from 12,529 to 12,525. `Object.assign` onto a
+12,466 to 12,534 (re-measured on main after #690). The `merge`, `mergeWith` and `toMerged` specs,
+whose literal targets and sources were structs, account for +69, and shapes shared across files whose
+recorded example lies elsewhere for +7. Empty literals that are now the no-field record
+(`flattenObject`, `findKey` and `omitBy` specs) account for -8. Legitimate falls from 30,093 to
+29,583, because those specs no longer decode structs from `SmeltUnknown`, so the total falls by 442
+(45,229 -> 44,787). The raised baseline is that correction. Remeda's avoidable count falls from
+12,477 to 12,473 (legitimate +1, total 63,678 -> 63,675). `Object.assign` onto a
 dictionary of another value type now writes into the target, where it merged into a copy and
 dropped every added key.
 
