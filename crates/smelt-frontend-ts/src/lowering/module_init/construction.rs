@@ -106,6 +106,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             uniform_literal_lowering: super::super::UniformLiteralLowering::Dictionary,
+            empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
             union_arm_literal: None,
             checked_early_reads: HashSet::new(),
             literal_adoptions: HashMap::new(),

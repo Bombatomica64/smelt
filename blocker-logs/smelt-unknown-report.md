@@ -283,6 +283,20 @@ avoidable count falls by 3 (9,113 -> 9,110): two `unfilled-generic` records and 
 erased values 6,494 -> 6,492 (generic +2); remeda erased values 6,625 -> 6,624 and 50 values and
 24 calls move from generic to concrete. Hono, the examples and Python are unchanged.
 
+An unannotated empty object literal (`const plain = {}`) whose uses keep it typed is its own
+record with no field, where it was a `SmeltRecord<JsString, SmeltUnknown>`; `holder = { inner: {} }`
+holds it in a field. A literal passed where the callee returns that argument intersected with
+another type (`Object.assign(t, s): T & U`, es-toolkit's `merge`, `mergeWith` and `toMerged`:
+`(target: T, source: S): T & S`) now keeps the dictionary: the result may be the argument itself
+with keys added (`merge` writes `source`'s keys into `target`), which no struct holds, and the
+signature cannot say which callees copy first. That raises es-toolkit's avoidable count from
+12,600 to 12,668, all in the `merge`, `mergeWith` and `toMerged` specs whose literal targets and
+sources were structs. Legitimate falls from 29,942 to 29,432, because those specs no longer
+decode structs from `SmeltUnknown`, so the total falls by 442. The raised baseline is that
+correction. Remeda's avoidable count falls from 12,529 to 12,525. `Object.assign` onto a
+dictionary of another value type now writes into the target, where it merged into a copy and
+dropped every added key.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

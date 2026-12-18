@@ -1,0 +1,9 @@
+true {} {}
+true
+0
+{ inner: {}, n: 1 } {"inner":{},"n":1} {}
+[] false
+{ b: 2 }
+{ a: 1 } [ 'a' ]
+{ x: 1, s: 'a', a: 1 } [ 'x', 's', 'a' ]
+{ k: true, n: 2 }

@@ -295,6 +295,18 @@ values. The erased temporary disappeared. All 20 reads and one call remain
 concrete. Across the projection and its driver, erased values fell from two
 to one. The pinned 744-file es-toolkit sidecar is byte-identical.
 
+## Arguments a call extends
+
+A literal passed where the callee returns that argument intersected with another type
+(`Object.assign`, es-toolkit's `merge`, `mergeWith` and `toMerged`, all `T & S`) keeps the
+dictionary instead of a struct, because the result may be the argument with keys added. es-toolkit's
+`merge.spec.ts` (80 -> 87 erased values), `mergeWith.spec.ts` (77 -> 84) and `toMerged.spec.ts`
+(81 -> 93 values, 11 -> 16 reads) became less typed, and the total went from 6,525 to 6,546 erased
+values. The struct was unsound for a later read of the target. Remeda's `hasProp.test.ts`
+(23 -> 25) is `Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 })`: the
+result is now the target, typed as the source declares it, where the target used to be cast to
+the source's record type, which built a copy.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that
