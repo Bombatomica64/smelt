@@ -188,6 +188,7 @@ impl SeededLowering {
         }
         self.ts
             .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
+        self.ts.find_changing_bindings();
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();

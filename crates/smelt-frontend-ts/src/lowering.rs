@@ -1449,6 +1449,10 @@ struct ModuleBuilder<'ctx> {
     /// module keeps the erased binding), which is not known until every import
     /// has been seen.
     pending_host_imports: Vec<PendingHostImport>,
+    /// Imports of this module's own bindings (`import m from "./self"`),
+    /// bound once the module has declared them
+    /// (`ModuleBuilder::bind_self_imports`).
+    pending_self_imports: Vec<(crate::context::QualifiedExport, String)>,
     /// The function items holding this module's overload bodies
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.

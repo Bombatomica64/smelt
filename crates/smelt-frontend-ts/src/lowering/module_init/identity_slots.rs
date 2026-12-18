@@ -49,6 +49,7 @@ use super::super::{ConstCollection, ModuleBuilder};
 use crate::SmeltError;
 use crate::context::{IdentitySlotKey, MutableGlobalRef};
 use crate::lowering::state::const_registry::ConstRegexp;
+use crate::module_graph::runs_code;
 use smelt_hir::{
     Body, Expr, ExprId, ExprKind, Item, ItemId, MutableGlobalInit, Span, Stmt, Type, TypeId,
     Visibility,
@@ -84,6 +85,18 @@ impl ModuleBuilder<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Whether some code can change the value of the module binding `name`
+    /// ([`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings)):
+    /// a write through it in any module, or a read of it as a whole value. A
+    /// member read of such a binding reads its one value; only an unchanging
+    /// one may be folded into its readers.
+    pub(in crate::lowering) fn binding_may_change(&self, name: &str) -> bool {
+        self.ctx
+            .module_graph
+            .binding_named(&self.module_key, name)
+            .is_some_and(|declared| self.ctx.changing_bindings.contains(&declared))
     }
 
     /// Known gap, for a const ITEM only: a value whose SOURCE annotation holds
@@ -255,6 +268,54 @@ impl ModuleBuilder<'_> {
             _ => None,
         })?;
         Some((body, value))
+    }
+
+    /// Evaluate here, in the module body, the shared object of the exported
+    /// constant `binding` when its initializer runs code (`export const o = {
+    /// v: tick() }`): the declaration runs that code once, where it stands, and
+    /// every later read, in this module or an importer, reads the object it
+    /// made. A constant with no such slot, or one whose initializer runs
+    /// nothing observable, is left to its first read.
+    pub(in crate::lowering) fn force_const_identity_slot(
+        &mut self,
+        binding: &oxc::ast::ast::BindingIdentifier<'_>,
+        init: &oxc::ast::ast::Expression<'_>,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let name = binding.name.as_str();
+        if !runs_code(init) {
+            return Ok(());
+        }
+        let Some(item) = self.items.get(name).copied() else {
+            return Ok(());
+        };
+        let Item::Const(const_item) = self.item_ref(item).clone() else {
+            return Ok(());
+        };
+        let span = self.span(binding.span.start, binding.span.end);
+        // The read creates the slot; only the slot is kept.
+        let mut scratch = Body::new(None, span);
+        self.const_item_value_read(
+            name,
+            item,
+            &const_item,
+            binding.span.start,
+            binding.span.end,
+            &mut scratch,
+        )?;
+        let Some(slot) = self.ctx.identity_slots.get(&IdentitySlotKey::Item(item)) else {
+            return Ok(());
+        };
+        // A unit-typed read touches the lazy cell without copying its value
+        // (`force_module_slot_init`).
+        let touch = body.push_expr(Expr {
+            kind: ExprKind::GlobalGet { item: slot.item },
+            ty: self.ctx.krate.types.intern(Type::None),
+            span,
+        });
+        body.push_stmt_to_block(block, Stmt::Expr(touch));
+        Ok(())
     }
 
     /// Read the object declared at `key` through its shared module slot,

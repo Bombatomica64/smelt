@@ -16,6 +16,12 @@
 //! case (`test("..", () => ..)`): the test framework runs it once the module
 //! is evaluated, and so do the tests Smelt emits.
 //!
+//! The writes *through* a binding (`list.push(1)`, `config.port = 80`,
+//! `ns.cache.k = v`) are collected too, wherever they run: a module constant
+//! that something changes is one object every reader has to see, so it cannot
+//! be folded into its readers
+//! ([`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings)).
+//!
 //! The members of namespaces a module assigns (`area.scale = 3`, `Counter.n++`)
 //! are collected too, wherever the assignment runs: a namespace member is a
 //! property of the namespace object, which any module that reaches the object
@@ -29,13 +35,15 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    CallExpression, Class, ClassElement, Declaration, Expression, Function, IdentifierReference,
-    ImportDeclarationSpecifier, Program, SimpleAssignmentTarget, Statement, StaticMemberExpression,
-    TSClassImplements, TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration,
-    TSTypeParameterDeclaration, TSTypeParameterInstantiation, VariableDeclarator,
+    BinaryExpression, CallExpression, Class, ClassElement, Declaration, Expression, Function,
+    IdentifierReference, ImportDeclarationSpecifier, Program, SimpleAssignmentTarget, Statement,
+    StaticMemberExpression, TSClassImplements, TSInterfaceDeclaration, TSType,
+    TSTypeAliasDeclaration, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
+    UnaryExpression, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder};
+use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
 use oxc::syntax::scope::ScopeFlags;
 
 use crate::lowering::js_str_text;
@@ -48,6 +56,10 @@ pub(crate) struct BindingRead {
     pub(crate) path: String,
     /// Where the name starts in the source.
     pub(crate) start: u32,
+    /// Whether the value the path names is handed to code that can keep it or
+    /// write through it (`bump(config)`, `const c = ns.config`), rather than
+    /// only compared or tested (`k in config`, `x === config`).
+    pub(crate) hands_out: bool,
 }
 
 /// The value reads of a module's top-level bindings; see the module docs.
@@ -57,9 +69,41 @@ pub(crate) struct ModuleReferences {
     pub(crate) evaluation: Vec<BindingRead>,
     /// What calling into each top-level declaration reads, by its name.
     pub(crate) deferred: HashMap<String, Vec<BindingRead>>,
+    /// The objects the module writes through, by the path that names them
+    /// (`config` for `config.port = 80`), wherever the write runs.
+    pub(crate) writes: Vec<BindingRead>,
     /// The members of bindings the module assigns (`area.scale` for
     /// `area.scale = 3`), wherever the assignment runs.
     pub(crate) assigned: Vec<BindingRead>,
+}
+
+impl ModuleReferences {
+    /// Every value read of the module, whenever it runs.
+    pub(crate) fn all_reads(&self) -> impl Iterator<Item = &BindingRead> {
+        self.evaluation
+            .iter()
+            .chain(self.deferred.values().flatten())
+    }
+}
+
+/// Whether calling the method `name` on an array, `Map` or `Set` changes it.
+pub(crate) fn is_mutating_method(name: &str) -> bool {
+    matches!(
+        name,
+        "push"
+            | "pop"
+            | "shift"
+            | "unshift"
+            | "splice"
+            | "sort"
+            | "reverse"
+            | "fill"
+            | "copyWithin"
+            | "set"
+            | "add"
+            | "delete"
+            | "clear"
+    )
 }
 
 impl ModuleReferences {
@@ -77,6 +121,7 @@ impl ModuleReferences {
             owner: None,
             in_function: false,
             escapes: true,
+            inspected: HashSet::new(),
             references: Self::default(),
         };
         for statement in &program.body {
@@ -101,6 +146,9 @@ struct Collector<'s> {
     in_function: bool,
     /// Whether a function met here may run during the evaluation.
     escapes: bool,
+    /// Where the names start that an operator only inspects (`k in config`,
+    /// `x === config`, `typeof config`), which hand nothing out.
+    inspected: HashSet<u32>,
     /// The reads found.
     references: ModuleReferences,
 }
@@ -209,9 +257,11 @@ impl Collector<'_> {
         if !self.is_module_binding(reference) {
             return;
         }
+        let hands_out = !self.inspected.contains(&reference.span.start);
         let read = BindingRead {
             path,
             start: reference.span.start,
+            hands_out,
         };
         if !self.in_function || self.escapes {
             self.references.evaluation.push(read.clone());
@@ -222,6 +272,46 @@ impl Collector<'_> {
                 .entry(owner.clone())
                 .or_default()
                 .push(read);
+        }
+    }
+}
+
+impl Collector<'_> {
+    /// Note that an operator only inspects `operand`.
+    fn inspect(&mut self, operand: &Expression<'_>) {
+        let root = match operand.get_inner_expression() {
+            Expression::Identifier(identifier) => identifier.as_ref(),
+            Expression::StaticMemberExpression(member) => match read_path(member) {
+                Some((root, _)) => root,
+                None => return,
+            },
+            _ => return,
+        };
+        self.inspected.insert(root.span.start);
+    }
+
+    /// Record a write through the object `object` names, when it names a
+    /// module binding or a member of one.
+    fn write_through(&mut self, object: &Expression<'_>) {
+        let (reference, path) = match object.get_inner_expression() {
+            Expression::Identifier(identifier) => {
+                (identifier.as_ref(), identifier.name.to_string())
+            }
+            Expression::StaticMemberExpression(member) => match read_path(member) {
+                Some(found) => found,
+                None => return,
+            },
+            Expression::ComputedMemberExpression(member) => {
+                return self.write_through(&member.object);
+            }
+            _ => return,
+        };
+        if self.is_module_binding(reference) {
+            self.references.writes.push(BindingRead {
+                path,
+                start: reference.span.start,
+                hands_out: false,
+            });
         }
     }
 }
@@ -262,6 +352,11 @@ pub(crate) fn read_path<'s, 'a>(
 
 impl<'a> Visit<'a> for Collector<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if let Expression::StaticMemberExpression(member) = call.callee.get_inner_expression()
+            && is_mutating_method(member.property.name.as_str())
+        {
+            self.write_through(&member.object);
+        }
         if !self.is_test_case(&call.callee) {
             walk::walk_call_expression(self, call);
             return;
@@ -318,7 +413,11 @@ impl<'a> Visit<'a> for Collector<'_> {
             self.references.assigned.push(BindingRead {
                 path,
                 start: reference.span.start,
+                hands_out: false,
             });
+        }
+        if let Some(member) = target.as_member_expression() {
+            self.write_through(member.object());
         }
         walk::walk_simple_assignment_target(self, target);
     }
@@ -329,6 +428,34 @@ impl<'a> Visit<'a> for Collector<'_> {
         } else {
             walk::walk_static_member_expression(self, member);
         }
+    }
+
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        if binary.operator.is_equality()
+            || matches!(
+                binary.operator,
+                BinaryOperator::In | BinaryOperator::Instanceof
+            )
+        {
+            self.inspect(&binary.left);
+            self.inspect(&binary.right);
+        }
+        walk::walk_binary_expression(self, binary);
+    }
+
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+        if matches!(
+            unary.operator,
+            UnaryOperator::Typeof | UnaryOperator::LogicalNot
+        ) {
+            self.inspect(&unary.argument);
+        }
+        if unary.operator == UnaryOperator::Delete
+            && let Some(member) = unary.argument.get_inner_expression().as_member_expression()
+        {
+            self.write_through(member.object());
+        }
+        walk::walk_unary_expression(self, unary);
     }
 
     fn visit_identifier_reference(&mut self, reference: &IdentifierReference<'a>) {
