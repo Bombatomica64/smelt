@@ -45,3 +45,18 @@ const none = apply(["x", "y"], take(0));
 console.log(none.length);
 // More than the list holds.
 console.log(apply([true, false], take(5)));
+
+// A guard overload: the predicate is erased (`isString` holds an unbound
+// `T`), and the negated guard is stored at the union it is called with.
+function isNot<T, S extends T>(
+  predicate: (data: T) => data is S,
+): (data: T) => data is Exclude<T, S>;
+function isNot<T>(predicate: (data: T) => boolean): (data: T) => boolean;
+function isNot<T>(predicate: (data: T) => boolean) {
+  return (data: T): boolean => !predicate(data);
+}
+function isString<T>(data: T | string): data is string {
+  return typeof data === "string";
+}
+const mixed: Array<string | number | Date> = ["a", 1, new Date(0)];
+console.log(isNot(isString)(mixed[0]), isNot(isString)(mixed[1]));

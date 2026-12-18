@@ -382,6 +382,17 @@ impl FunctionEmitter<'_> {
         {
             return None;
         }
+        // A call whose instantiated return is a DIFFERENT function type from
+        // the destination's (`isNot(isString)` instantiated at an erased `T`,
+        // stored in a slot typed by the overload instance it is consumed at)
+        // is adapted to the destination by the rendered-value adapter, which
+        // builds an `Rc<dyn Fn(..)>` in the destination's own ABI.
+        if let (Some(Type::Function(source)), Some(Type::Function(dest))) =
+            (self.mir.types.get(source_ty), self.mir.types.get(dest_ty))
+            && (source.params != dest.params || source.return_ty != dest.return_ty)
+        {
+            return None;
+        }
         let signature_key = self.emitted_signature_key(callee).ok()?;
         let return_ty = self.emitted_function_return_type(&signature_key)?;
         match self.mir.types.get(return_ty) {
