@@ -230,8 +230,16 @@ export const bound = take(3);
         };
         kind(&facts, *element).cloned()
     };
-    assert_eq!(array_return("take(1)")?, TsTypeKind::Number, "passed to `apply`");
-    assert_eq!(array_return("take(2)")?, TsTypeKind::String, "called at once");
+    assert_eq!(
+        array_return("take(1)")?,
+        TsTypeKind::Number,
+        "passed to `apply`"
+    );
+    assert_eq!(
+        array_return("take(2)")?,
+        TsTypeKind::String,
+        "called at once"
+    );
     let TsTypeKind::Object(bound) = return_of("take(3)")? else {
         return Err("`take(3)` does not return a function type".to_owned());
     };

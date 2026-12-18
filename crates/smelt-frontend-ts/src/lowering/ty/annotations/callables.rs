@@ -105,7 +105,10 @@ impl ModuleBuilder<'_> {
         // is just the declared `params`. oxc keeps `this_param` separate from
         // `params.items`, so erasing it here needs no further filtering.
         let _ = &function.this_param;
-        if self.hoisted_return_signatures.contains(&function.span.start) {
+        if self
+            .hoisted_return_signatures
+            .contains(&function.span.start)
+        {
             // Its type parameters are its declaration's
             // (`push_hoisted_return_type_params`).
             return self.callable_parts_to_hir(&function.params, &function.return_type);
