@@ -550,7 +550,7 @@ function testCase(): Generator<number, number, unknown> {
 #[test]
 fn async_function_expression_delegates_under_overloaded_context() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_ok(
+    lower_checked_ok(
         ts!(r"
 function safeTry(body: () => Generator<number, number, unknown>): number;
 function safeTry(body: () => AsyncGenerator<number, number, unknown>): Promise<number>;

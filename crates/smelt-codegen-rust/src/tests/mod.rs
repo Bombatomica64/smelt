@@ -2,7 +2,15 @@
 
 use super::*;
 use smelt_frontend_py as py_frontend;
-use smelt_frontend_ts::{HirCtx, to_hir};
+use smelt_frontend_ts::HirCtx;
+
+#[path = "../../tests/harness/checked_lowering.rs"]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the integration-test binaries share the module, which reach it through `crate::harness`"
+)]
+mod checked_lowering;
+use checked_lowering::to_hir;
 use smelt_hir::FileId;
 use smelt_mir::HirOrigin;
 use smelt_stdlib::BackendDependency;
@@ -202,7 +210,9 @@ export function byArgumentType(): ((...args: any[]) => any) & { placeholder: unk
 
 fn source_for(ts: &str) -> String {
     let mut ctx = HirCtx::new();
-    assert!(to_hir(ts, FileId(0), &mut ctx).is_ok(), "HIR");
+    if let Err(errors) = to_hir(ts, FileId(0), &mut ctx) {
+        panic!("HIR lowering failed: {errors:?}");
+    }
     let mut mir = match smelt_mir::lower_hir(&ctx.krate) {
         Ok(mir) => mir,
         Err(_) => panic!("MIR lowering failed"),

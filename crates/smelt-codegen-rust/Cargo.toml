@@ -52,4 +52,7 @@ insta = "1.49"
 smelt-frontend-py = { path = "../smelt-frontend-py" }
 smelt-frontend-ts = { path = "../smelt-frontend-ts" }
 smelt-specialize = { path = "../smelt-specialize" }
+# The checker whose facts a lowering of overloaded calls reads, as in the
+# transpiler. Path only, so a publish leaves it out.
+smelt-ts-types = { path = "../smelt-ts-types" }
 tempfile = "3.27"

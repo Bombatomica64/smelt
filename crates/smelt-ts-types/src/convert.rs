@@ -75,6 +75,26 @@ const DEFERRED: [(TypeFlags, TsDeferredKind); 6] = [
     (TypeFlags::Substitution, TsDeferredKind::Substitution),
 ];
 
+/// The type `NoInfer<T>` stands for, `T`, when `ty` is one.
+///
+/// `NoInfer<T>` only blocks inference from the position it is written at;
+/// every value of it is a value of `T` and every `T` is one of it. The
+/// checker keeps it as a substitution type whose constraint is `unknown`
+/// (`isNoInferType` in the checker), which the model would otherwise only
+/// see as an unevaluated operator, losing `T` itself. Other substitution
+/// types (a type variable narrowed by a conditional branch) keep their kind.
+fn no_infer_base(ty: P<Type>) -> Option<P<Type>> {
+    if !ty.flags().intersects(TypeFlags::Substitution) {
+        return None;
+    }
+    let substitution = ty.as_substitution_type();
+    substitution
+        .subst_constraint()
+        .is_some_and(|constraint| constraint.flags().intersects(TypeFlags::Unknown))
+        .then(|| substitution.base_type())
+        .flatten()
+}
+
 /// Converts checker types into a [`TsTypeTable`].
 pub(crate) struct Converter<'checker> {
     /// The single program checker every type came from.
@@ -162,6 +182,26 @@ impl<'checker> Converter<'checker> {
         id
     }
 
+    /// A synthesized function type with exactly `signature` as its call
+    /// signature, `(..) => R`, the shape the checker gives a function value.
+    pub(crate) fn function_of(&mut self, signature: P<Signature>) -> TsTypeId {
+        self.budget = STRUCTURAL_EXPANSION_BUDGET;
+        let converted = self.signature(signature);
+        let id = self.table.reserve();
+        self.table.fill(
+            id,
+            TsType {
+                kind: TsTypeKind::Object(TsObjectType {
+                    call_signatures: vec![converted],
+                    ..TsObjectType::default()
+                }),
+                display: None,
+                alias: None,
+            },
+        );
+        id
+    }
+
     /// Converts `ty` as a root the span walk asked about, with a fresh budget.
     pub(crate) fn convert_root(&mut self, ty: P<Type>) -> TsTypeId {
         self.budget = STRUCTURAL_EXPANSION_BUDGET;
@@ -171,6 +211,11 @@ impl<'checker> Converter<'checker> {
     /// Converts `ty`, returning its interned id.
     pub(crate) fn convert(&mut self, ty: P<Type>) -> TsTypeId {
         if let Some(&id) = self.seen.get(&ty) {
+            return id;
+        }
+        if let Some(base) = no_infer_base(ty) {
+            let id = self.convert(base);
+            self.seen.insert(ty, id);
             return id;
         }
         let id = self.table.reserve();
@@ -447,17 +492,33 @@ impl<'checker> Converter<'checker> {
             .collect()
     }
 
-    /// Converts one signature.
+    /// Converts `signature` with a budget of its own.
+    pub(crate) fn signature_root(&mut self, signature: P<Signature>) -> TsSignature {
+        self.budget = STRUCTURAL_EXPANSION_BUDGET;
+        self.signature(signature)
+    }
+
+    /// Converts `signature`, a rest parameter of a fixed tuple type
+    /// (`...args: [A, B]`) as the parameters it stands for.
     pub(crate) fn signature(&mut self, signature: P<Signature>) -> TsSignature {
         let type_parameters = signature
             .type_parameters()
             .iter()
             .map(|&parameter| self.convert(parameter))
             .collect();
-        let parameters = signature
-            .parameters()
-            .iter()
-            .map(|&parameter| {
+        let expanded = self
+            .checker
+            .get_expanded_parameters_exported(signature, true)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        // A rest parameter left as it is declared, such as a union of tuples.
+        let unexpanded = signature.has_rest_parameter()
+            && expanded.len() == signature.parameters().len()
+            && expanded.last().copied() == signature.parameters().last().copied();
+        let parameters = expanded
+            .into_iter()
+            .map(|parameter| {
                 let parameter_ty = self.checker.get_type_of_symbol_exported(parameter);
                 TsParameter {
                     name: parameter.name().to_owned(),
@@ -468,14 +529,44 @@ impl<'checker> Converter<'checker> {
         let return_ty = self
             .checker
             .get_return_type_of_signature_exported(signature);
+        let min_argument_count = self.min_argument_count(signature, unexpanded);
         TsSignature {
             type_parameters,
             parameters,
-            min_argument_count: signature.min_argument_count(),
-            has_rest: self
-                .checker
-                .has_effective_rest_parameter_exported(signature),
+            min_argument_count,
+            has_rest: unexpanded
+                || self
+                    .checker
+                    .has_effective_rest_parameter_exported(signature),
             return_type: self.convert(return_ty),
+        }
+    }
+
+    /// How many arguments a call of `signature` must pass. A rest parameter
+    /// instantiated as a tuple (`(...args: A) => R` with `A` the tuple `[x:
+    /// number]`) requires the tuple's leading required elements, which the
+    /// signature's own count, taken from its declaration, leaves out.
+    fn min_argument_count(&mut self, signature: P<Signature>, unexpanded: bool) -> usize {
+        let declared = signature.min_argument_count();
+        if !signature.has_rest_parameter() || unexpanded {
+            return declared;
+        }
+        let Some(&rest) = signature.parameters().last() else {
+            return declared;
+        };
+        let leading = signature.parameters().len().saturating_sub(1);
+        let rest_ty = self.checker.get_type_of_symbol_exported(rest);
+        let rest_id = self.convert(rest_ty);
+        match self.kind_of_converted(rest_id) {
+            Some(TsTypeKind::Tuple { elements, .. }) => declared.max(
+                leading.saturating_add(
+                    elements
+                        .iter()
+                        .take_while(|element| element.kind == TsTupleElementKind::Required)
+                        .count(),
+                ),
+            ),
+            _ => declared,
         }
     }
 

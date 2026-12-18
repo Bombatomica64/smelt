@@ -49,29 +49,15 @@ use oxc::ast::ast::Statement;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
-use smelt_ts_model::model::{TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind};
+use smelt_ts_model::model::{
+    TsDeferredKind, TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 
-mod iterator_shape;
+pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
-
-/// The outermost kind of a value, as far as overload selection compares kinds
-/// (see [`ModuleBuilder::checker_call_value_kind`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::lowering) enum CheckerValueKind {
-    /// A callable value (a function type, or an object with only call signatures).
-    Function,
-    /// An array or tuple.
-    List,
-    /// A string.
-    String,
-    /// A number.
-    Number,
-    /// A boolean.
-    Boolean,
-}
 
 /// Nesting depth beyond which a re-spelling gives up.
 const MAX_DEPTH: usize = 12;
@@ -215,6 +201,20 @@ impl ModuleBuilder<'_> {
             return Some(self.erase(ErasureReason::SourceUnknown));
         }
         self.respell_and_lower(facts, id, start, end)
+    }
+
+    /// Whether the checker types the expression at `start..end` as the
+    /// source's `unknown` (a dynamic boundary, see [`Self::checker_call_type`]).
+    pub(in crate::lowering) fn checker_types_as_unknown(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| {
+                let id = facts.type_id_at(&self.path, start, end)?;
+                facts
+                    .types
+                    .get(id)
+                    .map(|ty| matches!(ty.kind, TsTypeKind::Unknown))
+            })
+            .unwrap_or(false)
     }
 
     /// The return type of the function the checker types the expression at
@@ -429,7 +429,7 @@ impl ModuleBuilder<'_> {
     /// A checker return such as `never[][]` (`flatMapDeep([], n => [[n]])`,
     /// where `n` is the element of an empty array) describes a branch no value
     /// reaches; as a closure's return it would ask the body to build a `never`.
-    fn type_mentions_never(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn type_mentions_never(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Never) => true,
             Some(other) => other
@@ -1253,32 +1253,6 @@ impl ModuleBuilder<'_> {
         lowered
     }
 
-    /// The outermost kind of the type the checker resolved the call at
-    /// `start..end` to, read straight off the checker's type: no re-spelling,
-    /// so it answers for types Smelt cannot spell in this scope too. `None`
-    /// when the checker has no answer or the kind is none of
-    /// [`CheckerValueKind`]'s.
-    pub(in crate::lowering) fn checker_call_value_kind(
-        &self,
-        start: u32,
-        end: u32,
-    ) -> Option<CheckerValueKind> {
-        let facts = self.ts_facts?;
-        let id = facts.type_id_at(&self.path, start, end)?;
-        match &facts.types.get(id)?.kind {
-            TsTypeKind::Object(object)
-                if !object.call_signatures.is_empty() && object.properties.is_empty() =>
-            {
-                Some(CheckerValueKind::Function)
-            }
-            TsTypeKind::Array { .. } | TsTypeKind::Tuple { .. } => Some(CheckerValueKind::List),
-            TsTypeKind::String | TsTypeKind::StringLiteral(_) => Some(CheckerValueKind::String),
-            TsTypeKind::Number | TsTypeKind::NumberLiteral(_) => Some(CheckerValueKind::Number),
-            TsTypeKind::Boolean | TsTypeKind::BooleanLiteral(_) => Some(CheckerValueKind::Boolean),
-            _ => None,
-        }
-    }
-
     /// `resolved` where it widens `inferred`, else `inferred`.
     ///
     /// `inferred` must not promise more than the checker does. Only a widening
@@ -1332,6 +1306,12 @@ impl ModuleBuilder<'_> {
                 self.type_accepts_all_of(*wide_key, *narrow_key)
                     && self.type_accepts_all_of(*wide_value, *narrow_value)
             }
+            (Type::Function(wide_fn), Type::Function(narrow_fn)) => {
+                wide_fn.params == narrow_fn.params
+                    && wide_fn.rest == narrow_fn.rest
+                    && wide_fn.is_async == narrow_fn.is_async
+                    && self.type_accepts_all_of(wide_fn.return_ty, narrow_fn.return_ty)
+            }
             (Type::Tuple(wide_items), Type::Tuple(narrow_items)) => {
                 wide_items.len() == narrow_items.len()
                     && wide_items
@@ -1358,6 +1338,26 @@ impl ModuleBuilder<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Checker type `id`, plain-data object types included, in this module's
+    /// terms; `None` when it is dynamic, cannot be spelled here or is a union
+    /// of object literals no value tells apart. Leaves no erasure record.
+    pub(in crate::lowering) fn checker_type_spelled(&mut self, id: TsTypeId) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        if checker_type_has_placeholder_property(facts, id, 0) {
+            return None;
+        }
+        if matches!(
+            facts.types.get(id)?.kind,
+            TsTypeKind::Void | TsTypeKind::Undefined
+        ) {
+            return Some(self.ctx.krate.types.intern(Type::None));
+        }
+        let records = self.ctx.krate.erasures.len();
+        let lowered = self.respell_and_lower_spelling(facts, id, 0, 0, true);
+        self.ctx.krate.erasures.truncate(records);
+        lowered
     }
 
     /// Re-spells checker type `id` in this scope and lowers it; `None` for a
@@ -1390,9 +1390,9 @@ impl ModuleBuilder<'_> {
                 | TsTypeKind::NonPrimitive
                 | TsTypeKind::Symbol
                 | TsTypeKind::UniqueSymbol
-                | TsTypeKind::Deferred(_)
                 | TsTypeKind::Truncated
-        ) {
+        ) || (matches!(top.kind, TsTypeKind::Deferred(_)) && string_valued(&top.kind).is_none())
+        {
             return None;
         }
         let text = Respeller {
@@ -1632,8 +1632,8 @@ impl Respeller<'_, '_> {
             | TsTypeKind::Symbol
             | TsTypeKind::NonPrimitive
             | TsTypeKind::UniqueSymbol
-            | TsTypeKind::Deferred(_)
             | TsTypeKind::Truncated => None,
+            TsTypeKind::Deferred(_) => string_valued(kind).map(str::to_owned),
         }
     }
 
@@ -1772,7 +1772,18 @@ impl Respeller<'_, '_> {
             .enumerate()
             .map(|(index, parameter)| {
                 let text = self.respell(parameter.ty, depth)?;
-                Some(if signature.has_rest && Some(index) == last {
+                let rest = signature.has_rest && Some(index) == last;
+                // A choice of argument lists (`...args: [] | [A, B]`) is no
+                // single parameter list.
+                if rest
+                    && matches!(
+                        self.facts.types.get(parameter.ty)?.kind,
+                        TsTypeKind::Union { .. }
+                    )
+                {
+                    return None;
+                }
+                Some(if rest {
                     format!("...p{index}: {text}")
                 } else if index >= signature.min_argument_count {
                     format!("p{index}?: {text}")
@@ -1998,6 +2009,35 @@ fn checker_type_has_present_undefined_property(
         .any(|child| checker_type_has_present_undefined_property(facts, child, depth + 1))
 }
 
+/// Whether checker type `id` holds an object with an optional property that is
+/// never anything but `undefined` (`b?: undefined`).
+///
+/// TypeScript adds those to the arms of a union of object literals (`[{ a: 1 },
+/// { b: 2 }]`) so either name may be read. They describe no property of the
+/// value, and records holding them all convert from the same erased value.
+fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let placeholder = |member| {
+        matches!(
+            facts.types.get(member).map(|ty| &ty.kind),
+            Some(TsTypeKind::Never | TsTypeKind::Undefined)
+        )
+    };
+    if let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind)
+        && object
+            .properties
+            .iter()
+            .any(|property| property.optional && placeholder(property.ty))
+    {
+        return true;
+    }
+    checker_type_children(facts, id)
+        .into_iter()
+        .any(|child| checker_type_has_placeholder_property(facts, child, depth + 1))
+}
+
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.
 fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
     match facts.types.get(id).map(|ty| &ty.kind) {
@@ -2009,6 +2049,25 @@ fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
             )
         }),
         _ => false,
+    }
+}
+
+/// `string`, for the unevaluated operators whose every value is a string.
+///
+/// A template literal type (`` `item_${number}` ``) and an intrinsic string
+/// mapping (`Uppercase<S>`, `Capitalize<string>`) both denote a subset of
+/// the strings: TypeScript narrows which ones, Rust has no type for that
+/// subset, and a hand port holds them as the string type, as Smelt lowers
+/// the same operators written in source (`Uppercase<S>` in
+/// `ty/annotations/type_references.rs`, template literal types in
+/// `ty/annotations.rs`). The other deferred operators (conditional types,
+/// indexed accesses, `keyof`) denote no fixed kind and are not spelled.
+const fn string_valued(kind: &TsTypeKind) -> Option<&'static str> {
+    match kind {
+        TsTypeKind::Deferred(TsDeferredKind::TemplateLiteral | TsDeferredKind::StringMapping) => {
+            Some("string")
+        }
+        _ => None,
     }
 }
 
@@ -2226,7 +2285,8 @@ fn number_literal(value: f64) -> Option<String> {
 }
 
 /// Whether the checker type `id` is a primitive: a string, number, boolean or
-/// bigint, a literal of one, or a union of those (`depth` bounds the walk).
+/// bigint, a literal of one, a string-valued operator ([`string_valued`]), or
+/// a union of those (`depth` bounds the walk).
 fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
     match facts.types.get(id).map(|ty| &ty.kind) {
         Some(
@@ -2239,6 +2299,7 @@ fn checker_type_is_primitive(facts: &TsTypeFacts, id: TsTypeId, depth: usize) ->
             | TsTypeKind::BooleanLiteral(_)
             | TsTypeKind::BigIntLiteral(_),
         ) => true,
+        Some(kind @ TsTypeKind::Deferred(_)) => string_valued(kind).is_some(),
         Some(TsTypeKind::Union { members, .. }) if depth < 4 => members
             .iter()
             .all(|member| checker_type_is_primitive(facts, *member, depth + 1)),

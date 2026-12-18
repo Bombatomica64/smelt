@@ -3325,7 +3325,7 @@ function call<Values extends unknown[]>(values: Values): unknown[] {
 #[test]
 fn selects_array_rest_overload_for_variable_spread_tail() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r#"
 function collect(context: unknown, ...dates: [unknown, unknown]): [unknown, unknown];
 function collect(context: unknown, ...dates: unknown[]): unknown[];
@@ -3352,7 +3352,7 @@ function call<Values extends unknown[]>(values: Values): unknown[] {
 #[test]
 fn selects_array_rest_overload_for_conditional_array_spread() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r"
 function normalize(context: unknown, ...values: [number, number]): [number, number];
 function normalize(context: unknown, ...values: number[]): number[];
@@ -4353,7 +4353,7 @@ function max(dates: unknown[]): unknown {
 #[test]
 fn selects_tuple_rest_overload_from_source_arguments() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r"
 function pair(...values: [number, number]): [number, number];
 function pair(...values: number[]): number[] {
@@ -4386,7 +4386,7 @@ const selectedWithSeed = pairWithSeed(0, 1, 2);
 #[test]
 fn selects_list_rest_overload_with_empty_tail() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r#"
 function pick(seed: number, value: string, ...tail: string[]): number;
 function pick(value: string, ...tail: string[]): (seed: number) => string;
@@ -4422,7 +4422,7 @@ fn infers_generic_param_from_array_arm_of_union_callback_return() -> Result<(), 
     // make the result a nested `number[][]`). Regression for the remeda flatMap
     // gate.
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r"
 function flatMap<T, U>(
   data: readonly T[],
@@ -10183,7 +10183,7 @@ fn lowers_suppressed_zero_argument_overload_call_against_implementation() -> Res
     // `expect(split())`), so overload resolution falls back to the
     // implementation signature instead of aborting on the overload table.
     let mut ctx = HirCtx::new();
-    lower_ok(
+    lower_checked_ok(
         ts!(r"
 function joinText(left: string | null | undefined, right?: string): string;
 function joinText(left: string | null | undefined, index: number, guard: object): string;
@@ -10211,7 +10211,7 @@ fn lowers_ts_ignore_suppressed_under_applied_overload_call() -> Result<(), Strin
     // every overload demands at least two — lowers against the implementation
     // types and keeps the implementation return type.
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r"
 function scale(value: number, factor: number): number;
 function scale(value: number, factor: number, offset: number): number;
@@ -10245,7 +10245,7 @@ fn rejects_unsuppressed_overload_call_with_missing_arguments() -> Result<(), Str
     // zero-argument call over required-parameter overloads must keep failing
     // so genuine signature mismatches are still surfaced.
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    let errors = checked_lowering_errors(
         ts!(r"
 function scale(value: number, factor: number): number;
 function scale(value: number, factor: number, offset: number): number;
@@ -10274,7 +10274,7 @@ fn suppression_pragma_does_not_leak_past_intervening_code() -> Result<(), String
     // the same block must not inherit the suppression through the 256-byte
     // window heuristic used for coded `@ts-expect-error` scans.
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    let errors = checked_lowering_errors(
         ts!(r"
 function scale(value: number, factor: number): number;
 function scale(value: number, factor: number, offset: number): number;
@@ -10309,7 +10309,7 @@ fn prefers_undefined_absorbing_overload_for_void_callback() -> Result<(), String
     // real selection and must win, keeping the value type (`R | T`) instead of
     // collapsing the call's result to `None`.
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
+    let module_id = lower_checked_ok(
         ts!(r"
 type Customizer<T, R> = (value: T, key: number | string | undefined) => R;
 

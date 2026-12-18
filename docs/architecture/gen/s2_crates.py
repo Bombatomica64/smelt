@@ -39,7 +39,7 @@ POS = {  # (layer, column)
     "smelt-ts-model": (2, 0), "smelt-specialize": (2, 1), "smelt-py-types": (2, 2), "smelt-mir": (2, 3),
     "smelt-stdlib": (3, 1), "smelt-hir": (3, 2), "smelt-runtime": (3, 3),
 }
-FEATURE = {("smelt-transpiler", "smelt-ts-types"): "ts7", ("smelt-transpiler", "smelt-frontend-py"): "python",
+FEATURE = {("smelt-transpiler", "smelt-frontend-py"): "python",
            ("smelt-frontend-py", "smelt-py-types"): "ty"}
 
 

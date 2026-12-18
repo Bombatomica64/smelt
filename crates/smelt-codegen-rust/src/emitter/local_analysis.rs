@@ -148,6 +148,14 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            if let Some(Terminator::Call {
+                callee: Callee::Indirect(callee),
+                args,
+                ..
+            }) = &block.terminator
+            {
+                index.mutated.extend(self.locals_lent_mutably(callee, args));
+            }
         }
         index.repeat_reachable = repeat_reachable_blocks(self.function);
         index
@@ -215,9 +223,26 @@ impl FunctionEmitter<'_> {
                     );
                 }
             }
+            Rvalue::ClosureCall { callee, args } => {
+                locals.extend(self.locals_lent_mutably(callee, args));
+            }
             _ => {}
         }
         locals
+    }
+
+    /// The locals a call of the function value `callee` passes to its `&mut`
+    /// parameters (`FunctionType::mutable_params`).
+    fn locals_lent_mutably(&self, callee: &Operand, args: &[Operand]) -> Vec<LocalId> {
+        let callee_ty = self.operand_ty(callee).ok();
+        let Some(Type::Function(function)) = callee_ty.and_then(|ty| self.mir.types.get(ty)) else {
+            return Vec::new();
+        };
+        args.iter()
+            .enumerate()
+            .filter(|(index, _)| self.param_passed_by_mut_ref(function, *index))
+            .filter_map(|(_, arg)| arg.local())
+            .collect()
     }
 
     /// Whether `local` is written by more than `writes` statements or mutated

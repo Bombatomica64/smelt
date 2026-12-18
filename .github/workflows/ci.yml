@@ -158,15 +158,12 @@ jobs:
             --baseline blocker-logs/clippy-baseline.json \
             --messages clippy.json --cargo-status "$status"
 
-      # The feature sets AGENTS.md and README.md recommend besides the default:
-      # a TypeScript-only CLI (`--no-default-features --features ts7`), and the
-      # build with no checker at all (`--no-default-features`). Deny-level
-      # lints (dead code behind a feature) fail them; nothing else builds them.
-      - name: Feature sets compile (no `ty`; no checker)
+      # The feature set README.md recommends besides the default, a
+      # TypeScript-only CLI. Deny-level lints (dead code behind a feature) fail
+      # it; nothing else builds it.
+      - name: Feature sets compile (no Python)
         if: ${{ !cancelled() }}
-        run: |
-          cargo check -p smelt-transpiler --lib --no-default-features --features ts7
-          cargo check -p smelt-transpiler --lib --no-default-features
+        run: cargo check -p smelt-transpiler --lib --no-default-features
 
   # The only job that compiles the workspace for its tests (`lint` checks it).
   #

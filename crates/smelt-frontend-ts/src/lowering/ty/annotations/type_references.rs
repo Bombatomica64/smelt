@@ -313,6 +313,12 @@ impl ModuleBuilder<'_> {
             }
             // `Readonly` changes no property's presence or storage.
             ("Readonly", [item]) => self.ts_type_to_hir(item),
+            // The lib's intrinsic `NoInfer<T>` only stops inference at the
+            // position it is written at; its values are exactly `T`'s. A
+            // source declaration of the name wins.
+            ("NoInfer", [item]) if !self.source_declares_type("NoInfer") => {
+                self.ts_type_to_hir(item)
+            }
             ("Required", [item]) => {
                 let base = self.ts_type_to_hir(item)?;
                 let span = self.span(reference.span.start, reference.span.end);

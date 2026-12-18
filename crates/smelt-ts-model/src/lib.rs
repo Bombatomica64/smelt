@@ -20,6 +20,9 @@ pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 /// Byte span `(start, end)` of a node's tokens.
 pub type SpanKey = (u32, u32);
 
+/// Per input path, each call of an overloaded function, by the call's span.
+pub type OverloadCalls = HashMap<String, HashMap<SpanKey, OverloadCall>>;
+
 /// Type of each value-position node in one file, keyed by token span.
 pub type FileTypes = HashMap<SpanKey, TsTypeId>;
 
@@ -72,6 +75,31 @@ pub struct TsTypeFacts {
     /// Per input path, the final type of each evolving-array variable
     /// (`const xs = []` grown by pushes), keyed by its declaration name.
     evolved_arrays: HashMap<String, FileTypes>,
+    /// Per input path, each call of an overloaded function, by the call's span.
+    overload_calls: OverloadCalls,
+    /// Per input path, the instantiation a generic function value takes
+    /// where it is consumed, keyed by the producing call's span (see
+    /// [`Self::consumed_instance_type_id_at`]).
+    consumed_instances: HashMap<String, FileTypes>,
+}
+
+/// A call of an overload: the input path, the call's span, what it resolved to.
+pub type OverloadCallSite<'facts> = (&'facts str, SpanKey, &'facts OverloadCall);
+
+/// One call of an overloaded function, as the checker resolved it.
+#[derive(Debug, Clone)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "plain data built by the checker bridge in another crate"
+)]
+pub struct OverloadCall {
+    /// The input path declaring the overload, and where its name starts.
+    pub overload: (String, u32),
+    /// The overload's signature, instantiated for this call.
+    pub signature: model::TsSignature,
+    /// The checker's type of each argument the call passes; `None` when one
+    /// is a spread.
+    pub arguments: Option<Vec<TsTypeId>>,
 }
 
 impl TsTypeFacts {
@@ -89,7 +117,41 @@ impl TsTypeFacts {
             by_span,
             type_nodes,
             evolved_arrays: HashMap::new(),
+            overload_calls: HashMap::new(),
+            consumed_instances: HashMap::new(),
         }
+    }
+
+    /// Adds the resolved calls of overloaded functions (see
+    /// [`Self::overload_call`]).
+    #[must_use]
+    pub fn with_overload_calls(mut self, calls: OverloadCalls) -> Self {
+        self.overload_calls = calls;
+        self
+    }
+
+    /// The overload the call spanning `start..end` in `path` resolved to;
+    /// `None` when its callee is not an overloaded function of the program.
+    #[must_use]
+    pub fn overload_call(&self, path: &str, start: u32, end: u32) -> Option<&OverloadCall> {
+        self.overload_calls.get(path)?.get(&(start, end))
+    }
+
+    /// Every call that resolved to `overload`, in a stable order.
+    #[must_use]
+    pub fn calls_of_overload(&self, overload: &(String, u32)) -> Vec<OverloadCallSite<'_>> {
+        let mut calls = self
+            .overload_calls
+            .iter()
+            .flat_map(|(file, calls)| {
+                calls
+                    .iter()
+                    .map(|(span, call)| (file.as_str(), *span, call))
+            })
+            .filter(|(_, _, call)| call.overload == *overload)
+            .collect::<Vec<_>>();
+        calls.sort_unstable_by_key(|(file, span, _)| (*file, *span));
+        calls
     }
 
     /// Adds the evolved types of evolving-array variables (see
@@ -98,6 +160,43 @@ impl TsTypeFacts {
     pub fn with_evolved_arrays(mut self, evolved_arrays: HashMap<String, FileTypes>) -> Self {
         self.evolved_arrays = evolved_arrays;
         self
+    }
+
+    /// Adds the consumed instantiations of generic function values (see
+    /// [`Self::consumed_instance_type_id_at`]).
+    #[must_use]
+    pub fn with_consumed_instances(mut self, instances: HashMap<String, FileTypes>) -> Self {
+        self.consumed_instances = instances;
+        self
+    }
+
+    /// The function type the value of the call spanning `start..end` in
+    /// `path` is instantiated at by the call that consumes it, when the call's
+    /// own type is a GENERIC function (`take(2)` is
+    /// `<T>(array: T) => T[number][]`).
+    ///
+    /// A generic function value has no Rust type: no closure is generic. The
+    /// checker instantiates it where it is used, and that instance is the
+    /// value's type there:
+    ///
+    /// - called at once (`chunk(2)(xs)`): the signature that call resolved to,
+    ///   as a function type;
+    /// - passed as an argument (`pipe(xs, take(2))`): the parameter type the
+    ///   consuming call resolved, when it is a non-generic function type.
+    ///
+    /// `None` for every other call, including a generic value bound to a
+    /// name or consumed where the checker keeps it generic.
+    #[must_use]
+    pub fn consumed_instance_type_id_at(
+        &self,
+        path: &str,
+        start: u32,
+        end: u32,
+    ) -> Option<TsTypeId> {
+        self.consumed_instances
+            .get(path)?
+            .get(&(start, end))
+            .copied()
     }
 
     /// The type TypeScript evolved for the variable whose declaration name

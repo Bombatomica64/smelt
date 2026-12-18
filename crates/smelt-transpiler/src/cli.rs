@@ -14,7 +14,6 @@ use clap::Parser as _;
 use crate::clean;
 use crate::lowering::ManifestLowering;
 use crate::scaffold;
-#[cfg(feature = "ts7")]
 use crate::ts7_parity_report;
 use crate::type_gate::TypeErrorPolicy;
 use crate::{
@@ -335,7 +334,6 @@ fn load_config(path: &Path) -> CliResult<Config> {
 }
 
 /// Runs `smelt ts7-parity-report`.
-#[cfg(feature = "ts7")]
 fn run_ts7_parity_report(
     inputs: &[String],
     defines: &[(String, String)],
@@ -349,18 +347,4 @@ fn run_ts7_parity_report(
         format,
     })?;
     write_report(output, &rendered)
-}
-
-/// `smelt ts7-parity-report` needs the embedded TypeScript 7 checker.
-#[cfg(not(feature = "ts7"))]
-fn run_ts7_parity_report(
-    _inputs: &[String],
-    _defines: &[(String, String)],
-    _format: ReportFormat,
-    _output: Option<&str>,
-) -> CliResult<()> {
-    Err(
-        "`smelt ts7-parity-report` needs the `ts7` feature (the embedded TypeScript 7 checker)"
-            .into(),
-    )
 }

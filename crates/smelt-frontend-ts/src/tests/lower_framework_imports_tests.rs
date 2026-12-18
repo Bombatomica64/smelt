@@ -1115,7 +1115,7 @@ const addImplementation = (value: number, addend: number): number =>
 #[test]
 fn remeda_overload_calls_select_public_signature() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_path_ok(
+    let module_id = lower_checked_path_ok(
         ts!(r"
 export function add(value: number, addend: number): number;
 export function add(addend: number): (value: number) => number;
@@ -1149,8 +1149,11 @@ const dataLast = add(5)(10);
 #[test]
 fn remeda_overload_signatures_are_visible_to_imports() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/add.ts",
+                ts!(r"
 export function add(value: bigint, addend: bigint): bigint;
 export function add(value: number, addend: number): number;
 export function add(addend: number): (value: number) => number;
@@ -1158,16 +1161,16 @@ export function add(...args: readonly unknown[]): unknown {
   return args;
 }
 "),
-        "src/add.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/add.test.ts",
+                ts!(r#"
 import { add } from "./add";
 const dataFirst = add(10, 5);
 const dataLast = add(5)(10);
 "#),
-        "src/add.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1184,8 +1187,11 @@ const dataLast = add(5)(10);
 #[test]
 fn constrained_data_last_overload_does_not_capture_direct_string_argument() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/convert.ts",
+                ts!(r"
 type Options = { readonly preserve?: boolean };
 
 export function convert<T extends string>(data: T): string;
@@ -1194,17 +1200,17 @@ export function convert(value?: Options | string): unknown {
   return value;
 }
 "),
-        "src/convert.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/convert.test.ts",
+                ts!(r#"
 import { convert } from "./convert";
 
 const direct = convert("Ada");
 const dataLast = convert({ preserve: true });
 "#),
-        "src/convert.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1233,8 +1239,11 @@ const dataLast = convert({ preserve: true });
 #[test]
 fn dependent_data_last_constraint_waits_for_callback_context() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/pick.ts",
+                ts!(r"
 export function pick<T extends object, K extends KeysOf<T>>(
   key: K,
 ): (data: T) => unknown;
@@ -1242,15 +1251,15 @@ export function pick(value: unknown): unknown {
   return value;
 }
 "),
-        "src/pick.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/pick.test.ts",
+                ts!(r#"
 import { pick } from "./pick";
 const getter = pick("active");
 "#),
-        "src/pick.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1270,24 +1279,27 @@ const getter = pick("active");
 #[test]
 fn optional_overload_parameters_preserve_data_first_selection() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/flatten.ts",
+                ts!(r"
 export function flatten<T extends readonly unknown[]>(data: T, depth?: number): unknown[];
 export function flatten(depth?: number): (data: readonly unknown[]) => unknown[];
 export function flatten(value?: readonly unknown[] | number, depth?: number): unknown {
   return value;
 }
 "),
-        "src/flatten.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/flatten.test.ts",
+                ts!(r#"
 import { flatten } from "./flatten";
 const direct = flatten([1, [2]]);
 const curried = flatten(2);
 "#),
-        "src/flatten.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1319,8 +1331,11 @@ const curried = flatten(2);
 #[test]
 fn union_overload_parameters_preserve_numeric_datalast_selection() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/split.ts",
+                ts!(r"
 export function split(data: string, separator: RegExp, limit?: number): string[];
 export function split(separator: RegExp, limit?: number): (data: string) => string[];
 export function split<S extends string, Separator extends string, N extends number | undefined = undefined>(
@@ -1340,16 +1355,16 @@ export function split(
   return dataOrSeparator;
 }
 "),
-        "src/split.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/split.test.ts",
+                ts!(r#"
 import { split } from "./split";
 const direct = split("a,b", ",", 1);
 const limited = split(",", 1);
 "#),
-        "src/split.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1382,8 +1397,11 @@ const limited = split(",", 1);
 #[test]
 fn remeda_test_overload_fallback_rejects_impossible_argument_shapes() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    lower_path_ok(
-        ts!(r"
+    let module_id = lower_checked_import_ok(
+        &[
+            (
+                "src/conditional.ts",
+                ts!(r"
 type Case<In, Out, When extends (x: In) => boolean = (x: In) => boolean> =
   readonly [when: When, then: (x: In) => Out];
 type DefaultCase<In, Out> = (x: In) => Out;
@@ -1401,11 +1419,10 @@ export function conditional(...args: readonly unknown[]): unknown {
   return args;
 }
 "),
-        "src/conditional.ts",
-        &mut ctx,
-    )?;
-    let module_id = lower_path_ok(
-        ts!(r#"
+            ),
+            (
+                "src/conditional.test.ts",
+                ts!(r#"
 import { conditional } from "./conditional";
 
 function constant<T>(value: T): () => T {
@@ -1415,7 +1432,8 @@ function constant<T>(value: T): () => T {
 const dataFirst = conditional("Jokic", [constant(false), constant("hello")], constant(undefined));
 const dataLast = conditional([constant(false), constant("hello")], constant(undefined));
 "#),
-        "src/conditional.test.ts",
+            ),
+        ],
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
@@ -1454,7 +1472,7 @@ const dataLast = conditional([constant(false), constant("hello")], constant(unde
 #[test]
 fn remeda_pipe_overload_infers_curried_generic_callback() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_path_ok(
+    let module_id = lower_checked_path_ok(
         ts!(r#"
 type UpsertProp<T, K, V> = T & Record<K, V>;
 
@@ -1496,7 +1514,7 @@ const actual = pipe({ a: 1 }, addProp("b", 2));
 #[test]
 fn remeda_predicate_array_arrows_lower_as_closure_values() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_path_ok(
+    let module_id = lower_checked_path_ok(
         ts!(r"
 export function allPass<T>(
   data: T,
@@ -1672,7 +1690,7 @@ export function run(values: string[]): string {
 #[test]
 fn remeda_capitalize_generic_string_constraint_lowers() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_path_ok(
+    let module_id = lower_checked_path_ok(
         ts!(r#"
 export function capitalize<T extends string>(data: T): Capitalize<T>;
 export function capitalize(): <T extends string>(data: T) => Capitalize<T>;
@@ -1895,7 +1913,7 @@ test("data-last overload", () => {
 });
 "#);
     let mut ctx = HirCtx::new();
-    let module_id = lower_path_ok(source, "src/example.test.ts", &mut ctx)?;
+    let module_id = lower_checked_path_ok(source, "src/example.test.ts", &mut ctx)?;
     let module = module(&ctx, module_id)?;
     let test_fn = module
         .items

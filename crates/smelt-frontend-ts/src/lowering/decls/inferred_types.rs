@@ -219,6 +219,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether `ty` holds a `void` (`undefined`) value that is not an optional's
+    /// absence: TypeScript's `void` result is a value it declines to describe.
+    /// What a function type returns is not a value held there.
+    pub(in crate::lowering) fn type_mentions_void(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::None) | None => true,
+            Some(Type::Function(_)) => false,
+            Some(other) => other.children().any(|child| self.type_mentions_void(child)),
+        }
+    }
+
     /// Infer the concrete generator carrier produced by an unannotated body.
     ///
     /// `next_ty` is what the checker infers `.next(value)` sends

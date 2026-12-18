@@ -6,6 +6,11 @@ use crate::lowering::ModuleBuilder;
 use smelt_hir::{Body, FunctionType, Type, TypeParamDef};
 use std::collections::HashMap;
 
+/// Whether the checker's result of a call may bind a callee's type parameter
+/// (by name), given what the arguments bound it to (`None`: nothing).
+pub(in crate::lowering) type Bindable<'a> =
+    &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol, Option<smelt_hir::TypeId>) -> bool;
+
 impl ModuleBuilder<'_> {
     /// Instantiate a generic METHOD's declared result type for one call.
     ///
@@ -118,6 +123,29 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &Body,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
+        self.instantiated_call_return_at(type_params, params, args, return_ty, (call, false), body)
+    }
+
+    /// [`Self::instantiated_call_return`]; with `checked`, the callee is an
+    /// overload's body, typed at the checker's signature for its calls, and
+    /// the checker's result and a callback's annotations bind a parameter its
+    /// parameters name that the arguments leave open; so for a definition whose
+    /// signature has no erased part, which keeps its parameters. One with an
+    /// erased part may erase a parameter no argument holds: only one a passed
+    /// argument holds outside a function type, and left open
+    /// ([`Self::argument_left_open`]), is bound so.
+    /// `orDefault<T>(value: any, fallback?: T): T` called without `fallback`
+    /// answers the `undefined` it is given, and a `T` only a callback's
+    /// parameters spell is the erased `T` of a demoted definition.
+    pub(in crate::lowering) fn instantiated_call_return_at(
+        &mut self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        args: &[smelt_hir::ExprId],
+        return_ty: smelt_hir::TypeId,
+        (call, checked): (&oxc::ast::ast::CallExpression<'_>, bool),
+        body: &Body,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
         let return_ty = self.view_parts_at_bound(type_params, return_ty);
         if type_params.is_empty()
             || !self.overload_constraint_contains_unresolved_type_param(return_ty)
@@ -125,28 +153,33 @@ impl ModuleBuilder<'_> {
             return Ok(return_ty);
         }
         let resolved = self.checker_call_type(call.span.start, call.span.end);
-        let mut substitutions = self.infer_call_type_bindings(type_params, params, args, body);
-        // An `unknown` among the lowered arguments may be what Smelt lost and
-        // not what the source says, so only without the checker's answer does
-        // it stand for a candidate.
-        if resolved.is_none() {
-            self.widen_call_bindings(type_params, params, args, body, &mut substitutions);
-        }
-        let mut explicit_bindings: Vec<_> = self
-            .explicit_call_type_bindings(type_params, call)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        explicit_bindings.sort_unstable_by_key(|(name, _)| name.0);
-        for (name, explicit) in explicit_bindings {
-            if substitutions
-                .get(&name)
-                .is_some_and(|bound| self.type_accepts_all_of(explicit, *bound))
-            {
-                substitutions.insert(name, explicit);
-            }
-        }
-        self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
+        let named = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, _| {
+            params
+                .iter()
+                .any(|param| builder.mentions_type_param_named(*param, name))
+        };
+        let held = |builder: &ModuleBuilder<'_>, name: smelt_hir::Symbol, bound| {
+            builder.argument_left_open(bound)
+                && params
+                    .iter()
+                    .take(args.len())
+                    .any(|param| builder.type_param_in_value_position(*param, name))
+        };
+        let any = |_: &ModuleBuilder<'_>, _: smelt_hir::Symbol, _| true;
+        let bindable: (Bindable<'_>, Bindable<'_>) =
+            if checked || self.signature_keeps_its_type_params(params, return_ty) {
+                (&named, &any)
+            } else {
+                (&held, &held)
+            };
+        let mut substitutions = self.call_type_bindings(
+            type_params,
+            params,
+            args,
+            (return_ty, bindable),
+            (call, resolved),
+            body,
+        );
         // A parameter reachable only through a union has no Rust generic to carry
         // it, so the definition yields it erased, and a generator's yield type
         // has no conversion at the call: the result keeps what the definition
@@ -169,6 +202,115 @@ impl ModuleBuilder<'_> {
         let result = self.widened_call_type(resolved, substituted);
         let span = self.span(call.span.start, call.span.end);
         self.call_result_shaped_by_checker(result, call, span)
+    }
+
+    /// Whether the arguments of a call left a type parameter they bound to
+    /// `bound` open: nothing bound it, or only an erased value did. One an
+    /// argument bound to a shape of its own (`items`' record, erased only in
+    /// its field values) keeps that shape: the definition it is passed to
+    /// answers the same value, and the checker's spelling of the type may
+    /// lower to another representation of it.
+    pub(in crate::lowering) fn argument_left_open(&self, bound: Option<smelt_hir::TypeId>) -> bool {
+        bound.is_none_or(|bound| self.ctx.krate.types.get(bound) == Some(&Type::Unknown))
+    }
+
+    /// Whether a generic definition declared as `params` returning `return_ty`
+    /// keeps its type parameters as Rust generics: no part of its signature is
+    /// erased (an erased part may erase the parameters with it).
+    pub(in crate::lowering) fn signature_keeps_its_type_params(
+        &self,
+        params: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+    ) -> bool {
+        !params
+            .iter()
+            .chain([&return_ty])
+            .any(|ty| self.type_holds_erased_part(*ty))
+    }
+
+    /// What each type parameter of a callee declared as `params` returning
+    /// `return_ty` stands for in `call`, whose checker type is `resolved`: from
+    /// the lowered arguments, an explicit type argument, the checker's result,
+    /// a callback's own annotations and an assertion around the call. A
+    /// parameter none of them names has no entry. The checker's result binds
+    /// only one the first of `bindable` accepts, a callback's annotations only
+    /// one the second does.
+    pub(in crate::lowering) fn call_type_bindings(
+        &mut self,
+        type_params: &[TypeParamDef],
+        params: &[smelt_hir::TypeId],
+        args: &[smelt_hir::ExprId],
+        (return_ty, (by_result, by_callbacks)): (smelt_hir::TypeId, (Bindable<'_>, Bindable<'_>)),
+        (call, resolved): (
+            &oxc::ast::ast::CallExpression<'_>,
+            Option<smelt_hir::TypeId>,
+        ),
+        body: &Body,
+    ) -> HashMap<smelt_hir::Symbol, smelt_hir::TypeId> {
+        let mut substitutions = self.infer_call_type_bindings(type_params, params, args, body);
+        // An `unknown` among the lowered arguments may be what Smelt lost and
+        // not what the source says, so only without the checker's answer does
+        // it stand for a candidate.
+        if resolved.is_none() {
+            self.widen_call_bindings(type_params, params, args, body, &mut substitutions);
+        }
+        let mut explicit_bindings: Vec<_> = self
+            .explicit_call_type_bindings(type_params, call)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        explicit_bindings.sort_unstable_by_key(|(name, _)| name.0);
+        for (name, explicit) in explicit_bindings {
+            if substitutions
+                .get(&name)
+                .is_some_and(|bound| self.type_accepts_all_of(explicit, *bound))
+            {
+                substitutions.insert(name, explicit);
+            }
+        }
+        self.bind_from_checker_result(type_params, by_result, return_ty, call, &mut substitutions);
+        self.bind_from_callback_params(
+            type_params,
+            (params, by_callbacks),
+            args,
+            body,
+            &mut substitutions,
+        );
+        self.bind_from_asserted_return(type_params, return_ty, call.span, &mut substitutions);
+        substitutions
+    }
+
+    /// Bind each parameter still open that a callback's own parameters name:
+    /// `reduce((sum, x: number) => sum + x, 0)` annotates the `T` TypeScript
+    /// leaves `unknown` when the data comes last.
+    fn bind_from_callback_params(
+        &mut self,
+        type_params: &[TypeParamDef],
+        (params, bindable): (&[smelt_hir::TypeId], Bindable<'_>),
+        args: &[smelt_hir::ExprId],
+        body: &Body,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let mut named = HashMap::new();
+        for (param, arg) in params.iter().zip(args) {
+            if let Some(Type::Function(declared)) = self.ctx.krate.types.get(*param).cloned()
+                && let Some(Type::Function(given)) =
+                    self.ctx.krate.types.get(Self::expr_ty(body, *arg)).cloned()
+            {
+                for (slot, annotated) in declared.params.iter().zip(&given.params) {
+                    self.collect_instance_bindings(*slot, *annotated, &mut named);
+                }
+            }
+        }
+        for name in type_params.iter().map(|param| param.name) {
+            if let Some(bound) = named.get(&name).copied()
+                && bindable(self, name, substitutions.get(&name).copied())
+                && !self.type_mentions_unknown(bound)
+                && !self.mentions_type_params(bound, type_params)
+            {
+                substitutions.entry(name).or_insert(bound);
+            }
+        }
     }
 
     /// The result of one call of a function item whose declared return
@@ -292,6 +434,59 @@ impl ModuleBuilder<'_> {
                 self.infer_callee_type_bindings(type_params, *param, arg_ty, &mut substitutions);
         }
         substitutions
+    }
+
+    /// Bind each parameter the arguments left open, or bound to a type with an
+    /// erased part or to the callee's own parameters (an argument lowered at
+    /// the parameter's declared type), as the checker's result of the call does.
+    ///
+    /// A data-last call (`dropWhile((x: number) => x < 2)`) passes no value of
+    /// `T`; TypeScript reads the callback and the call's context. Only a
+    /// parameter some type of `bindable` mentions is bound. For a generic
+    /// callee those are its parameters: Rust infers the generic from an
+    /// argument, and one only the return names is erased.
+    pub(in crate::lowering) fn bind_from_checker_result(
+        &mut self,
+        type_params: &[TypeParamDef],
+        bindable: Bindable<'_>,
+        return_ty: smelt_hir::TypeId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let open = type_params
+            .iter()
+            .filter(|param| {
+                substitutions.get(&param.name).is_none_or(|bound| {
+                    self.type_mentions_unknown(*bound)
+                        || self.mentions_type_params(*bound, type_params)
+                }) && bindable(self, param.name, substitutions.get(&param.name).copied())
+            })
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        if open.is_empty() {
+            return;
+        }
+        let (start, end) = (call.span.start, call.span.end);
+        let resolved = self
+            .ts_facts
+            .and_then(|facts| facts.type_id_at(&self.path, start, end))
+            .and_then(|id| self.checker_type_spelled(id));
+        let mut found = HashMap::new();
+        if let Some(resolved) = resolved
+            && self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
+        {
+            for name in open {
+                if let Some(bound) = found.get(&name)
+                    && !self.type_mentions_unknown(*bound)
+                    && !self.mentions_type_params(*bound, type_params)
+                    && !self.type_mentions_void(*bound)
+                    && !self.type_mentions_never(*bound)
+                {
+                    let bound = self.inferred_tuple_as_list(*bound, false);
+                    substitutions.insert(name, bound);
+                }
+            }
+        }
     }
 
     /// Replace bindings with the wider candidates of a call's arguments
@@ -675,17 +870,13 @@ impl ModuleBuilder<'_> {
         // => R`) takes a callback of any fixed arity: TypeScript binds `A` to
         // the tuple of its parameters. Smelt keeps the erased rest, as it does
         // for an `any` argument, and binds the rest of the signature (the
-        // return `R`) from the callback, so a typed callback selects the
-        // overload an erased one already selects. Only as a fallback, when no
-        // overload matched otherwise (`selected_overload_signature`): an
-        // overload some other rule already selects stays the selection.
+        // return `R`) from the callback.
         let rest_ty = expected
             .rest
             .filter(|index| index + 1 == expected.params.len())
             .and_then(|index| expected.params.get(index))
             .map(|rest| self.substitute_type_params(*rest, substitutions));
-        let generic_rest = self.overload_pass == crate::lowering::OverloadPass::GenericRestFallback
-            && actual.rest.is_none()
+        let generic_rest = actual.rest.is_none()
             && expected
                 .rest
                 .is_some_and(|index| actual.params.len() >= index)

@@ -25,7 +25,7 @@ function purry(fn: StrictFunction, args: readonly unknown[]): unknown {
 /// Lower `PURRY` followed by `source`.
 fn lower_with_purry(source: &str) -> Result<HirCtx, String> {
     let mut ctx = HirCtx::new();
-    lower_ok(&format!("{PURRY}\n{source}"), &mut ctx)?;
+    lower_checked_ok(&format!("{PURRY}\n{source}"), &mut ctx)?;
     Ok(ctx)
 }
 
@@ -239,23 +239,22 @@ fn an_object_literal_selects_the_interface_it_spells() -> Result<(), String> {
 type Square = { readonly side: number; readonly scale?: number };
 type Circle = { readonly radius: number; readonly scale?: number };
 type Ring = { readonly radius: number; readonly hole: number };
-export function draw(shape: Square, times: number): number;
-export function draw(shape: Ring, times: number): boolean;
-export function draw(shape: Circle, times: number): string;
+export function draw(shape: Square, times: number): Square;
+export function draw(shape: Ring, times: number): Ring;
+export function draw(shape: Circle, times: number): Circle;
 export function draw(shape: unknown, times: unknown): unknown {
-  return shape === times;
+  return shape;
 }
 export function square() { return draw({ side: 1, scale: 2 }, 1); }
 export function circle() { return draw({ radius: 1 }, 1); }
 export function ring() { return draw({ radius: 1, hole: 2 }, 1); }
 "))?;
-    for (name, expected) in [
-        ("square", Type::Float),
-        ("circle", Type::String),
-        ("ring", Type::Bool),
-    ] {
+    for (name, overload) in [("square", 0_usize), ("ring", 1), ("circle", 2)] {
         let caller = function_named(&ctx, name).ok_or_else(|| format!("no `{name}`"))?;
-        ensure_eq!(ty(&ctx, caller.return_ty), Some(&expected));
+        let body = format!("draw_overload_{overload}");
+        let body = function_named(&ctx, &body).ok_or_else(|| format!("no `{body}`"))?;
+        let shape = body.params.first().ok_or("no shape parameter")?;
+        ensure_eq!(caller.return_ty, shape.ty);
     }
     Ok(())
 }
