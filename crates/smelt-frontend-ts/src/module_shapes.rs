@@ -541,14 +541,16 @@ impl Members<'_> {
                 },
                 _ => None,
             };
+            // In a namespace block too: the alias is the block's own name for
+            // the import's member, not a member of the namespace.
             if let Some(import) = import
                 && let Some(symbol) = import.id.symbol_id.get()
                 && !exported
-                && outer.is_none()
                 && let TSModuleReference::QualifiedName(name) = &import.module_reference
                 && let Some(left) = self.imported_path(&name.left)
             {
                 let dotted = format!("{left}.{}", name.right.name);
+                self.names.remove(&symbol);
                 self.import_aliases.insert(symbol);
                 self.imported_aliases.insert(symbol, dotted.clone());
                 self.shapes.imported_aliases.push((import.span, dotted));
@@ -1549,52 +1551,164 @@ pub(crate) fn split_declarations<'a>(
 /// Spell each `ns["name"]` of `program` as `ns.name` where `ns` is a dotted name
 /// that `names_namespace` says names a namespace object (`M["x"]` through
 /// `import * as M`, `A.B["w"]` of an imported `namespace A.B`), and `"name"`
-/// is an identifier name.
+/// is a constant string that is an identifier name: a literal, a template
+/// without substitutions, or a `const` bound to one (`A[key]`).
 ///
 /// A string key reads and writes the property `.name` does, whatever the
 /// object; on a namespace the dotted spelling is the one every path from a
 /// namespace to its member (a read, a call, an assignment) resolves.
+///
+/// `ns` is the module's binding, by symbol: a parameter, local, catch or loop
+/// binding spelled like it is another object, whose missing key reads
+/// `undefined`, and keeps its computed key.
 pub(crate) fn name_literal_namespace_keys<'a>(
     program: &mut Program<'a>,
     allocator: &'a Allocator,
     names_namespace: impl Fn(&str) -> bool,
 ) {
+    let mut candidates = NamespaceKeyCandidates {
+        names_namespace: &names_namespace,
+        found: false,
+    };
+    candidates.visit_program(program);
+    if !candidates.found {
+        return;
+    }
+    let scoping = SemanticBuilder::new()
+        .build(program)
+        .semantic
+        .into_scoping();
+    let mut constants = StringConstants(HashMap::new());
+    constants.visit_program(program);
     let mut keys = LiteralNamespaceKeys {
         builder: AstBuilder::new(allocator),
         names_namespace,
+        scoping: &scoping,
+        constants: constants.0,
     };
     keys.visit_program(program);
 }
 
+/// The text of a key that is a constant string: a string literal, a template
+/// without substitutions, or, through `constants`, a `const` bound to one.
+fn constant_key(
+    key: &Expression<'_>,
+    scoping: Option<&Scoping>,
+    constants: &HashMap<SymbolId, String>,
+) -> Option<String> {
+    match key.without_parentheses() {
+        Expression::StringLiteral(literal) => Some(js_str_text(literal.value).to_string()),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
+            .quasis
+            .first()
+            .and_then(|quasi| quasi.value.cooked)
+            .map(|cooked| js_str_text(cooked).to_string()),
+        Expression::Identifier(reference) => {
+            let symbol = scoping?
+                .get_reference(reference.reference_id.get()?)
+                .symbol_id()?;
+            constants.get(&symbol).cloned()
+        }
+        _ => None,
+    }
+}
+
+/// The `const` bindings of a module initialized by a constant string, by
+/// symbol.
+struct StringConstants(HashMap<SymbolId, String>);
+
+impl<'a> Visit<'a> for StringConstants {
+    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
+        if declaration.kind == VariableDeclarationKind::Const {
+            for declarator in &declaration.declarations {
+                if let BindingPattern::BindingIdentifier(binding) = &declarator.id
+                    && let Some(symbol) = binding.symbol_id.get()
+                    && let Some(text) = declarator
+                        .init
+                        .as_ref()
+                        .and_then(|init| constant_key(init, None, &HashMap::new()))
+                {
+                    self.0.insert(symbol, text);
+                }
+            }
+        }
+        walk::walk_variable_declaration(self, declaration);
+    }
+}
+
+/// Whether a module has a string key off a dotted name that names a namespace,
+/// before [`name_literal_namespace_keys`] resolves the names it found.
+struct NamespaceKeyCandidates<'f, F> {
+    /// Whether a dotted name names a namespace object.
+    names_namespace: &'f F,
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a, F: Fn(&str) -> bool> Visit<'a> for NamespaceKeyCandidates<'_, F> {
+    fn visit_computed_member_expression(
+        &mut self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'a>,
+    ) {
+        self.found |= matches!(
+            member.expression.without_parentheses(),
+            Expression::StringLiteral(_)
+                | Expression::TemplateLiteral(_)
+                | Expression::Identifier(_)
+        ) && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path));
+        walk::walk_computed_member_expression(self, member);
+    }
+}
+
 /// What [`name_literal_namespace_keys`] rewrites with.
-struct LiteralNamespaceKeys<'a, F> {
+struct LiteralNamespaceKeys<'a, 's, F> {
     /// Builds the new nodes.
     builder: AstBuilder<'a>,
     /// Whether a dotted name names a namespace object.
     names_namespace: F,
+    /// The module's bindings, which decide what the root of a dotted name is.
+    scoping: &'s Scoping,
+    /// The `const` bindings holding a constant string, by symbol.
+    constants: HashMap<SymbolId, String>,
 }
 
-impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, F> {
+impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, '_, F> {
     /// The property `member` reads as a static member, when it is a string key
     /// off a namespace.
     fn property(
         &self,
         member: &oxc::ast::ast::ComputedMemberExpression<'a>,
     ) -> Option<IdentifierName<'a>> {
-        let Expression::StringLiteral(key) = &member.expression else {
-            return None;
-        };
-        let text = js_str_text(key.value);
+        let text = constant_key(&member.expression, Some(self.scoping), &self.constants)?;
+        let span = oxc::span::GetSpan::span(&member.expression);
         (!member.optional
             && oxc::syntax::identifier::is_identifier_name(&text)
+            && self.module_root(&member.object)
             && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path)))
         .then(|| {
             IdentifierName::new(
-                key.span,
+                span,
                 oxc::ast::ast::Str::from_str_in(&text, &self.builder.allocator()),
                 &self.builder,
             )
         })
+    }
+
+    /// Whether the identifier a dotted name starts at is no binding nested in
+    /// the module: one of the module's own or none at all (what a namespace
+    /// block left after [`normalize`]).
+    fn module_root(&self, object: &Expression<'_>) -> bool {
+        match object {
+            Expression::Identifier(reference) => reference
+                .reference_id
+                .get()
+                .and_then(|id| self.scoping.get_reference(id).symbol_id())
+                .is_none_or(|symbol| {
+                    self.scoping.symbol_scope_id(symbol) == self.scoping.root_scope_id()
+                }),
+            Expression::StaticMemberExpression(member) => self.module_root(&member.object),
+            _ => false,
+        }
     }
 
     /// Take the object out of `member`, leaving a placeholder.
@@ -1606,7 +1720,7 @@ impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, F> {
     }
 }
 
-impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, F> {
+impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, '_, F> {
     fn visit_expression(&mut self, expression: &mut Expression<'a>) {
         walk_mut::walk_expression(self, expression);
         if let Expression::ComputedMemberExpression(member) = expression

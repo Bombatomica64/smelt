@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             if let Some(identifier) = Self::imported_value_identifier(init)
-                && self.imports.is_value(identifier.name.as_str())
+                && self.names_import_value(identifier.name.as_str())
             {
                 let item = self.push_expression_const_item(binding, init)?;
                 items.push(item);

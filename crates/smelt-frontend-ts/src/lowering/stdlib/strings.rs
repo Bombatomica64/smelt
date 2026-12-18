@@ -947,8 +947,8 @@ impl ModuleBuilder<'_> {
     /// string or array as an argument (`path.join(a, b)`). A binding another
     /// module of the project declares is the receiver itself.
     fn imports_helper_object(&self, name: &str) -> bool {
-        self.imports.is_namespace(name)
-            || (self.imports.is_value(name) && self.imported_declaration(name).is_none())
+        self.names_import_namespace(name)
+            || (self.names_import_value(name) && self.imported_declaration(name).is_none())
     }
 
     /// Lower direct TypeScript `Array.prototype.join` for string arrays.

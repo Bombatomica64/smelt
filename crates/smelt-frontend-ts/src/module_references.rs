@@ -63,8 +63,9 @@ pub(crate) struct ModuleReferences {
 }
 
 impl ModuleReferences {
-    /// The reads `program` makes.
-    pub(crate) fn collect(program: &Program<'_>) -> Self {
+    /// The reads `program` makes, whose top-level value namespaces are
+    /// `namespaces`.
+    pub(crate) fn collect(program: &Program<'_>, namespaces: HashSet<String>) -> Self {
         let scoping = SemanticBuilder::new()
             .build(program)
             .semantic
@@ -72,6 +73,7 @@ impl ModuleReferences {
         let mut collector = Collector {
             scoping: &scoping,
             test_cases: test_case_imports(program),
+            namespaces,
             owner: None,
             in_function: false,
             escapes: true,
@@ -90,6 +92,9 @@ struct Collector<'s> {
     scoping: &'s Scoping,
     /// The names the module imports the test-case registrations as.
     test_cases: HashSet<String>,
+    /// The module's top-level value namespaces, which no declaration binds
+    /// once `module_shapes` spelled their members as dotted names.
+    namespaces: HashSet<String>,
     /// The top-level declaration being visited, when it is one thing.
     owner: Option<String>,
     /// Whether the code being visited is the body of a function.
@@ -185,13 +190,16 @@ impl Collector<'_> {
             let resolved = self.scoping.get_reference(id);
             (!resolved.is_type()).then(|| resolved.symbol_id())
         });
-        // A dotted name is a member of a namespace of the module, which resolves
-        // to no source symbol (`module_shapes`).
+        // A dotted name is a member of a namespace of the module, and a
+        // namespace of the module is its object: neither resolves to a source
+        // symbol (`module_shapes`).
         match bound {
             Some(Some(symbol)) => {
                 self.scoping.symbol_scope_id(symbol) == self.scoping.root_scope_id()
             }
-            Some(None) => reference.name.contains('.'),
+            Some(None) => {
+                reference.name.contains('.') || self.namespaces.contains(reference.name.as_str())
+            }
             None => false,
         }
     }

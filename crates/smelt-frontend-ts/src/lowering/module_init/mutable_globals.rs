@@ -67,9 +67,13 @@ impl ModuleBuilder<'_> {
         // that type would have no honest initial value, and lifting it would
         // turn a lowering that works today into the no-initializer blocker.
         // Such a binding keeps its existing path.
+        // So is a write to an exported binding: an importer, too, reads it from
+        // outside the module body (`export let y = 1; y = 7;`).
         let initialized = Self::initialized_module_binding_names(program);
+        let exported = Self::exported_variable_names(program);
         let lifted_by_body_write = body_mutated
-            .intersection(item_reads)
+            .iter()
+            .filter(|name| item_reads.contains(*name) || exported.contains(*name))
             .filter(|name| initialized.contains(*name))
             .cloned()
             .collect::<HashSet<_>>();
@@ -182,6 +186,12 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .collect::<HashSet<_>>();
         identity_observed.extend(exported_here.iter().cloned());
+        // The type an exported binding's slot takes when no other pass recorded
+        // one is the checker's: specifier and declaration exports alike.
+        let exported_any = exported_here
+            .union(&Self::exported_variable_names(program))
+            .cloned()
+            .collect::<HashSet<_>>();
         // Names an item context reaches though they are no item yet: arrow
         // consts lowered to items once their dependencies are (the
         // forward-arrow queue), and ambient `declare` bindings, which resolve
@@ -209,7 +219,7 @@ impl ModuleBuilder<'_> {
                         variable,
                         read_in_items,
                         (&called, &later_items, test_only_reads),
-                        (&identity_observed, &exported_here),
+                        (&identity_observed, &exported_here, &exported_any),
                         Visibility::Private,
                         module,
                     );
@@ -220,7 +230,7 @@ impl ModuleBuilder<'_> {
                             variable,
                             read_in_items,
                             (&called, &later_items, test_only_reads),
-                            (&identity_observed, &exported_here),
+                            (&identity_observed, &exported_here, &exported_any),
                             Visibility::Public,
                             module,
                         );
@@ -246,7 +256,11 @@ impl ModuleBuilder<'_> {
             &HashSet<String>,
             &HashSet<String>,
         ),
-        (identity_observed, exported_here): (&HashSet<String>, &HashSet<String>),
+        (identity_observed, exported_here, exported_any): (
+            &HashSet<String>,
+            &HashSet<String>,
+            &HashSet<String>,
+        ),
         visibility: Visibility,
         module: &mut Module,
     ) {
@@ -327,15 +341,21 @@ impl ModuleBuilder<'_> {
             // binding is the one the slot gets, so the slot and the old
             // fabricated default agree on the type and only the VALUE changes.
             // An exported copy of an import (`export let x = v`) has no
-            // recorded type; the slot an importer reads takes the one the
-            // checker gives the binding.
+            // recorded type; the slot an importer reads takes its
+            // initializer's type, as an unannotated `const` does
+            // (`collect_module_globals`).
             let Some(ty) = reserved_ty
                 .or_else(|| self.module_globals.get(name).copied())
                 .or_else(|| {
-                    exported_here
+                    exported_any
                         .contains(name)
-                        .then(|| self.checker_binding_type(binding.span.start, binding.span.end))
+                        .then(|| self.infer_module_global_literal_type(init, binding).ok())
                         .flatten()
+                        // An erased answer is no type: no `SmeltUnknown` slot is
+                        // made from it.
+                        .filter(|inferred| {
+                            !matches!(self.ctx.krate.types.get(*inferred), Some(Type::Unknown))
+                        })
                 })
             else {
                 continue;
@@ -544,6 +564,15 @@ impl ModuleBuilder<'_> {
                      explicit type annotation",
                 ));
                 continue;
+            };
+            // A literal stored inline has the literal's type. In a cell of a
+            // wider type (`let v: string | number = "s"`) it is a value of that
+            // type, which the initializer lowered against the cell's type
+            // makes.
+            let init_kind = if literal_ty.is_some_and(|literal| literal != ty) {
+                smelt_hir::MutableGlobalInit::Pending
+            } else {
+                init_kind
             };
             // A ONE-DEEP write through the binding (`cache[key] = value`,
             // `cache.field = value`) is lowered: `Place::Global` names the

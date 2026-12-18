@@ -478,7 +478,7 @@ impl ModuleBuilder<'_> {
             // A binding of a class expression (`const Foo = class { .. }`,
             // lowered later) names that class instead.
             if self.module_globals.contains_key(name)
-                && !self.imports.is_value(name)
+                && !self.names_import_value(name)
                 && !self.classes.is_known(name)
                 && !self.source_contains_class(name)
                 && !self.source_facts.binds_class_expression(name)
@@ -501,7 +501,7 @@ impl ModuleBuilder<'_> {
                     span: self.span(new_expr.span.start, new_expr.span.end),
                 }));
             }
-            if self.imports.is_value(name)
+            if self.names_import_value(name)
                 || self.module_globals.contains_key(name)
                 || self.source_contains_class(name)
             {

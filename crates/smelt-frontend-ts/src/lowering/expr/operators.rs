@@ -803,7 +803,7 @@ impl ModuleBuilder<'_> {
         let qualified = format!("{namespace}.{member_name}");
         // A class or an enum is the value its own name reads, and so is a
         // namespace nested in this one (`M.Shown`), as an import of it is.
-        if self.imports.is_namespace(&qualified)
+        if self.names_import_namespace(&qualified)
             || matches!(
                 self.resolve_value(&qualified),
                 ValueBinding::Class | ValueBinding::Enum(_)
@@ -840,7 +840,7 @@ impl ModuleBuilder<'_> {
             .copied()
             .or_else(|| self.items.get(&qualified).copied());
         let Some(item) = item else {
-            if self.imports.is_namespace(&namespace) {
+            if self.names_import_namespace(&namespace) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "namespace member");
                 return Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),

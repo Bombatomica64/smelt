@@ -482,7 +482,7 @@ impl ModuleBuilder<'_> {
                 };
                 let namespace = namespace.name.as_str();
                 qualified.right.name.as_str() == INT32_EXPORT
-                    && self.imports.is_namespace(namespace)
+                    && self.names_import_namespace(namespace)
                     && self.imports.import_source(namespace) == Some(BUN_MODULE)
             }
             TSTypeName::ThisExpression(_) => false,

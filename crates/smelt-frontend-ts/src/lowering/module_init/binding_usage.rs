@@ -251,6 +251,26 @@ impl ModuleBuilder<'_> {
         names
     }
 
+    /// The names the module's exported variable declarations bind.
+    pub(super) fn exported_variable_names(program: &Program<'_>) -> HashSet<String> {
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) if !variable.declare => {
+                        Some(&variable.declarations)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|declarator| declarator.id.get_binding_identifiers())
+            .map(|binding| binding.name.to_string())
+            .collect()
+    }
+
     /// Fold each never-mutated module `let`/`var` with a literal initializer
     /// exactly like a `const`.
     ///

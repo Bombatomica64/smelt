@@ -1431,8 +1431,8 @@ impl ModuleBuilder<'_> {
                         "class extends currently requires a direct base class identifier or imported namespace member",
                     ));
                 };
-                if !self.imports.is_value(object.name.as_str())
-                    && !self.imports.is_namespace(object.name.as_str())
+                if !self.names_import_value(object.name.as_str())
+                    && !self.names_import_namespace(object.name.as_str())
                 {
                     return Err(SmeltError::unsupported(
                         self.span(super_class.span().start, super_class.span().end),
@@ -1464,7 +1464,7 @@ impl ModuleBuilder<'_> {
         // requiring an `Object` class item that Smelt does not synthesize. A
         // user-declared class or value import literally named `Object` shadows
         // the global and is handled through the normal declared-base path below.
-        if name == "Object" && !self.classes.contains(name) && !self.imports.is_value(name) {
+        if name == "Object" && !self.classes.contains(name) && !self.names_import_value(name) {
             return Ok((None, Vec::new()));
         }
         // An `extends` clause names a TYPE, so it resolves like every other type
@@ -1503,7 +1503,7 @@ impl ModuleBuilder<'_> {
             || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
         if !allowed_builtin
             && !self.classes.contains(name)
-            && !self.imports.is_value(name)
+            && !self.names_import_value(name)
             && !name.contains('.')
         {
             return Err(SmeltError::unsupported(

@@ -902,7 +902,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             }));
         }
-        if self.imports.is_value(callee_ident.name.as_str()) {
+        if self.names_import_value(callee_ident.name.as_str()) {
             for arg in &call.arguments {
                 let _ = self.argument(arg, body)?;
             }

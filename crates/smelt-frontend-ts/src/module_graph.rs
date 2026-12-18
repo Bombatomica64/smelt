@@ -799,14 +799,30 @@ impl ModuleGraph {
                         let copied = self.copied_binding(&declared);
                         std::iter::once(declared).chain(copied).collect()
                     }
-                    ReadTarget::Namespace(namespace) => self
-                        .namespace_exports(&namespace)
-                        .into_iter()
-                        .filter_map(|(_, export)| match export {
-                            ExportTarget::Binding(declared) => Some(declared),
-                            ExportTarget::Namespace(_) => None,
-                        })
-                        .collect(),
+                    ReadTarget::Namespace(namespace) => {
+                        // The module's own namespace is `undefined` until its
+                        // first block runs (`typeof Late` before `namespace
+                        // Late { .. }`).
+                        if reader == *module
+                            && namespace == module.namespace(&read.path)
+                            && self.modules.get(module).is_some_and(|record| {
+                                record.namespace_declared_after(&read.path, origin)
+                            })
+                        {
+                            found
+                                .absent_members
+                                .entry(reader.clone())
+                                .or_default()
+                                .insert(read.start, read.path.clone());
+                        }
+                        self.namespace_exports(&namespace)
+                            .into_iter()
+                            .filter_map(|(_, export)| match export {
+                                ExportTarget::Binding(declared) => Some(declared),
+                                ExportTarget::Namespace(_) => None,
+                            })
+                            .collect()
+                    }
                 };
                 for declared in reached {
                     let reads = references
@@ -1278,6 +1294,15 @@ impl ModuleRecord {
     fn initializes_after(&self, name: &str, at: u32) -> bool {
         let first = name.split('.').next().unwrap_or(name);
         self.initialized_at.get(first).is_some_and(|end| at < *end)
+    }
+
+    /// Whether the module's namespace `path` is read at `at`, before its first
+    /// block runs, when only a class, function or enum of the same name would
+    /// make it exist.
+    fn namespace_declared_after(&self, path: &str, at: u32) -> bool {
+        self.shapes.namespaces.get(path).is_some_and(|namespace| {
+            !namespace.merged && namespace.start.is_some_and(|start| at < start)
+        })
     }
 
     /// Whether `name` is a member of a namespace of the module that exists at

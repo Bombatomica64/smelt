@@ -561,13 +561,25 @@ pub fn to_hir_with_options(
         .and_then(|reads| reads.first_key_value())
     {
         let end = start.saturating_add(u32::try_from(read.len()).unwrap_or(0));
-        return Err(vec![SmeltError::unsupported(
-            Span::new(file_id, *start, end),
+        let message = if ctx
+            .module_graph
+            .names_namespace(&ModuleKey::of_path(path), read)
+        {
+            format!(
+                "`{read}` can be read before its first namespace block runs, when it is \
+                 still `undefined`; reading a namespace before its declaration is not \
+                 lowered yet"
+            )
+        } else {
             format!(
                 "`{read}` can be read before the namespace block that declares it runs, \
                  when the namespace has no such member yet; reading a member before its \
                  declaration is not lowered yet"
-            ),
+            )
+        };
+        return Err(vec![SmeltError::unsupported(
+            Span::new(file_id, *start, end),
+            message,
         )]);
     }
     let mut builder = module_builder(source, file_id, path, ctx, options);
@@ -900,12 +912,18 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
     }
     let allocator = Allocator::default();
     // A module that does not parse is reported when it lowers.
-    let Ok((program, _)) = parse_module(&allocator, source, file_id, path) else {
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
         return;
     };
+    let namespaces = shapes
+        .namespaces
+        .iter()
+        .filter(|(namespace_path, namespace)| !namespace_path.contains('.') && !namespace.merged)
+        .map(|(namespace_path, _)| namespace_path.clone())
+        .collect();
     ctx.module_references.insert(
         ModuleKey::of_path(path),
-        ModuleReferences::collect(&program),
+        ModuleReferences::collect(&program, namespaces),
     );
 }
 

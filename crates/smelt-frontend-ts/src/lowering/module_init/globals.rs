@@ -429,7 +429,7 @@ impl ModuleBuilder<'_> {
     /// inferred, when the literal it holds lowers as that record
     /// (`checker_literal_binding_type`), as the binding's own declaration takes
     /// it, else its initializer's.
-    fn infer_module_global_literal_type(
+    pub(super) fn infer_module_global_literal_type(
         &mut self,
         init: &Expression<'_>,
         binding: &BindingIdentifier<'_>,

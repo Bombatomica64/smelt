@@ -644,11 +644,11 @@ impl ModuleBuilder<'_> {
                 match &import.module_reference {
                     oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
                         "`import {} = require(..)` is not lowered yet: use an `import` declaration",
-                        import.id.name
+                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
                     ),
                     _ => format!(
                         "`import {} = ...` of a namespace another module declares is not lowered yet",
-                        import.id.name
+                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
                     ),
                 },
             )),

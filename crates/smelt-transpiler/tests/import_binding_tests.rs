@@ -849,6 +849,14 @@ fn namespace_member_read_before_its_first_block() -> TestResult {
     verify("namespace-early", &["build"], |_| Ok(()))
 }
 
+/// A `var` read before its declaration runs is `undefined`, from a function
+/// of its own module and through an import cycle; a type that admits
+/// `undefined` reads it as such.
+#[test]
+fn vars_read_before_their_declaration() -> TestResult {
+    verify("var-early", &["build"], |_| Ok(()))
+}
+
 /// An export that copies an imported `let` or `var` (`export const x = v`,
 /// `export let`, `export var`, two declarators, `const x = v; export { x }`,
 /// `export default v`, and through an import cycle) is the value the original
@@ -877,6 +885,65 @@ fn exported_copies_of_imported_bindings() -> TestResult {
                     && line.contains("::std::cell::Cell<f64>")
             }),
             format!("the exported copy is one `f64` slot: no `{slot}` slot"),
+        )?;
+    }
+    // A copy of every kind of value, by `const`, `let` and `var`, annotated
+    // (`_T`) or not, is one slot of the declaration's static type.
+    for (kind, ty) in [
+        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
+        ("INST", "::std::cell::RefCell<Box_>"),
+        ("FN", "::std::cell::RefCell<::std::rc::Rc<dyn Fn() -> f64>>"),
+        ("STR", "::std::cell::RefCell<JsString>"),
+        ("OPT", "::std::cell::RefCell<Option<f64>>"),
+        ("UNION", "::std::cell::RefCell<SmeltUnion"),
+    ] {
+        for declared in ["CONST", "LET", "VAR"] {
+            for annotated in ["", "_T"] {
+                let slot = format!("static SMELT_GLOBAL_{kind}_{declared}{annotated}_");
+                ensure(
+                    text.lines()
+                        .any(|line| line.contains(&slot) && line.contains(ty)),
+                    format!("the copy is one `{ty}` slot: no `{slot}` slot"),
+                )?;
+            }
+        }
+    }
+    ensure(
+        !text.contains("= smelt_unmodeled_import();"),
+        "every copy reads its own slot",
+    )?;
+    Ok(())
+}
+
+/// `M["k"]`, `` M[`k`] `` and `M[key]` of a `const key = "k"` read and write
+/// the member `k` of a namespace `M` (`import * as M`, `import { Ns as M }`, a
+/// local `namespace M`), and only of it: a parameter, local, catch, loop,
+/// destructured, arrow, function or class binding spelled `M` is its own
+/// object, whose missing key reads `undefined`. So is a local binding spelled
+/// like an import a function hands to `reduce`, `map`, `join` or
+/// `instanceof`.
+#[test]
+fn namespace_keys_resolve_by_binding() -> TestResult {
+    verify("namespace-key-shadowing", &["build"], |_| Ok(()))
+}
+
+/// Every write to a namespace `let` or `var` member is one: in its own block,
+/// in a later block, at module level, nested in `if`, loops, `try` and
+/// `switch`, compound, `++`/`--` and through array destructuring, in a nested
+/// namespace too, and so is a module-level write to an `export let`. The
+/// member is one slot every reader, importers included, reads.
+#[test]
+fn namespace_members_written_anywhere() -> TestResult {
+    verify("namespace-member-writes", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-member-writes")?;
+    for slot in ["A_X", "A_V", "A_N", "B_C_DEPTH", "PLAIN", "UNREAD", "Q_Q"] {
+        ensure(
+            text.lines().any(|line| {
+                line.contains(&format!("static SMELT_GLOBAL_{slot}_"))
+                    && line.contains("::std::cell::Cell<f64>")
+            }),
+            format!("the written member is one `f64` slot: no `{slot}` slot"),
         )?;
     }
     Ok(())
@@ -943,7 +1010,8 @@ fn namespace_references_resolve_types_and_values_apart() -> TestResult {
 /// `import y = A.x` of a member that changes copies it where the statement
 /// stands, in a namespace and at the top level, as one slot of the member's
 /// type; an alias of a namespace (`import S = Shapes`, and `import X = A.B`
-/// of an imported one, read in values and types) names it, and a class read
+/// of an imported one, read in values and types, at the top level or in a
+/// namespace block) names it, and a class read
 /// through its namespace in a later block is the class.
 #[test]
 fn namespace_aliases_copy_changing_members_and_name_the_rest() -> TestResult {
@@ -980,8 +1048,10 @@ fn namespace_members_by_string_key() -> TestResult {
 /// are, never lowered to a wrong value: a member read before the block that
 /// declares it ran (`undefined` in JavaScript, a `TypeError` for a call), a
 /// namespace function declaring `this` (a call through the namespace passes
-/// the namespace object), and `import z = A.x` of an imported member that is
-/// no namespace (JavaScript copies it).
+/// the namespace object), `import z = A.x` of an imported member that is no
+/// namespace (JavaScript copies it), and a namespace read before its first
+/// block (`undefined`). A message quotes the source's spelling, never the
+/// path a name is lowered by.
 #[test]
 fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
     let cases = [
@@ -1011,6 +1081,23 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
             "import { A } from \"./m.ts\";\nimport z = A.x;\nA.set(5);\nconsole.log(A.x, z);\n",
             "export namespace A { export let x = 1; export function set(v: number): void { x = v; } }\n",
             "`import .. = A.x` names a member of another module that is no namespace",
+        ),
+        // The namespace itself is `undefined` before its first block runs.
+        (
+            "console.log(typeof Late);\nnamespace Late { export const v = 1; }\nconsole.log(typeof Late);\n",
+            "",
+            "`Late` can be read before its first namespace block runs",
+        ),
+        // A message names what the source spells, never a block's own path.
+        (
+            "import { Outer } from \"./m.ts\";\nnamespace L { export import D = Outer.In; }\nconsole.log(L.D.v);\n",
+            "export namespace Outer { export namespace In { export const v = 5; } }\n",
+            "unresolved identifier `L.D`",
+        ),
+        (
+            "const Box = class Inner { static self(): typeof Inner { return Inner; } };\nconsole.log(Box.self() === Box);\n",
+            "",
+            "unresolved identifier `Inner`",
         ),
     ];
     for (main, imported, message) in cases {

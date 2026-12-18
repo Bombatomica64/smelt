@@ -58,7 +58,7 @@ impl ModuleBuilder<'_> {
                     .copied()
             });
         let Some(item) = item else {
-            if self.imports.is_namespace(&namespace) {
+            if self.names_import_namespace(&namespace) {
                 for arg in &call.arguments {
                     let _ = self.argument(arg, body)?;
                 }
@@ -206,7 +206,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let name = member.property.name.as_str();
-        if self.imports.is_namespace(namespace) || self.names_merged_member(namespace, name) {
+        if self.names_import_namespace(namespace) || self.names_merged_member(namespace, name) {
             return self.items.get(&format!("{namespace}.{name}")).copied();
         }
         self.object_namespaces.get(namespace)?.get(name).copied()
@@ -227,7 +227,7 @@ impl ModuleBuilder<'_> {
         if self.scope.is_bound(root) {
             return None;
         }
-        (self.imports.is_namespace(&namespace)
+        (self.names_import_namespace(&namespace)
             || self.object_namespaces.contains_key(&namespace)
             || self.names_merged_member(&namespace, member.property.name.as_str()))
         .then_some((namespace, member.property.name.as_str()))

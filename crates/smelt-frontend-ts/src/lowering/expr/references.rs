@@ -376,7 +376,7 @@ impl ModuleBuilder<'_> {
             // the gap is a host surface Smelt should grow.
             // A module namespace used as a value is the struct of its
             // exports (`lowering::namespace_value`).
-            if self.imports.is_namespace(name)
+            if self.names_import_namespace(name)
                 && let Some(expr) = self.namespace_value_expression(name, start, end, body)?
             {
                 return Ok(expr);
@@ -387,7 +387,7 @@ impl ModuleBuilder<'_> {
                     blocker.to_owned(),
                 ));
             }
-            if self.imports.is_value(name) {
+            if self.names_import_value(name) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "imported value");
                 return self.module_global_expression(name, ty, start, end, body);
             }
@@ -418,7 +418,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::for_unresolved_name(
                 self.span(start, end),
                 name,
-                format!("unresolved identifier `{name}`"),
+                format!("unresolved identifier `{}`", self.spelled(start, end, name)),
             ));
         };
         if body.local_at(local).is_none() {
@@ -2558,6 +2558,19 @@ impl ModuleBuilder<'_> {
             body: None,
             owner: FunctionOwner::Module,
         }))
+    }
+
+    /// The source text from `start` to `end`, which a message quotes rather
+    /// than `name`, the name it was lowered as: a member of a namespace or a
+    /// class expression is lowered by a path no source spells (`L.1.D`).
+    pub(in crate::lowering) fn spelled(&self, start: u32, end: u32, name: &str) -> String {
+        usize::try_from(start)
+            .ok()
+            .zip(usize::try_from(end).ok())
+            .and_then(|(start, end)| self.source.get(start..end))
+            .filter(|text| !text.is_empty())
+            .unwrap_or(name)
+            .to_owned()
     }
 
     /// Create a Span from byte offsets.
