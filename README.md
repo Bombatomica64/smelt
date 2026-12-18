@@ -368,29 +368,30 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 81.87% |
-| Lines | 84.47% |
-| Regions | 78.21% |
-| Branches | 73.21% |
+| Functions | 81.93% |
+| Lines | 84.52% |
+| Regions | 78.26% |
+| Branches | 73.28% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.15% | 87.61% | 76.20% |
+| `smelt-codegen-rust` | 92.14% | 87.62% | 76.20% |
 | `smelt-frontend-py` | 88.77% | 84.04% | 73.68% |
-| `smelt-frontend-ts` | 92.25% | 86.15% | 74.68% |
+| `smelt-frontend-ts` | 92.38% | 86.24% | 74.85% |
 | `smelt-hir` | 88.56% | 82.87% | 74.11% |
-| `smelt-mir` | 93.62% | 92.66% | 78.78% |
+| `smelt-mir` | 93.65% | 92.65% | 78.80% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
-| `smelt-runtime` | 37.34% | 44.97% | 44.95% |
-| `smelt-specialize` | 71.73% | 79.85% | 62.50% |
+| `smelt-runtime` | 37.32% | 44.97% | 44.95% |
+| `smelt-specialize` | 71.31% | 79.71% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 84.32% | 83.34% | 72.87% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
-| `smelt-ts-types` | 88.16% | 91.75% | 86.02% |
+| `smelt-ts-types` | 88.16% | 91.76% | 86.17% |
 <!-- COVERAGE:END -->
+
 
 
 
