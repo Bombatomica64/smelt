@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 390,
-  "total": 63582,
+  "total": 63597,
   "category_totals": {
-    "avoidable-erasure": 12613,
-    "legitimate-boundary": 48647,
+    "avoidable-erasure": 12605,
+    "legitimate-boundary": 48670,
     "runtime-prelude": 2322
   },
   "shapes": [
@@ -4720,6 +4720,13 @@
       "example": "target/compat-repos/remeda/dist-smelt/src/prop_test.rs:231"
     },
     {
+      "category": "legitimate-boundary",
+      "shape": "let mut object: SmeltRecord<JsString, Option<JsString>> = { let smelt_item = |smelt_value: SmeltUnknown| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(match smelt_value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) }; match (_smelt_tmp_N).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| smelt_item(smelt_value), |smelt_typed| smelt_typed.clone().clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into()))) { Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_item(smelt_value)))) }, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } };",
+      "occurrences": 20,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:252"
+    },
+    {
       "category": "avoidable-erasure",
       "shape": "_smelt_tmp_N = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltList::clone(&data.clone()).into_live_smelt_unknown(), SmeltUnknown::Number(N.N as fN), SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_N.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)(match smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }) }) as fN))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }), { let smelt_function_value = identity_N(); if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(&(SmeltFromUnknown::smelt_from_unknown((smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown())), smelt_args.iter().skip(N).cloned().collect::<SmeltList<_>>())).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, N.N); SmeltUnknown::Function(smelt_erased_function) } }]; smelt_list_items }));",
       "occurrences": 20,
@@ -8823,13 +8830,6 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let mut object: SmeltRecord<JsString, SmeltUnknown> = match (_smelt_tmp_N).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => SmeltRecord::from([(JsString::from(\"S\"), SmeltUnknown::Function(smelt_value))]), _ => SmeltRecord::new() };",
-      "occurrences": 7,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:252"
-    },
-    {
-      "category": "legitimate-boundary",
       "shape": "}); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>({ let smelt_function_value = (smelt_callback)(); if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(&(SmeltFromUnknown::smelt_from_unknown((smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Null)).into_smelt_unknown())), smelt_args.iter().skip(N).cloned().collect::<SmeltList<_>>())).into_smelt_unknown())); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, N.N); SmeltUnknown::Function(smelt_erased_function) } })); smelt_register_function_length(&smelt_erased_fn, N.N); smelt_erased_fn }); if let SmeltUnknown::Function(smelt_function) = &smelt_value { smelt_join_function_identity(smelt_function, &__smelt_fn_identity_N()); } smelt_value }).clone())",
       "occurrences": 7,
       "files": 1,
@@ -11896,6 +11896,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "_smelt_tmp_N = obj.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value)) });",
+      "occurrences": 4,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:55"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "_smelt_tmp_N = { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = debouncer.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) }); (debouncer.cancel.clone())() };",
       "occurrences": 4,
       "files": 2,
@@ -12033,6 +12040,13 @@
       "occurrences": 4,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:570"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "let _smelt_tmp_N: bool = is_emptyish(object.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::String(smelt_value.into())) }));",
+      "occurrences": 4,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:253"
     },
     {
       "category": "legitimate-boundary",
@@ -15071,13 +15085,6 @@
       "occurrences": 3,
       "files": 2,
       "example": "target/compat-repos/remeda/dist-smelt/src/meanBy_test.rs:57"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "_smelt_tmp_N = SmeltUnknown::Object(SmeltObject::from_unknown_record(obj.clone()));",
-      "occurrences": 3,
-      "files": 2,
-      "example": "target/compat-repos/remeda/dist-smelt/src/clone_test.rs:121"
     },
     {
       "category": "avoidable-erasure",
@@ -18784,6 +18791,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "let _smelt_tmp_N = constant_N(obj.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().map_or(SmeltUnknown::Undefined, |smelt_value| SmeltUnknown::Bool(smelt_value)) })).clone();",
+      "occurrences": 2,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:46"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: Option<SmeltUnionN> = only_implementation__module_only({ let smelt_l: SmeltList<_> = array.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_value.into_smelt_unknown()).collect::<Vec<_>>()) }).clone().and_then(|smelt_value| match smelt_value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, smelt_value => Some(SmeltUnionN::from_smelt_unknown(smelt_value)) });",
       "occurrences": 2,
       "files": 1,
@@ -21882,13 +21896,6 @@
       "occurrences": 2,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/isDeepEqual.rs:100"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: bool = is_emptyish(SmeltUnknown::Object(SmeltObject::from_unknown_record(object.clone())));",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:253"
     },
     {
       "category": "avoidable-erasure",
@@ -31076,6 +31083,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "_smelt_tmp_N = SmeltUnknown::Object(SmeltObject::from_unknown_record(obj.clone()));",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/clone_test.rs:121"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "_smelt_tmp_N = Some(_smelt_tmp_N.clone().smelt_live_unknown_record(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }));",
       "occurrences": 1,
       "files": 1,
@@ -31654,13 +31668,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/once_test.rs:20"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N = constant_N(SmeltUnknown::Object(SmeltObject::from_unknown_record(obj.clone()))).clone();",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:46"
     },
     {
       "category": "avoidable-erasure",
@@ -33904,13 +33911,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let mut obj: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:45"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let mut other_copy: SmeltList<SmeltUnknown>;",
       "occurrences": 1,
       "files": 1,
@@ -35644,20 +35644,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/clone_test.rs:126"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "smelt_record_put(&obj, JsString::from(\"S\"), SmeltUnknown::Bool(true));",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:60"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "smelt_record_put(&object, JsString::from(\"S\"), SmeltUnknown::String(\"S\".into()));",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/isEmptyish_test.rs:258"
     },
     {
       "category": "avoidable-erasure",
@@ -37406,7 +37392,7 @@
         {
           "files": "test",
           "source_files": 174,
-          "avoidable_occurrences": 9361,
+          "avoidable_occurrences": 9353,
           "records": 1562,
           "avoidable": 1195,
           "avoidable_except_explicit_any": 1181,
