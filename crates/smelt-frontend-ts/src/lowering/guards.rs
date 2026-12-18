@@ -1243,11 +1243,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower TypeScript type assertions against `unknown` as checked extractions.
+    ///
+    /// `type_hint` is the type the position the assertion sits in expects (the
+    /// slot an assignment stores into, a parameter, a return), when known.
     pub(super) fn type_assertion_expression(
         &mut self,
         expression: &Expression<'_>,
         annotation: &TSType<'_>,
         span: oxc::span::Span,
+        type_hint: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if self.fn_ctx.preserve_receiver && matches!(expression, Expression::ThisExpression(_)) {
@@ -1272,6 +1276,9 @@ impl ModuleBuilder<'_> {
                 return Ok(value);
             }
             self.roll_back_to(mark, body);
+        }
+        if let Some(kept) = self.any_assertion_into_typed_slot(expression, annotation, type_hint, body)? {
+            return Ok(kept);
         }
         let asserted = self.ts_type_to_hir(annotation)?;
         if self.concrete_type_requires_never_value(asserted) {
@@ -1405,6 +1412,52 @@ impl ModuleBuilder<'_> {
             ty: target,
             span: self.span(span.start, span.end),
         }))
+    }
+
+    /// `value as any` where the position expects a typed slot that `value`
+    /// already fits: the value itself, at its own type.
+    ///
+    /// An `as any` assertion has no run-time effect: the slot receives the
+    /// operand's value unchanged. When the position the assertion sits in
+    /// expects a type (`this.get = ((path, ...handlers) => {..}) as any` stores
+    /// into a field of a callable interface; `return this as any` returns into
+    /// a declared result) and the operand, lowered against that type, already
+    /// has a type assignable to it with no erased part, the operand is kept
+    /// and the consumer converts it into the slot the way it converts any
+    /// typed value — a typed adapter at the store, instead of erasing the
+    /// value to the tagged runtime value and decoding it back.
+    ///
+    /// Behavioural requirement: the slot receives the same value `as any`
+    /// would have passed. Type-preservation requirement: the operand keeps its
+    /// static type; an operand that does not fit the slot (or whose own type
+    /// is already erased) takes the ordinary `any` assertion below, unchanged.
+    fn any_assertion_into_typed_slot(
+        &mut self,
+        expression: &Expression<'_>,
+        annotation: &TSType<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(hint) = type_hint else {
+            return Ok(None);
+        };
+        if !matches!(annotation, TSType::TSAnyKeyword(_)) || self.type_contains_unknown(hint) {
+            return Ok(None);
+        }
+        let mark = self.speculation_mark(body);
+        let value = self.expression_with_hint(expression, body, Some(hint))?;
+        let value_ty = Self::expr_ty(body, value);
+        // A function stored into a callable interface fits when it fits the
+        // interface's typed call slot; the store wraps it into the record.
+        let slot = match self.ctx.krate.types.get(value_ty) {
+            Some(Type::Function(_)) => self.callable_interface_slot_function(hint).unwrap_or(hint),
+            _ => hint,
+        };
+        if !self.type_contains_unknown(value_ty) && self.type_assignable_to(value_ty, slot) {
+            return Ok(Some(value));
+        }
+        self.roll_back_to(mark, body);
+        Ok(None)
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.

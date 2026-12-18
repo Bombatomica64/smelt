@@ -237,6 +237,25 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The typed function a callable interface's `__smelt_call` slot stores,
+    /// instantiated at `ty`'s type arguments: the one call signature, or the
+    /// merged signature of an overload set
+    /// (`merged_overload_call_signature`). `None` when `ty` is not a callable
+    /// interface, or when its overloads keep the erased variadic slot.
+    pub(in crate::lowering) fn callable_interface_slot_function(
+        &mut self,
+        ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty).cloned() else {
+            return None;
+        };
+        let signatures = self.interfaces.call_signatures(name).cloned()?;
+        if signatures.len() > 1 && self.merged_overload_call_signature(&signatures).is_none() {
+            return None;
+        }
+        self.interface_call_signature_type_for_args(name, &args, None, &[])
+    }
+
     /// Intern one already-substituted call signature as a HIR function type.
     fn finish_interface_call_type(&mut self, signature: FunctionType) -> smelt_hir::TypeId {
         let mutable_params =

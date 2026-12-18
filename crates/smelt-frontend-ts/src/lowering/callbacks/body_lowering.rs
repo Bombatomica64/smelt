@@ -1298,23 +1298,34 @@ impl ModuleBuilder<'_> {
             let contextual_return =
                 self.closure_contextual_return(contextual_function.as_ref(), arrow.r#async);
             let no_return_hint = explicit_return_ty.is_none() && contextual_return.is_none();
-            // The contextual return an async arrow declined, judged by its
-            // awaited value (see `closure_contextual_return`): the fallback
-            // when the checker gives no return either. A sync arrow's declined
-            // return never was a hint.
-            let declined_async_return = contextual_function
+            // The contextual return `closure_contextual_return` declined: the
+            // fallback when the body's own inference leaves the return erased
+            // and the checker gives no return either. An async arrow's is
+            // judged by its awaited value. A sync arrow's is taken when it names
+            // no type parameter outside this scope: the body had no answer of
+            // its own to pre-empt, and the slot the closure is stored into
+            // (`this.get = ((path, ...handlers) => { ..; return this as any })
+            // as any` into a callable interface's typed slot) states the
+            // result every call returns.
+            let declined_return = contextual_function
                 .as_ref()
-                .filter(|_| arrow.r#async && no_return_hint)
-                .map(
-                    |function| match self.ctx.krate.types.get(function.return_ty) {
+                .filter(|function| {
+                    no_return_hint
+                        && (arrow.r#async || !self.names_type_param_out_of_scope(function.return_ty))
+                })
+                .map(|function| {
+                    if !arrow.r#async {
+                        return function.return_ty;
+                    }
+                    match self.ctx.krate.types.get(function.return_ty) {
                         Some(Type::Future(_)) => function.return_ty,
                         _ => self
                             .ctx
                             .krate
                             .types
                             .intern(Type::Future(function.return_ty)),
-                    },
-                );
+                    }
+                });
             let mut return_ty = explicit_return_ty
                 .or(contextual_return)
                 // not a new erasure: `unknown` is the "no return hint" sentinel
@@ -1345,13 +1356,14 @@ impl ModuleBuilder<'_> {
                 if let Some(checker_return) = self.closure_checker_return(arrow, mark) {
                     self.roll_back_to(mark, body);
                     closure = self.arrow_closure_body_expr(arrow, &params, checker_return, body)?;
-                } else if let Some(declined) = declined_async_return {
+                } else if let Some(declined) = declined_return {
                     // No checker answer (no checker, or one naming a type
-                    // parameter): the async return `closure_contextual_return`
-                    // declined (`Promise<U[]>` of the callee) is still the
-                    // best hint there is, and the one this closure had before
+                    // parameter): the return `closure_contextual_return`
+                    // declined (`Promise<U[]>` of the callee, the typed slot's
+                    // `App<E, unknown>`) is still the best hint there is; for
+                    // an async arrow it is the one this closure had before
                     // async returns were judged by their awaited value. It
-                    // types the body at the awaited `List`, not erased.
+                    // types the body at that return, not erased.
                     self.roll_back_to(mark, body);
                     closure = self.arrow_closure_body_expr(arrow, &params, declined, body)?;
                 } else {

@@ -128,48 +128,219 @@ impl ModuleBuilder<'_> {
         Ok((params, rest_index, return_ty))
     }
 
-    /// Merge an overload set whose signatures share one result into the single
-    /// concrete signature that accepts every overload's arguments.
+    /// Merge an overload set into the single concrete signature that accepts
+    /// every overload's arguments, when the overloads share one result.
     ///
     /// Returns `None` — keep the erased slot — when there are fewer than two
-    /// signatures, when any of them has a rest parameter (a rest slot does not
-    /// line up positionally), or when their return types or `async`-ness
-    /// differ (see the module docs). Parameter types are merged per position
-    /// with [`Self::merged_overload_param`]; the merged signature requires only
-    /// the arguments EVERY overload requires.
+    /// signatures, when their `async`-ness differs, or when their results do
+    /// not merge ([`Self::merged_overload_return`]). Otherwise the merged
+    /// signature is built in two parts. Write `R` for the LATEST index at
+    /// which some overload has a rest parameter, and "an overload's type at
+    /// `i`" for its fixed parameter there or, at or past its rest index, its
+    /// rest list's element:
+    ///
+    /// - **Fixed positions** `0..R` (every position, when no overload has a
+    ///   rest parameter) take the union of the overloads' types there
+    ///   ([`Self::merged_overload_param`]), optional when some overload can
+    ///   be called without it.
+    /// - **The rest slot** at `R` takes every overload's types at every index
+    ///   `>= R` ([`Self::merged_overload_rest_element`]).
+    ///
+    /// The merged signature requires only the arguments EVERY overload
+    /// requires.
+    ///
+    /// Behavioural requirement: a call that one overload accepts is accepted
+    /// by the merged signature with every argument in the same place. An
+    /// argument at `i < R` lands in merged position `i`, whose type contains
+    /// that overload's type at `i`; an argument at `i >= R` lands in the
+    /// merged rest list, whose element contains that overload's type at `i`.
+    /// The merged signature requires at most as many arguments as the
+    /// overload, and its rest slot (when there is one) takes any number past
+    /// `R`. The stored implementation is the one function TypeScript calls for
+    /// every overload, so it receives the same argument list either way.
+    /// Taking the LATEST rest index keeps each position as narrow as the
+    /// overloads allow: `(...handlers: H[])` with `(path: string, ...handlers:
+    /// H[])` merges to `(arg0?: string | H, ...handlers: H[])`, the
+    /// implementation signature a hand port writes, not to
+    /// `(...args: (string | H)[])`, which would also accept a path where no
+    /// overload takes one.
+    ///
+    /// Type-preservation requirement: no position or result is erased that
+    /// some overload did not already declare `unknown`; a position the
+    /// overloads disagree on keeps a union of their types.
     pub(in crate::lowering) fn merged_overload_call_signature(
         &mut self,
         signatures: &[FunctionType],
     ) -> Option<FunctionType> {
         let (first, rest) = signatures.split_first()?;
         if rest.is_empty()
-            || signatures.iter().any(|signature| signature.rest.is_some())
-            || rest.iter().any(|signature| {
-                signature.return_ty != first.return_ty || signature.is_async != first.is_async
-            })
+            || rest
+                .iter()
+                .any(|signature| signature.is_async != first.is_async)
         {
             return None;
         }
-        let arity = signatures
-            .iter()
-            .map(|signature| signature.params.len())
-            .max()?;
-        let params = (0..arity)
+        let return_ty = self.merged_overload_return(
+            &signatures
+                .iter()
+                .map(|signature| signature.return_ty)
+                .collect::<Vec<_>>(),
+        )?;
+        let rest_start = signatures.iter().filter_map(|signature| signature.rest).max();
+        let fixed_arity = match rest_start {
+            Some(rest_start) => rest_start,
+            None => signatures
+                .iter()
+                .map(|signature| signature.params.len())
+                .max()?,
+        };
+        let mut params = (0..fixed_arity)
             .map(|index| self.merged_overload_param(signatures, index))
             .collect::<Vec<_>>();
+        if let Some(rest_start) = rest_start {
+            let element = self.merged_overload_rest_element(signatures, rest_start)?;
+            params.push(self.ctx.krate.types.intern(Type::List(element)));
+        }
         let required_params = signatures
             .iter()
             .map(|signature| signature.required_params.unwrap_or(signature.params.len()))
+            .chain(rest_start)
             .min();
         Some(FunctionType {
-            mutable_params: self.mutable_params_from_returned_tuple_state(&params, first.return_ty),
+            mutable_params: self.mutable_params_from_returned_tuple_state(&params, return_ty),
             params,
-            rest: None,
+            rest: rest_start,
             required_params,
-            return_ty: first.return_ty,
+            return_ty,
             is_async: first.is_async,
             may_throw: false,
         })
+    }
+
+    /// The one result an overload set's merged signature returns, or `None`
+    /// when the overloads' results differ in a way a call's arguments decide.
+    ///
+    /// Results that are the same type merge to it. Results that are
+    /// instances of the same class merge argument by argument: an argument
+    /// the overloads agree on is kept, and a position where they disagree
+    /// merges only when some overload already declares it `unknown`, which
+    /// then stands for every overload's argument there (`unknown` is the type
+    /// TypeScript assigns every other argument to). A position whose
+    /// arguments are different known types (`Box<string>` against
+    /// `Box<number>`) is a result the arguments select, so the set does not
+    /// merge. Anything else that differs does not merge either.
+    ///
+    /// This is what lets a builder whose overloads differ only in type-level
+    /// state (`Hono<E, S & ToSchema<..>, BasePath, CurrentPath>` against
+    /// `Hono<E, S, BasePath, MergePath<..>>`, where Smelt already lowers the
+    /// type-level arguments to `unknown`) return its class from one slot.
+    /// Every overload's result converts into the merged one: when the class's
+    /// Rust struct does not declare the position it is the same Rust type,
+    /// and otherwise the ordinary class-instantiation conversion applies,
+    /// into a position the overload set already declared `unknown`.
+    fn merged_overload_return(&mut self, results: &[TypeId]) -> Option<TypeId> {
+        let (&first, rest) = results.split_first()?;
+        if rest.iter().all(|ty| *ty == first) {
+            return Some(first);
+        }
+        // not a new erasure: a position merges to `unknown` only when an overload already declares it so
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(first).cloned() else {
+            return None;
+        };
+        let mut arg_lists = vec![args];
+        for ty in rest {
+            match self.ctx.krate.types.get(*ty) {
+                Some(Type::Class {
+                    name: other,
+                    args: other_args,
+                }) if *other == name && other_args.len() == arg_lists[0].len() => {
+                    arg_lists.push(other_args.clone());
+                }
+                _ => return None,
+            }
+        }
+        let mut merged_args = Vec::with_capacity(arg_lists[0].len());
+        for index in 0..arg_lists[0].len() {
+            let column = arg_lists
+                .iter()
+                .map(|args| args[index])
+                .collect::<Vec<_>>();
+            let merged = if column.iter().all(|arg| *arg == column[0]) {
+                column[0]
+            } else if column.contains(&unknown) {
+                unknown
+            } else {
+                self.merged_overload_return(&column)?
+            };
+            merged_args.push(merged);
+        }
+        Some(self.ctx.krate.types.intern(Type::Class {
+            name,
+            args: merged_args,
+        }))
+    }
+
+    /// The element type of the merged rest slot that starts at `rest_start`:
+    /// the merge of every type any overload accepts at an index
+    /// `>= rest_start` — each fixed parameter there and each rest list's
+    /// element (an overload whose rest index is earlier still accepts its
+    /// element there). `None` when a rest parameter is not a list (a shape
+    /// whose elements this cannot read).
+    fn merged_overload_rest_element(
+        &mut self,
+        signatures: &[FunctionType],
+        rest_start: usize,
+    ) -> Option<TypeId> {
+        let mut members = Vec::new();
+        for signature in signatures {
+            // An overload whose rest list began earlier contributes its
+            // element even when it has no parameter at `rest_start` itself.
+            if let Some(rest) = signature.rest
+                && rest < rest_start
+            {
+                match signature.params.get(rest).map(|list| self.ctx.krate.types.get(*list)) {
+                    Some(Some(Type::List(element))) => {
+                        if !members.contains(element) {
+                            members.push(*element);
+                        }
+                    }
+                    _ => return None,
+                }
+                continue;
+            }
+            for (index, param) in signature.params.iter().enumerate().skip(rest_start) {
+                let member = if signature.rest == Some(index) {
+                    match self.ctx.krate.types.get(*param) {
+                        Some(Type::List(element)) => *element,
+                        _ => return None,
+                    }
+                } else {
+                    match self.ctx.krate.types.get(*param) {
+                        Some(Type::Optional(inner, _)) => *inner,
+                        _ => *param,
+                    }
+                };
+                if !members.contains(&member) {
+                    members.push(member);
+                }
+            }
+        }
+        Some(self.merged_overload_members(members))
+    }
+
+    /// The union of the distinct `members` a merged position accepts: the
+    /// single member when there is one, `unknown` when any member is.
+    fn merged_overload_members(&mut self, members: Vec<TypeId>) -> TypeId {
+        // `unknown | T` is `unknown` in TypeScript, so an overload that accepts
+        // anything at this position makes the merged position accept anything.
+        // not a new erasure: matching an overload arm that is already erased
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        match members.as_slice() {
+            _ if members.contains(&unknown) => unknown,
+            [single] => *single,
+            _ => self.ctx.krate.types.intern(Type::Union(members)),
+        }
     }
 
     /// The merged type of parameter `index` across an overload set.
@@ -185,6 +356,22 @@ impl ModuleBuilder<'_> {
         let mut members = Vec::new();
         let mut optional = false;
         for signature in signatures {
+            // At or past an overload's rest index, the position is one
+            // element of its rest list, which the call may leave out.
+            if let Some(rest) = signature.rest
+                && index >= rest
+            {
+                optional = true;
+                let element = match signature.params.get(rest).map(|list| self.ctx.krate.types.get(*list)) {
+                    Some(Some(Type::List(element))) => *element,
+                    // not a new erasure: a rest slot of another shape is read as the erased list it is
+                    _ => self.unknown_type(NotNewErasure::ErasedUpstream),
+                };
+                if !members.contains(&element) {
+                    members.push(element);
+                }
+                continue;
+            }
             let Some(param) = signature.params.get(index).copied() else {
                 optional = true;
                 continue;
@@ -203,15 +390,7 @@ impl ModuleBuilder<'_> {
                 members.push(param);
             }
         }
-        // `unknown | T` is `unknown` in TypeScript, so an overload that accepts
-        // anything at this position makes the merged position accept anything.
-        // not a new erasure: matching an overload arm that is already erased
-        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
-        let merged = match members.as_slice() {
-            _ if members.contains(&unknown) => unknown,
-            [single] => *single,
-            _ => self.ctx.krate.types.intern(Type::Union(members)),
-        };
+        let merged = self.merged_overload_members(members);
         if optional {
             self.ctx
                 .krate
