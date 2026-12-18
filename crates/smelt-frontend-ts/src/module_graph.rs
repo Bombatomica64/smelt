@@ -209,6 +209,13 @@ pub(crate) struct EarlyReads {
     /// starts, with the path read: the namespace object has no such property
     /// yet.
     pub(crate) absent_members: HashMap<ModuleKey, BTreeMap<u32, String>>,
+    /// The reads of a top-level `let` declared without an initializer that can
+    /// run after its declaration and before the first statement assigning it,
+    /// which find `undefined`, by module and where the read starts. Nothing is
+    /// checked at run time for them: they are kept apart from `reads` so only
+    /// the refusal of such a read at a type without `undefined` consults them
+    /// (`SmeltError::absent_read`).
+    pub(crate) unassigned: HashMap<ModuleKey, BTreeMap<u32, EarlyRead>>,
 }
 
 /// Whether resolving an export goes on from a constant that is a second name
@@ -792,11 +799,12 @@ impl ModuleGraph {
                         if !is_later
                             && members.is_empty()
                             && declared.module == *module
-                            && self.modules.get(module).is_some_and(|record| {
-                                record.unassigned_at(&declared.name, origin)
-                            })
+                            && self
+                                .modules
+                                .get(module)
+                                .is_some_and(|record| record.unassigned_at(&declared.name, origin))
                         {
-                            found.reads.entry(reader).or_default().insert(
+                            found.unassigned.entry(reader).or_default().insert(
                                 read.start,
                                 EarlyRead {
                                     binding: declared.clone(),
@@ -1347,7 +1355,9 @@ impl ModuleRecord {
     /// and no top-level statement has assigned it yet.
     fn unassigned_at(&self, name: &str, at: u32) -> bool {
         self.unassigned_lets.get(name).is_some_and(|assigned| {
-            self.initialized_at.get(name).is_some_and(|declared| *declared <= at)
+            self.initialized_at
+                .get(name)
+                .is_some_and(|declared| *declared <= at)
                 && assigned.is_none_or(|end| at < end)
         })
     }

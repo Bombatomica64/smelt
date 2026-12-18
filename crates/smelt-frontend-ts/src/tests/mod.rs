@@ -412,6 +412,7 @@ fn assert_category(
     Ok(())
 }
 
+mod absent_read_tests;
 mod abstract_class_value_tests;
 mod anonymous_record_tests;
 mod array_literal_expr_tests;
@@ -452,7 +453,6 @@ mod namespace_value_tests;
 mod overload_bodies_tests;
 mod promise_resolution_tests;
 mod receiver_reuse_tests;
-mod absent_read_tests;
 mod source_facts_tests;
 mod specialization_tests;
 mod this_receiver_tests;

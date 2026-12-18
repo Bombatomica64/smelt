@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_text, static_name_text};
+use crate::module_graph::Uninitialized;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
@@ -1178,24 +1179,24 @@ impl ModuleBuilder<'_> {
     /// The refusal of `value`, put in a slot that cannot hold `undefined`, when
     /// it reads a module binding at a place the early-read analysis
     /// (`ModuleGraph::early_reads`) finds it still `undefined`.
-    fn absent_read_at_slot(
-        &self,
-        body: &Body,
-        value: smelt_hir::ExprId,
-    ) -> Option<SmeltError> {
+    fn absent_read_at_slot(&self, body: &Body, value: smelt_hir::ExprId) -> Option<SmeltError> {
         let expr = body.expr_at(value)?;
         let smelt_hir::ExprKind::GlobalGet { item } = expr.kind else {
             return None;
         };
-        let early = self
-            .ctx
-            .early_reads
+        let reads = &self.ctx.early_reads;
+        let at = expr.span.start;
+        let early = reads
             .reads
-            .get(&self.module_key)?
-            .get(&expr.span.start)?;
-        if early.finds != crate::module_graph::Uninitialized::Undefined || early.member.is_some() {
-            return None;
-        }
+            .get(&self.module_key)
+            .and_then(|reads| reads.get(&at))
+            .filter(|early| early.finds == Uninitialized::Undefined && early.member.is_none())
+            .or_else(|| {
+                reads
+                    .unassigned
+                    .get(&self.module_key)
+                    .and_then(|reads| reads.get(&at))
+            })?;
         let declared = usize::try_from(item.0)
             .ok()
             .and_then(|index| self.ctx.krate.items.get(index))

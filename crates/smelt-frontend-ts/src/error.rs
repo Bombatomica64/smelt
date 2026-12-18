@@ -129,11 +129,7 @@ impl SmeltError {
     /// JavaScript hands such a read `undefined`. Rust has no value of `ty` to
     /// stand for it, and any value Smelt put there would be invented, so the
     /// program is refused (`docs/null-and-undefined.md`).
-    pub(crate) fn absent_read(
-        span: Span,
-        name: &str,
-        (line, column): (usize, usize),
-    ) -> Self {
+    pub(crate) fn absent_read(span: Span, name: &str, (line, column): (usize, usize)) -> Self {
         Self {
             code: "smelt::absent-read",
             category: DiagnosticCategory::TypeConstraint,

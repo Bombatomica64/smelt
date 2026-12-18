@@ -10,9 +10,14 @@ use super::*;
 fn lower_module(source: &str, ctx: &mut HirCtx) -> Result<ModuleId, Vec<SmeltError>> {
     let path = "main.ts";
     let facts = smelt_ts_types::analyze(vec![smelt_ts_types::SourceInput::new(path, source)])
-        .map_err(|error| vec![SmeltError::internal(smelt_hir::Span::new(FileId(0), 0, 0), error.to_string())])?;
-    crate::record_module_declarations(source, FileId(0), path, ctx);
-    crate::record_module_references(source, FileId(0), path, ctx);
+        .map_err(|error| {
+            vec![SmeltError::internal(
+                smelt_hir::Span::new(FileId(0), 0, 0),
+                error.to_string(),
+            )]
+        })?;
+    record_module_declarations(source, FileId(0), path, ctx);
+    record_module_references(source, FileId(0), path, ctx);
     ctx.find_early_reads([path]);
     let options = FrontendOptions {
         ts_facts: Some(&facts),
@@ -66,21 +71,22 @@ fn a_hoisted_var_read_before_its_declaration_runs_is_refused() -> Result<(), Str
 
 #[test]
 fn a_let_read_before_its_first_assignment_is_refused() -> Result<(), String> {
-    let source = ts!("let x: number;\nfunction f(): number { return x; }\nconsole.log(f());\nx = 3;\n");
+    let source =
+        ts!("let x: number;\nfunction f(): number { return x; }\nconsole.log(f());\nx = 3;\n");
     let refusals = absent_reads(source)?;
     let at = u32::try_from(source.find("x; }").unwrap_or(0)).map_err(|e| e.to_string())?;
-    ensure_eq!(refusals.len(), 1);
-    ensure_eq!(refusals[0].0, at);
-    ensure!(refusals[0].1.starts_with("`x` (declared at line 1, column 5)"));
+    let [(start, message)] = refusals.as_slice() else {
+        return Err(format!("expected one refusal, got {refusals:?}"));
+    };
+    ensure_eq!(*start, at);
+    ensure!(message.starts_with("`x` (declared at line 1, column 5)"));
     Ok(())
 }
 
 #[test]
 fn an_early_read_passed_to_a_typed_parameter_is_refused() -> Result<(), String> {
-    let source = ts!(
-        "function twice(n: number): number { return n * 2; }\n\
-         function f(): number { return twice(x); }\nconsole.log(f());\nvar x = 5;\n"
-    );
+    let source = ts!("function twice(n: number): number { return n * 2; }\n\
+         function f(): number { return twice(x); }\nconsole.log(f());\nvar x = 5;\n");
     ensure_eq!(absent_reads(source)?.len(), 1);
     Ok(())
 }
@@ -97,7 +103,9 @@ fn an_early_record_read_is_refused() -> Result<(), String> {
 
 #[test]
 fn reads_that_run_after_the_assignment_are_accepted() -> Result<(), String> {
-    accepted(ts!("let x: number;\nx = 3;\nfunction f(): number { return x; }\nconsole.log(f());\n"))?;
+    accepted(ts!(
+        "let x: number;\nx = 3;\nfunction f(): number { return x; }\nconsole.log(f());\n"
+    ))?;
     accepted(ts!(
         "let y: number;\nfunction g(): number { return y; }\ny = 7;\nconsole.log(g());\n"
     ))
