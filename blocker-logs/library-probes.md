@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-17 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-18 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -19,10 +19,10 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [hono](https://github.com/honojs/hono) | TS | **yes** | 451 / 3 | — | — | — |
 | [radash](https://github.com/sodiray/radash) | TS | **yes** | 381 / 6 | — | — | — |
 | [ts-pattern](https://github.com/gvergnaud/ts-pattern) | TS | **yes** | 437 / 1 | — | — | — |
-| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalConfig/globalConfig.ts` | 11 | unsupported-lowering 28, missing-stdlib 4 |
-| [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 5 | unsupported-lowering 4, unresolved-reference 1 |
-| [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 7 | unresolved-reference 63, unsupported-lowering 8 |
-| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 15 | unresolved-reference 172, missing-stdlib 90, unsupported-lowering 25 |
+| [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/schemas/looseTuple/looseTupleAsync.ts` | 9 | unsupported-lowering 20, missing-stdlib 4 |
+| [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 4 | unsupported-lowering 4 |
+| [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 6 | unresolved-reference 63, unsupported-lowering 7 |
+| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 14 | unresolved-reference 170, missing-stdlib 116, unsupported-lowering 22 |
 | [date-fns](https://github.com/date-fns/date-fns) | TS | **yes** | 330 / 0 | — | — | — |
 | [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 18 | unsupported-lowering 204, type-constraint 6 |
 | [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 10 | unsupported-lowering 16, type-constraint 4 |
@@ -64,14 +64,13 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 ## valibot
 
 - Source: `fabian-hiller/valibot` @ `1f9b18338ad5`
-- Transpile: **no** — `smelt build` aborts at `library/src/storages/globalConfig/globalConfig.ts`
+- Transpile: **no** — `smelt build` aborts at `library/src/schemas/looseTuple/looseTupleAsync.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 1083 · with blockers: 31
+- Source files: 1083 · with blockers: 24
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
 | 8 | 8 | unsupported-lowering | computed member callee is not callable (…) |
-| 7 | 7 | unsupported-lowering | module-level mutable binding initializer must be a literal for now |
 | 6 | 6 | unsupported-lowering | index access is only lowered for arrays, strings, and records for now (…) |
 | 4 | 4 | missing-stdlib | TypeScript instanceof target `X` is not a lowered class |
 | 1 | 1 | unsupported-lowering | JSON.parse<T>() currently supports exactly one text argument |
@@ -79,7 +78,6 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 1 | 1 | unsupported-lowering | describe blocks only support direct it/test/describe calls for now |
 | 1 | 1 | unsupported-lowering | empty nested arrays require an explicit type annotation |
 | 1 | 1 | unsupported-lowering | expect(…).resolves/rejects actual value must be a Promise<T> |
-| 1 | 1 | unsupported-lowering | module-level binding `X` holds a `X` instance that cannot be read from here; a class-typed module bi |
 | 1 | 1 | unsupported-lowering | string normalize requires a literal normalization form |
 
 ## neverthrow
@@ -94,7 +92,6 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 1 | 1 | unsupported-lowering | TypeScript instanceof requires a concrete class-typed left operand |
 | 1 | 1 | unsupported-lowering | implemented interface method `X` has a mismatched signature |
 | 1 | 1 | unsupported-lowering | only expect(…).not matcher modifiers are supported |
-| 1 | 1 | unresolved-reference | unresolved identifier `X` |
 | 1 | 1 | unsupported-lowering | yield* union member is not a typed iterable carrier |
 
 ## immer
@@ -109,36 +106,33 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 63 | 11 | unresolved-reference | unresolved identifier `X` |
 | 3 | 1 | unsupported-lowering | rest parameter type must resolve to an array type |
 | 1 | 1 | unsupported-lowering | an iterator object literal with a spread member is not lowered yet |
-| 1 | 1 | unsupported-lowering | module-level mutable binding initializer must be a literal for now |
 | 1 | 1 | unsupported-lowering | new Map(…) needs an iterable of […] tuples |
 | 1 | 1 | unsupported-lowering | slice indexes must be numbers |
-| 1 | 1 | unsupported-lowering | statement kind is not lowered yet: TSGlobalDeclaration(…) |
+| 1 | 1 | unsupported-lowering | statement kind `X` is not lowered yet |
 
 ## rxjs
 
 - Source: `ReactiveX/rxjs` @ `c15b37f81ba5`
 - Transpile: **no** — `smelt build` aborts at `packages/observable/src/observable.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 376 · with blockers: 272
+- Source files: 376 · with blockers: 281
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 172 | 166 | unresolved-reference | unresolved identifier `X` |
-| 90 | 90 | missing-stdlib | unresolved package `X`: not a source file and not a modeled host module |
-| 6 | 6 | unsupported-lowering | call expression callee must return a function |
+| 170 | 165 | unresolved-reference | unresolved identifier `X` |
+| 115 | 107 | missing-stdlib | unresolved package `X`: not a source file and not a modeled host module |
+| 4 | 4 | unsupported-lowering | call expression callee must return a function |
+| 4 | 2 | unsupported-lowering | this-parameter abstract methods are not lowered yet |
 | 3 | 3 | unsupported-lowering | assignment target must be a local, field, or index expression |
-| 3 | 3 | unsupported-lowering | statement kind is not lowered yet: TSGlobalDeclaration(…) |
-| 2 | 2 | unsupported-lowering | a value of this type where an `X` is expected is not lowered yet (…) |
-| 2 | 2 | unsupported-lowering | this-parameter abstract methods are not lowered yet |
+| 3 | 3 | unsupported-lowering | statement kind `X` is not lowered yet |
 | 2 | 1 | unsupported-lowering | local `X` is not callable (…) |
-| 1 | 1 | unsupported-lowering | `X` is not a modeled property of a function value; only a declared callable-interface member or a st |
+| 1 | 1 | unsupported-lowering | `X` is not lowered yet: use an `X` declaration |
+| 1 | 1 | missing-stdlib | `X` is not modeled |
 | 1 | 1 | unsupported-lowering | a spread argument to a computed callee is not lowered yet |
+| 1 | 1 | unsupported-lowering | a value of this type where an `X` is expected is not lowered yet (…) |
 | 1 | 1 | unsupported-lowering | condition expression must be boolean or optional (…) |
 | 1 | 1 | unsupported-lowering | dynamic computed and this-parameter interface methods are not lowered yet |
-| 1 | 1 | unsupported-lowering | module-level variable type is not lowered for function reads yet |
 | 1 | 1 | unsupported-lowering | property names must be static identifiers or string literals |
-
-1 less frequent classes are not listed.
 
 ## date-fns
 
@@ -302,18 +296,17 @@ Blocker classes hit by more than one probed library; fixing these unlocks the mo
 | 4 (funcy, more-itertools, returns, toolz) | 30 | unsupported-lowering | unresolved name 'X' |
 | 4 (cachetools, funcy, more-itertools, toolz) | 7 | unsupported-lowering | class 'X': class-level assignment must be a single name bound to a literal |
 | 3 (more-itertools, result, toolz) | 264 | unsupported-lowering | unknown class field `X` |
-| 3 (immer, neverthrow, rxjs) | 236 | unresolved-reference | unresolved identifier `X` |
 | 3 (funcy, more-itertools, toolz) | 70 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |
 | 3 (funcy, result, returns) | 33 | unsupported-lowering | definition-time metaprogramming for 'X' requires host-runtime specialization |
 | 3 (funcy, more-itertools, toolz) | 27 | unsupported-lowering | nested class definitions are not yet supported |
 | 3 (cachetools, more-itertools, toolz) | 7 | unsupported-lowering | class 'X': decorator 'X' is not supported |
 | 3 (funcy, more-itertools, returns) | 6 | unsupported-lowering | attribute access is only supported on class instances |
 | 3 (more-itertools, result, toolz) | 6 | type-constraint | method 'X' must have an explicit return type annotation |
+| 2 (immer, rxjs) | 233 | unresolved-reference | unresolved identifier `X` |
 | 2 (more-itertools, returns) | 12 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
 | 2 (funcy, returns) | 10 | unsupported-lowering | pytest.mark.parametrize supports only bool, number, string, None, tuple, and list literals |
-| 2 (immer, valibot) | 8 | unsupported-lowering | module-level mutable binding initializer must be a literal for now |
 | 2 (funcy, returns) | 4 | unsupported-lowering | closure call argument count does not match parameters |
-| 2 (immer, rxjs) | 4 | unsupported-lowering | statement kind is not lowered yet: TSGlobalDeclaration(…) |
+| 2 (immer, rxjs) | 4 | unsupported-lowering | statement kind `X` is not lowered yet |
 | 2 (cachetools, funcy) | 3 | unsupported-lowering | `X` declares fields without types; declare a `X` class with annotated fields instead |
 | 2 (more-itertools, returns) | 3 | unsupported-lowering | unsupported expression: bytes |
 | 2 (more-itertools, returns) | 3 | unsupported-lowering | unsupported expression: starred |
