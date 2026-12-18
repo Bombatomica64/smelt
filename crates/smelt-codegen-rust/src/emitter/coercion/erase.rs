@@ -227,7 +227,7 @@ impl FunctionEmitter<'_> {
         let Some(local) = operand.local() else {
             return Ok(false);
         };
-        let Some(closure_id) = closure_definitions(self.function)?.get(&local).copied() else {
+        let Some(closure_id) = self.closure_definitions().get(&local).copied() else {
             return Ok(false);
         };
         Ok(self

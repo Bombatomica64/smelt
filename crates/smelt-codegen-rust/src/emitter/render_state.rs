@@ -242,13 +242,27 @@ pub(super) struct AnalysisCaches {
     /// The function's `catch` blocks and where their labelled blocks open
     /// (see `catch_region`).
     pub(super) catch_entries: std::cell::OnceCell<Vec<super::catch_region::CatchEntry>>,
+    /// The indices into `catch_entries` of the entries rooted at each block.
+    pub(super) catch_roots: std::cell::OnceCell<HashMap<smelt_mir::BlockId, Vec<usize>>>,
+    /// Each block's predecessors along the control-flow edges.
+    pub(super) block_predecessors: std::cell::OnceCell<Vec<Vec<smelt_mir::BlockId>>>,
+    /// The function's dominator tree (see `catch_region`).
+    pub(super) dominator_tree: std::cell::OnceCell<super::catch_region::DominatorTree>,
+    /// The blocks that lie on some cycle of the control-flow graph.
+    pub(super) cycle_blocks: std::cell::OnceCell<super::BlockIdSet>,
+    /// The blocks whose call or `await` binds each local.
+    pub(super) binding_terminators:
+        std::cell::OnceCell<HashMap<smelt_mir::LocalId, Vec<smelt_mir::BlockId>>>,
     /// The locals live at the start of each block (see `catch_region`).
     pub(super) live_locals: std::cell::OnceCell<super::catch_region::LiveLocals>,
-    /// Whether each local asked about so far may be read before it is
-    /// assigned (`FunctionEmitter::local_may_be_used_before_assignment`): the
-    /// answer walks the CFG from the entry, and several emission decisions ask
-    /// it of the same local.
-    pub(super) use_before_assignment: RefCell<HashMap<smelt_mir::LocalId, bool>>,
+    /// The closure each local holds (`closure_definitions`).
+    pub(super) closure_definitions:
+        std::cell::OnceCell<HashMap<smelt_mir::LocalId, smelt_mir::ClosureId>>,
+    /// The locals some path may read before assigning them
+    /// (`FunctionEmitter::local_may_be_used_before_assignment`), found for
+    /// every local in one pass over the CFG.
+    pub(super) use_before_assignment:
+        std::cell::OnceCell<std::collections::HashSet<smelt_mir::LocalId>>,
     /// Cached loop-exit shape queries keyed by block, continue target, and break target.
     pub(super) loop_exit_cache:
         RefCell<HashMap<(smelt_mir::BlockId, smelt_mir::BlockId, smelt_mir::BlockId), bool>>,

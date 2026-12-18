@@ -317,7 +317,7 @@ impl FunctionEmitter<'_> {
     /// Return the JavaScript `Function.length` represented by a function operand.
     pub(super) fn operand_function_length(&self, operand: &Operand) -> Result<usize, EmitError> {
         if let Some(local) = operand.local()
-            && let Some(closure_id) = closure_definitions(self.function)?.get(&local).copied()
+            && let Some(closure_id) = self.closure_definitions().get(&local).copied()
             && let Some(closure) = self
                 .mir
                 .closures
