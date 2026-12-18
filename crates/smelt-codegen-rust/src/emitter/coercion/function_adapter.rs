@@ -1490,8 +1490,27 @@ impl FunctionEmitter<'_> {
             && source_rendered.starts_with("::std::rc::Rc<dyn Fn")
             && !source_rendered.contains('\'')
         {
+            // Rule (ECMA-262 `FunctionLength`): the adapter IS the source
+            // function, whose `length` was fixed when it was created. A source
+            // that is one known closure has that length statically; it is
+            // recorded on the identity the two now share (unless something
+            // recorded it first), so a read through a handle of a wider
+            // signature (`(a, b?) => n` holding `() => 0`) answers `0`, not
+            // the signature's `1`. Only a program that reads a function
+            // value's `length` records it (`Need::FunctionLengths`).
+            let length = if self.context.demand().has(Need::FunctionLengths) {
+                self.static_closure_length(&Operand::Copy(place.clone()))?
+            } else {
+                None
+            };
+            let record_length = length.map_or_else(String::new, |count| {
+                format!(
+                    " {register}(&smelt_adapted_callable, {count}.0);",
+                    register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
+                )
+            });
             return Ok(Some(RustExpr::atom(format!(
-                "{{ let smelt_identity_source = {function_owned}; let smelt_adapted_callable = {adapter}; smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }}",
+                "{{ let smelt_identity_source = {function_owned}; let smelt_adapted_callable = {adapter}; smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source);{record_length} smelt_adapted_callable }}",
                 adapter = adapter.delimited()
             ))));
         }

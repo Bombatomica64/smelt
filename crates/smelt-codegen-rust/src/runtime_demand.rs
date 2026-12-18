@@ -94,11 +94,10 @@ declare_needs! {
     /// The `Function.prototype.name` table of typed function values
     /// (`smelt_named_function`), for a program that reads a function's name.
     FunctionNames,
-    /// Each typed closure's `Function.prototype.length`, recorded on its
-    /// identity where it is created, for a program that reads a function
-    /// value's `length` (`FunctionEmitter::register_typed_function_length`).
-    /// It gates emission only; the records live in the erased runtime's
-    /// identity table.
+    /// A known closure's `Function.prototype.length`, recorded on the identity
+    /// a typed adapter around it shares with it, for a program that reads a
+    /// function value's `length` (`function_adapter`). It gates emission
+    /// only; the records live in the erased runtime's identity table.
     FunctionLengths,
     /// `getTimezoneOffset()` override state.
     DateTimezoneOffset,
@@ -1336,11 +1335,9 @@ impl RuntimeDemand {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` read off a function value may reach it through a handle
-        // that does not know it (a parameter, a list element, an adapter
-        // built for another signature), so typed closures record their own
-        // length where they are created. A program that never reads one pays
-        // nothing.
+        // A `length` read off a function value may reach it through an adapter
+        // built for another signature, so such adapters record the length of
+        // the closure they wrap. A program that never reads one pays nothing.
         if let Statement::Assign {
             value: Rvalue::Len { operand },
             ..
