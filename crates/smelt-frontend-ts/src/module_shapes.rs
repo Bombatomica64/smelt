@@ -56,6 +56,8 @@ pub(crate) struct ValueNamespace {
     /// Whether the module exports the namespace where it declares it. Only a
     /// namespace at the top level of a module.
     pub(crate) exported: bool,
+    /// Where its first block starts in the source.
+    pub(crate) start: Option<u32>,
 }
 
 /// What [`normalize`] took out of a module: the names that stand for others.
@@ -102,6 +104,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         classes: HashSet::new(),
         aliases: HashSet::new(),
         settled: HashSet::new(),
+        blocks: HashMap::new(),
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);
@@ -340,6 +343,8 @@ struct Members<'s> {
     /// copies one is an alias, as nothing can read the `const` before it is
     /// set.
     settled: HashSet<SymbolId>,
+    /// How many blocks of each namespace, by path, were collected so far.
+    blocks: HashMap<String, usize>,
     /// The namespaces and aliases found.
     shapes: ModuleShapes,
 }
@@ -379,7 +384,14 @@ impl Members<'_> {
                 value_namespace(statement)
             };
             if let Some(namespace) = namespace {
-                self.collect_namespace(namespace, outer, exported);
+                // A namespace a block keeps to itself has the block's path.
+                let path = namespace
+                    .id
+                    .symbol_id
+                    .get()
+                    .and_then(|symbol| self.names.get(&symbol).cloned())
+                    .unwrap_or_else(|| qualified(outer, namespace.id.name.as_str()));
+                self.collect_namespace(namespace, &path, outer.is_none() && exported);
             }
             let import = match statement {
                 Statement::TSImportEqualsDeclaration(import) => Some(import),
@@ -510,14 +522,20 @@ impl Members<'_> {
         }
     }
 
-    /// Collect the members of `namespace`, declared in the namespace `outer`.
+    /// Collect the members of `namespace`, whose path is `path`; `exported`
+    /// when the module exports it.
+    ///
+    /// Each block of a namespace is a scope of its own: what one block declares
+    /// without exporting it is that block's alone, and another block may
+    /// declare the same name. Such a declaration takes the path of its block,
+    /// `Util.2.t` in the second block of `Util`, which no member read can
+    /// name; what a block exports is the namespace's, `Util.t`, in every block.
     fn collect_namespace(
         &mut self,
         namespace: &TSNamespaceDeclaration<'_>,
-        outer: Option<&str>,
+        path: &str,
         exported: bool,
     ) {
-        let path = qualified(outer, namespace.id.name.as_str());
         let symbol = namespace.id.symbol_id.get();
         let merged = symbol.is_some_and(|symbol| {
             self.scoping
@@ -525,33 +543,44 @@ impl Members<'_> {
                 .intersects(SymbolFlags::Class | SymbolFlags::Function | SymbolFlags::RegularEnum)
         });
         if let Some(symbol) = symbol {
-            self.paths.insert(symbol, path.clone());
+            self.paths.insert(symbol, path.to_owned());
         }
-        let entry = self.shapes.namespaces.entry(path.clone()).or_default();
+        let entry = self.shapes.namespaces.entry(path.to_owned()).or_default();
         entry.merged |= merged;
-        entry.exported |= exported && outer.is_none();
+        entry.exported |= exported;
+        entry.start.get_or_insert(namespace.span.start);
+        let ordinal = self.blocks.entry(path.to_owned()).or_default();
+        *ordinal += 1;
+        let block_path = format!("{path}.{ordinal}");
         if let Some(scope) = namespace.scope_id.get() {
-            self.scopes.insert(scope, path.clone());
+            self.scopes.insert(scope, path.to_owned());
+            let exports = block_exports(&namespace.body);
             for member in self.scoping.iter_bindings_in(scope) {
                 let source = self.scoping.symbol_name(member);
-                let name = qualified(Some(&path), source);
+                let owner = if exports.contains(source) {
+                    path
+                } else {
+                    &block_path
+                };
+                let name = qualified(Some(owner), source);
                 self.shapes.js_names.insert(name.clone(), source.to_owned());
                 self.names.insert(member, name);
             }
         }
         match &namespace.body {
             TSNamespaceDeclarationBody::TSModuleBlock(block) => {
-                self.collect(&block.body, Some(&path));
+                self.collect(&block.body, Some(path));
             }
             // `namespace A.B { .. }` exports `B` from `A`.
             TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => {
                 let name = inner.id.name.as_str();
-                if let Some(outer_namespace) = self.shapes.namespaces.get_mut(&path) {
+                if let Some(outer_namespace) = self.shapes.namespaces.get_mut(path) {
                     outer_namespace
                         .members
-                        .insert(name.to_owned(), qualified(Some(&path), name));
+                        .insert(name.to_owned(), qualified(Some(path), name));
                 }
-                self.collect_namespace(inner, Some(&path), true);
+                let inner_path = qualified(Some(path), name);
+                self.collect_namespace(inner, &inner_path, false);
             }
         }
     }
@@ -595,6 +624,38 @@ impl Members<'_> {
             .get_reference(reference.reference_id.get()?)
             .symbol_id()
     }
+}
+
+/// The names a namespace block exports: what it declares under `export`, and
+/// for `namespace A.B { .. }` the namespace `B`, which `A` exports.
+fn block_exports<'s>(body: &'s TSNamespaceDeclarationBody<'_>) -> HashSet<&'s str> {
+    let block = match body {
+        TSNamespaceDeclarationBody::TSModuleBlock(block) => block,
+        TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => {
+            return HashSet::from([inner.id.name.as_str()]);
+        }
+    };
+    let mut names = HashSet::new();
+    for statement in &block.body {
+        let Statement::ExportDeclaration(export) = statement else {
+            continue;
+        };
+        match &export.declaration {
+            Declaration::VariableDeclaration(variable) => {
+                for declarator in &variable.declarations {
+                    names.extend(
+                        declarator
+                            .id
+                            .get_binding_identifiers()
+                            .into_iter()
+                            .map(|binding| binding.name.as_str()),
+                    );
+                }
+            }
+            other => names.extend(other.id().map(|id| id.name.as_str())),
+        }
+    }
+    names
 }
 
 /// `name` in the namespace `outer`.

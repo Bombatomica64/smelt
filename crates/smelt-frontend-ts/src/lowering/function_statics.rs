@@ -99,7 +99,14 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(owner) = &member.object else {
             return None;
         };
-        if member.optional || !self.name_is_static_property_owner(owner.name.as_str()) {
+        // A property assigned to an imported function is a property of the
+        // declaring module's function object (`area.scale = 3` assigns the
+        // member of the namespace `area` merges with), which every reader of
+        // that module sees, not a constant of this one.
+        if member.optional
+            || !self.name_is_static_property_owner(owner.name.as_str())
+            || self.imports.is_imported_binding(owner.name.as_str())
+        {
             return None;
         }
         // A direct `f.prototype = …` assignment is the constructor-function idiom,

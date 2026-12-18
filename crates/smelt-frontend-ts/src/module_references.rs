@@ -15,6 +15,11 @@
 //! its reads are reads of the evaluation too. The one exception is a test
 //! case (`test("..", () => ..)`): the test framework runs it once the module
 //! is evaluated, and so do the tests Smelt emits.
+//!
+//! The members of namespaces a module assigns (`area.scale = 3`, `Counter.n++`)
+//! are collected too, wherever the assignment runs: a namespace member is a
+//! property of the namespace object, which any module that reaches the object
+//! can assign ([`ModuleGraph::assigned_elsewhere`](crate::module_graph::ModuleGraph::assigned_elsewhere)).
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -25,9 +30,9 @@ use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     CallExpression, Class, ClassElement, Declaration, Expression, Function, IdentifierReference,
-    ImportDeclarationSpecifier, Program, Statement, StaticMemberExpression, TSClassImplements,
-    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterDeclaration,
-    TSTypeParameterInstantiation, VariableDeclarator,
+    ImportDeclarationSpecifier, Program, SimpleAssignmentTarget, Statement, StaticMemberExpression,
+    TSClassImplements, TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration,
+    TSTypeParameterDeclaration, TSTypeParameterInstantiation, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder};
@@ -51,6 +56,9 @@ pub(crate) struct ModuleReferences {
     pub(crate) evaluation: Vec<BindingRead>,
     /// What calling into each top-level declaration reads, by its name.
     pub(crate) deferred: HashMap<String, Vec<BindingRead>>,
+    /// The members of bindings the module assigns (`area.scale` for
+    /// `area.scale = 3`), wherever the assignment runs.
+    pub(crate) assigned: Vec<BindingRead>,
 }
 
 impl ModuleReferences {
@@ -170,22 +178,26 @@ impl Collector<'_> {
         }
     }
 
-    /// Record the read of `path`, whose first name is `reference`.
-    fn read(&mut self, reference: &IdentifierReference<'_>, path: String) {
+    /// Whether `reference` names a top-level binding of the module.
+    fn is_module_binding(&self, reference: &IdentifierReference<'_>) -> bool {
         let bound = reference.reference_id.get().and_then(|id| {
             let resolved = self.scoping.get_reference(id);
             (!resolved.is_type()).then(|| resolved.symbol_id())
         });
         // A dotted name is a member of a namespace of the module, which resolves
         // to no source symbol (`module_shapes`).
-        let is_module_binding = match bound {
+        match bound {
             Some(Some(symbol)) => {
                 self.scoping.symbol_scope_id(symbol) == self.scoping.root_scope_id()
             }
             Some(None) => reference.name.contains('.'),
             None => false,
-        };
-        if !is_module_binding {
+        }
+    }
+
+    /// Record the read of `path`, whose first name is `reference`.
+    fn read(&mut self, reference: &IdentifierReference<'_>, path: String) {
+        if !self.is_module_binding(reference) {
             return;
         }
         let read = BindingRead {
@@ -266,6 +278,19 @@ impl<'a> Visit<'a> for Collector<'_> {
                 other => self.visit_class_element(other),
             }
         }
+    }
+
+    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+        if let SimpleAssignmentTarget::StaticMemberExpression(member) = target
+            && let Some((reference, path)) = read_path(member)
+            && self.is_module_binding(reference)
+        {
+            self.references.assigned.push(BindingRead {
+                path,
+                start: reference.span.start,
+            });
+        }
+        walk::walk_simple_assignment_target(self, target);
     }
 
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {

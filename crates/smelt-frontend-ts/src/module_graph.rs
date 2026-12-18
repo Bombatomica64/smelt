@@ -108,8 +108,9 @@ pub struct ModuleRecord {
     /// The constants that name what another name names (`const Alias = Tree`), by
     /// the constant.
     aliases: IndexMap<String, String>,
-    /// Where the evaluation of each top-level `let`, `const`, `var`, class,
-    /// enum and namespace of the module ends, which initializes it.
+    /// Where the evaluation of each top-level `let`, `const`, `var`, class and
+    /// enum of the module ends, which initializes it, and where the first block
+    /// of a value namespace starts, which creates its object.
     initialized_at: HashMap<String, u32>,
     /// Where each top-level class declaration of the module stands: a read of
     /// the class's name inside it reads the class's own binding, which the
@@ -895,6 +896,34 @@ impl ModuleGraph {
         }
     }
 
+    /// The bindings some module assigns that another module declares: members
+    /// of a namespace (`area.scale = 3` from an importer of `area`), which a
+    /// module reaches as properties of the namespace object, while an imported
+    /// binding itself is read-only. The declaring module keeps such a binding
+    /// in one slot, which the assignment writes and every reader reads.
+    pub(crate) fn assigned_elsewhere(
+        &self,
+        references: &HashMap<ModuleKey, ModuleReferences>,
+    ) -> HashSet<QualifiedExport> {
+        let mut assigned = HashSet::new();
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "the bindings are collected into a set"
+        )]
+        for (module, own) in references {
+            for write in &own.assigned {
+                if let Some(ReadTarget::Binding(declared, members)) =
+                    self.read_target(module, &write.path)
+                    && members.is_empty()
+                    && declared.module != *module
+                {
+                    assigned.insert(declared);
+                }
+            }
+        }
+        assigned
+    }
+
     /// Whether `declared` is a `var`.
     fn is_var(&self, declared: &QualifiedExport) -> bool {
         self.modules
@@ -1067,6 +1096,15 @@ impl ModuleRecord {
             }
             if !path.contains('.') {
                 declared.push(path.clone());
+                // The namespace object exists from its first block on (its
+                // statements now stand in the module body); before, the
+                // binding is an `undefined` `var`. A class, function or enum
+                // of the same name is the binding instead.
+                if !namespace.merged
+                    && let Some(start) = namespace.start
+                {
+                    self.initialized_at.entry(path.clone()).or_insert(start);
+                }
             }
             if namespace.exported {
                 self.exports

@@ -51,11 +51,16 @@ impl ModuleBuilder<'_> {
         // written and read only by module-body statements keeps its ordinary
         // local, byte-identical to before.
         let (body_reassigned, body_through, body_nested) = Self::collect_all_mutated_names(program);
-        let body_mutated: HashSet<String> = body_reassigned
+        let mut body_mutated: HashSet<String> = body_reassigned
             .into_iter()
             .chain(body_through)
             .chain(body_nested.iter().cloned())
             .collect();
+        // Another module assigning a binding (a namespace member) is a write
+        // no reader of this module sees except through the slot.
+        let assigned_elsewhere = self.assigned_elsewhere_names();
+        body_mutated.extend(assigned_elsewhere.iter().cloned());
+        mutated.extend(assigned_elsewhere);
         //
         // Only a binding WITH an initializer: `let cached: string[];` starts
         // as `undefined`, which the declared type cannot hold, so a slot of
@@ -567,6 +572,17 @@ impl ModuleBuilder<'_> {
                 self.ctx.reassignable_globals.insert(item);
             }
         }
+    }
+
+    /// The bindings of this module that another module assigns
+    /// (`HirCtx::assigned_elsewhere`).
+    fn assigned_elsewhere_names(&self) -> Vec<String> {
+        self.ctx
+            .assigned_elsewhere
+            .iter()
+            .filter(|declared| declared.module == self.module_key)
+            .map(|declared| declared.name.clone())
+            .collect()
     }
 
     /// Lower a mutable global's non-literal initializer, once the module body

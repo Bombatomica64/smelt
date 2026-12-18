@@ -359,6 +359,9 @@ pub struct HirCtx {
     /// The reads that can run before the binding they read is initialized; see
     /// `lowering::early_reads`.
     pub(crate) early_reads: EarlyReads,
+    /// The module bindings another module assigns; see
+    /// [`ModuleGraph::assigned_elsewhere`](crate::module_graph::ModuleGraph::assigned_elsewhere).
+    pub(crate) assigned_elsewhere: HashSet<QualifiedExport>,
     /// The slot that says whether the declaration of a binding an early read
     /// reads was evaluated.
     pub(crate) evaluation_markers: HashMap<QualifiedExport, ItemId>,
@@ -686,7 +689,8 @@ impl HirCtx {
     /// Find the reads that can run before the module of the binding they read is
     /// evaluated, given the `paths` of the crate's modules in evaluation order
     /// and what each reads
-    /// ([`record_module_references`](crate::record_module_references)).
+    /// ([`record_module_references`](crate::record_module_references)), and
+    /// the bindings one module assigns that another declares.
     pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
         let order = paths
             .into_iter()
@@ -694,6 +698,7 @@ impl HirCtx {
             .collect::<Vec<_>>();
         let references = std::mem::take(&mut self.module_references);
         self.early_reads = self.module_graph.early_reads(&order, &references);
+        self.assigned_elsewhere = self.module_graph.assigned_elsewhere(&references);
     }
 
     /// Create a new empty HIR context.
@@ -710,6 +715,7 @@ impl HirCtx {
             computed_base_classes: HashSet::new(),
             module_references: HashMap::new(),
             early_reads: EarlyReads::default(),
+            assigned_elsewhere: HashSet::new(),
             evaluation_markers: HashMap::new(),
             early_read_checks: HashMap::new(),
             evaluation_statics: HashMap::new(),

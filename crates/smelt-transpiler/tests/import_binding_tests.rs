@@ -124,11 +124,31 @@ fn node_stdout(root: &Path, case: &str) -> TestResult<Option<String>> {
     Ok(Some(String::from_utf8(output.stdout)?))
 }
 
+/// What the golden output of a fixture was taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Oracle {
+    /// Node, which the test runs as well.
+    Node,
+    /// The JavaScript `tsc` emits for the program, run once by hand: Node's
+    /// type stripping does not rewrite what `tsc` rewrites there.
+    TscEmit,
+}
+
 /// Build `case` in both import orders, compare its output with the golden and
 /// with Node, and run `check` on the generated sources of each build.
 fn verify(
     case: &str,
     arguments: &[&str],
+    check: impl Fn(&GeneratedSources) -> TestResult,
+) -> TestResult {
+    verify_against(case, arguments, Oracle::Node, check)
+}
+
+/// [`verify`], with the golden taken from `oracle`.
+fn verify_against(
+    case: &str,
+    arguments: &[&str],
+    oracle: Oracle,
     check: impl Fn(&GeneratedSources) -> TestResult,
 ) -> TestResult {
     let expected = fs::read_to_string(
@@ -140,7 +160,9 @@ fn verify(
     for order in [ImportOrder::Written, ImportOrder::Reversed] {
         let project = project(case, order)?;
         let root = project.path();
-        if let Some(node) = node_stdout(root, case)? {
+        if oracle == Oracle::Node
+            && let Some(node) = node_stdout(root, case)?
+        {
             ensure_eq(&node, &expected, format!("{case} {order:?}: Node"))?;
         }
         smelt_in(root, arguments)?;
@@ -752,6 +774,76 @@ fn builds_are_identical() -> TestResult {
 /// An import of a name its module does not export, or that two stars make
 /// ambiguous, is refused by name. It does not bind a same-named declaration of
 /// another module, and neither does Node.
+/// The generated Rust of `case`, built in the written import order, as one
+/// text.
+fn generated_text(case: &str) -> TestResult<String> {
+    let project = project(case, ImportOrder::Written)?;
+    smelt_in(project.path(), &["build"])?;
+    let mut text = String::new();
+    for file in rust_files(&project.path().join("dist/src"))? {
+        text.push_str(&fs::read_to_string(&file)?);
+    }
+    Ok(text)
+}
+
+/// Each block of a namespace is a scope: a constant, a function, a class or a
+/// nested namespace's constant that a block does not export is that block's
+/// own, beside the same name in another block, exported or not, and is no
+/// member of the namespace object. In one module and through an import.
+#[test]
+fn namespace_blocks_keep_their_own_declarations() -> TestResult {
+    verify("namespace-blocks", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-blocks")?;
+    for class in ["struct Kinds_1_K", "struct Kinds_2_K"] {
+        ensure(
+            text.contains(class),
+            format!("each block's class `K` is a class of its own: no `{class}`"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A bare name in a later block of a namespace names what an earlier block
+/// exports (`x` is `Util.x`), while each block keeps its own `t`. Node's type
+/// stripping leaves the bare `x` unbound, so the golden is what the program
+/// `tsc` emits prints.
+#[test]
+fn namespace_blocks_read_earlier_exports_by_bare_name() -> TestResult {
+    verify_against("namespace-blocks-bare", &["build"], Oracle::TscEmit, |_| {
+        Ok(())
+    })
+}
+
+/// A namespace member is a property of the namespace object, which any module
+/// can assign: `area.scale = 3` from an importer of a function merged with a
+/// namespace, `=`, `+=` and `++` on a member nothing in its own module writes,
+/// through a re-export, through `import * as`, and inside a function. The
+/// declaring module reads the value the importer wrote, from one slot of the
+/// member's own type.
+#[test]
+fn namespace_members_assigned_by_importers() -> TestResult {
+    verify("namespace-writes", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-writes")?;
+    for slot in ["AREA_SCALE", "COUNTER_N", "LEVEL_VALUE"] {
+        ensure(
+            text.lines().any(|line| {
+                line.contains(&format!("SMELT_GLOBAL_{slot}_"))
+                    && line.contains("::std::cell::Cell<f64>")
+            }),
+            format!("the member importers assign is one `f64` slot: no `{slot}` slot"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A namespace is an `undefined` `var` until its first block runs: a member
+/// read before then throws Node's `TypeError`, and once the first block ran
+/// reads find the namespace, its later blocks included.
+#[test]
+fn namespace_member_read_before_its_first_block() -> TestResult {
+    verify("namespace-early", &["build"], |_| Ok(()))
+}
+
 #[test]
 fn unresolved_imports_are_refused() -> TestResult {
     for (import, message) in [
