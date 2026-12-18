@@ -4,7 +4,7 @@
 
 use super::super::ModuleBuilder;
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl ModuleBuilder<'_> {
     /// Collect the names of every binding reassigned or updated inside a
@@ -377,6 +377,104 @@ impl ModuleBuilder<'_> {
         };
         collector.visit_program(program);
         collector.names
+    }
+
+    /// The module bindings a separately lowered body reads though it stands
+    /// ABOVE the binding's declaration: a function, class or namespace
+    /// declaration (exported or not), or a `const` arrow/function initializer,
+    /// that names a top-level `const`/`let`/`var` declared further down.
+    ///
+    /// Such a body is lowered before the declaration's own statement, so it
+    /// cannot read an item that statement creates (an exported constant's
+    /// const item): it must read the binding through a slot that exists from
+    /// the start. JavaScript resolves the name when the body RUNS, so where
+    /// the body stands says nothing about the value it reads; only Smelt's
+    /// source-ordered lowering makes the position matter.
+    pub(super) fn collect_reads_above_declarations(program: &Program<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut declared_at: HashMap<&str, usize> = HashMap::new();
+        for (index, statement) in program.body.iter().enumerate() {
+            let variable = match statement {
+                Statement::VariableDeclaration(variable) => variable,
+                Statement::ExportDeclaration(export) => {
+                    let Declaration::VariableDeclaration(variable) = &export.declaration else {
+                        continue;
+                    };
+                    variable
+                }
+                _ => continue,
+            };
+            if variable.declare {
+                continue;
+            }
+            for declarator in &variable.declarations {
+                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
+                    declared_at.entry(binding.name.as_str()).or_insert(index);
+                }
+            }
+        }
+        let mut above = HashSet::new();
+        for (index, statement) in program.body.iter().enumerate() {
+            let mut collector = ReadNameCollector {
+                names: HashSet::new(),
+                bound: HashSet::new(),
+            };
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => &export.declaration,
+                Statement::FunctionDeclaration(function) => {
+                    collector.visit_function(function, oxc::semantic::ScopeFlags::Function);
+                    Self::declared_below(collector, &declared_at, index, &mut above);
+                    continue;
+                }
+                Statement::ClassDeclaration(class) => {
+                    collector.visit_class(class);
+                    Self::declared_below(collector, &declared_at, index, &mut above);
+                    continue;
+                }
+                Statement::TSNamespaceDeclaration(namespace) => {
+                    collector.visit_ts_namespace_declaration(namespace);
+                    Self::declared_below(collector, &declared_at, index, &mut above);
+                    continue;
+                }
+                Statement::VariableDeclaration(decl) => {
+                    Self::collect_hoisted_reads_in_const_callables(&mut collector, decl);
+                    Self::declared_below(collector, &declared_at, index, &mut above);
+                    continue;
+                }
+                _ => continue,
+            };
+            match declaration {
+                Declaration::FunctionDeclaration(function) => {
+                    collector.visit_function(function, oxc::semantic::ScopeFlags::Function);
+                }
+                Declaration::ClassDeclaration(class) => collector.visit_class(class),
+                Declaration::TSNamespaceDeclaration(namespace) => {
+                    collector.visit_ts_namespace_declaration(namespace);
+                }
+                Declaration::VariableDeclaration(decl) => {
+                    Self::collect_hoisted_reads_in_const_callables(&mut collector, decl);
+                }
+                _ => {}
+            }
+            Self::declared_below(collector, &declared_at, index, &mut above);
+        }
+        above
+    }
+
+    /// The free reads `collector` gathered at statement `index` whose
+    /// top-level declaration comes after it.
+    fn declared_below(
+        collector: ReadNameCollector,
+        declared_at: &HashMap<&str, usize>,
+        index: usize,
+        above: &mut HashSet<String>,
+    ) {
+        #[expect(clippy::iter_over_hash_type, reason = "set union")]
+        for name in collector.into_free_names() {
+            if declared_at.get(name.as_str()).is_some_and(|at| *at > index) {
+                above.insert(name);
+            }
+        }
     }
 
     /// Collect every identifier name read inside a hoisted item body.

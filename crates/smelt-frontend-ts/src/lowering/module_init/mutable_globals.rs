@@ -179,6 +179,11 @@ impl ModuleBuilder<'_> {
         // through its slot as well.
         let mut read_outside_the_body = read_in_items.clone();
         read_outside_the_body.extend(Self::exported_bindings_running_code(program));
+        // A body lowered before a binding's declaration (it stands above it)
+        // reads the binding from an item context too, and cannot reach an
+        // item the declaration's own statement creates later.
+        let read_above = Self::collect_reads_above_declarations(program);
+        read_outside_the_body.extend(read_above.iter().cloned());
         if read_outside_the_body.is_empty() {
             return;
         }
@@ -227,7 +232,12 @@ impl ModuleBuilder<'_> {
                         variable,
                         &read_outside_the_body,
                         (&called, &later_items, test_only_reads),
-                        (&identity_observed, &exported_here, &exported_any),
+                        (
+                            &identity_observed,
+                            &exported_here,
+                            &exported_any,
+                            &read_above,
+                        ),
                         Visibility::Private,
                         module,
                     );
@@ -238,7 +248,12 @@ impl ModuleBuilder<'_> {
                             variable,
                             &read_outside_the_body,
                             (&called, &later_items, test_only_reads),
-                            (&identity_observed, &exported_here, &exported_any),
+                            (
+                                &identity_observed,
+                                &exported_here,
+                                &exported_any,
+                                &read_above,
+                            ),
                             Visibility::Public,
                             module,
                         );
@@ -275,7 +290,8 @@ impl ModuleBuilder<'_> {
             &HashSet<String>,
             &HashSet<String>,
         ),
-        (identity_observed, exported_here, exported_any): (
+        (identity_observed, exported_here, exported_any, read_above): (
+            &HashSet<String>,
             &HashSet<String>,
             &HashSet<String>,
             &HashSet<String>,
@@ -395,6 +411,24 @@ impl ModuleBuilder<'_> {
             let Some(ty) = ty else {
                 continue;
             };
+            // An exported object/array literal lifted only because a body above
+            // reads it (below) was, without that body, the typed const item
+            // every reader shared. Its slot keeps that precision: when the
+            // inference made before any body was lowered is erased (`{ made:
+            // helper() }` before `helper` has a signature), the slot takes the
+            // type TypeScript gives the binding, which is the value's type.
+            let ty = if !reserved
+                && !source_erased
+                && read_above.contains(name)
+                && matches!(visibility, Visibility::Public)
+                && self.type_holds_erasure(ty, 0)
+            {
+                self.checker_record_type(binding.span.start, binding.span.end)
+                    .filter(|checked| !self.type_holds_erasure(*checked, 0))
+                    .unwrap_or(ty)
+            } else {
+                ty
+            };
             // Every binding that reaches here is read from an item context and
             // has neither a folded value nor a slot yet, so the read would have
             // FABRICATED the declared type's default: `{}` for a record whose
@@ -458,7 +492,19 @@ impl ModuleBuilder<'_> {
             // callable items, or a const item — and every read resolves to that
             // item. A written one was already lifted by
             // `register_mutable_global_decl`.
+            //
+            // Except a read from a body that stands ABOVE the declaration
+            // (`collect_reads_above_declarations`): that body is lowered before
+            // the export pass reaches the declaration, so the item does not
+            // exist yet and the read would fabricate the type's empty default.
+            // Rule (ECMA-262): a function body resolves a module binding when it
+            // runs, so `readAbove()` called after the module evaluated reads the
+            // initialized `{ made: 1 }`, wherever the function stands and
+            // whether or not the binding is exported. Such a binding takes the
+            // slot a private one takes; its type is the one
+            // `collect_module_globals` inferred, unchanged.
             if !reserved
+                && !read_above.contains(name)
                 && matches!(visibility, Visibility::Public)
                 && matches!(
                     init.without_parentheses(),
