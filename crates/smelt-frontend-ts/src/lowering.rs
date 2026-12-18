@@ -1466,6 +1466,10 @@ struct ModuleBuilder<'ctx> {
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.
     overload_body_items: Vec<smelt_hir::ItemId>,
+    /// Overload and call bodies waiting for instances of this module's
+    /// generic functions (`decls/overload_bodies.rs`), lowered again once
+    /// every item is.
+    waiting_instances: Vec<decls::overload_bodies::WaitingInstance>,
     /// Import specifiers naming modules the manifest excluded from the crate.
     ///
     /// Consulted by `classify_pending_host_imports`; see

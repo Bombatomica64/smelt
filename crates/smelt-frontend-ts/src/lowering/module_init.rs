@@ -421,6 +421,8 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        self.lower_waiting_instances(program);
+
         // A top-level binding a closure reads before its declaration completes
         // (`const h = setInterval(() => clearInterval(h), 1)`) needs its local
         // reserved first, as a function body does; otherwise the closure's read

@@ -26,6 +26,13 @@
 //! parameters in scope as what the call binds them to. A generic `const`
 //! arrow or function expression is such a function (`lowering/function_consts.rs`).
 //!
+//! A body returning `purry(partitionImplementation, args)` folds to a direct
+//! call of the generic implementation (`smelt_hir::static_calls`), whose `S`
+//! the body's declared return binds. Once every item of the module is
+//! lowered, the implementation is lowered at that binding, as a call of it
+//! there would instantiate it, and the body is lowered again to call it
+//! ([`ModuleBuilder::lower_waiting_instances`]).
+//!
 //! Each fixed parameter takes the signature's type at its position, a rest
 //! parameter the TUPLE of the remaining ones (`lowering::tuple_rest`), so
 //! `args.length` is the number of arguments and `smelt_hir::static_calls`
@@ -50,20 +57,41 @@ use std::collections::HashMap;
 
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
-use oxc::ast::ast::BindingPattern;
+use oxc::ast::ast::{BindingPattern, Declaration, Program, Statement};
+use smelt_hir::static_calls::WantedInstance;
 use smelt_hir::{
-    BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol, Type, TypeId,
-    static_calls,
+    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol, Type,
+    TypeId, static_calls,
 };
 use smelt_ts_model::SpanKey;
 
 /// What an instantiated body answers.
-enum Answers {
+#[derive(Clone)]
+pub(in crate::lowering) enum Answers {
     /// Every call of overload number `0`, at the overload's own signature.
     Overload(usize),
     /// These calls (path and span), at the signature the checker gave them.
     Calls(Vec<(String, SpanKey)>),
 }
+
+/// A body dropped for want of instances of generic functions at bindings
+/// (`static_calls`, "return demand"), lowered again once they exist.
+pub(in crate::lowering) struct WaitingInstance {
+    /// The function it instantiates.
+    function: String,
+    /// Its item name.
+    name: String,
+    /// The signature it is lowered at.
+    signature: OverloadSignature,
+    /// What it answers.
+    answers: Answers,
+    /// The instances it wants.
+    instances: Vec<WantedInstance>,
+}
+
+/// How many times the bodies waiting for instances are lowered again: an
+/// instance may itself wait for another.
+const INSTANCE_ROUNDS: usize = 4;
 
 impl ModuleBuilder<'_> {
     /// Instantiate the implementation `function` (`name_text`) at its overloads
@@ -94,6 +122,7 @@ impl ModuleBuilder<'_> {
             .map(|(index, overload)| (overload.clone(), Answers::Overload(index)))
             .collect();
         let recursive = self.calls_itself(function, &overloads);
+        let own = Self::named(name_text, own);
         self.lower_instances(function, name_text, own, recursive);
         let bodiless: Vec<_> = self
             .functions
@@ -103,7 +132,7 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .filter(|overload| overload.body.is_none())
             .collect();
-        let wanted = self.instances_at_calls(&bodiless);
+        let wanted = Self::named(name_text, self.instances_at_calls(&bodiless));
         self.lower_instances(function, name_text, wanted, recursive);
     }
 
@@ -131,8 +160,27 @@ impl ModuleBuilder<'_> {
         };
         let own = [own];
         let recursive = self.calls_itself(function, &own);
-        let wanted = self.instances_at_calls(&own);
+        let wanted = Self::named(name_text, self.instances_at_calls(&own));
         self.lower_instances(function, name_text, wanted, recursive);
+    }
+
+    /// Each body of `wanted` under its item name: `{f}_overload_{i}` for
+    /// overload `i`, `{f}_at_{n}` for the `n`th set of calls.
+    fn named(
+        name_text: &str,
+        wanted: Vec<(OverloadSignature, Answers)>,
+    ) -> Vec<(String, OverloadSignature, Answers)> {
+        wanted
+            .into_iter()
+            .enumerate()
+            .map(|(index, (signature, answers))| {
+                let name = match &answers {
+                    Answers::Overload(overload) => format!("{name_text}_overload_{overload}"),
+                    Answers::Calls(_) => format!("{name_text}_at_{index}"),
+                };
+                (name, signature, answers)
+            })
+            .collect()
     }
 
     /// One signature per distinct instantiation the checker resolved a call
@@ -170,20 +218,23 @@ impl ModuleBuilder<'_> {
     /// A function that calls itself is lowered again once every body has an
     /// item, so a recursive call reaches the body of its own signature; and
     /// again whenever one is dropped, because the others may have called it.
+    ///
+    /// A body dropped because a call it returns would reach a generic
+    /// function of this module at a binding no instance exists for yet
+    /// (`static_calls`, "return demand") waits for that instance
+    /// ([`Self::lower_waiting_instances`]).
     fn lower_instances(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
-        wanted: Vec<(OverloadSignature, Answers)>,
+        wanted: Vec<(String, OverloadSignature, Answers)>,
         recursive: bool,
     ) {
         let mut kept = Vec::new();
-        for (index, (mut signature, answers)) in wanted.into_iter().enumerate() {
-            let name = match &answers {
-                Answers::Overload(overload) => format!("{name_text}_overload_{overload}"),
-                Answers::Calls(_) => format!("{name_text}_at_{index}"),
-            };
-            let Some(mut lowered) = self.lower_instance(function, &name, &signature) else {
+        for (name, mut signature, answers) in wanted {
+            let Some((mut lowered, mut instances)) =
+                self.lower_instance(function, &name, &signature)
+            else {
                 continue;
             };
             if let Some(returned) = self.return_it_keeps(&lowered) {
@@ -191,19 +242,27 @@ impl ModuleBuilder<'_> {
                 let Some(widened) = self.lower_instance(function, &name, &signature) else {
                     continue;
                 };
-                lowered = widened;
+                (lowered, instances) = widened;
             }
             if self.settles(&lowered) || recursive {
                 let item = self.ctx.krate.push_item(Item::Function(lowered));
                 self.answer(name_text, &answers, Some(item));
                 kept.push((name, signature, answers, item));
+            } else if !instances.is_empty() {
+                self.waiting_instances.push(WaitingInstance {
+                    function: name_text.to_owned(),
+                    name,
+                    signature,
+                    answers,
+                    instances,
+                });
             }
         }
         let mut again = recursive;
         while std::mem::take(&mut again) {
             for (name, signature, answers, item) in std::mem::take(&mut kept) {
                 let lowered = self.lower_instance(function, &name, &signature);
-                if let Some(lowered) = lowered.filter(|lowered| self.settles(lowered)) {
+                if let Some((lowered, _)) = lowered.filter(|(lowered, _)| self.settles(lowered)) {
                     if let Some(slot) = self
                         .ctx
                         .krate
@@ -221,6 +280,95 @@ impl ModuleBuilder<'_> {
         }
         self.overload_body_items
             .extend(kept.into_iter().map(|(_, _, _, item)| item));
+    }
+
+    /// Lower the generic functions of this module at the bindings the bodies
+    /// waiting for them want, then those bodies again; once every item of
+    /// `program` is lowered, so each generic has its signature.
+    ///
+    /// `partition`'s overload body returns `purry(partitionImplementation,
+    /// args)`, which `static_calls` folds to `partitionImplementation(data,
+    /// predicate)`: the arguments bind its `T`, and the return the body
+    /// declares, `[PaidOrder[], Order[]]`, binds its `S`, as the checker
+    /// infers a type parameter from the type the call's value is asked for.
+    /// Rust cannot infer `S`, so a port writes `partitionImplementation` at
+    /// that binding, and the body calls it there.
+    pub(in crate::lowering) fn lower_waiting_instances(&mut self, program: &Program<'_>) {
+        for _ in 0..INSTANCE_ROUNDS {
+            let waiting = std::mem::take(&mut self.waiting_instances);
+            let mut available = false;
+            for (generic, binding) in waiting.iter().flat_map(|body| body.instances.clone()) {
+                available |= self.lower_binding_instance(program, generic, binding);
+            }
+            if !available {
+                return;
+            }
+            for body in waiting {
+                let Some(function) = module_function(program, &body.function) else {
+                    continue;
+                };
+                let wanted = vec![(body.name, body.signature, body.answers)];
+                self.lower_instances(function, &body.function, wanted, false);
+            }
+        }
+        self.waiting_instances.clear();
+    }
+
+    /// Whether the generic function `generic` of this module has an instance
+    /// at `binding`, lowering it there when it has none yet; `false` when it
+    /// does not settle there.
+    fn lower_binding_instance(
+        &mut self,
+        program: &Program<'_>,
+        generic: ItemId,
+        binding: Vec<(Symbol, TypeId)>,
+    ) -> bool {
+        let known = &self.ctx.krate.binding_instances;
+        if known
+            .iter()
+            .any(|known| known.generic == generic && known.binding == binding)
+        {
+            return true;
+        }
+        let count = known
+            .iter()
+            .filter(|known| known.generic == generic)
+            .count();
+        let Some((name, function)) = self
+            .items
+            .iter()
+            .filter(|(_, item)| **item == generic)
+            .find_map(|(name, _)| Some((name.clone(), module_function(program, name)?)))
+        else {
+            return false;
+        };
+        let Ok(mut signature) = self.overload_signature(function) else {
+            return false;
+        };
+        let substitution = binding.iter().copied().collect::<HashMap<_, _>>();
+        signature.params = signature
+            .params
+            .iter()
+            .map(|param| self.substitute_type_params(*param, &substitution))
+            .collect();
+        signature.return_ty = self.substitute_type_params(signature.return_ty, &substitution);
+        signature.type_params = Vec::new();
+        signature.bindings.clone_from(&binding);
+        let instance_name = format!("{name}_bound_{count}");
+        let Some((lowered, _)) = self.lower_instance(function, &instance_name, &signature) else {
+            return false;
+        };
+        if !self.settles(&lowered) {
+            return false;
+        }
+        let instance = self.ctx.krate.push_item(Item::Function(lowered));
+        self.overload_body_items.push(instance);
+        self.ctx.krate.binding_instances.push(BindingInstance {
+            generic,
+            binding,
+            instance,
+        });
+        true
     }
 
     /// Have the calls of `answers` reach `item`, or the implementation.
@@ -269,14 +417,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// The implementation lowered at `signature` under `name`, with its
-    /// statically settling calls rewritten (`smelt_hir::static_calls`); `None`
-    /// when it does not lower there.
+    /// statically settling calls rewritten (`smelt_hir::static_calls`), and
+    /// the instances of generic functions its returned calls would reach had
+    /// they existed; `None` when it does not lower there.
     fn lower_instance(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name: &str,
         signature: &OverloadSignature,
-    ) -> Option<Function> {
+    ) -> Option<(Function, Vec<WantedInstance>)> {
         let erasures = self.ctx.krate.erasures.len();
         self.push_instance_scope(function, signature);
         let lowered = self.lower_function_declaration(function, name, Some(signature));
@@ -285,13 +434,13 @@ impl ModuleBuilder<'_> {
         // erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
         let lowered = lowered.ok()?.function;
-        static_calls::specialize_calls_in(
+        let (_, wanted) = static_calls::specialize_calls_in(
             &mut self.ctx.krate,
             lowered.body?,
             lowered.return_ty,
             Some(self.file_id),
         );
-        Some(lowered)
+        Some((lowered, wanted))
     }
 
     /// Put each type parameter `function` declares in scope as what
@@ -697,4 +846,25 @@ impl ModuleBuilder<'_> {
             _ => self.type_contains_unknown(ty),
         }
     }
+}
+
+/// The function declared at the top of `program` as `name`, with a body.
+fn module_function<'p, 'a>(
+    program: &'p Program<'a>,
+    name: &str,
+) -> Option<&'p oxc::ast::ast::Function<'a>> {
+    program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::FunctionDeclaration(function) => Some(&**function),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::FunctionDeclaration(function) => Some(&**function),
+                _ => None,
+            },
+            _ => None,
+        })
+        .find(|function| {
+            function.body.is_some() && function.id.as_ref().is_some_and(|id| id.name == name)
+        })
 }

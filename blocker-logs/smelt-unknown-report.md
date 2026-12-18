@@ -251,6 +251,10 @@ converted at the typed parameter it now reaches (`times_at_3`).
 Re-snapshotted on main after #693 and #695 (2026-12-18), same causes: Remeda avoidable
 12,605 -> 12,475, legitimate 48,670 -> 49,429 (+759), erased values and calls by 145 and 107;
 es-toolkit avoidable 12,592 -> 12,567, erased values and calls by 15 and 2. No program's record rose.
+Re-snapshotted again on main `280ce855f` (after #700, #694, #701 and #696), same causes: Remeda
+avoidable 12,578 -> 12,448, legitimate 48,170 -> 48,929 (+759), erased values and calls by 145 and
+107; es-toolkit avoidable 12,580 -> 12,555, legitimate +1, erased values and calls by 15 and 2.
+Hono and the examples are unchanged. No program's record rose.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
