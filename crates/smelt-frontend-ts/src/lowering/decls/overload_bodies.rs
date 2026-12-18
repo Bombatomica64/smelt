@@ -752,6 +752,8 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether Rust infers the type parameter `name` of `function` from the
+    /// arguments of a call (see [`Self::type_params_inferable_from_arguments`]).
     fn type_param_inferable_from_arguments(&self, function: &Function, name: Symbol) -> bool {
         let mentioned = self.mentions_type_param_named(function.return_ty, name)
             || function
@@ -905,10 +907,12 @@ fn module_function<'p, 'a>(
 /// function on the per-call ports.
 #[derive(Default)]
 struct ParameterTypeNames {
+    /// The names found so far.
     names: HashSet<String>,
 }
 
 impl ParameterTypeNames {
+    /// The names `function`'s `this` and parameter annotations spell.
     fn of(function: &oxc::ast::ast::Function<'_>) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = Self::default();
