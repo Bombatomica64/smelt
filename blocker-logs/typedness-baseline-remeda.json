@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14869,
+      "concrete": 14877,
       "generic": 569,
-      "erased": 6649
+      "erased": 6642
     },
     "reads": {
       "concrete": 322,
@@ -12,7 +12,7 @@
       "erased": 787
     },
     "calls": {
-      "concrete": 2805,
+      "concrete": 2807,
       "generic": 90,
       "erased": 1687
     }
@@ -4839,7 +4839,7 @@
       "values": {
         "concrete": 47,
         "generic": 0,
-        "erased": 14
+        "erased": 10
       },
       "reads": {
         "concrete": 0,
@@ -4854,7 +4854,7 @@
     },
     "packages/remeda/src/product.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 19,
         "generic": 0,
         "erased": 6
       },
@@ -4864,7 +4864,7 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 5,
         "generic": 0,
         "erased": 1
       }
@@ -5893,7 +5893,7 @@
       "values": {
         "concrete": 34,
         "generic": 0,
-        "erased": 12
+        "erased": 9
       },
       "reads": {
         "concrete": 0,
@@ -5908,7 +5908,7 @@
     },
     "packages/remeda/src/sum.ts": {
       "values": {
-        "concrete": 15,
+        "concrete": 19,
         "generic": 0,
         "erased": 6
       },
@@ -5918,7 +5918,7 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 5,
         "generic": 0,
         "erased": 1
       }

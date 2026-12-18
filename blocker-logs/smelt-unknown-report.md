@@ -193,8 +193,9 @@ the callee's own uninstantiated `T`, a type parameter leaking into the caller (`
 HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
 
 Instantiating an overload that returns a generic function (`take(n): <T>(array: T) => T[number][]`)
-at the instance its value is used at lowered Remeda's avoidable erasure from 12,631 to 12,512, and
-its erased values and calls by 138 and 107. es-toolkit's fell from 12,742 to 12,717 and its erased
+at the instance its value is used at lowered Remeda's avoidable erasure from 12,631 to 12,512 (12,500 once rebased on #684 after #683/#689,
+with the two follow-up fixes), and its erased values and calls by 138 and 107. es-toolkit's fell from
+12,742 to 12,717 (12,714 to 12,689 after the same rebase) and its erased
 values by 15, because an argument is no longer typed by a bare type parameter of its callee
 (`apply(["x"], f)` built `["x"]` as an `A`, which demoted `apply` at every call). Both libraries'
 baselines were re-snapshotted with it. Remeda's legitimate boundaries rose by 649
