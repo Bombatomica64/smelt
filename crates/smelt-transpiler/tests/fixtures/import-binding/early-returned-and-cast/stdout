@@ -1,0 +1,13 @@
+start
+pick
+read
+ReferenceError: Cannot access 'late' before initialization
+read
+ReferenceError: Cannot access 'late' before initialization
+arrow body
+ReferenceError: Cannot access 'later' before initialization
+pick
+read
+read
+arrow body
+4 4 11

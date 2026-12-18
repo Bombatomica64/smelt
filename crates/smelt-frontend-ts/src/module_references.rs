@@ -158,7 +158,7 @@ impl Collector<'_> {
         match callee.without_parentheses() {
             Expression::Identifier(name) => {
                 self.test_cases.contains(name.name.as_str())
-                    || (matches!(name.name.as_str(), "it" | "test")
+                    || (crate::test_support::is_test_case_name(name.name.as_str())
                         && name
                             .reference_id
                             .get()
@@ -314,7 +314,7 @@ fn test_case_imports(program: &Program<'_>) -> HashSet<String> {
         .flatten()
         .filter_map(|specifier| match specifier {
             ImportDeclarationSpecifier::ImportSpecifier(specifier)
-                if matches!(specifier.imported.name().as_str(), "it" | "test") =>
+                if crate::test_support::is_test_case_name(specifier.imported.name().as_str()) =>
             {
                 Some(specifier.local.name.to_string())
             }

@@ -559,6 +559,14 @@ fn reads_through_callbacks_and_stored_functions() -> TestResult {
     })
 }
 
+/// A function returned from another function, or reached through a cast, may
+/// run from there on: its read of a later binding is checked, and the lines
+/// it prints before the read come first, as in Node.
+#[test]
+fn reads_through_returned_and_cast_functions() -> TestResult {
+    verify("early-returned-and-cast", &["build"], |_| Ok(()))
+}
+
 /// `export default x`, `export const c = x` and `const c = x` of an imported
 /// `let` copy the value `x` holds there, as for the module's own `let`.
 #[test]
