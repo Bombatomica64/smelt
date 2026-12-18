@@ -402,8 +402,9 @@ fn body_only_moves(
             // `Array.isArray(value)` narrowed it lowers to a list projection
             // of the bare `T`); its erased result must not pass it off as a
             // hand-off into an erased slot below.
-            let is_bare =
-                |subject: &Operand| crate::generic_inspection::operand_is_bare_type_param(mir, locals, subject, name);
+            let is_bare = |subject: &Operand| {
+                crate::generic_inspection::operand_is_bare_type_param(mir, locals, subject, name)
+            };
             let operates_on_bare = operation_subject(value).is_some_and(is_bare)
                 || smelt_mir::list_escape::rvalue_receiver_operands(value)
                     .into_iter()
