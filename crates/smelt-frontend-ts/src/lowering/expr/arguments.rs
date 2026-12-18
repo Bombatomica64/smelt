@@ -65,7 +65,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Argument::NullLiteral(lit) => {
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::NULL);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,

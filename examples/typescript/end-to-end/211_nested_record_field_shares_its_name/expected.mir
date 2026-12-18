@@ -28,5 +28,5 @@ fn main (FuncId(0)) -> None
     %9 = json_stringify move %0
     %10 = call @console_log(move %9) -> bb2
   bb2:
-    return none
+    return undefined
 

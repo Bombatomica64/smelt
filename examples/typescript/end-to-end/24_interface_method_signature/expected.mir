@@ -33,5 +33,5 @@ fn main (FuncId(2)) -> None
   bb2:
     %3 = call @console_log(move %2) -> bb3
   bb3:
-    return none
+    return undefined
 

@@ -92,7 +92,7 @@ fn main (FuncId(2)) -> None throws
   bb7:
     %17 = call @console_log(copy %1.field2, copy %0.field2) -> bb8
   bb8:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

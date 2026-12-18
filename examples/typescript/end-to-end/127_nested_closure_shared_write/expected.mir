@@ -28,7 +28,7 @@ fn defer (FuncId(0)) -> None
     %6 = copy %6 + 1
     goto bb1
   bb4:
-    return none
+    return undefined
 
 fn run (FuncId(1)) -> Float
   locals
@@ -59,7 +59,7 @@ fn main (FuncId(2)) -> None
   bb1:
     %1 = call @console_log(move %0) -> bb2
   bb2:
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -68,7 +68,7 @@ closure ClosureId(0) -> None
     %2 temp: Float
   bb0:
     %2 = list_push copy %1, move %0
-    return none
+    return undefined
 
 closure ClosureId(1) -> None
   locals
@@ -84,7 +84,7 @@ closure ClosureId(1) -> None
     %4 = closure_call copy %0(move %3)
     %5 = closure ClosureId(3) [copy %1]
     %6 = closure_call move %0(move %5)
-    return none
+    return undefined
 
 closure ClosureId(2) -> None
   locals
@@ -96,7 +96,7 @@ closure ClosureId(2) -> None
     %1 = 1.0
     %3 = copy %0 + 1.0
     %0 = move %3
-    return none
+    return undefined
 
 closure ClosureId(3) -> None
   locals
@@ -106,5 +106,5 @@ closure ClosureId(3) -> None
   bb0:
     %2 = copy %0 + 1.0
     %0 = move %2
-    return none
+    return undefined
 

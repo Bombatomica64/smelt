@@ -111,7 +111,7 @@ fn bump (FuncId(6)) -> None
   bb0:
     %2 = copy %0.field17 + move %1
     %0.field17 = move %2
-    return none
+    return undefined
 
 fn new (FuncId(7)) -> DoubleTally
   locals
@@ -387,7 +387,7 @@ fn main (FuncId(20)) -> None throws
   bb25:
     %49 = call @console_log(move %47, move %48) -> bb26
   bb26:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

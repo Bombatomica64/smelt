@@ -215,6 +215,13 @@ fn typeof_null() -> TestResult {
     verify_node_parity("typeof_null")
 }
 
+/// `typeof x === "object"` keeps a union's type-parameter arm, which may be
+/// an array or a class instance, in an `if` guard and a `switch` arm.
+#[test]
+fn typeof_object_generic_arm() -> TestResult {
+    verify_node_parity("typeof_object_generic_arm")
+}
+
 /// A user function runs as written whatever its name: no library helper's
 /// spelling is rewritten.
 #[test]
@@ -880,6 +887,14 @@ fn implements_inherited_members() -> TestResult {
 #[test]
 fn console_erased_generic() -> TestResult {
     verify_node_parity("console_erased_generic")
+}
+
+/// A value typed exactly `undefined` prints, stringifies, compares and erases
+/// as `undefined`, one typed exactly `null` as `null`, at a concrete site and
+/// inside a generic body instantiated at either (`()` and `JsNull`).
+#[test]
+fn bare_undefined_values() -> TestResult {
+    verify_node_parity("bare_undefined_values")
 }
 
 /// `console.log` follows `util.inspect`: quoting, depth, grouping, line breaks,

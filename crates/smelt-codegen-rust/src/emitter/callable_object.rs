@@ -102,10 +102,16 @@ impl FunctionEmitter<'_> {
             };
             (RustExpr::from(call), function.return_ty)
         };
-        if self.mir.types.get(dest_ty) == Some(&Type::None) {
+        if self
+            .mir
+            .types
+            .get(dest_ty)
+            .is_some_and(Type::is_bare_absent)
+        {
             return Ok(Some(RustExpr::atom(format!(
-                "{{ {call_text}; () }}",
-                call_text = call_text.delimited()
+                "{{ {call_text}; {unit} }}",
+                call_text = call_text.delimited(),
+                unit = self.default_value(dest_ty)?.as_str()
             ))));
         }
         Ok(Some(self.rendered_at_type(

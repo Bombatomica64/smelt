@@ -222,7 +222,7 @@ impl ModuleBuilder<'_> {
             return id;
         }
         let name = self.intern_name(smelt_hir::CONSOLE_LOG_SYMBOL);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let item = Item::Function(Function {
             name,
             span,

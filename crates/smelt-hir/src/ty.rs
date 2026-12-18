@@ -90,8 +90,19 @@ pub enum Type {
         /// The type parameter name.
         name: Symbol,
     },
-    /// `None`/unit type.
-    None,
+    /// The type whose only value is an absent value: JavaScript's bare
+    /// `undefined` (and `void`) or bare `null`, Python's `None`.
+    ///
+    /// The [`Absence`] says which one, because a program observes it:
+    /// `console.log`, `String(x)`, `===`, `typeof` and `JSON.stringify` answer
+    /// differently for `undefined` and `null`. It is part of the type for the
+    /// reason it is part of [`Type::Optional`]: a value of this type carries
+    /// no information at runtime, so the type is the only place left to say
+    /// which absent value it is. The two lower to distinct Rust unit types
+    /// (`()` for `undefined`, the runtime's `JsNull` for `null`), so a generic
+    /// instantiated at either still prints and compares its value correctly.
+    /// Python's `None` is [`Absence::Undefined`], its only absent value.
+    None(Absence),
     /// List type.
     List(TypeId),
     /// Set type.
@@ -211,6 +222,30 @@ impl Iterator for TypeChildren<'_> {
 }
 
 impl Type {
+    /// JavaScript's bare `undefined` (and `void`); Python's `None`.
+    pub const UNDEFINED: Self = Self::None(Absence::Undefined);
+
+    /// JavaScript's bare `null`.
+    pub const NULL: Self = Self::None(Absence::Null);
+
+    /// Whether this is the bare absent type ([`Type::None`]) of either
+    /// absence: `undefined`, `null`, `void` or Python's `None`.
+    #[must_use]
+    pub const fn is_bare_absent(&self) -> bool {
+        matches!(self, Self::None(_))
+    }
+
+    /// The absent value of a bare absent type ([`Type::None`]), `None` for
+    /// any other type.
+    #[must_use]
+    pub const fn bare_absence(&self) -> Option<Absence> {
+        if let Self::None(absence) = self {
+            Some(*absence)
+        } else {
+            None
+        }
+    }
+
     /// Whether this is a string of either source language: a JavaScript
     /// [`Type::String`] or a Python [`Type::PyStr`].
     #[must_use]
@@ -242,7 +277,7 @@ impl Type {
             | Self::Unknown
             | Self::Never
             | Self::TypeParam { .. }
-            | Self::None => (&[], [None; 3]),
+            | Self::None(_) => (&[], [None; 3]),
             Self::List(item) | Self::Set(item) | Self::Optional(item, _) | Self::Future(item) => {
                 (&[], [Some(*item), None, None])
             }
@@ -296,7 +331,7 @@ impl Type {
             | Self::Unknown
             | Self::Never
             | Self::TypeParam { .. }
-            | Self::None => self.clone(),
+            | Self::None(_) => self.clone(),
             Self::List(item) => Self::List(rewrite(*item)?),
             Self::Set(item) => Self::Set(rewrite(*item)?),
             Self::Optional(item, absence) => Self::Optional(rewrite(*item)?, *absence),
@@ -379,7 +414,7 @@ impl Type {
             | Self::Unknown
             | Self::Never
             | Self::TypeParam { .. }
-            | Self::None
+            | Self::None(_)
             | Self::Optional(..)
             | Self::Union(_) => None,
         }
@@ -734,7 +769,7 @@ mod tests {
             Type::Optional(float, Absence::Undefined).runtime_kind(),
             None
         );
-        assert_eq!(Type::None.runtime_kind(), None);
+        assert_eq!(Type::UNDEFINED.runtime_kind(), None);
         assert_eq!(Type::Unknown.runtime_kind(), None);
     }
 

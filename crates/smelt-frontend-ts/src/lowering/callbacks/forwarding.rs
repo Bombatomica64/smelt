@@ -325,7 +325,7 @@ impl ModuleBuilder<'_> {
         } else if self.is_nullishable_type(answer_ty)
             || self.type_is_truthy_condition_surface(answer_ty)
         {
-            (Literal::None, self.ctx.krate.types.intern(Type::None))
+            (Literal::None, self.ctx.krate.types.intern(Type::UNDEFINED))
         } else {
             return Err(SmeltError::unsupported(
                 span,

@@ -1220,7 +1220,8 @@ impl ModuleBuilder<'_> {
                 if let Some(materialized_class) = &materialized {
                     let initializer_signature = smelt_specialize::FunctionSignature {
                         parameters: Vec::new(),
-                        return_type: smelt_specialize::StaticType::Null,
+                        // An initializer returns nothing: `undefined`.
+                        return_type: smelt_specialize::StaticType::Undefined,
                         is_async: false,
                         throws: false,
                     };

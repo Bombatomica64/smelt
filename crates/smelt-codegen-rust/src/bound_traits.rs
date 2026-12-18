@@ -388,7 +388,7 @@ fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
             | Type::String
             | Type::PyStr
             | Type::BigInt
-            | Type::None,
+            | Type::None(_),
         ) => true,
         Some(Type::Class { args, .. }) => args.is_empty(),
         Some(Type::List(item) | Type::Optional(item, _)) => plain_member_type(mir, *item),

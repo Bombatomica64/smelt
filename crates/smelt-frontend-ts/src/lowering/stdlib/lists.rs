@@ -1247,7 +1247,7 @@ impl ModuleBuilder<'_> {
                 .flat_map(|item| self.non_nullish_member_types(item))
                 .collect(),
             Some(Type::Optional(item, _)) => vec![item],
-            Some(Type::None) => Vec::new(),
+            Some(Type::None(_)) => Vec::new(),
             _ => vec![ty],
         }
     }

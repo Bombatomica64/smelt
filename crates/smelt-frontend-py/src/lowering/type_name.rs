@@ -49,7 +49,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Float) => Some("float"),
             Some(Type::PyStr) => Some("str"),
             Some(Type::Bool) => Some("bool"),
-            Some(Type::None) => Some("NoneType"),
+            Some(Type::None(_)) => Some("NoneType"),
             Some(Type::List(_)) => Some("list"),
             Some(Type::Dict(_, _)) => Some("dict"),
             Some(Type::Set(_)) => Some("set"),

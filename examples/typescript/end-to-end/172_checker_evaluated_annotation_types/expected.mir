@@ -57,5 +57,5 @@ fn main (FuncId(2)) -> None
     %15 = move %3 * 2.0
     %16 = call @console_log(move %15) -> bb5
   bb5:
-    return none
+    return undefined
 

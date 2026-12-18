@@ -156,7 +156,7 @@ impl ModuleBuilder<'_> {
     /// Appends one replayed write to the module body.
     fn push_output_replay(&mut self, output: OutputReplay, body: &mut Body) {
         let span = Span::new(self.file_id, 0, 0);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let string_ty = self.intern_type(Type::PyStr);
         let symbol = if output.stderr {
             smelt_hir::CONSOLE_ERROR_WRITE_SYMBOL
@@ -191,7 +191,7 @@ impl ModuleBuilder<'_> {
             return *item;
         }
         let symbol = self.intern_name(name);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name: symbol,
             span,
@@ -626,7 +626,11 @@ impl ModuleBuilder<'_> {
         span: Span,
     ) -> Result<(Literal, Type), SmeltError> {
         match payload {
-            smelt_specialize::GraphValueKind::Null => Ok((Literal::None, Type::None)),
+            // Python has one absent value, `None`; a JavaScript `undefined`
+            // reaching a Python program is the same `None`.
+            smelt_specialize::GraphValueKind::Null | smelt_specialize::GraphValueKind::Undefined => {
+                Ok((Literal::None, Type::UNDEFINED))
+            }
             smelt_specialize::GraphValueKind::Bool(boolean) => {
                 Ok((Literal::Bool(*boolean), Type::Bool))
             }
@@ -1125,7 +1129,9 @@ impl ModuleBuilder<'_> {
     /// Converts the manifest's concrete static type algebra into HIR.
     fn materialized_static_type(&mut self, ty: &smelt_specialize::StaticType) -> TypeId {
         let hir = match ty {
-            smelt_specialize::StaticType::Null => Type::None,
+            smelt_specialize::StaticType::Null | smelt_specialize::StaticType::Undefined => {
+                Type::UNDEFINED
+            }
             smelt_specialize::StaticType::Bool => Type::Bool,
             smelt_specialize::StaticType::Int => Type::PyInt,
             smelt_specialize::StaticType::Float => Type::Float,
@@ -1413,7 +1419,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<ItemId, SmeltError> {
         let node = self.materialized_value(value_id, span)?.clone();
         let (literal, ty) = match node.value {
-            smelt_specialize::GraphValueKind::Null => (Literal::None, Type::None),
+            smelt_specialize::GraphValueKind::Null | smelt_specialize::GraphValueKind::Undefined => {
+                (Literal::None, Type::UNDEFINED)
+            }
             smelt_specialize::GraphValueKind::Bool(boolean) => (Literal::Bool(boolean), Type::Bool),
             smelt_specialize::GraphValueKind::Int(integer) => (
                 Literal::Int(integer.parse::<i64>().map_err(|error| {

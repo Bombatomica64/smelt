@@ -65,7 +65,7 @@ fn describe (FuncId(6)) -> String
   bb3:
     goto bb4
   bb4:
-    return none
+    return undefined
 
 fn paint (FuncId(7)) -> String
   locals
@@ -363,7 +363,7 @@ fn main (FuncId(16)) -> None
     %58 = string_join move %57, ","
     %59 = call @console_log(move %58) -> bb43
   bb43:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

@@ -410,7 +410,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let int_ty = self.intern_type(Type::PyInt);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let tuple_ty = self.intern_type(Type::Tuple(vec![int_ty, item_ty]));
         let list_ty = self.intern_type(Type::List(tuple_ty));
         let start = self.expression(start_arg, body)?;
@@ -768,7 +768,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<HirStmt, SmeltError> {
         let ComprehensionBuild { acc, append, span } = *build;
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         if let ComprehensionAppend::Yield { item } = append {
             let suspend = body.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: *item }, ty: none_ty, span });
             return Ok(HirStmt::Expr(suspend));

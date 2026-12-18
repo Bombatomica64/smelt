@@ -534,7 +534,7 @@ impl ModuleBuilder<'_> {
             touched.sort_by_key(|(_, span)| span.start);
         }
         // Typed UNIT: a unit-typed `GlobalGet` is a bare touch of the cell.
-        let unit = self.ctx.krate.types.intern(Type::None);
+        let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         for (item, span) in touched {
             let read = body.push_expr(Expr {
                 kind: ExprKind::GlobalGet { item },
@@ -566,7 +566,7 @@ impl ModuleBuilder<'_> {
         if blocks.is_empty() {
             return Ok(());
         }
-        let unit = self.ctx.krate.types.intern(Type::None);
+        let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut slots = Vec::with_capacity(blocks.len());
         for (index, block) in blocks.iter().enumerate() {
             let span = self.span(block.span.start, block.span.end);
@@ -760,7 +760,7 @@ impl ModuleBuilder<'_> {
                     }
                     class_ty
                 } else if method.kind == MethodDefinitionKind::Set {
-                    this.ctx.krate.types.intern(Type::None)
+                    this.ctx.krate.types.intern(Type::UNDEFINED)
                 } else {
                     method
                         .value

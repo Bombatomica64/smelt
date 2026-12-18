@@ -45,7 +45,7 @@ fn main (FuncId(1)) -> None
     %12 = closure_call move %0(4.0, move %11)
     %13 = call @console_log(move %12) -> bb5
   bb5:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

@@ -912,7 +912,7 @@ impl ModuleBuilder<'_> {
             && items.iter().any(|item| {
                 !matches!(
                     self.ctx.krate.types.get(*item),
-                    Some(Type::String | Type::None)
+                    Some(Type::String | Type::None(_))
                 )
             })
         {
@@ -1006,7 +1006,13 @@ impl ModuleBuilder<'_> {
         let optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {
-            if self.ctx.krate.types.get(optional_ty) == Some(&Type::None) {
+            if self
+                .ctx
+                .krate
+                .types
+                .get(optional_ty)
+                .is_some_and(Type::is_bare_absent)
+            {
                 let fallback = self.expression(&logical.right, body)?;
                 return Ok(fallback);
             }
@@ -1192,7 +1198,7 @@ impl ModuleBuilder<'_> {
     /// (which can hold anything).
     fn is_nullable_value_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None | Type::Unknown) => true,
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) => true,
             Some(Type::Union(items)) => items.iter().any(|item| self.is_nullable_value_type(*item)),
             _ => false,
         }
@@ -1261,7 +1267,7 @@ impl ModuleBuilder<'_> {
     /// normalizes and so can report a difference for wholly non-nullish types.
     pub(in crate::lowering) fn type_admits_nullish(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None) => true,
+            Some(Type::Optional(..) | Type::None(_)) => true,
             Some(Type::Union(items)) => items
                 .iter()
                 .copied()

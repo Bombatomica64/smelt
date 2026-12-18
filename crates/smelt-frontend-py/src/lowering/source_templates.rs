@@ -91,7 +91,7 @@ impl ModuleBuilder<'_> {
         prepare: impl FnOnce(&mut Self, &mut Body) -> Result<(), SmeltError>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let generator_ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
         let specs = params.iter().map(|param| (param.name.clone(), Self::expr_ty(body, param.value))).collect::<Vec<_>>();
         let (adapter, declared) = self.generator_template_body(source, &specs, yield_ty, range, prepare)?;
@@ -112,7 +112,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(range);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let generator_ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
         let (adapter, declared) = self.generator_template_body(source, specs, yield_ty, range, |_, _| Ok(()))?;
         Ok(self.adapter_closure(adapter, declared, generator_ty, span, body))
@@ -131,7 +131,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(Body, Vec<Param>), SmeltError> {
         let span = self.span(range);
         let statements = Self::template_statements(source, range, span)?;
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let mut adapter = Body::new(None, span);
         adapter.set_generator(true);
         let declared = self.adapter_params(&mut adapter, &specs.iter().map(|(name, ty)| (name.as_str(), *ty)).collect::<Vec<_>>(), span);

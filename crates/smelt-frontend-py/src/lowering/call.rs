@@ -118,7 +118,7 @@ impl ModuleBuilder<'_> {
     /// and is accepted when it is a literal (its evaluation cannot be seen).
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
         let mut sep = None;
         let mut end = None;
@@ -263,7 +263,7 @@ impl ModuleBuilder<'_> {
         });
         let return_ty = match target.map(|found| self.item_ref(found)) {
             Some(Item::Function(function)) => function.return_ty,
-            _ if method == "__init__" => self.intern_type(Type::None),
+            _ if method == "__init__" => self.intern_type(Type::UNDEFINED),
             _ => {
                 return Err(SmeltError::unsupported(
                     span,
@@ -609,7 +609,7 @@ impl ModuleBuilder<'_> {
             }
             if name.id.as_str() == "print" {
                 let print_item = self.ensure_print_item(span);
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 let callee = body.push_expr(HirExpr {
                     kind: ExprKind::Item(print_item),
                     ty: none_ty,

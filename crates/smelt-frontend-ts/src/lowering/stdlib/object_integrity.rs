@@ -72,7 +72,7 @@ impl ModuleBuilder<'_> {
         // The level is set as an effect; the call answers its argument. A
         // plain name is read again (its own type, as `setPrototypeOf` does);
         // any other argument is evaluated once into a temporary.
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         if let Some(expression @ (Expression::Identifier(_) | Expression::ThisExpression(_))) =
             target_expression
         {
@@ -197,7 +197,7 @@ impl ModuleBuilder<'_> {
             .map(|index| self.expression(index, body))
             .transpose()?;
         let span = self.span(object.span().start, object.span().end);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let guard = body.push_expr(Expr {
             kind: ExprKind::ObjectIntegrityGuard {
                 object: receiver,

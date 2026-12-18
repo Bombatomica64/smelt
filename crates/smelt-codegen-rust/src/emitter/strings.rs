@@ -1196,9 +1196,11 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => self.mir.types.get(*inner).is_some_and(Type::is_text),
             _ => false,
         };
-        if self.indexes_utf16() && matches!(self.mir.types.get(operand_ty), Some(Type::None)) {
+        if self.indexes_utf16()
+            && let Some(absence) = self.mir.types.get(operand_ty).and_then(Type::bare_absence)
+        {
             return Ok(RustExpr::js_string_literal(
-                self.absent_spelling().null_text(),
+                self.absent_spelling().text_for(absence),
             ));
         }
         let text = self.string_like_operand_rust_text(operand)?;
@@ -1381,11 +1383,14 @@ impl FunctionEmitter<'_> {
                     self.indexes_utf16(),
                 )?)
             }
-            // A value the source spelled `null` stringifies as the WORD, not as
-            // the empty string: `String(null)` is `"null"` in JavaScript and
-            // `str(None)` is `"None"` in Python. `Never` is unreachable code and
-            // keeps the empty placeholder.
-            Some(Type::None) => Ok(RustExpr::string_literal(self.absent_spelling().null_text())),
+            // An absent value stringifies as its WORD, not as the empty
+            // string: `String(null)` is `"null"`, `String(undefined)` is
+            // `"undefined"` in JavaScript and `str(None)` is `"None"` in
+            // Python. `Never` is unreachable code and keeps the empty
+            // placeholder.
+            Some(Type::None(absence)) => Ok(RustExpr::string_literal(
+                self.absent_spelling().text_for(*absence),
+            )),
             Some(Type::Never) => Ok(RustExpr::atom(self.text_empty())),
             Some(
                 Type::Class { .. }
@@ -1402,7 +1407,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(..))
                 if matches!(
                     smelt_hir::type_normalize::peel_optional(&self.mir.types, self.operand_ty(operand)?),
-                    (base, true, true) if base != self.none_ty
+                    (base, true, true) if !self.is_bare_absent(base)
                 ) =>
             {
                 let erased = self.erase(operand)?;
@@ -1467,16 +1472,17 @@ impl FunctionEmitter<'_> {
                     ))
                 })
             }
-            // `null | undefined`'s optional: the present unit is `null`.
+            // An optional absent value (`null | undefined`): each arm is its
+            // own absent value's word.
             Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::None)) =>
+                if matches!(self.mir.types.get(*inner), Some(Type::None(_))) =>
             {
                 Ok({
                     let receiver = self.operand_expr(operand)?;
                     receiver.postfix(format!(
                         ".map_or_else(|| {:?}.to_owned(), |_| {:?}.to_owned())",
                         self.absent_text_of(self.operand_ty(operand)?),
-                        self.absent_spelling().null_text()
+                        self.absent_text_of(*inner)
                     ))
                 })
             }
@@ -1890,7 +1896,7 @@ impl FunctionEmitter<'_> {
         let result = RustExpr::from(if let Some(limit_operand) = limit {
             let limit_text = self.operand_expr(limit_operand)?;
             match self.mir.types.get(self.operand_ty(limit_operand)?) {
-                Some(Type::None) => Ok(split_items),
+                Some(Type::None(_)) => Ok(split_items),
                 Some(Type::Int | Type::Float) => Ok(format!(
                     "{{ let mut smelt_parts = {split_items}; let smelt_limit = {limit_text} as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 {{ smelt_parts.truncate(0); }} else if smelt_limit.is_sign_positive() {{ smelt_parts.truncate(smelt_limit.floor() as usize); }} smelt_parts }}",
                     limit_text = limit_text.as_cast_operand()
@@ -2051,7 +2057,7 @@ impl FunctionEmitter<'_> {
                 "if smelt_is_number_hole(*smelt_item) {{ String::new() }} else {{ {number_to_string}(*smelt_item) }}"
             ),
             Some(Type::Float) => format!("{number_to_string}(*smelt_item)"),
-            Some(Type::None | Type::Never) => "String::new()".to_owned(),
+            Some(Type::None(_) | Type::Never) => "String::new()".to_owned(),
             // A union element (`(number | string)[]`) stringifies each value at
             // its runtime arm: erase it to the tagged value and take the same
             // `String(item)` arms an `unknown` element does.

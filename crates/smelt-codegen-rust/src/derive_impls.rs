@@ -528,7 +528,7 @@ pub(crate) fn type_supports_partial_eq_where(
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey
-            | Type::None
+            | Type::None(_)
             | Type::Unknown
             | Type::IndexedAccess { .. }
             | Type::Never

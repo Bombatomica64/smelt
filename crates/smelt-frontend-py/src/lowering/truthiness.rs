@@ -93,7 +93,7 @@ impl ModuleBuilder<'_> {
     fn truth_is_to_bool(&self, ty: TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(ty),
-            Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::None)
+            Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::None(_))
         )
     }
 
@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let present = self.compare_pair(CmpOp::IsNot, operand, none, span, body)?;
         let payload = self.narrowed_local_read(local, inner, span, body);

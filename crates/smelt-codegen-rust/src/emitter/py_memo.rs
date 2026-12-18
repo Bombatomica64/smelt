@@ -166,7 +166,7 @@ impl FunctionEmitter<'_> {
                 )
             }
             PyMemoAccess::Store(value) => {
-                if !matches!(dest, Some(Type::None)) || self.operand_ty(value)? != value_ty {
+                if !matches!(dest, Some(Type::None(_))) || self.operand_ty(value)? != value_ty {
                     return Err(EmitError::new(
                         "a memo store takes the function's result and answers None",
                     ));

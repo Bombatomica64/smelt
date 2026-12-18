@@ -20,5 +20,5 @@ fn main (FuncId(1)) -> None
   bb1:
     %3 = call @console_log("sum", move %1, move %2) -> bb2
   bb2:
-    return none
+    return undefined
 

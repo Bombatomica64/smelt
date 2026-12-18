@@ -77,7 +77,7 @@ fn main (FuncId(3)) -> None throws
   bb5:
     %8 = call @console_log(copy %0.field5) -> bb6
   bb6:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

@@ -89,7 +89,7 @@ fn pytest_test_function_without_return_annotation_lowers_to_none() -> TestResult
         return Err("expected pytest test function item".to_owned());
     };
     ensure(
-        matches!(ctx.krate.types.get(function.return_ty), Some(Type::None)),
+        matches!(ctx.krate.types.get(function.return_ty), Some(Type::None(_))),
         "pytest test functions without return annotations lower as None",
     )?;
     Ok(())

@@ -122,7 +122,12 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(then_ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         );
-        let branch_hint = if self.ctx.krate.types.get(then_ty) == Some(&Type::None)
+        let branch_hint = if self
+            .ctx
+            .krate
+            .types
+            .get(then_ty)
+            .is_some_and(Type::is_bare_absent)
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
@@ -161,62 +166,6 @@ impl ModuleBuilder<'_> {
     /// arm, because the value stays an array at run time (`c ? [] : {}`).
     fn is_dict_type(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)))
-    }
-
-    /// `c ? null : undefined`: the one join of two `None` arms that must keep
-    /// which of the two it holds.
-    ///
-    /// TypeScript's `null` and `undefined` share `Type::None`, and a `None`
-    /// value is the unit `()`, so a value that is `null` on one path and
-    /// `undefined` on the other would print, compare and erase as whichever
-    /// spelling its type defaults to. When one arm is the `null` literal and
-    /// the other the `undefined` literal, the result is `Optional<None>`
-    /// instead: absent is `undefined` and present-unit is `null`, so both
-    /// survive a return, a comparison and an erasure. `None` when the arms are
-    /// not that pair.
-    fn null_or_undefined_join(
-        &mut self,
-        body: &Body,
-        then_expr: smelt_hir::ExprId,
-        else_expr: smelt_hir::ExprId,
-    ) -> Option<smelt_hir::TypeId> {
-        let then_literal = Self::nullish_literal_of(body, then_expr)?;
-        let else_literal = Self::nullish_literal_of(body, else_expr)?;
-        if then_literal == else_literal {
-            return None;
-        }
-        let none = self.ctx.krate.types.intern(Type::None);
-        Some(
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(none, smelt_hir::Absence::Undefined)),
-        )
-    }
-
-    /// The absent value a `None`-typed ternary arm holds: `null` for the `null`
-    /// literal, `undefined` for anything else (the `undefined` literal, a
-    /// `void` call).
-    fn nullish_arm_absence(body: &Body, expr: smelt_hir::ExprId) -> smelt_hir::Absence {
-        if Self::nullish_literal_of(body, expr) == Some(true) {
-            smelt_hir::Absence::Null
-        } else {
-            smelt_hir::Absence::Undefined
-        }
-    }
-
-    /// `Some(true)` for the `null` literal, `Some(false)` for `undefined`
-    /// (through type assertions), `None` for any other expression.
-    pub(in crate::lowering) fn nullish_literal_of(
-        body: &Body,
-        expr: smelt_hir::ExprId,
-    ) -> Option<bool> {
-        match &body.expr_at(expr)?.kind {
-            ExprKind::Literal(smelt_hir::Literal::None) => Some(true),
-            ExprKind::Literal(smelt_hir::Literal::Undefined) => Some(false),
-            ExprKind::TypeAssert { value } => Self::nullish_literal_of(body, *value),
-            _ => None,
-        }
     }
 
     /// Whether `ty` names a stdlib class backed by a concrete Rust runtime
@@ -377,8 +326,6 @@ impl ModuleBuilder<'_> {
         };
         let ty = if let Some(joined) = never_join {
             joined
-        } else if let Some(nullish) = self.null_or_undefined_join(body, then_expr, else_expr) {
-            nullish
         } else if then_ty == else_ty {
             then_ty
         } else if self.numeric_type_compatible(then_ty, else_ty) {
@@ -402,11 +349,21 @@ impl ModuleBuilder<'_> {
             else_ty
         } else if Self::is_empty_list_expr(body, else_expr) && !self.is_dict_type(then_ty) {
             then_ty
-        } else if self.ctx.krate.types.get(then_ty) == Some(&Type::None) {
-            let absence = Self::nullish_arm_absence(body, then_expr);
+        } else if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(then_ty)
+            .and_then(Type::bare_absence)
+        {
             smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, else_ty, absence)
-        } else if self.ctx.krate.types.get(else_ty) == Some(&Type::None) {
-            let absence = Self::nullish_arm_absence(body, else_expr);
+        } else if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(else_ty)
+            .and_then(Type::bare_absence)
+        {
             smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, then_ty, absence)
         } else if let Some(unified) = self.unify_optional_conditional_branches(then_ty, else_ty) {
             // One arm is `Optional<inner>` and the other unifies with
@@ -598,18 +555,30 @@ impl ModuleBuilder<'_> {
             Ok(else_ty)
         } else if self.date_runtime_float_matches_type_param(else_ty, then_ty) {
             Ok(then_ty)
-        } else if self.ctx.krate.types.get(then_ty) == Some(&Type::None) {
-            Ok(self
-                .ctx
-                .krate
-                .types
-                .intern(Type::Optional(else_ty, smelt_hir::Absence::Undefined)))
-        } else if self.ctx.krate.types.get(else_ty) == Some(&Type::None) {
-            Ok(self
-                .ctx
-                .krate
-                .types
-                .intern(Type::Optional(then_ty, smelt_hir::Absence::Undefined)))
+        } else if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(then_ty)
+            .and_then(Type::bare_absence)
+        {
+            Ok(smelt_hir::type_normalize::optional_with(
+                &mut self.ctx.krate.types,
+                else_ty,
+                absence,
+            ))
+        } else if let Some(absence) = self
+            .ctx
+            .krate
+            .types
+            .get(else_ty)
+            .and_then(Type::bare_absence)
+        {
+            Ok(smelt_hir::type_normalize::optional_with(
+                &mut self.ctx.krate.types,
+                then_ty,
+                absence,
+            ))
         } else if let Some(unified) = self.unify_optional_conditional_branches(then_ty, else_ty) {
             // One branch is `Optional<inner>` and the other is compatible with
             // `inner` (equal or numerically widenable), e.g. a `number | undefined`
@@ -772,12 +741,24 @@ impl ModuleBuilder<'_> {
             then_item
         } else if self.numeric_type_compatible(then_item, else_item) {
             self.ctx.krate.types.intern(Type::Float)
-        } else if self.ctx.krate.types.get(then_item) == Some(&Type::None) {
+        } else if self
+            .ctx
+            .krate
+            .types
+            .get(then_item)
+            .is_some_and(Type::is_bare_absent)
+        {
             self.ctx
                 .krate
                 .types
                 .intern(Type::Optional(else_item, smelt_hir::Absence::Undefined))
-        } else if self.ctx.krate.types.get(else_item) == Some(&Type::None) {
+        } else if self
+            .ctx
+            .krate
+            .types
+            .get(else_item)
+            .is_some_and(Type::is_bare_absent)
+        {
             self.ctx
                 .krate
                 .types

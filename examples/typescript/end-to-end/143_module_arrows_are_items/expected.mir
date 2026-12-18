@@ -67,7 +67,7 @@ async fn run (FuncId(0)) -> None
   bb15:
     %23 = call @console_log(move %22) -> bb16
   bb16:
-    return none
+    return undefined
 
 fn respond__module_main (FuncId(1)) -> Response
   locals
@@ -362,5 +362,5 @@ async fn main (FuncId(10)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 

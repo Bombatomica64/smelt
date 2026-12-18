@@ -144,7 +144,7 @@ async fn response_facts (FuncId(3)) -> None
     %15 = response_body_used move %14
     %16 = call @console_log("locked before", move %13, move %15) -> bb4
   bb3:
-    return none
+    return undefined
   bb4:
     %17 = copy %0
     %18 = response_text move %17
@@ -221,5 +221,5 @@ async fn main (FuncId(4)) -> None throws
     %20 = async_spawn_local(move %19)
     %21 = async_exit_drain()
     %22 = await move %21
-    return none
+    return undefined
 

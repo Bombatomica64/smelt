@@ -10346,7 +10346,7 @@ function probe(): unknown {
     ensure!(
         call_types
             .iter()
-            .all(|ty| !matches!(ctx.krate.types.get(*ty), Some(Type::None))),
+            .all(|ty| !matches!(ctx.krate.types.get(*ty), Some(Type::None(_)))),
         "void callback must not collapse the overload result to None"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
@@ -10424,6 +10424,12 @@ fn concat_widens_element_type_for_null_list_argument() -> Result<(), String> {
     // nullable form (`Optional<Float>`, the same shape `[0, 1, null]` infers)
     // instead of failing with "array concat requires an array or element
     // argument matching the receiver".
+    //
+    // Expectation corrected 2026-12 (bare `null` typed apart from `undefined`):
+    // old `List<Optional(Float, Undefined)>`, new `List<Optional(Float, Null)>`,
+    // `(number | null)[]`, the type the appended `null` element gives the
+    // result, as `[0, 1, null]` now infers. The requirement is unchanged: the
+    // concat lowers, widening the element to the nullable form.
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -10443,7 +10449,7 @@ function pad(values: number[]): unknown {
     let optional_float = ctx
         .krate
         .types
-        .intern(Type::Optional(float_ty, smelt_hir::Absence::Undefined));
+        .intern(Type::Optional(float_ty, smelt_hir::Absence::Null));
     let widened_list = ctx.krate.types.intern(Type::List(optional_float));
     ensure!(
         ctx.krate

@@ -847,7 +847,7 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(Type::Future(_))
         ) {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             body.push_expr(Expr {
                 kind: ExprKind::AsyncOp {
                     op: AsyncOp::SpawnLocal,
@@ -935,7 +935,7 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(block, Stmt::Assign { target, value });
         let null_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
-            ty: self.ctx.krate.types.intern(Type::None),
+            ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(binary.right.span().start, binary.right.span().end),
         });
         let cond = body.push_expr(Expr {

@@ -145,7 +145,7 @@ impl ModuleBuilder<'_> {
         };
         let int_ty = self.intern_type(Type::PyInt);
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let pair_ty = self.intern_type(Type::Tuple(vec![int_ty, yield_ty]));
         let result_ty = self.intern_type(Type::Generator { is_async: false, yield_ty: pair_ty, return_ty: none_ty, next_ty: none_ty });
         let mut adapter = Body::new(None, span);
@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "zip() of a generator takes a generator or a list, set, dict or str"));
         };
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let pair_ty = self.intern_type(Type::Tuple(vec![left_item, right_item]));
         let result_ty = self.intern_type(Type::Generator { is_async: false, yield_ty: pair_ty, return_ty: none_ty, next_ty: none_ty });
         let mut adapter = Body::new(None, span);
@@ -382,7 +382,7 @@ impl ModuleBuilder<'_> {
         let raw_source = self.expression(&first.iter, body)?;
         let source = self.for_iterable(raw_source, body);
         let source_ty = Self::expr_ty(body, source);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let mut generator = Body::new(None, span);
         generator.set_generator(true);
         let params = self.adapter_params(&mut generator, &[("__smelt_genexp_source", source_ty)], span);

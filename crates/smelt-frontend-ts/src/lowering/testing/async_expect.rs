@@ -127,7 +127,7 @@ impl ModuleBuilder<'_> {
         span: smelt_hir::Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let ty = self.ctx.krate.types.intern(Type::Future(none_ty));
         body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),

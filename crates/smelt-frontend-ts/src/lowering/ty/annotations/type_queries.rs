@@ -61,7 +61,7 @@ impl ModuleBuilder<'_> {
                 | Type::TypeParam { .. }
                 | Type::Class { .. }
                 | Type::Function(_)
-                | Type::None
+                | Type::None(_)
                 // Not a value's type; the `unknown` it erases to needs no `never`.
                 | Type::IndexedAccess { .. },
             )
@@ -102,7 +102,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(_, value)) => Ok(*value),
             // not a new erasure: the receiver is already erased
             Some(Type::Unknown) => Ok(self.unknown_type(NotNewErasure::ErasedUpstream)),
-            Some(Type::None) => Ok(self.erase(ErasureReason::DynamicOperator)),
+            Some(Type::None(_)) => Ok(self.erase(ErasureReason::DynamicOperator)),
             // Dynamically indexing a JavaScript boolean primitive with a key is a
             // property lookup on the autoboxed `Boolean` wrapper. For an
             // arbitrary key that has no own indexed element this yields
@@ -446,9 +446,13 @@ impl ModuleBuilder<'_> {
     /// Return whether a type can hold a TypeScript nullish value at runtime.
     pub(in crate::lowering) fn is_nullishable_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None) => true,
+            Some(Type::Optional(..) | Type::None(_)) => true,
             Some(Type::Union(items)) => items.iter().copied().any(|item| {
-                self.ctx.krate.types.get(item) == Some(&Type::None)
+                self.ctx
+                    .krate
+                    .types
+                    .get(item)
+                    .is_some_and(Type::is_bare_absent)
                     || self.is_nullishable_type(item)
             }),
             _ => false,

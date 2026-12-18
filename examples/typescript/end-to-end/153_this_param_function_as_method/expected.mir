@@ -77,7 +77,7 @@ fn add (FuncId(2)) -> None
     %0.field8 = copy %11
     %13 = list_push copy %12, move %3
     %11[copy %4] = move %12
-    return none
+    return undefined
 
 fn count (FuncId(3)) -> Float
   locals
@@ -172,7 +172,7 @@ fn add (FuncId(6)) -> None throws
     %6 = copy %6 + 1
     goto bb1
   bb4:
-    return none
+    return undefined
 
 fn smelt_global_init__verbs__11 (FuncId(7)) -> List<String>
   locals
@@ -418,7 +418,7 @@ fn main (FuncId(11)) -> None throws
   bb21:
     %68 = call @console_log(move %67) -> bb22
   bb22:
-    return none
+    return undefined
 
 closure ClosureId(0) -> List<String>
   locals

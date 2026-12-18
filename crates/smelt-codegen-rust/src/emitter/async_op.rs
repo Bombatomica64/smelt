@@ -499,7 +499,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if self.mir.types.get(self.operand_ty(operand)?) == Some(&Type::None) {
+        if self
+            .mir
+            .types
+            .get(self.operand_ty(operand)?)
+            .is_some_and(Type::is_bare_absent)
+        {
             return self.default_value(dest_ty);
         }
         Ok(RustExpr::loose(format!(
@@ -518,7 +523,11 @@ impl FunctionEmitter<'_> {
         let text = self.async_op_expr(op, args, dest_ty)?;
         if matches!(op, smelt_hir::AsyncOp::Sleep)
             && let Some(Type::Future(item)) = self.mir.types.get(dest_ty)
-            && self.mir.types.get(*item) != Some(&Type::None)
+            && self
+                .mir
+                .types
+                .get(*item)
+                .is_none_or(|ty| !ty.is_bare_absent())
         {
             return Ok(RustExpr::atom(format!(
                 "SmeltFuture::from_future(Box::pin(async move {{ {text}.await?; Ok::<_, {ERROR_BOX}>({}) }}))",
@@ -974,7 +983,12 @@ impl FunctionEmitter<'_> {
         // a concrete `Promise<T>` exposes a typed resolver. Keeping the
         // resolver parameter at `T` lets named executors pass through
         // without erasing and reconstructing their argument.
-        let resolve_input_ty = if self.mir.types.get(output_ty) == Some(&Type::None) {
+        let resolve_input_ty = if self
+            .mir
+            .types
+            .get(output_ty)
+            .is_some_and(Type::is_bare_absent)
+        {
             self.type_id(Type::Unknown)?
         } else {
             output_ty

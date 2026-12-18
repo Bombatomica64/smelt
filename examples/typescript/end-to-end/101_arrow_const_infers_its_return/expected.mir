@@ -59,7 +59,7 @@ async fn main (FuncId(3)) -> None throws
   bb4:
     %6 = async_exit_drain()
     %7 = await move %6
-    return none
+    return undefined
 
 closure ClosureId(0) -> Wrapper
   locals

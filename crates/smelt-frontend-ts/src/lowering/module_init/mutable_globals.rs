@@ -819,7 +819,7 @@ impl ModuleBuilder<'_> {
         // lazy cell (`NAME.with(|_| ())`) instead of cloning the slot's value
         // into a typed temporary.
         let span = global.span;
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let read = body.push_expr(Expr {
             kind: ExprKind::GlobalGet { item },
             ty,

@@ -47,6 +47,12 @@ export class Example {
     @identity
     static label: string = "ready";
 
+    @identity
+    static missing: undefined = undefined;
+
+    @identity
+    static empty: null = null;
+
     @wrap
     greet(name: string): string {
         return "hello " + name;
@@ -60,6 +66,7 @@ export class Example {
 
 const example: Example = new Example();
 console.log(Example.label);
+console.log(Example.missing, Example.empty, Example.missing === undefined, Example.empty === null);
 console.log(example.greet("smelt"));
 console.log(example.title);
 console.log(example.initialized);

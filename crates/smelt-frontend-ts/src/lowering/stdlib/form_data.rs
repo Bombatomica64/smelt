@@ -233,7 +233,7 @@ impl ModuleBuilder<'_> {
                 .intern(Type::Optional(value_ty, smelt_hir::Absence::Null)),
             Op::Has => self.ctx.krate.types.intern(Type::Bool),
             Op::Set | Op::Append | Op::Delete | Op::ForEach => {
-                self.ctx.krate.types.intern(Type::None)
+                self.ctx.krate.types.intern(Type::UNDEFINED)
             }
             // `keys()` answers one name PER ENTRY, so a duplicated name appears
             // once per entry — the spec's iterator walks the entry list rather

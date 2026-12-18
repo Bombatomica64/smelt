@@ -158,7 +158,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Expression::NullLiteral(lit) => {
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::NULL);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
@@ -548,7 +548,7 @@ impl ModuleBuilder<'_> {
                     && matches!(self.ctx.krate.types.get(hint), Some(Type::Future(_)))
                     && matches!(
                         self.ctx.krate.types.get(Self::expr_ty(body, value)),
-                        Some(Type::None | Type::Unknown)
+                        Some(Type::None(_) | Type::Unknown)
                     )
                     && let Some(contextual_expr) = body.expr_at_mut(value)
                 {

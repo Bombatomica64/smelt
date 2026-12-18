@@ -572,15 +572,8 @@ impl EmitContext {
     ) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
-            .all()
-            .iter()
-            .enumerate()
-            .find_map(|(id, ty)| {
-                (*ty == Type::None)
-                    .then(|| compact_index(id, "type index does not fit u32").map(TypeId))
-            })
-            .transpose()?
-            .ok_or_else(|| EmitError::new("MIR is missing the None type"))?;
+            .lookup(&Type::UNDEFINED)
+            .ok_or_else(|| EmitError::new("MIR is missing the undefined type"))?;
         let reference_classes = crate::classify::reference_classes(mir);
         let polymorphic_classes =
             crate::class_polymorphism::polymorphic_classes(mir, &reference_classes);

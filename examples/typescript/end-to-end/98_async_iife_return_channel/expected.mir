@@ -78,7 +78,7 @@ async fn main (FuncId(4)) -> None throws
   bb6:
     %11 = async_exit_drain()
     %12 = await move %11
-    return none
+    return undefined
 
 closure ClosureId(0) -> Future<Reply>
   locals

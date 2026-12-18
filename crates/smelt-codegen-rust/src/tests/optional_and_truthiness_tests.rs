@@ -6,8 +6,8 @@
 //!   `SmeltUnknown::Undefined` instead of asserting presence.
 //! * A tuple passed where a list is expected collects into a list.
 //! * Every object is truthy, maps and lists included.
-//! * An all-nullish list instantiates a generic at `()`, which the runtime
-//!   can un-erase into.
+//! * An all-nullish list instantiates a generic at `Option<JsNull>`, which the
+//!   runtime can un-erase into.
 //!
 //! The values are checked against Node by the `truthiness_absence_identity`
 //! fixture; these tests pin the emitted types.
@@ -18,6 +18,24 @@ use super::*;
 /// Expectation corrected: it pinned `d.clone().clone().is_some_and(..)`; a second `.clone()` of an
 /// owned temporary (and a clone taken only to test an `Option`) computes
 /// nothing, so it now pins `d.as_ref().is_some_and(..)`.
+///
+/// Expectation corrected 2026-12 (bare `null` typed apart from `undefined`):
+/// `d` is now `number | null`, the type the source writes, instead of
+/// `number | undefined`, so the narrowed read goes through the null-absent
+/// optional's read. Old: `d.clone().unwrap_or_else(|| 0.0)` into a temporary,
+/// then `+ 1.0`, and a trailing `.clone()` of the already-owned unwrapped
+/// callback. New: `d.unwrap_or(0.0) + 1.0` and no trailing clone. The
+/// requirement is unchanged: `d` and `backoff` are `b` itself at
+/// `Option<..>` (no erasure, no rebuild), and the narrowed read yields the
+/// present value; Node parity in `truthiness_absence_identity`.
+///
+/// Expectation corrected 2026-12 (a truthiness test removes a bare `null`
+/// arm too): `if (d)` now narrows `d` to `number` (and `backoff` to its
+/// function), so the read is the narrowing's own unwrap into a temporary.
+/// That unwrap renders the operand it moves, with no copy: old
+/// `d.unwrap_or(0.0) + 1.0` and `backoff.clone().unwrap_or_else(..)`, new
+/// `_smelt_tmp_4 = d.unwrap_or(0.0)` then `_smelt_tmp_4 + 1.0`, and
+/// `backoff.unwrap_or_else(..)`. The requirement is unchanged.
 #[test]
 fn a_nullish_fallback_of_null_keeps_the_optional_value() {
     let source = source_for(
@@ -47,7 +65,7 @@ let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
 let _smelt_tmp_3: bool = d.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = d.clone().unwrap_or_else(|| 0.0);
+_smelt_tmp_4 = d.unwrap_or(0.0);
 _smelt_tmp_5 = _smelt_tmp_4 + 1.0;
 return _smelt_tmp_5;
 } else {
@@ -63,7 +81,7 @@ let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
+_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
@@ -75,6 +93,11 @@ return _smelt_tmp_6;
 }
 
 /// A concrete `Option<Rc<dyn Fn>>` narrowed to its function stays concrete.
+///
+/// Expectation corrected 2026-12: the trailing `.clone()` of the owned
+/// unwrapped callback is gone (see `a_nullish_fallback_of_null_keeps_the_optional_value`).
+/// Corrected again 2026-12: the unwrap moves `backoff` instead of copying it
+/// first (`backoff.unwrap_or_else(..)`, was `backoff.clone().unwrap_or_else(..)`).
 #[test]
 fn a_narrowed_optional_function_unwraps_to_its_function() {
     let source = source_for(
@@ -95,7 +118,7 @@ let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback }).clone();
+_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
@@ -220,6 +243,12 @@ return _smelt_tmp_3;
 /// An all-nullish array literal instantiates a generic at a typed nullish
 /// element, never at `SmeltUnknown`.
 ///
+/// Expectation corrected 2026-12: `null` is now `JsNull`, distinct from
+/// `undefined`'s `()`, so `null | undefined` is `Option<JsNull>` (old:
+/// `Option<()>`, whose present unit was read as `null`). The requirement is
+/// unchanged: a typed list the runtime can un-erase into, now through
+/// `SmeltFromUnknown for JsNull`.
+///
 /// Corrected expectation: this test used to require the collapsed unit type
 /// (`SmeltList<()>`), which cannot hold both values of `[null, undefined,
 /// null]`: Node answers `uniq(..).length === 2`, and the unit list answered 1
@@ -236,11 +265,14 @@ export function uniq<T>(arr: readonly T[]): T[] { return Array.from(new Set(arr)
 console.log(uniq([null, undefined, null]).length)
 ",
     );
-    assert!(source.contains("impl SmeltFromUnknown for ()"), "{source}");
+    assert!(
+        source.contains("impl SmeltFromUnknown for JsNull"),
+        "{source}"
+    );
     // The result is read only by `.length` in its own frame, so it is held
     // in a plain `Vec` (`emitter::vec_list_locals`) taken from `uniq`'s list.
     assert!(
-        source.contains(": Vec<Option<()>> = Into::<Vec<_>>::into(uniq("),
+        source.contains(": Vec<Option<JsNull>> = Into::<Vec<_>>::into(uniq("),
         "{source}"
     );
     assert!(

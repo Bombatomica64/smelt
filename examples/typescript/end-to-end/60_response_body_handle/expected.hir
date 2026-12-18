@@ -39,4 +39,5 @@ interned types
   t17 = Dict<String, String>
   t18 = Nullable<String>
   t19 = Future<String>
-  t20 = async fn() -> Future<None>
+  t20 = None
+  t21 = async fn() -> Future<None>

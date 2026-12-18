@@ -72,5 +72,5 @@ fn main (FuncId(0)) -> None
     %31 = text_decoder_decode move %30 move %3
     %32 = call @console_log(move %31) -> bb9
   bb9:
-    return none
+    return undefined
 

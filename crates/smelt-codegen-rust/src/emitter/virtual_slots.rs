@@ -558,11 +558,13 @@ impl FunctionEmitter<'_> {
         // A method answering a value at a `void` slot (`set(k, v): this`
         // bound into `set(k, v): void`) is called for its effect; the slot
         // answers `()`.
-        let body = if matches!(self.mir.types.get(function_ty.return_ty), Some(Type::None))
-            && !matches!(
-                self.mir.types.get(source_return_ty),
-                Some(Type::None | Type::Never)
-            ) {
+        let body = if matches!(
+            self.mir.types.get(function_ty.return_ty),
+            Some(Type::None(_))
+        ) && !matches!(
+            self.mir.types.get(source_return_ty),
+            Some(Type::None(_) | Type::Never)
+        ) {
             RustExpr::atom(format!(
                 "{{ let _ = {call}; }}",
                 call = adjusted_call.delimited()

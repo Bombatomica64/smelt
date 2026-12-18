@@ -685,7 +685,7 @@ impl ModuleBuilder<'_> {
                 Ok::<_, SmeltError>(Self::erase_to_unknown(value, unknown_ty, span, body))
             })
             .transpose()?;
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let run = body.push_expr(Expr {
             kind: ExprKind::FastCheckRun {
                 arbitraries,

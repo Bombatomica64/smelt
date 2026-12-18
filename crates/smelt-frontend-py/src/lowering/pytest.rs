@@ -12,7 +12,7 @@ impl ModuleBuilder<'_> {
             PytestLiteral::Int(_) => Ok(self.intern_type(Type::PyInt)),
             PytestLiteral::Float(_) => Ok(self.intern_type(Type::Float)),
             PytestLiteral::String(_) => Ok(self.intern_type(Type::PyStr)),
-            PytestLiteral::None => Ok(self.intern_type(Type::None)),
+            PytestLiteral::None => Ok(self.intern_type(Type::UNDEFINED)),
             PytestLiteral::Tuple(items) => {
                 let types = items
                     .iter()
@@ -22,7 +22,7 @@ impl ModuleBuilder<'_> {
             }
             PytestLiteral::List(items) => {
                 let Some(first) = items.first() else {
-                    let none = self.intern_type(Type::None);
+                    let none = self.intern_type(Type::UNDEFINED);
                     return Ok(self.intern_type(Type::List(none)));
                 };
                 let first_ty = self.pytest_literal_type(first, span)?;
@@ -81,7 +81,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PytestLiteral::None => {
-                let ty = self.intern_type(Type::None);
+                let ty = self.intern_type(Type::UNDEFINED);
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
@@ -110,7 +110,7 @@ impl ModuleBuilder<'_> {
                     let elem_ty = Self::expr_ty(body, first);
                     self.intern_type(Type::List(elem_ty))
                 } else {
-                    let none = self.intern_type(Type::None);
+                    let none = self.intern_type(Type::UNDEFINED);
                     self.intern_type(Type::List(none))
                 };
                 Ok(body.push_expr(HirExpr {
@@ -167,7 +167,7 @@ impl ModuleBuilder<'_> {
         let annotated_return_ty = if let Some((generator_ty, _)) = generator {
             generator_ty
         } else if self.is_pytest_test_function(func) && func.returns.is_none() {
-            self.intern_type(Type::None)
+            self.intern_type(Type::UNDEFINED)
         } else {
             match self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function) {
                 Some(ty) => ty,

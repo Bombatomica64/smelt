@@ -139,7 +139,7 @@ async fn run (FuncId(0)) -> None throws
     %66 = request_method move %8
     %67 = call @console_log(move %65, move %66) -> bb11
   bb11:
-    return none
+    return undefined
 
 async fn main (FuncId(1)) -> None throws
   locals
@@ -153,5 +153,5 @@ async fn main (FuncId(1)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 

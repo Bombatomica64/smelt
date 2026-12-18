@@ -275,7 +275,7 @@ impl ModuleBuilder<'_> {
             let declared_return_ty = if let Some(overload) = overload {
                 Some(overload.return_ty)
             } else if assertion_return.is_some() {
-                Some(this.ctx.krate.types.intern(Type::None))
+                Some(this.ctx.krate.types.intern(Type::UNDEFINED))
             } else {
                 match this.function_return_type_annotation_or_overload(function, name_text) {
                     Ok(value) => value.or_else(|| this.body_return_type(function, name_text)),
@@ -583,7 +583,7 @@ impl ModuleBuilder<'_> {
         } else {
             declared_return_ty
                 .or_else(|| self.last_return_type(&body))
-                .unwrap_or_else(|| self.ctx.krate.types.intern(Type::None))
+                .unwrap_or_else(|| self.ctx.krate.types.intern(Type::UNDEFINED))
         };
         if function.r#async
             && !function.generator
@@ -723,7 +723,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let tested = read(body);
         let undefined = body.push_expr(Expr {

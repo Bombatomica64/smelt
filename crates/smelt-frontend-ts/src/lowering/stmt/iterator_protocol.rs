@@ -339,7 +339,7 @@ impl ModuleBuilder<'_> {
         else {
             return None;
         };
-        let undefined = |of: TypeId| matches!(self.ctx.krate.types.get(of), Some(Type::None));
+        let undefined = |of: TypeId| matches!(self.ctx.krate.types.get(of), Some(Type::None(_)));
         (undefined(*return_ty) && undefined(*next_ty)).then_some(function.return_ty)
     }
 
@@ -374,7 +374,7 @@ impl ModuleBuilder<'_> {
         else {
             return None;
         };
-        let next_ty = self.ctx.krate.types.intern(Type::None);
+        let next_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         Some(self.ctx.krate.types.intern(Type::Generator {
             is_async: false,
             yield_ty,
@@ -700,7 +700,7 @@ impl ModuleBuilder<'_> {
         };
         // A resume or return channel of `undefined` sends nothing to forward.
         let channel_carries =
-            |this: &Self, ty: TypeId| !matches!(this.ctx.krate.types.get(ty), Some(Type::None));
+            |this: &Self, ty: TypeId| !matches!(this.ctx.krate.types.get(ty), Some(Type::None(_)));
         let closure = |this: &mut Self, call, arg, into: &mut Body| {
             let pass = this.protocol_method_takes_value(access, call);
             this.protocol_closure(access, call, arg, pass, &iterator, span, into)
@@ -1250,7 +1250,7 @@ impl ModuleBuilder<'_> {
             }
         }
         let span = self.span(object.span.start, object.span.end);
-        let returns_nothing = matches!(self.ctx.krate.types.get(return_ty), Some(Type::None));
+        let returns_nothing = matches!(self.ctx.krate.types.get(return_ty), Some(Type::None(_)));
         let static_done = match done_expr
             .map(|done| crate::lowering::peel::peel(done, crate::lowering::peel::Wrappers::Parens))
         {

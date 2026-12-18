@@ -589,7 +589,7 @@ impl ModuleBuilder<'_> {
                     continue;
                 }
                 ArrayExpressionElement::NullLiteral(_) => {
-                    let ty = self.ctx.krate.types.intern(Type::None);
+                    let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                     items.push(ObjectConstEntryValue {
                         value: ObjectConstValue::Literal(Literal::None),
                         ty,

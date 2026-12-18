@@ -657,7 +657,7 @@ impl ModuleBuilder<'_> {
                     && self.function_member_type(actual_inner).is_some())
                     || self.infer_overload_type(expected_inner, actual_inner, substitutions)
             }
-            (Some(Type::Optional(..)), Some(Type::None)) => true,
+            (Some(Type::Optional(..)), Some(Type::None(_))) => true,
             (Some(Type::Optional(inner, _)), _) if inner == actual => true,
             (Some(Type::Optional(inner, _)), _) => {
                 self.infer_overload_type(inner, actual, substitutions)

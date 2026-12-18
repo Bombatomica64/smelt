@@ -241,7 +241,7 @@ impl ModuleBuilder<'_> {
             .non_nullish_type(cond_ty)
             .is_some_and(|inner_ty| self.type_is_always_truthy_object_surface(inner_ty))
         {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             let none = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::None),
                 ty: none_ty,
@@ -457,7 +457,7 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let none = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: none_ty,
@@ -548,7 +548,7 @@ impl ModuleBuilder<'_> {
                             | Type::Float
                             | Type::BigInt
                             | Type::String
-                            | Type::None
+                            | Type::None(_)
                     )
                 ) || self.type_is_truthy_condition_surface(item)
             }),

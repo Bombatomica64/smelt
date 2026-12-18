@@ -179,7 +179,7 @@ impl ModuleBuilder<'_> {
             span: self.span(span.start, span.end),
         });
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let absent = body.push_expr(Expr {
             kind: ExprKind::Literal(smelt_hir::Literal::None),
             ty: none_ty,
@@ -351,7 +351,7 @@ impl ModuleBuilder<'_> {
                         "Set.clear requires no arguments",
                     ));
                 }
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::SetClear { set },
                     ty,
@@ -571,7 +571,7 @@ impl ModuleBuilder<'_> {
                         "Map.clear requires no arguments",
                     ));
                 }
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::DictClear { dict },
                     ty,
@@ -714,7 +714,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         yield_ty: smelt_hir::TypeId,
     ) -> smelt_hir::TypeId {
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.types.intern(Type::Generator {
             is_async: false,
             yield_ty,

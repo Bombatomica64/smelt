@@ -67,7 +67,7 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Ok(None);
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListReverse { list },
             ty,
@@ -107,7 +107,7 @@ impl ModuleBuilder<'_> {
                 "list.append() argument must match the list element type",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListPush { list, item },
             ty,

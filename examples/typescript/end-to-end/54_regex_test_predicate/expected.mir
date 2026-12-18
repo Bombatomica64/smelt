@@ -192,7 +192,7 @@ c"
     %57 = list_some move %5, move %56
     %58 = call @console_log(move %57) -> bb21
   bb21:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

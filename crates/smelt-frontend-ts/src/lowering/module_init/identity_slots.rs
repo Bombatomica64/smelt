@@ -311,7 +311,7 @@ impl ModuleBuilder<'_> {
         // (`force_module_slot_init`).
         let touch = body.push_expr(Expr {
             kind: ExprKind::GlobalGet { item: slot.item },
-            ty: self.ctx.krate.types.intern(Type::None),
+            ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span,
         });
         body.push_stmt_to_block(block, Stmt::Expr(touch));

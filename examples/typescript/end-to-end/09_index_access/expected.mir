@@ -12,5 +12,5 @@ fn main (FuncId(0)) -> None
     %4 = move %1?.["second"]
     %5 = call @console_log(copy %0[1.0], move %4) -> bb1
   bb1:
-    return none
+    return undefined
 

@@ -483,7 +483,7 @@ fn main (FuncId(4)) -> None throws
   bb72:
     %169 = call @console_log("truthy:", move %162, move %164, move %166, move %168) -> bb73
   bb73:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

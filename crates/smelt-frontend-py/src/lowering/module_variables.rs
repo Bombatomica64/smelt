@@ -490,7 +490,7 @@ impl ModuleBuilder<'_> {
             global.init = smelt_hir::MutableGlobalInit::Initializer(init_item);
         }
         self.pending_module_items.push(init_item);
-        let unit = self.intern_type(Type::None);
+        let unit = self.intern_type(Type::UNDEFINED);
         let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
         body.push_stmt_to_block(block, HirStmt::Expr(touch));
         Ok(())

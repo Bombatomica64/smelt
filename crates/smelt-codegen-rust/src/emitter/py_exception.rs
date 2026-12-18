@@ -71,7 +71,7 @@ impl FunctionEmitter<'_> {
                 | Type::Bool
                 | Type::PyStr
                 | Type::String
-                | Type::None,
+                | Type::None(_),
             ) => true,
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_json(*inner),
             Some(Type::Tuple(items)) => {

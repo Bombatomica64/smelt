@@ -12,7 +12,7 @@ fn bump (FuncId(0)) -> None
     %2 = len move %1
     %3 = copy %0.field8 + move %2
     %0.field8 = move %3
-    return none
+    return undefined
 
 fn new (FuncId(1)) -> Ticker
   locals
@@ -130,5 +130,5 @@ fn main (FuncId(7)) -> None
     %21 = "other class: " + move %20
     %22 = call @console_log(move %21) -> bb13
   bb13:
-    return none
+    return undefined
 

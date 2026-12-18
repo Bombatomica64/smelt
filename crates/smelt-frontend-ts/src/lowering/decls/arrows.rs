@@ -366,7 +366,7 @@ impl ModuleBuilder<'_> {
             };
             let inferred_return_ty = inferred_return_ty.or_else(|| {
                 (arrow.r#async || !arrow.is_expression())
-                    .then(|| this.ctx.krate.types.intern(Type::None))
+                    .then(|| this.ctx.krate.types.intern(Type::UNDEFINED))
             });
             let return_ty = if arrow.r#async {
                 declared_return_ty.or_else(|| {
@@ -740,7 +740,7 @@ impl ModuleBuilder<'_> {
             }),
             Expression::NullLiteral(_) => Ok(ConstLiteral {
                 literal: Literal::None,
-                ty: self.ctx.krate.types.intern(Type::None),
+                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             }),
             Expression::RegExpLiteral(lit) => Ok(ConstLiteral {
                 literal: Literal::String(Self::regex_literal_pattern_text(lit)),

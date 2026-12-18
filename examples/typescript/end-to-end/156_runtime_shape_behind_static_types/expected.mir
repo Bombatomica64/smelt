@@ -6,7 +6,7 @@ fn defer (FuncId(0)) -> None
     %1 temp: None
   bb0:
     %1 = closure_call move %0()
-    return none
+    return undefined
 
 fn later (FuncId(1)) -> Future<Reply>
   locals
@@ -90,7 +90,7 @@ async fn entry (FuncId(4)) -> None
     %20 = closure_call move %3("smelt")
     %21 = call @console_log(move %20) -> bb9
   bb9:
-    return none
+    return undefined
 
 fn new (FuncId(5)) -> Reply
   locals
@@ -113,7 +113,7 @@ async fn main (FuncId(6)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -152,7 +152,7 @@ closure ClosureId(2) -> None
     %3 = closure_call move %0(4.0)
     goto bb3
   bb3:
-    return none
+    return undefined
 
 closure ClosureId(3) -> None
   locals

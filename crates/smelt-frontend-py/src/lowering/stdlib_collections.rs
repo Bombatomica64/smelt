@@ -127,7 +127,7 @@ impl ModuleBuilder<'_> {
                 "dict.update() argument must match the receiver dict type",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::DictUpdate { dict, other },
             ty,
@@ -347,7 +347,7 @@ impl ModuleBuilder<'_> {
                 "collection clear requires no arguments",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind,
             ty,
@@ -461,7 +461,7 @@ impl ModuleBuilder<'_> {
                     "set update argument must match the receiver set type",
                 ));
             }
-            let ty = self.intern_type(Type::None);
+            let ty = self.intern_type(Type::UNDEFINED);
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::SetUpdate { op, set, other },
                 ty,
@@ -532,7 +532,7 @@ impl ModuleBuilder<'_> {
                 "set add/discard/remove item must match the set element type",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         let kind = match method {
             "add" => ExprKind::SetAdd { set, item },
             "discard" => ExprKind::SetRemove {

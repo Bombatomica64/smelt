@@ -351,7 +351,7 @@ impl ModuleBuilder<'_> {
                                 span,
                             })
                         } else {
-                            let none_ty = this.ctx.krate.types.intern(Type::None);
+                            let none_ty = this.ctx.krate.types.intern(Type::UNDEFINED);
                             body.push_expr(Expr {
                                 kind: ExprKind::Literal(smelt_hir::Literal::None),
                                 ty: none_ty,
@@ -554,7 +554,7 @@ impl ModuleBuilder<'_> {
                 let mut present = items
                     .iter()
                     .copied()
-                    .filter(|item| !matches!(self.ctx.krate.types.get(*item), Some(Type::None)));
+                    .filter(|item| !matches!(self.ctx.krate.types.get(*item), Some(Type::None(_))));
                 let only = present.next()?;
                 (present.next().is_none() && items.len() > 1).then_some(only)
             }

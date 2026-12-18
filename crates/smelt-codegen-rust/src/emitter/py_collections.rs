@@ -139,7 +139,7 @@ impl FunctionEmitter<'_> {
     /// the frontend passes when the source gives none.
     fn py_collection_optional_int(&self, arg: &Operand) -> Result<String, EmitError> {
         Ok(match self.mir.types.get(self.operand_ty(arg)?) {
-            Some(Type::None) => "None".to_owned(),
+            Some(Type::None(_)) => "None".to_owned(),
             Some(Type::Optional(..)) => self.operand_expr(arg)?.delimited().to_owned(),
             _ => format!("Some({})", self.operand_expr(arg)?.delimited()),
         })
@@ -180,7 +180,7 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::UpdateCounts
             | PyCollectionMethod::Subtract
             | PyCollectionMethod::SubtractCounts
-            | PyCollectionMethod::MoveToEnd => self.type_id(Type::None)?,
+            | PyCollectionMethod::MoveToEnd => self.type_id(Type::UNDEFINED)?,
             PyCollectionMethod::DequePop
             | PyCollectionMethod::PopLeft
             | PyCollectionMethod::GetIndex => first,

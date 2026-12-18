@@ -43,7 +43,7 @@ impl ModuleBuilder<'_> {
                 let value = self.argument(argument, body)?;
                 (Self::expr_ty(body, value), Some(value))
             } else {
-                (self.ctx.krate.types.intern(Type::None), None)
+                (self.ctx.krate.types.intern(Type::UNDEFINED), None)
             };
             let duration = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Float(0.0)),
@@ -354,7 +354,7 @@ impl ModuleBuilder<'_> {
         // through `AsyncOp::Promise`, which threads `resolve`/`reject`; treating
         // it as `Sleep` would silently discard the resolved value.
         let Some(timer_call) = bare_delay_timer else {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             let mut output_ty = declared_output.unwrap_or(none_ty);
             let executor_expr = if let Some(executor) = lowered_executor {
                 executor
@@ -409,7 +409,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(new_expr.span.start, new_expr.span.end),
             })));
         };
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let ty = self
             .ctx
             .krate
@@ -444,7 +444,7 @@ impl ModuleBuilder<'_> {
     fn promise_executor_type(&mut self, output_ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
         // runtime-helper signature: a valueless promise's resolve takes an ignored tagged value
         let unknown_ty = self.unknown_type(NotNewErasure::RuntimeHelperSignature);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let resolve_value_ty = if output_ty == none_ty {
             unknown_ty
         } else {
@@ -640,7 +640,7 @@ impl ModuleBuilder<'_> {
         // awaited, and an `async` callback is a future by its own `async`), so
         // its contextual return is `void`, not an erased value.
         let callback_return_ty = if method == "finally" {
-            self.ctx.krate.types.intern(Type::None)
+            self.ctx.krate.types.intern(Type::UNDEFINED)
         } else {
             unknown_ty
         };

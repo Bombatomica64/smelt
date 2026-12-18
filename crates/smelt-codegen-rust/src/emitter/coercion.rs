@@ -75,8 +75,8 @@ impl FunctionEmitter<'_> {
             && matches!(
                 self.mir.types.get(function.return_ty),
                 Some(Type::Generator { is_async: false, return_ty, next_ty, .. })
-                    if matches!(self.mir.types.get(*return_ty), Some(Type::None))
-                        && matches!(self.mir.types.get(*next_ty), Some(Type::None))
+                    if matches!(self.mir.types.get(*return_ty), Some(Type::None(_)))
+                        && matches!(self.mir.types.get(*next_ty), Some(Type::None(_)))
             )
     }
 
@@ -270,32 +270,11 @@ impl FunctionEmitter<'_> {
         // correctly; folding it into `None` made `x !== null` true for a slot
         // that holds `null`. Slots whose payload cannot carry the tag (a
         // concrete inner or a tagged union with no nullish arm) keep the
-        // collapsed `None` encoding.
-        // `null` in a slot that admits both absences (`Option<Option<T>>`,
-        // `undefined` outside) is the present-but-null `Some(None)`.
-        if matches!(operand, Operand::Const(Constant::None))
-            && let (base, true, true) =
-                smelt_hir::type_normalize::peel_optional(&self.mir.types, target)
-            && base != self.none_ty
-            && let Some(&Type::Optional(null_layer, _)) = self.mir.types.get(target)
-        {
-            return Ok(RustExpr::chain(format!(
-                "Some({})",
-                self.default_value(null_layer)?.delimited()
-            )));
-        }
-        // `null` in a `T | null` slot is its `None`, whatever `T` is: a generic
-        // body compiled once for every `T` tests `is_none()`. An erased
-        // payload may still carry a `null` tag of its own (a value converted
-        // in from `unknown`), so comparisons on such a slot accept both
-        // (`absence_equality_expr`).
-        if matches!(operand, Operand::Const(Constant::None))
-            && let Some(Type::Optional(_, smelt_hir::Absence::Null)) = self.mir.types.get(target)
-        {
-            return self.default_value(target);
-        }
+        // collapsed `None` encoding. A slot whose type has a `null` layer of
+        // its own stores `null` there instead (`absent_value_at` below).
         if matches!(operand, Operand::Const(Constant::None))
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
+            && !smelt_hir::type_normalize::peel_optional(&self.mir.types, target).2
             && self.optional_inner_preserves_erased_singletons(*inner)
         {
             return Ok(RustExpr::chain(format!(
@@ -309,14 +288,6 @@ impl FunctionEmitter<'_> {
                 .delimited()
             )));
         }
-        // The same distinction in a `null | undefined` slot (`Option<()>`, see
-        // the frontend's `null_or_undefined_join`): `null` is the present unit.
-        if matches!(operand, Operand::Const(Constant::None))
-            && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
-            && *inner == self.none_ty
-        {
-            return Ok(RustExpr::chain("Some(())"));
-        }
         // `undefined` in a JavaScript `number` slot (a tuple or list literal's
         // element, an argument) is the number hole, the same value a missing
         // element of a `number[]` reads as (`element_missing_value`), so the
@@ -327,11 +298,16 @@ impl FunctionEmitter<'_> {
         {
             return Ok(RustExpr::chain("smelt_number_hole()"));
         }
-        if matches!(
-            operand,
-            Operand::Const(Constant::None | Constant::Undefined)
-        ) {
-            return self.default_value(target);
+        // Any other `null`/`undefined` constant is its absent value at the
+        // slot's type: `JsNull`/`()`, an optional's `None`, `Some(None)` in a
+        // `T | null | undefined`, `Some(JsNull)` in a `null | undefined`, the
+        // erased tag. A `null` in a `T | null` slot is its `None` whatever `T`
+        // is: a generic body compiled once for every `T` tests `is_none()`.
+        if let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand {
+            let absence = constant
+                .absence(self.function.language)
+                .unwrap_or(smelt_hir::Absence::Undefined);
+            return self.absent_value_at(target, absence);
         }
         if let Some(slot) = self.callable_object_call_slot_expr(
             &self.operand_expr(operand)?,
@@ -400,6 +376,27 @@ impl FunctionEmitter<'_> {
         }
         if let Some(key) = self.key_union_at_string(value_text, source, target)? {
             return Ok(key);
+        }
+        // A value asked for at `bool` is a TRUTHINESS test, not a cast: that is
+        // what JavaScript does wherever a boolean is expected, and it is the
+        // only reading of a class instance, a list, a string or a number in a
+        // boolean position. Without this the coercion fell through to the
+        // structural arms, which had no rule and handed the value back
+        // unchanged — `Option<Node<T>>` at `bool` emitted
+        // `.map_or(false, |value| value)`, and the generated crate did not
+        // compile (E0308, 48 sites in Hono's trie router alone). `Type::Unknown`
+        // keeps its own erased narrowing path below, which already answers
+        // truthiness for a tagged value. It runs before the union projection:
+        // a typed union read at `bool` (a predicate callback answering
+        // `x`, `Option<SmeltUnion>`) is its truthiness, not its `Bool` arm.
+        // For a union a guard narrowed to that arm, the two agree.
+        if matches!(self.mir.types.get(target), Some(Type::Bool))
+            && !matches!(
+                self.mir.types.get(source),
+                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
+            )
+        {
+            return self.value_truthy_expr(value_text, source);
         }
         if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
             return Ok(injected);
@@ -480,24 +477,6 @@ impl FunctionEmitter<'_> {
             && matches!(self.mir.types.get(target), Some(Type::PyStr))
         {
             return Ok(value_text.postfix(".to_string()"));
-        }
-        // A value asked for at `bool` is a TRUTHINESS test, not a cast: that is
-        // what JavaScript does wherever a boolean is expected, and it is the
-        // only reading of a class instance, a list, a string or a number in a
-        // boolean position. Without this the coercion fell through to the
-        // structural arms, which had no rule and handed the value back
-        // unchanged — `Option<Node<T>>` at `bool` emitted
-        // `.map_or(false, |value| value)`, and the generated crate did not
-        // compile (E0308, 48 sites in Hono's trie router alone). `Type::Unknown`
-        // keeps its own erased narrowing path below, which already answers
-        // truthiness for a tagged value.
-        if matches!(self.mir.types.get(target), Some(Type::Bool))
-            && !matches!(
-                self.mir.types.get(source),
-                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
-            )
-        {
-            return self.value_truthy_expr(value_text, source);
         }
         if let Some(view) = self.match_array_view_expr(value_text, source, target, scope)? {
             return Ok(view);
@@ -607,18 +586,19 @@ impl FunctionEmitter<'_> {
             Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name) => {
                 Ok(text)
             }
-            // A `void` value erases to the absent tag, but the expression that
-            // produced it still has to RUN: `text` is routinely a call (`let r:
-            // unknown = setter(k, v)`), and answering the bare constant deleted
-            // the call and its side effects from the program.
-            Some(Type::None) if text.is_unit() => {
-                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")))
+            // A bare absent value erases to its own tag, but the expression
+            // that produced it still has to RUN: `text` is routinely a call
+            // (`let r: unknown = setter(k, v)`), and answering the bare
+            // constant deleted the call and its side effects from the program.
+            Some(Type::None(absence)) if text.is_unit() => {
+                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(*absence))))
             }
-            Some(Type::None) => Ok(RustExpr::atom(self.carrier_format(
+            Some(Type::None(absence)) => Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
-                    "{{ let _ = {text}; SmeltUnknown::Null }}",
-                    text = text.delimited()
+                    "{{ let _ = {text}; {tag} }}",
+                    text = text.delimited(),
+                    tag = Self::absent_tag(*absence)
                 ),
             ))),
             Some(Type::List(item))
@@ -635,19 +615,7 @@ impl FunctionEmitter<'_> {
             Some(Type::List(item))
                 if !self.list_items_render_as_unknown(ty, &self.render_scope()) =>
             {
-                // A `List<None>` erases its elements to `Null`, but an
-                // `[undefined, …]` literal must erase to `Undefined` (the type
-                // lost the distinction; only the defining constants carry it).
-                // Recover it from the def-site so genuine `null` arrays keep the
-                // `Null` path. This mirrors the same recovery in `value_at_type`
-                // for the `List<None> -> List<Unknown>` coercion shape.
-                let value_wrap = if matches!(self.mir.types.get(*item), Some(Type::None))
-                    && self.container_local_all_undefined_constants(operand)?
-                {
-                    self.carrier_expr(self.carrier()?, &RustExpr::undefined())
-                } else {
-                    self.erase_rendered(&RustExpr::path("smelt_value"), *item)?
-                };
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 // The typed list carries its own JS reference id (`SmeltList`),
                 // so erasing to `SmeltUnknown::Array` reuses it directly — this is
                 // what preserves `===`/`.toBe` identity across an erase/extract
@@ -668,7 +636,7 @@ impl FunctionEmitter<'_> {
                 if self.mir.types.get(*key) == Some(&Type::String)
                     && self.dict_erases_live_at(operand, *item) =>
             {
-                let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 Ok(smelt_owned_text.postfix(self.carrier_format(
                     self.carrier()?,
                     format_args!(
@@ -681,7 +649,7 @@ impl FunctionEmitter<'_> {
                 if self.mir.types.get(*key).is_some_and(Type::is_text)
                     && self.mir.types.get(*item) != Some(&Type::Unknown) =>
             {
-                let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 let adapter = self.typed_container_adapter(*item, &value_wrap);
                 Ok(smelt_owned_text
                     .postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
@@ -694,7 +662,7 @@ impl FunctionEmitter<'_> {
                 if self.mir.types.get(*item) == Some(&Type::Unknown) {
                     return Ok(text.postfix(".share_unknown()"));
                 }
-                let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 if self.dict_erases_live_at(operand, *item) {
                     return Ok(text.postfix(self.carrier_format(
                         self.carrier()?,
@@ -718,7 +686,7 @@ impl FunctionEmitter<'_> {
             {
                 let key_wrap =
                     self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
-                let value_wrap = self.dict_erased_value_wrap(operand, *item)?;
+                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "SmeltUnknown::Object(SmeltObject::new({text}.into_iter().map(|(smelt_key, smelt_value)| ({key_wrap}, {value_wrap})).collect()))", text = text.tight(), key_wrap = key_wrap.delimited(), value_wrap = value_wrap.delimited()
                 ))))
@@ -924,7 +892,11 @@ impl FunctionEmitter<'_> {
             // returns; JS does not assert the value is null), so it is dropped, not
             // checked: `tap(identity)` and a `vi.fn<(x) => void>` transformer return
             // values here.
-            Some(Type::None) => Ok(RustExpr::atom(format!("{{ let _ = {smelt_owned_text}; () }}", smelt_owned_text = smelt_owned_text.delimited()))),
+            Some(Type::None(_)) => Ok(RustExpr::atom(format!(
+                "{{ let _ = {smelt_owned_text}; {unit} }}",
+                smelt_owned_text = smelt_owned_text.delimited(),
+                unit = self.default_value(target)?.as_str()
+            ))),
             // A bigint is extracted the way its scalar siblings below are: an
             // exhaustive match over the tags, keeping the `BigInt` tag's exact
             // value and coercing the primitives a dynamic value can hold

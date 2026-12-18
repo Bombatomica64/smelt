@@ -127,7 +127,7 @@ impl ModuleBuilder<'_> {
         // Build the wrapper body: a zero-parameter closure whose captures are the
         // callback and the extra values, and whose tail calls the callback with
         // the captured extras.
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut closure_body = Body::new(None, span);
 
         let callback_symbol = self

@@ -110,7 +110,7 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::NoneLiteral(n) => {
-                let ty = self.intern_type(Type::None);
+                let ty = self.intern_type(Type::UNDEFINED);
                 Ok(body.push_expr(HirExpr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
@@ -424,7 +424,7 @@ impl ModuleBuilder<'_> {
             }
         }
         match types.as_slice() {
-            [] => Ok(self.intern_type(Type::None)),
+            [] => Ok(self.intern_type(Type::UNDEFINED)),
             [only] => Ok(*only),
             _ => {
                 let span = self.span(range);
@@ -443,7 +443,7 @@ impl ModuleBuilder<'_> {
             _ => false,
         };
         let types = &self.ctx.krate.types;
-        let is_none = |ty: TypeId| types.get(ty) == Some(&Type::None);
+        let is_none = |ty: TypeId| types.get(ty).is_some_and(Type::is_bare_absent);
         empty
             && match types.get(body.exprs[index].ty) {
                 Some(&Type::List(item) | &Type::Set(item)) => is_none(item),
@@ -957,7 +957,7 @@ impl ModuleBuilder<'_> {
         if Self::expr_ty(body, other) != target_ty {
             return Err(SmeltError::unsupported(span, "in-place set operators require two sets of the same element type"));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::SetUpdate { op: set_op, set: target, other },
             ty,
@@ -984,7 +984,7 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::List(_))) {
             return Ok(false);
         }
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         match op {
             Operator::Add => {
                 if Self::expr_ty(body, other) != target_ty {
@@ -1315,7 +1315,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Union(members)) = self.ctx.krate.types.get(union_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "internal error: expected a union operand"));
         };
-        if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None | Type::Union(_)))) {
+        if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_) | Type::Union(_)))) {
             return Err(SmeltError::unsupported(span, "an operation on a union with a `None` member is not supported; test for `None` first"));
         }
         let block = body.push_block(span);
@@ -1341,7 +1341,7 @@ impl ModuleBuilder<'_> {
         let result_pat = body.push_pattern(HirPattern::Binding(result));
         body.push_stmt_to_block(block, HirStmt::Let { pat: result_pat, ty: result_ty, value: None });
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let mut current = block;
         let last = branches.len().saturating_sub(1);
         for (index, (member, branch_value)) in branches.into_iter().enumerate() {
@@ -1857,15 +1857,15 @@ impl ModuleBuilder<'_> {
         }
         if let Some(hint) = type_hint
             && let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(hint)
-            && ((*inner == lhs_ty && self.ctx.krate.types.get(rhs_ty) == Some(&Type::None))
-                || (*inner == rhs_ty && self.ctx.krate.types.get(lhs_ty) == Some(&Type::None)))
+            && ((*inner == lhs_ty && self.ctx.krate.types.get(rhs_ty).is_some_and(Type::is_bare_absent))
+                || (*inner == rhs_ty && self.ctx.krate.types.get(lhs_ty).is_some_and(Type::is_bare_absent)))
         {
             return Some(hint);
         }
-        if self.ctx.krate.types.get(rhs_ty) == Some(&Type::None) {
+        if self.ctx.krate.types.get(rhs_ty).is_some_and(Type::is_bare_absent) {
             return Some(self.intern_type(Type::Optional(lhs_ty, smelt_hir::Absence::Undefined)));
         }
-        if self.ctx.krate.types.get(lhs_ty) == Some(&Type::None) {
+        if self.ctx.krate.types.get(lhs_ty).is_some_and(Type::is_bare_absent) {
             return Some(self.intern_type(Type::Optional(rhs_ty, smelt_hir::Absence::Undefined)));
         }
         None

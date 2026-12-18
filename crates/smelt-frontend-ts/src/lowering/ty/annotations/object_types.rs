@@ -348,9 +348,10 @@ impl ModuleBuilder<'_> {
         // has no concrete representation and erased every record of the alias.
         let mut value_tys = Vec::new();
         let mut nullable = false;
-        // The absent values the members admit (`Type::Optional`'s tag): the
-        // record's value type admits them too, so a member's `null` stays
-        // `null`. A bare nullish arm outside an optional is `undefined`.
+        // The absent values the members admit: the record's value type
+        // admits them too, so a member's `null` stays `null` and its
+        // `undefined` stays `undefined`, whether the member spells it as an
+        // optional's tag or as a bare arm (`{ foo: null }`).
         let (mut admits_undefined, mut admits_null) = (false, false);
         for member_ty in member_tys {
             let (_, member_undefined, member_null) =
@@ -358,13 +359,11 @@ impl ModuleBuilder<'_> {
             admits_undefined |= member_undefined;
             admits_null |= member_null;
             for arm in self.flatten_union_member_types(member_ty) {
-                if matches!(self.ctx.krate.types.get(arm), Some(Type::None))
-                    && !member_undefined
-                    && !member_null
-                {
-                    admits_undefined = true;
-                }
-                if matches!(self.ctx.krate.types.get(arm), Some(Type::None)) {
+                if let Some(Type::None(absence)) = self.ctx.krate.types.get(arm) {
+                    match absence {
+                        smelt_hir::Absence::Undefined => admits_undefined = true,
+                        smelt_hir::Absence::Null => admits_null = true,
+                    }
                     nullable = true;
                 } else if !value_tys.contains(&arm) {
                     value_tys.push(arm);
@@ -376,22 +375,31 @@ impl ModuleBuilder<'_> {
         if let Some(record_ty) = self.anonymous_record_literal_type(literal, &fields) {
             return Ok(record_ty);
         }
+        // Every member absent (`{ foo: null }`): the value is the absent
+        // values themselves, `null`, `undefined` or the optional `null` of
+        // `null | undefined`, as a union of them normalizes.
         let value_ty = match value_tys.as_slice() {
-            [] => self.ctx.krate.types.intern(Type::None),
+            [] if admits_null => self.ctx.krate.types.intern(Type::NULL),
+            [] => self.ctx.krate.types.intern(Type::UNDEFINED),
             [single] => *single,
             _ => self.ctx.krate.types.intern(Type::Union(value_tys)),
         };
-        let value_ty =
-            if nullable && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::None)) {
-                smelt_hir::type_normalize::rebuild_optional(
-                    &mut self.ctx.krate.types,
-                    value_ty,
-                    admits_undefined || !admits_null,
-                    admits_null,
-                )
-            } else {
-                value_ty
-            };
+        let value_ty = if nullable {
+            // A bare `undefined` value needs no `undefined` layer of its own.
+            let undefined = admits_undefined
+                && !matches!(
+                    self.ctx.krate.types.get(value_ty),
+                    Some(Type::None(smelt_hir::Absence::Undefined))
+                );
+            smelt_hir::type_normalize::rebuild_optional(
+                &mut self.ctx.krate.types,
+                value_ty,
+                undefined,
+                admits_null,
+            )
+        } else {
+            value_ty
+        };
         Ok(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)))
     }
 

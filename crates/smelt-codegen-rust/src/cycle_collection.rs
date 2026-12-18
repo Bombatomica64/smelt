@@ -232,7 +232,7 @@ fn supported(
 fn is_leaf(mir: &Mir, ty: TypeId) -> bool {
     matches!(
         mir.types.get(ty),
-        Some(Type::Bool | Type::Float | Type::Int | Type::String | Type::None)
+        Some(Type::Bool | Type::Float | Type::Int | Type::String | Type::None(_))
     )
 }
 

@@ -301,7 +301,7 @@ fn main (FuncId(7)) -> None
     %45 = primitive_cast_string move %44
     %46 = call @console_log(copy %43.field40, move %45) -> bb25
   bb25:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

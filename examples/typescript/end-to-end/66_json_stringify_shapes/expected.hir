@@ -109,3 +109,4 @@ interned types
   t8 = Unknown
   t9 = Float | Unknown
   t10 = Bool
+  t11 = None

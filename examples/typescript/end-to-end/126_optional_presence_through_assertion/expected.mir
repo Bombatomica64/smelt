@@ -18,7 +18,7 @@ fn add (FuncId(0)) -> None
     %6 = {move %1: move %5}
     %7 = list_push copy %4, move %6
     %0.field6 = move %4
-    return none
+    return undefined
 
 fn lookup (FuncId(1)) -> List<String>
   locals
@@ -203,5 +203,5 @@ fn main (FuncId(4)) -> None
     %39 = copy %4.field14?.["k"]
     %40 = call @console_log(copy %4.field2, copy %4.field3, move %39) -> bb19
   bb19:
-    return none
+    return undefined
 

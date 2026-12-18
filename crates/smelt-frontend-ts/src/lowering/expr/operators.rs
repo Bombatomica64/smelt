@@ -388,7 +388,7 @@ impl ModuleBuilder<'_> {
         self.lower_in_place(body, span, |this, body| {
             let operand = this.expression(&unary.argument, body)?;
             this.push_stmt_to_sink(body, Stmt::Expr(operand));
-            let ty = this.ctx.krate.types.intern(Type::None);
+            let ty = this.ctx.krate.types.intern(Type::UNDEFINED);
             Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(result),
                 ty,
@@ -1116,9 +1116,13 @@ impl ModuleBuilder<'_> {
         }
         // `null` and `undefined` are loosely equal, so a test against either one
         // stays the presence test: a strict one tells them apart.
-        let against_nullish = [lhs, rhs]
-            .map(|ty| self.ctx.krate.types.get(ty))
-            .contains(&Some(&Type::None));
+        let against_nullish = [lhs, rhs].iter().any(|ty| {
+            self.ctx
+                .krate
+                .types
+                .get(*ty)
+                .is_some_and(Type::is_bare_absent)
+        });
         if kinds.object && !against_nullish {
             return objects;
         }
@@ -1142,7 +1146,7 @@ impl ModuleBuilder<'_> {
                 kinds.string = true;
                 kinds.symbol = true;
             }
-            Some(Type::None | Type::Never) => {}
+            Some(Type::None(_) | Type::Never) => {}
             Some(Type::Optional(inner, _)) => self.collect_value_kinds(*inner, kinds, depth + 1),
             Some(Type::Union(members)) => {
                 for member in members {

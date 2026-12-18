@@ -89,7 +89,7 @@ impl FunctionEmitter<'_> {
                         | Type::String
                         | Type::PyStr
                         | Type::Unknown
-                        | Type::None
+                        | Type::None(_)
                 )
             ),
             _ => false,
@@ -129,7 +129,7 @@ impl FunctionEmitter<'_> {
                 | Type::BigInt
                 | Type::String
                 | Type::PyStr
-                | Type::None,
+                | Type::None(_),
             ) => true,
             Some(Type::Unknown) => needs_unknown,
             // A type parameter this body renders as the erased carrier holds what
@@ -489,7 +489,7 @@ impl FunctionEmitter<'_> {
                 | Type::Bool
                 | Type::String
                 | Type::PyStr
-                | Type::None,
+                | Type::None(_),
             ) => true,
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_repr(*inner),
             Some(Type::Tuple(items)) => {
@@ -598,10 +598,11 @@ impl FunctionEmitter<'_> {
         absent: AbsentSpelling,
     ) -> Result<(&'static str, String), EmitError> {
         let ty = self.operand_ty(operand)?;
-        if ty == self.none_ty {
-            // The language's own word for the null value: `console.log(null)`
-            // is `null`, Python's `print(None)` is `None`.
-            Ok(("{}", format!("{:?}", absent.null_text())))
+        if let Some(absence) = self.mir.types.get(ty).and_then(Type::bare_absence) {
+            // The language's word for the absent value: `console.log(null)` is
+            // `null`, `console.log(undefined)` is `undefined`, Python's
+            // `print(None)` is `None`.
+            Ok(("{}", format!("{:?}", absent.text_for(absence))))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::Bool))
         {
@@ -857,10 +858,10 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         absent: AbsentSpelling,
     ) -> Result<RustExpr, EmitError> {
-        if ty == self.none_ty {
+        if let Some(absence) = self.mir.types.get(ty).and_then(Type::bare_absence) {
             return Ok(RustExpr::chain(format!(
                 "{:?}.to_owned()",
-                absent.null_text()
+                absent.text_for(absence)
             )));
         }
         // Python's `print` writes `str(value)`: `1.0`, `True`, `['a']`, which

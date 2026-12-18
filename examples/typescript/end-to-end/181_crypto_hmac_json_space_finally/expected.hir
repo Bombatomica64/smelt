@@ -53,3 +53,4 @@ interned types
   t25 = Future<ArrayBuffer>
   t26 = List<Float>
   t27 = Dict<String, List<Float>>
+  t28 = None

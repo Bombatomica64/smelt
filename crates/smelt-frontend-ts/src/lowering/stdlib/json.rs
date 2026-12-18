@@ -42,7 +42,7 @@ impl ModuleBuilder<'_> {
         for (index, extra) in call.arguments.iter().enumerate().skip(1) {
             let lowered = self.argument(extra, body)?;
             if index == 1
-                && !matches!(Self::expr_ty(body, lowered), ty if matches!(self.ctx.krate.types.get(ty), Some(Type::None)))
+                && !matches!(Self::expr_ty(body, lowered), ty if matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))))
             {
                 replacer = Some(lowered);
             }
@@ -107,7 +107,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         let ty = Self::expr_ty(body, value);
         let present_answers_text = match self.ctx.krate.types.get(ty) {
-            Some(Type::None) => true,
+            Some(Type::None(_)) => true,
             Some(Type::Optional(inner, _)) => !self.json_stringify_may_answer_undefined(*inner, 1),
             _ => false,
         };
@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
-                | Type::None
+                | Type::None(_)
                 | Type::Optional(..)
                 | Type::Function(_)
                 | Type::Symbol
@@ -309,7 +309,7 @@ impl ModuleBuilder<'_> {
     fn is_json_decode_hint(&mut self, target: smelt_hir::TypeId) -> bool {
         !matches!(
             self.ctx.krate.types.get(target),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::None | Type::Never) | None
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::None(_) | Type::Never) | None
         ) && self.is_json_serializable_type(target)
     }
 
@@ -519,7 +519,7 @@ impl ModuleBuilder<'_> {
                 seen.pop();
                 serializable
             }
-            Type::None => true,
+            Type::None(_) => true,
             // A FUNCTION-valued member is serializable: `JSON.stringify` drops
             // a function-valued property and writes `null` for one in an array
             // — `{a: () => 1, b: 1}` is `{"b":1}` and `[() => 1]` is `[null]`.

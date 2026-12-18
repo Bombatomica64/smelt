@@ -101,7 +101,7 @@ fn main (FuncId(4)) -> None throws
     %19 = closure_call copy %17.field6()
     %20 = call @console_log(copy %19.field4) -> bb12
   bb12:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Chain<T>
   locals

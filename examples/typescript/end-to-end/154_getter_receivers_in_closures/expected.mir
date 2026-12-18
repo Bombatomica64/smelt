@@ -161,7 +161,7 @@ fn main (FuncId(9)) -> None
   bb11:
     %20 = call @console_log(copy %1.field16) -> bb12
   bb12:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

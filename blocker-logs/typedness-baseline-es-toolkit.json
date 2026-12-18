@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14558,
+      "concrete": 14596,
       "generic": 469,
-      "erased": 6542
+      "erased": 6513
     },
     "reads": {
       "concrete": 389,
@@ -3813,7 +3813,7 @@
       "values": {
         "concrete": 9,
         "generic": 0,
-        "erased": 29
+        "erased": 32
       },
       "reads": {
         "concrete": 1,
@@ -3879,7 +3879,7 @@
     },
     "src/compat/array/every.ts": {
       "values": {
-        "concrete": 22,
+        "concrete": 23,
         "generic": 0,
         "erased": 24
       },
@@ -3983,7 +3983,7 @@
       "values": {
         "concrete": 30,
         "generic": 0,
-        "erased": 43
+        "erased": 45
       },
       "reads": {
         "concrete": 1,
@@ -4695,9 +4695,9 @@
     },
     "src/compat/array/some.ts": {
       "values": {
-        "concrete": 46,
+        "concrete": 47,
         "generic": 0,
-        "erased": 54
+        "erased": 56
       },
       "reads": {
         "concrete": 2,
@@ -10968,9 +10968,9 @@
     },
     "src/predicate/isEqualWith.spec.ts": {
       "values": {
-        "concrete": 944,
+        "concrete": 949,
         "generic": 0,
-        "erased": 407
+        "erased": 402
       },
       "reads": {
         "concrete": 5,
@@ -11070,9 +11070,9 @@
     },
     "src/predicate/isFunction.spec.ts": {
       "values": {
-        "concrete": 61,
+        "concrete": 64,
         "generic": 0,
-        "erased": 19
+        "erased": 16
       },
       "reads": {
         "concrete": 0,
@@ -11138,9 +11138,9 @@
     },
     "src/predicate/isJSONValue.spec.ts": {
       "values": {
-        "concrete": 110,
+        "concrete": 111,
         "generic": 0,
-        "erased": 14
+        "erased": 13
       },
       "reads": {
         "concrete": 0,
@@ -11240,9 +11240,9 @@
     },
     "src/predicate/isNil.spec.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 17,
         "generic": 0,
-        "erased": 6
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
@@ -11308,9 +11308,9 @@
     },
     "src/predicate/isNotNil.spec.ts": {
       "values": {
-        "concrete": 37,
+        "concrete": 43,
         "generic": 0,
-        "erased": 7
+        "erased": 1
       },
       "reads": {
         "concrete": 0,
@@ -11342,9 +11342,9 @@
     },
     "src/predicate/isNull.spec.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 17,
         "generic": 0,
-        "erased": 6
+        "erased": 0
       },
       "reads": {
         "concrete": 0,
@@ -11614,9 +11614,9 @@
     },
     "src/predicate/isSymbol.spec.ts": {
       "values": {
-        "concrete": 41,
+        "concrete": 44,
         "generic": 0,
-        "erased": 14
+        "erased": 11
       },
       "reads": {
         "concrete": 0,
@@ -11682,9 +11682,9 @@
     },
     "src/predicate/isUndefined.spec.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 17,
         "generic": 0,
-        "erased": 6
+        "erased": 0
       },
       "reads": {
         "concrete": 0,

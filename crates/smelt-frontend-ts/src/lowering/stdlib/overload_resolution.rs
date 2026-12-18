@@ -382,7 +382,7 @@ impl ModuleBuilder<'_> {
             }
             (Some(Type::Optional(..)), Some(declared_kind)) => !matches!(
                 declared_kind,
-                Type::Optional(..) | Type::Unknown | Type::None | Type::TypeParam { .. }
+                Type::Optional(..) | Type::Unknown | Type::None(_) | Type::TypeParam { .. }
             ),
             _ => false,
         }
@@ -494,7 +494,7 @@ impl ModuleBuilder<'_> {
                 | Type::PropKey
                 | Type::Unknown
                 | Type::Never
-                | Type::None,
+                | Type::None(_),
             )
             | None => false,
         }

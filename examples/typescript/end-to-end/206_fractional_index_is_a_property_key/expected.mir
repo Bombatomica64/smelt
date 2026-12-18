@@ -213,5 +213,5 @@ fn main (FuncId(4)) -> None
   bb27:
     goto bb24
   bb28:
-    return none
+    return undefined
 

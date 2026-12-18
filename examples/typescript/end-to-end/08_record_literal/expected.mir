@@ -9,5 +9,5 @@ fn main (FuncId(0)) -> None
     %2 = move %0?.["ada"]
     %3 = call @console_log(move %2) -> bb1
   bb1:
-    return none
+    return undefined
 

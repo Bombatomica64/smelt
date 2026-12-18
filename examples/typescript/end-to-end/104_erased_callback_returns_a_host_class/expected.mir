@@ -58,7 +58,7 @@ fn main (FuncId(2)) -> None
   bb5:
     %7 = call @console_log(move %6) -> bb6
   bb6:
-    return none
+    return undefined
 
 closure ClosureId(0) -> ArrayBuffer
   locals

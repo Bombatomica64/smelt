@@ -132,7 +132,9 @@ mod tests {
         // `count` is dead after the log call, so move-on-last-use rewrites the
         // final `copy %0` into a `move` (dropping a defensive clone in codegen).
         assert!(output.contains("%1 = call @console_log(move %0) -> bb1"));
-        assert!(output.contains("return none"));
+        // A return without a value answers `undefined` (it was the `none`
+        // constant, which is JavaScript's `null` literal).
+        assert!(output.contains("return undefined"), "{output}");
     }
 
     /// Lowers `source` as one TypeScript file and runs the whole MIR stage.
@@ -485,7 +487,7 @@ async function run(): Promise<number> {
         let mut types = smelt_hir::TypeInterner::default();
         let mut symbols = smelt_hir::SymbolInterner::default();
         let bool_ty = types.intern(smelt_hir::Type::Bool);
-        let none_ty = types.intern(smelt_hir::Type::None);
+        let none_ty = types.intern(smelt_hir::Type::UNDEFINED);
         let name = symbols.intern("main");
         let mut mir = Mir::new(types, symbols, smelt_hir::OriginalNameTable::default());
         let mut function = MirFunction::new(

@@ -91,5 +91,5 @@ fn main (FuncId(1)) -> None
     %32 = json_stringify none
     %33 = call @console_log(move %32) -> bb16
   bb16:
-    return none
+    return undefined
 

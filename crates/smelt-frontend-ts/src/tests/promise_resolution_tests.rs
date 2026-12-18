@@ -101,7 +101,7 @@ export function settle() {
 }
 "))?;
     ensure!(
-        output == Type::None,
+        output.is_bare_absent(),
         "expected Future<None>, got Future<{output:?}>"
     );
     Ok(())

@@ -159,7 +159,7 @@ fn main (FuncId(10)) -> None
   bb8:
     %19 = call @console_log(move %18) -> bb9
   bb9:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

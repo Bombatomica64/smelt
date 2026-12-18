@@ -343,7 +343,9 @@ impl ModuleBuilder<'_> {
                 .intern(Type::Optional(string_ty, smelt_hir::Absence::Null)),
             Op::Has => self.ctx.krate.types.intern(Type::Bool),
             Op::ToText => string_ty,
-            Op::Set | Op::Append | Op::Delete | Op::Sort => self.ctx.krate.types.intern(Type::None),
+            Op::Set | Op::Append | Op::Delete | Op::Sort => {
+                self.ctx.krate.types.intern(Type::UNDEFINED)
+            }
             Op::GetAll | Op::Keys | Op::Values => {
                 self.ctx.krate.types.intern(Type::List(string_ty))
             }
@@ -546,7 +548,7 @@ impl ModuleBuilder<'_> {
                 .intern(Type::Optional(string_ty, smelt_hir::Absence::Null)),
             HeadersOp::Has => self.ctx.krate.types.intern(Type::Bool),
             HeadersOp::Set | HeadersOp::Append | HeadersOp::Delete => {
-                self.ctx.krate.types.intern(Type::None)
+                self.ctx.krate.types.intern(Type::UNDEFINED)
             }
             HeadersOp::Keys | HeadersOp::Values | HeadersOp::GetSetCookie => {
                 self.ctx.krate.types.intern(Type::List(string_ty))

@@ -13,7 +13,7 @@ async fn read_or_report (FuncId(0)) -> None
     %3 = response_form_data move %0
     %4 = await move %3 -> bb4 unwind bb3
   bb2:
-    return none
+    return undefined
   bb3:
     %6 = call @console_log(move %1, "threw") -> bb6
   bb4:
@@ -341,5 +341,5 @@ async fn main (FuncId(1)) -> None throws
     %129 = await move %128
     %130 = async_exit_drain()
     %131 = await move %130
-    return none
+    return undefined
 

@@ -42,7 +42,7 @@ fn add_header (FuncId(3)) -> None
   bb0:
     %0 = global_get #2
     %1 = headers_set move %0, "x-extra", "added"
-    return none
+    return undefined
 
 fn extra (FuncId(4)) -> String
   locals
@@ -73,7 +73,7 @@ fn append_param (FuncId(6)) -> None
   bb0:
     %0 = global_get #3
     %1 = url_search_params_append move %0, "c", "3"
-    return none
+    return undefined
 
 fn smelt_global_init__encoder__0 (FuncId(7)) -> TextEncoder
   locals
@@ -180,5 +180,5 @@ fn main (FuncId(11)) -> None
     %25 = move %24 ?? "none"
     %26 = call @console_log(move %25) -> bb18
   bb18:
-    return none
+    return undefined
 

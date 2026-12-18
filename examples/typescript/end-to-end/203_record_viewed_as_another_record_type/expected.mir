@@ -66,7 +66,7 @@ fn entitle (FuncId(3)) -> None
     %1 = "<" + copy %0.field2
     %2 = move %1 + ">"
     %0.field2 = move %2
-    return none
+    return undefined
 
 fn through_named (FuncId(4)) -> Named
   locals
@@ -101,7 +101,7 @@ fn shout (FuncId(5)) -> None
     %2 = copy %2 + 1
     goto bb1
   bb4:
-    return none
+    return undefined
 
 fn enroll (FuncId(6)) -> Float
   locals
@@ -131,7 +131,7 @@ fn relabel (FuncId(8)) -> None
     %0 param reading: Reading
   bb0:
     %0.field8 = "K"
-    return none
+    return undefined
 
 fn describe (FuncId(9)) -> String
   locals
@@ -351,7 +351,7 @@ fn main_ (FuncId(10)) -> None
     %85 = json_stringify copy %9
     %86 = call @console_log(copy %9.field2, move %84, move %85, copy %0.field2) -> bb31
   bb31:
-    return none
+    return undefined
 
 fn drop_note (FuncId(11)) -> Bool
   locals
@@ -417,5 +417,5 @@ fn main (FuncId(15)) -> None
     %12 = json_stringify copy %0
     %13 = call @console_log(copy %0.field11, move %11, move %12) -> bb4
   bb4:
-    return none
+    return undefined
 

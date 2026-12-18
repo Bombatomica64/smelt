@@ -144,7 +144,7 @@ impl FunctionEmitter<'_> {
         // for everything else) expose an `insert` that dedups, so a single
         // insertion shape works for every element type — including `f64`, whose
         // `SmeltJsSet` insert applies SameValueZero (`NaN` equals `NaN`).
-        if matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             Ok(RustExpr::atom(format!(
                 "{{ {set_text}.insert({item_text}); () }}",
                 set_text = set_text.tight(),
@@ -198,7 +198,7 @@ impl FunctionEmitter<'_> {
                 )))
             }
             smelt_hir::SetRemoveOp::Discard => {
-                if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+                if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
                     return Err(EmitError::new("set discard destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
@@ -208,7 +208,7 @@ impl FunctionEmitter<'_> {
                 )))
             }
             smelt_hir::SetRemoveOp::Remove => {
-                if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+                if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
                     return Err(EmitError::new("set remove destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
@@ -302,7 +302,7 @@ impl FunctionEmitter<'_> {
                 "an in-place set update needs two sets of one type",
             ));
         }
-        if !matches!(self.mir.types.get(dest_ty), Some(Type::None)) {
+        if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("an in-place set update answers None"));
         }
         let (Operand::Copy(place) | Operand::Move(place)) = set else {

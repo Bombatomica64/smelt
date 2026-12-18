@@ -259,7 +259,7 @@ impl ModuleBuilder<'_> {
         // A union with a `None` member is erased today (no concrete enum
         // holds it), so no member test can be typed on it.
         let none_member = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Union(items))
-            if items.iter().any(|item| matches!(self.ctx.krate.types.get(*item), Some(Type::None))));
+            if items.iter().any(|item| matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))));
         if none_member {
             return Err(SmeltError::unsupported(
                 span,
@@ -327,7 +327,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(members)) => members,
             Some(Type::Optional(inner, _)) => {
                 let mut members = self.flattened_members(inner);
-                members.push(self.intern_type(Type::None));
+                members.push(self.intern_type(Type::UNDEFINED));
                 members
             }
             _ => vec![ty],
@@ -563,7 +563,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(base_ty) {
             Some(Type::Optional(..)) => {}
             Some(Type::Union(items))
-                if !items.iter().any(|item| matches!(self.ctx.krate.types.get(*item), Some(Type::None))) => {}
+                if !items.iter().any(|item| matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))) => {}
             _ => return None,
         }
         let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;

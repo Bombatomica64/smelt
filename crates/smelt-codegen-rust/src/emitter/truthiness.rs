@@ -59,7 +59,7 @@ impl FunctionEmitter<'_> {
                     "match {operand_expr} {{ Some(smelt_value) => {nested}, None => false }}", operand_expr = operand_expr.cloned_value().tight(), nested = nested.delimited()
                 )))
             }
-            Some(Type::None) => Ok(RustExpr::path("false")),
+            Some(Type::None(_)) => Ok(RustExpr::path("false")),
             Some(Type::Class { .. })
             | Some(Type::Function(_))
             | Some(Type::List(_))
@@ -204,7 +204,7 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::Optional(inner, _)) => self.optional_truthy_expr(value_text, *inner),
-            Some(Type::None) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
+            Some(Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
             Some(
                 Type::Class { .. }
                 | Type::Function(_)

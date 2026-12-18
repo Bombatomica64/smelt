@@ -294,7 +294,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .collect();
     let volatile = volatile_locals::VolatileLocals::of(krate);
     let shared_helpers = HelperTypes {
-        none: mir.types.intern(Type::None),
+        none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
         loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
         loop_bool_ty: mir.types.intern(Type::Bool),

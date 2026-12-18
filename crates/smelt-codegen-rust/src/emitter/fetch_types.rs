@@ -892,7 +892,7 @@ impl FunctionEmitter<'_> {
                 "SmeltBody::from_text(&{body_text})",
                 body_text = body_text.tight()
             ))),
-            Some(Type::None) => Ok(RustExpr::atom("SmeltBody::empty()")),
+            Some(Type::None(_)) => Ok(RustExpr::atom("SmeltBody::empty()")),
             // An OPTIONAL body. WHATWG's constructor takes `BodyInit?` and an
             // absent body IS the empty body — the same answer the no-argument
             // spelling gives — so this is a modeled case rather than a blocker.

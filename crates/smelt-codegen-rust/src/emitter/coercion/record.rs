@@ -694,7 +694,7 @@ pub(crate) fn missing_required_field_throw(
                 Type::Optional(..)
                     | Type::Unknown
                     | Type::TypeParam { .. }
-                    | Type::None
+                    | Type::None(_)
                     | Type::Never
             ) | None
         )
@@ -899,7 +899,7 @@ pub(crate) fn record_field_unknown_expr(
             value_text = value_text.delimited()
         )),
         Some(
-            Type::None
+            Type::None(_)
             | Type::Never
             | Type::Future(_)
             | Type::Generator { .. }

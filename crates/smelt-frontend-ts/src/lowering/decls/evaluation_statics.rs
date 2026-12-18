@@ -924,7 +924,7 @@ impl ModuleBuilder<'_> {
             return (Vec::new(), Vec::new());
         };
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let this_symbol = self.ctx.krate.symbols.intern("this");
         let value_symbol = self.ctx.krate.symbols.intern("value");
         let mut methods = Vec::new();
@@ -1746,7 +1746,7 @@ impl ModuleBuilder<'_> {
             return;
         };
         let span = owner.span;
-        let unit = self.ctx.krate.types.intern(Type::None);
+        let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         let read = body.push_expr(Expr {
             kind: ExprKind::GlobalGet { item: global },
             ty: unit,

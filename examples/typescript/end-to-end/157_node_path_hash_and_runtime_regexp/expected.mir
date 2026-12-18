@@ -362,5 +362,5 @@ fn main (FuncId(7)) -> None throws
     %1 = external_new15("x+", "g")
     %87 = call @console_log(copy %1.field42, copy %1.field27) -> bb45
   bb45:
-    return none
+    return undefined
 

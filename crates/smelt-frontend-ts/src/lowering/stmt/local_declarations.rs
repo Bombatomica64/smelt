@@ -1126,7 +1126,7 @@ impl ModuleBuilder<'_> {
         if self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),
-                Some(Type::TypeParam { .. } | Type::Unknown | Type::None)
+                Some(Type::TypeParam { .. } | Type::Unknown | Type::None(_))
             )
         {
             // A slot that can hold an absent value keeps it: a `T | null` as

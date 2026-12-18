@@ -65,7 +65,7 @@ fn main (FuncId(2)) -> None
   bb3:
     %5 = call @console_log(move %4, copy %0.field1) -> bb4
   bb4:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

@@ -1279,7 +1279,7 @@ impl ModuleBuilder<'_> {
             | Type::PropKey
             | Type::Unknown
             | Type::Never
-            | Type::None => ty,
+            | Type::None(_) => ty,
         }
     }
 

@@ -494,7 +494,7 @@ impl ModuleBuilder<'_> {
     /// Return whether an `Object.assign` target can be coerced to the merged record type.
     fn object_assign_castable_target(&self, target_ty: smelt_hir::TypeId) -> bool {
         self.object_assign_object_like_source(target_ty)
-            || matches!(self.ctx.krate.types.get(target_ty), Some(Type::None))
+            || matches!(self.ctx.krate.types.get(target_ty), Some(Type::None(_)))
     }
 
     /// Build the fallback record type for object-like assign sources without a record source.

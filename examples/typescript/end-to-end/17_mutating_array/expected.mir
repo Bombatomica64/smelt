@@ -12,5 +12,5 @@ fn main (FuncId(0)) -> None
     %3 = move %2 + copy %0[2.0]
     %4 = call @console_log(move %3) -> bb1
   bb1:
-    return none
+    return undefined
 

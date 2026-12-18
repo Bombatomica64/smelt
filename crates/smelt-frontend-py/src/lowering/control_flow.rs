@@ -45,7 +45,7 @@ impl ModuleBuilder<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         let value = body.push_expr(HirExpr {
             kind: ExprKind::Call { callee, args },
-            ty: self.intern_type(Type::None),
+            ty: self.intern_type(Type::UNDEFINED),
             span: self.span(call.range()),
         });
         body.push_stmt_to_block(try_body, HirStmt::Expr(value));
@@ -267,7 +267,7 @@ impl ModuleBuilder<'_> {
             Expr::Name(target_name) => {
                 let name_str = target_name.id.as_str();
                 let name_sym = self.intern_name(name_str);
-                let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::None));
+                let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
                 let local = body.push_local(LocalDecl {
                     name: Some(name_sym),
                     ty,
@@ -527,7 +527,7 @@ impl ModuleBuilder<'_> {
         let iter_ty = Self::expr_ty(body, iter);
         let item_ty = self
             .iter_item_type(iter_ty)
-            .unwrap_or_else(|| self.intern_type(Type::None));
+            .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
         // A loop variable a nested function or lambda reads is one variable
         // of the enclosing scope, assigned each iteration: the closure sees
         // its value when it is called (Python's late binding), not the

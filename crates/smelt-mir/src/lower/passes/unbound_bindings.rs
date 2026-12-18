@@ -70,7 +70,7 @@ pub(in crate::lower) fn check_unbound_bindings(
         return Ok(());
     }
     let empty_marks = HandlerMarks::default();
-    let none_ty = mir.types.intern(smelt_hir::Type::None);
+    let none_ty = mir.types.intern(smelt_hir::Type::UNDEFINED);
     for (index, function) in mir.functions.iter_mut().enumerate() {
         let owner = BodyOwner::Function(function.id);
         let Some(locals) = unbound.get(&owner).filter(|locals| !locals.is_empty()) else {

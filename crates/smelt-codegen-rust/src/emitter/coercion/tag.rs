@@ -125,7 +125,7 @@ impl FunctionEmitter<'_> {
         // pattern (E0308). Fold the tag check to a compile-time constant with JS
         // semantics: an `undefined` value is nullish (`== null`) and `typeof`
         // `"undefined"`, but is not a boolean/number/string/object/etc.
-        if matches!(self.mir.types.get(value_ty), Some(Type::None)) {
+        if matches!(self.mir.types.get(value_ty), Some(Type::None(_))) {
             let is_nullish = matches!(
                 kind,
                 smelt_hir::UnknownKind::Null | smelt_hir::UnknownKind::Undefined
@@ -342,7 +342,7 @@ impl FunctionEmitter<'_> {
     /// or generator arm is `"object"` here as it is under `static_tag_check`.
     fn typeof_static_type_text(&self, ty: TypeId) -> &'static str {
         match self.mir.types.get(ty) {
-            Some(Type::None | Type::Optional(..)) | None => "undefined",
+            Some(Type::None(_) | Type::Optional(..)) | None => "undefined",
             Some(member) => member
                 .runtime_kind()
                 .map_or("undefined", smelt_hir::UnknownKind::typeof_name),

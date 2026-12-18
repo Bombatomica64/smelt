@@ -201,7 +201,7 @@ impl ModuleBuilder<'_> {
             (Uninitialized::Undefined, None) => return,
         };
         let check = self.early_read_check(&early.binding, error, message, span);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let function = self
             .ctx
             .krate
@@ -275,7 +275,7 @@ impl ModuleBuilder<'_> {
             binding.name.replace('.', "_"),
             self.ctx.krate.items.len()
         ));
-        let return_ty = self.ctx.krate.types.intern(Type::None);
+        let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let check = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -303,7 +303,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> ExprId {
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let name = self.ctx.krate.symbols.intern(smelt_hir::PANIC_THROW_SYMBOL);
         let builtin = self.ctx.krate.push_item(Item::Function(Function {
