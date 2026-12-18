@@ -4,6 +4,7 @@
 use super::super::support::module_export_name;
 use super::super::{ModuleBuilder, PendingHostImport};
 use crate::lowering::js_text::js_str_text;
+use crate::module_graph::{ExportResolution, ExportTarget};
 use crate::test_support;
 use oxc::ast::ast::{ImportDeclarationSpecifier, ImportOrExportKind, Program, Statement};
 use smelt_hir::{ErasureReason, Import, Module};
@@ -93,10 +94,6 @@ impl ModuleBuilder<'_> {
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier_data) => {
                     let local = specifier_data.local.name.as_str().to_owned();
                     self.imports.mark_namespace(local.clone());
-                    if import.import_kind == ImportOrExportKind::Type {
-                        self.imports.mark_type_only(local.clone());
-                    }
-                    self.alias_source_exports_under_namespace(source, &local);
                     ("*".to_owned(), local)
                 }
             };
@@ -104,11 +101,6 @@ impl ModuleBuilder<'_> {
                 self.imports.mark_type_only(local.clone());
             } else {
                 self.imports.mark_value(local.clone());
-                // An imported binding that the source module resolved to the
-                // ambient global object *is* the ambient global object here.
-                if self.source_exports_global_object_alias(source, &imported) {
-                    self.imports.mark_global_object_alias(local.clone());
-                }
             }
             self.imports
                 .record_import_source(local.clone(), source.to_owned());
@@ -126,25 +118,68 @@ impl ModuleBuilder<'_> {
                 && test_support::is_vitest_builtin_name(&imported)
             {
                 self.imports.mark_test_builtin(local.clone());
-            } else if imported != "*" {
-                self.alias_imported_item(source, &imported, &local);
-                // `import { P } from './index'` where the index declares
-                // `export * as P from './patterns'`: `P` is that module's
-                // namespace object, whose members the line above aliased as `P.*`.
-                if !self.import_alias_resolved(&local)
-                    && self.source_exports_namespace(source, &imported)
-                {
-                    self.imports.mark_namespace(local.clone());
-                    continue;
-                }
-                if !self.imports.is_type_only(&local) && !self.import_alias_resolved(&local) {
-                    self.pending_host_imports.push(PendingHostImport {
-                        module: source.to_owned(),
-                        imported: imported.clone(),
-                        local: local.clone(),
-                    });
-                }
+            } else {
+                let resolution = self
+                    .ctx
+                    .module_graph
+                    .resolve_binding(&self.module_key, &local);
+                self.bind_import(resolution, source, &imported, &local);
             }
+        }
+    }
+
+    /// Bind the import `local` (the export `imported` of `source`) to what it
+    /// resolved to; `None` when `source` is no module of the crate.
+    pub(in crate::lowering) fn bind_import(
+        &mut self,
+        resolution: Option<ExportResolution>,
+        source: &str,
+        imported: &str,
+        local: &str,
+    ) {
+        match resolution {
+            Some(ExportResolution::Found(ExportTarget::Binding(declared))) => {
+                // An imported binding that the source module resolved to the
+                // ambient global object *is* the ambient global object here.
+                if self.imports.is_value(local)
+                    && self.ctx.global_object_aliases.contains(&declared)
+                {
+                    self.imports.mark_global_object_alias(local.to_owned());
+                }
+                self.bind_declaration(&declared, local);
+            }
+            Some(ExportResolution::Found(ExportTarget::Namespace(module))) => {
+                self.imports.mark_namespace(local.to_owned());
+                self.bind_namespace(&module, local);
+                return;
+            }
+            Some(ExportResolution::Ambiguous) => {
+                self.imports.mark_unresolved_value_import(
+                    local.to_owned(),
+                    format!(
+                        "`{imported}` is imported from `{source}`, where two `export *` provide it from different modules, so it is not exported"
+                    ),
+                );
+                return;
+            }
+            Some(ExportResolution::Missing) => {
+                self.imports.mark_unresolved_value_import(
+                    local.to_owned(),
+                    format!("`{source}` has no export named `{imported}`"),
+                );
+                return;
+            }
+            Some(ExportResolution::OutsideCrate) | None => {}
+        }
+        if imported != "*"
+            && !self.imports.is_type_only(local)
+            && !self.import_alias_resolved(local)
+        {
+            self.pending_host_imports.push(PendingHostImport {
+                module: source.to_owned(),
+                imported: imported.to_owned(),
+                local: local.to_owned(),
+            });
         }
     }
 
@@ -237,7 +272,7 @@ impl ModuleBuilder<'_> {
     /// Return whether an imported local already resolves to concrete frontend metadata.
     pub(in crate::lowering) fn import_alias_resolved(&self, local: &str) -> bool {
         self.items.contains_key(local)
-            || self.classes.contains(local)
+            || self.classes.is_known(local)
             || self.interfaces.contains(local)
             || self.consts.is_folded_const(local)
             || self.object_namespaces.contains_key(local)

@@ -49,17 +49,16 @@ impl ModuleBuilder<'_> {
         let span = self.span(member.span.start, member.span.end);
         let item = self
             .object_namespaces
-            .get(namespace)
+            .get(&namespace)
             .and_then(|members| members.get(member_name))
             .copied()
             .or_else(|| {
                 self.items
                     .get(&format!("{namespace}.{member_name}"))
                     .copied()
-            })
-            .or_else(|| self.items.get(member_name).copied());
+            });
         let Some(item) = item else {
-            if self.imports.is_namespace(namespace) {
+            if self.names_import_namespace(&namespace) {
                 for arg in &call.arguments {
                     let _ = self.argument(arg, body)?;
                 }
@@ -90,18 +89,12 @@ impl ModuleBuilder<'_> {
             } else {
                 let item_ty = self.item_expr_type(item, span)?;
                 if let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() {
-                    let Item::Const(const_item) = self.item_ref(item).clone() else {
+                    let Some(callee) = self.namespace_member_expression(member, body)? else {
                         return Err(SmeltError::unsupported(
                             span,
                             format!("namespace member `{member_name}` is not a callable value"),
                         ));
                     };
-                    let callee = self.const_item_expression(
-                        &const_item,
-                        member.span.start,
-                        member.span.end,
-                        body,
-                    )?;
                     let args = call
                         .arguments
                         .iter()
@@ -197,37 +190,101 @@ impl ModuleBuilder<'_> {
     }
 
     /// The item a crate module's namespace binding exports under the member's
-    /// name (`P.map` for `import * as P from './patterns'`), when the receiver
-    /// is such a binding and not shadowed by a local one.
+    /// name (`P.map` for `import * as P from './patterns'`, `A.B.get` for a
+    /// namespace `B` nested in an imported `A`), when the receiver is such a
+    /// binding and not shadowed by a local one.
     pub(in crate::lowering) fn crate_namespace_member_item(
         &self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
     ) -> Option<smelt_hir::ItemId> {
-        let Expression::Identifier(object) = &member.object else {
-            return None;
-        };
-        if self.scope.is_bound(object.name.as_str()) {
+        let namespace = Self::dotted_name(&member.object)?;
+        let namespace = namespace.as_str();
+        let root = namespace
+            .split_once('.')
+            .map_or(namespace, |(root, _)| root);
+        if self.scope.is_bound(root) {
             return None;
         }
-        let namespace = object.name.as_str();
         let name = member.property.name.as_str();
-        if self.imports.is_namespace(namespace) {
+        if self.names_import_namespace(namespace) || self.names_merged_member(namespace, name) {
             return self.items.get(&format!("{namespace}.{name}")).copied();
         }
         self.object_namespaces.get(namespace)?.get(name).copied()
     }
 
-    /// Return the namespace binding and exported member name for namespace member access.
+    /// The namespace and member a static member expression reads, when its
+    /// object is a module namespace (`ns.f`, or `ns.inner.f` through
+    /// `export * as inner`) or an object of functions that no parameter or
+    /// variable of the body shadows.
     pub(in crate::lowering) fn namespace_member_name<'a>(
         &self,
         member: &'a oxc::ast::ast::StaticMemberExpression<'_>,
-    ) -> Option<(&'a str, &'a str)> {
-        let Expression::Identifier(object) = &member.object else {
+    ) -> Option<(String, &'a str)> {
+        let namespace = Self::dotted_name(&member.object)?;
+        let root = namespace
+            .split_once('.')
+            .map_or(namespace.as_str(), |(root, _)| root);
+        if self.scope.is_bound(root) {
             return None;
+        }
+        (self.names_import_namespace(&namespace)
+            || self.object_namespaces.contains_key(&namespace)
+            || self.names_merged_member(&namespace, member.property.name.as_str()))
+        .then_some((namespace, member.property.name.as_str()))
+    }
+
+    /// Whether `member` is what a namespace adds to the class, function or enum
+    /// of the same name that `owner` imports. In its own module such a member is
+    /// an identifier already ([`crate::module_shapes`]).
+    fn names_merged_member(&self, owner: &str, member: &str) -> bool {
+        let root = owner.split_once('.').map_or(owner, |(root, _)| root);
+        !self.scope.is_bound(root)
+            && self
+                .imported_declaration(&format!("{owner}.{member}"))
+                .is_some()
+    }
+
+    /// The module binding a receiver spells: a bare name, or the path `ns.C`
+    /// (`ns.inner.C`) of a declaration read through a namespace import, which
+    /// every table holds under that path (`ModuleBuilder::bind_declaration`).
+    /// `None` for any other expression, and when a local binding shadows the
+    /// namespace. A bare name is not resolved here: the caller asks
+    /// [`Self::resolve_value`] or the class tables.
+    pub(in crate::lowering) fn module_binding_path(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Option<String> {
+        let path = Self::dotted_name(expression)?;
+        let Some((root, _)) = path.split_once('.') else {
+            return Some(path);
         };
-        let namespace = object.name.as_str();
-        (self.imports.is_namespace(namespace) || self.object_namespaces.contains_key(namespace))
-            .then_some((namespace, member.property.name.as_str()))
+        (!self.scope.is_bound(root) && self.imported_declaration(&path).is_some()).then_some(path)
+    }
+
+    /// The path `ns.C` of a class read through a namespace import, which names
+    /// the class as an import of it would. `None` for any other expression.
+    pub(in crate::lowering) fn namespace_class_path(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Option<String> {
+        if !matches!(expression, Expression::StaticMemberExpression(_)) {
+            return None;
+        }
+        let path = self.module_binding_path(expression)?;
+        self.classes.is_known(&path).then_some(path)
+    }
+
+    /// The name a chain of static reads off an identifier spells (`a.b.c`).
+    fn dotted_name(expression: &Expression<'_>) -> Option<String> {
+        match expression {
+            Expression::Identifier(object) => Some(object.name.to_string()),
+            Expression::StaticMemberExpression(member) if !member.optional => Some(format!(
+                "{}.{}",
+                Self::dotted_name(&member.object)?,
+                member.property.name
+            )),
+            _ => None,
+        }
     }
 
     /// Compute the HIR expression type used when an item appears as an expression.
@@ -253,6 +310,7 @@ impl ModuleBuilder<'_> {
                 args: Vec::new(),
             })),
             Item::Const(const_item) => Ok(const_item.ty),
+            Item::MutableGlobal(global) => Ok(global.ty),
             _ => Err(SmeltError::unsupported(
                 span,
                 "namespace member item is not usable as an expression yet",
@@ -1126,30 +1184,24 @@ impl ModuleBuilder<'_> {
         if member.optional {
             return Ok(None);
         }
-        let Expression::Identifier(object) = &member.object else {
+        let Some(facts) = self.enum_named(&member.object) else {
             return Ok(None);
         };
         let property = member.property.name.as_str();
-        let Some(value) = self.enum_member_literal(object.name.as_str(), property) else {
-            if let crate::lowering::resolve::ValueBinding::Enum(binding) =
-                self.resolve_value(object.name.as_str())
-                && self
-                    .enum_unfolded_members
-                    .get(binding.name())
-                    .is_some_and(|members| members.iter().any(|name| name == property))
-            {
+        let Some(value) = facts.members.get(property) else {
+            if facts.unfolded.iter().any(|name| name == property) {
                 return Err(SmeltError::unsupported(
                     self.span(member.span.start, member.span.end),
                     format!(
                         "enum member `{}.{property}` is computed: its initializer is not a constant expression Smelt can fold",
-                        object.name
+                        Self::dotted_name(&member.object).unwrap_or_default()
                     ),
                 ));
             }
             return Ok(None);
         };
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Literal(value.literal),
+            kind: ExprKind::Literal(value.literal.clone()),
             ty: value.ty,
             span: self.span(member.span.start, member.span.end),
         })))

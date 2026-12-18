@@ -297,6 +297,13 @@ impl FunctionEmitter<'_> {
             (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::Int) => {
                 Ok(RustExpr::loose(format!("{operand_expr} != 0", operand_expr = operand_expr.as_binary_operand())))
             }
+            // A bare literal has no type of its own to call `is_nan` on.
+            (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::Float)
+                if let Ok(number) = operand_expr.delimited().parse::<f64>() =>
+            {
+                let truthy = number != 0.0 && !number.is_nan();
+                Ok(RustExpr::path(if truthy { "true" } else { "false" }))
+            }
             (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::Float) => Ok(RustExpr::atom(format!(
                 "{{ let smelt_number = {operand_expr}; smelt_number != 0.0 && !smelt_number.is_nan() }}", operand_expr = operand_expr.delimited()
             ))),

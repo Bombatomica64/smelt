@@ -116,7 +116,7 @@ impl ModuleBuilder<'_> {
         namespace: &str,
         span: smelt_hir::Span,
     ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
-        if !self.imports.is_namespace(namespace) || self.scope.is_bound(namespace) {
+        if !self.names_import_namespace(namespace) {
             return Ok(None);
         }
         let Some(members) = self.namespace_value_members(namespace, span)? else {

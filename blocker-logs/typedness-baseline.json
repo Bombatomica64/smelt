@@ -2,13 +2,13 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9369,
-      "generic": 201,
+      "concrete": 9368,
+      "generic": 196,
       "erased": 57
     },
     "reads": {
       "concrete": 1010,
-      "generic": 52,
+      "generic": 50,
       "erased": 20
     },
     "calls": {
@@ -1160,7 +1160,7 @@
     },
     "examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts": {
       "values": {
-        "concrete": 183,
+        "concrete": 184,
         "generic": 3,
         "erased": 0
       },
@@ -2945,13 +2945,13 @@
     },
     "examples/typescript/end-to-end/83_class_expression_binding/input.ts": {
       "values": {
-        "concrete": 53,
-        "generic": 10,
+        "concrete": 51,
+        "generic": 5,
         "erased": 0
       },
       "reads": {
         "concrete": 4,
-        "generic": 4,
+        "generic": 2,
         "erased": 0
       },
       "calls": {

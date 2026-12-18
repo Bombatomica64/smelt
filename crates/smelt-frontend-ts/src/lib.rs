@@ -55,6 +55,9 @@ mod context;
 mod error;
 mod ident;
 mod lowering;
+mod module_graph;
+mod module_references;
+mod module_shapes;
 mod program_facts;
 #[doc(hidden)]
 pub mod test_support;
@@ -72,12 +75,14 @@ pub use context::{
 pub use error::SmeltError;
 pub use ident::camel_to_snake;
 pub use lowering::{
-    ConstCollection, ConstLiteral, FrontendOptions, InterfaceHeritageRef, RestParam, SourceTrust,
-    ambient_test_globals, modeled_module_declarations, predeclare_type_declarations_with_facts,
-    predeclare_type_declarations_with_path, predeclare_unique_symbol_consts_with_path,
-    scan_declared_type_names, scan_sets_integrity_levels, scan_written_host_globals, to_hir,
-    to_hir_with_options, to_hir_with_path,
+    ConstCollection, ConstLiteral, EnumFacts, FrontendOptions, InterfaceHeritageRef, RestParam,
+    SourceTrust, ambient_test_globals, declare_early_bindings, modeled_module_declarations,
+    predeclare_type_declarations_with_facts, predeclare_type_declarations_with_path,
+    record_module_declarations, record_module_references, scan_declared_type_names,
+    scan_sets_integrity_levels, scan_written_host_globals, to_hir, to_hir_with_options,
+    to_hir_with_path,
 };
+pub use module_graph::{ModuleGraph, ModuleRecord};
 
 #[cfg(test)]
 mod tests;

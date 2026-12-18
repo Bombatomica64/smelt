@@ -4068,6 +4068,36 @@ fn module_const_slots() -> TestResult {
     Ok(())
 }
 
+/// A call whose callee is settled by its arguments reads a module constant as
+/// it reads a `const` local. Behaviour matches Node for a constant pushed to
+/// before the call, a binding reassigned directly or by a destructuring inside
+/// a closure, and one whose initializer prints.
+/// Types: since overload bodies are instantiated at the checker's resolved
+/// signature (#684), every reader calls the typed instance `any_pass_at_0`,
+/// which reads its arguments when it runs; none calls the erased dispatcher.
+#[test]
+fn static_call_constant_slots() -> TestResult {
+    let name = "static_call_constant_slots";
+    verify_node_parity(name)?;
+    let program = generated_program(name)?;
+    for reader in [
+        "read_constant",
+        "read_pushed",
+        "read_assigned",
+        "read_destructured",
+        "read_computed",
+    ] {
+        let body = generated_fn_body(&program, reader)?;
+        ensure(
+            body.matches("any_pass_at_0(").count() == 2
+                && !body.contains("any_pass(")
+                && !body.contains("SmeltList<SmeltUnknown>"),
+            format!("`{reader}` should call the typed instance twice\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,

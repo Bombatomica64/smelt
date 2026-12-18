@@ -66,4 +66,3 @@ interned types
   t10 = Optional<List<Float>>
   t11 = Optional<Float>
   t12 = Optional<fn() -> String>
-  t13 = Optional<User>

@@ -1,0 +1,10 @@
+ReferenceError: Cannot access 'counter' before initialization
+make
+1
+ReferenceError: Cannot access 'a' before initialization
+1
+ReferenceError: Cannot access 'K' before initialization
+5
+build
+7
+1

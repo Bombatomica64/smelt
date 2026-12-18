@@ -473,7 +473,7 @@ impl ModuleBuilder<'_> {
         if Self::is_ts_stdlib_class_name(type_name, smelt_stdlib::StdlibClass::RegExp) {
             return false;
         }
-        !self.classes.contains(type_name) && !self.interfaces.contains(type_name)
+        !self.names_source_class_or_interface(*name)
     }
 
     /// Return whether a value of this type dispatches member calls through the

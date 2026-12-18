@@ -58,15 +58,10 @@ impl ModuleBuilder<'_> {
             return;
         };
         if let Ok(signature) = self.overload_signature(function) {
-            self.functions
-                .push_overload(id.name.to_string(), signature.clone());
-            let key = self.export_key(id.name.as_str());
-            self.ctx
-                .overloads
-                .write()
-                .entry(key)
-                .or_default()
-                .push(signature);
+            let name = id.name.as_str();
+            self.functions.push_overload(name.to_owned(), signature);
+            let declared = self.functions.overloads(name).cloned().unwrap_or_default();
+            self.publish_export(|ctx| &mut ctx.overloads, name, declared);
         }
     }
 
@@ -276,6 +271,7 @@ impl ModuleBuilder<'_> {
         let return_ty = self
             .function_return_type_or_overload(function, name_text)
             .ok()
+            .or_else(|| self.body_return_type(function, name_text))
             .or_else(|| {
                 self.checker_declaration_return_type(
                     function,
@@ -544,7 +540,7 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .is_ok_and(|predeclared| self.type_is_known_date_value(predeclared.return_ty));
         self.pop_type_parameter_scope();
-        let item = self.ctx.krate.push_item(Item::Function(result?));
+        let item = self.declare_item(id.name.as_str(), Item::Function(result?));
         if let Some(deferred_return) = deferred_return {
             self.ctx.deferred_returns.insert(item, deferred_return);
         }
@@ -671,6 +667,7 @@ impl ModuleBuilder<'_> {
         let return_ty = self
             .function_return_type_or_overload(function, name_text)
             .ok()
+            .or_else(|| self.body_return_type(function, name_text))
             .or_else(|| {
                 self.checker_declaration_return_type(
                     function,
@@ -752,8 +749,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let exported = binding.name.as_str().to_owned();
-            self.items.insert(exported.clone(), item);
-            self.publish_export_alias(exported, item);
+            self.items.insert(exported, item);
         }
     }
 }

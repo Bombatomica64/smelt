@@ -57,7 +57,7 @@ pub fn id_index(len: usize) -> u32 {
 }
 
 /// Source location information.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
 pub struct Span {
     /// The file containing this span.
     pub file: FileId,

@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
         };
         if let Expression::Identifier(object) = &member.object
             && object.name == "sinon"
-            && self.imports.is_value("sinon")
+            && self.names_import_value("sinon")
             && member.property.name == "useFakeTimers"
         {
             if call.arguments.len() > 1 {

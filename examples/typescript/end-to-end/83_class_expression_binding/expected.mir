@@ -1,70 +1,65 @@
-class __smelt_anon_class_1394 fields [Public items: List<T>] constructor Some(FuncId(1)) methods [FuncId(0)]
-class Counter fields [Hidden #hits: List<String>] constructor Some(FuncId(4)) methods [FuncId(2), FuncId(3)]
+class Counter fields [Hidden #hits: List<String>] constructor Some(FuncId(2)) methods [FuncId(0), FuncId(1)]
+class Reporting fields [] constructor Some(FuncId(3)) methods [FuncId(4)]
 class DeclaredReporting fields [] constructor Some(FuncId(5)) methods [FuncId(6)]
-class Reporting fields [] constructor Some(FuncId(7)) methods [FuncId(8)]
-class Boxed fields [Public items: List<T>] constructor Some(FuncId(10)) methods [FuncId(9)]
+class Boxed fields [Public items: List<T>] constructor Some(FuncId(8)) methods [FuncId(7)]
 
-fn push (FuncId(0)) -> Float
-  locals
-    %0 param this: __smelt_anon_class_1394<T>
-    %1 param item: T
-    %2 temp: List<T>
-    %3 temp: Float
-    %4 temp: Float
-  bb0:
-    %2 = copy %0.field10
-    %3 = list_push copy %2, move %1
-    %0.field10 = move %2
-    %4 = len copy %0.field10
-    return move %4
-
-fn new (FuncId(1)) -> __smelt_anon_class_1394<T>
-  locals
-    %0 user this: __smelt_anon_class_1394<T>
-    %1 temp: List<T>
-  bb0:
-    %0 = struct8 {}
-    %1 = []
-    %0.field10 = move %1
-    return move %0
-
-fn add (FuncId(2)) -> None
+fn add (FuncId(0)) -> None
   locals
     %0 param this: Counter
     %1 param key: String
     %2 temp: List<String>
     %3 temp: Float
   bb0:
-    %2 = copy %0.field17
+    %2 = copy %0.field12
     %3 = list_push copy %2, move %1
-    %0.field17 = move %2
+    %0.field12 = move %2
     return undefined
 
-fn tally (FuncId(3)) -> String
+fn tally (FuncId(1)) -> String
   locals
     %0 param this: Counter
     %1 temp: String
   bb0:
-    %1 = string_join copy %0.field17, ","
+    %1 = string_join copy %0.field12, ","
     return move %1
 
-fn new (FuncId(4)) -> Counter
+fn new (FuncId(2)) -> Counter
   locals
     %0 user this: Counter
     %1 temp: List<String>
   bb0:
     %0 = struct0 {}
     %1 = []
-    %0.field17 = move %1
+    %0.field12 = move %1
     return move %0
+
+fn new (FuncId(3)) -> Reporting
+  locals
+    %0 user this: Reporting
+    %1 temp: Reporting
+  bb0:
+    %0 = struct4 {}
+    %1 = call init fn2(move %0) -> bb1
+  bb1:
+    %0 = move %1
+    return move %0
+
+fn report (FuncId(4)) -> String
+  locals
+    %0 param this: Reporting
+    %1 temp: String
+  bb0:
+    %1 = call fn1(move %0) -> bb1
+  bb1:
+    return move %1
 
 fn new (FuncId(5)) -> DeclaredReporting
   locals
     %0 user this: DeclaredReporting
     %1 temp: DeclaredReporting
   bb0:
-    %0 = struct4 {}
-    %1 = call init fn4(move %0) -> bb1
+    %0 = struct6 {}
+    %1 = call init fn2(move %0) -> bb1
   bb1:
     %0 = move %1
     return move %0
@@ -74,31 +69,11 @@ fn report (FuncId(6)) -> String
     %0 param this: DeclaredReporting
     %1 temp: String
   bb0:
-    %1 = call fn3(move %0) -> bb1
+    %1 = call fn1(move %0) -> bb1
   bb1:
     return move %1
 
-fn new (FuncId(7)) -> Reporting
-  locals
-    %0 user this: Reporting
-    %1 temp: Reporting
-  bb0:
-    %0 = struct7 {}
-    %1 = call init fn4(move %0) -> bb1
-  bb1:
-    %0 = move %1
-    return move %0
-
-fn report (FuncId(8)) -> String
-  locals
-    %0 param this: Reporting
-    %1 temp: String
-  bb0:
-    %1 = call fn3(move %0) -> bb1
-  bb1:
-    return move %1
-
-fn push (FuncId(9)) -> Float
+fn push (FuncId(7)) -> Float
   locals
     %0 param this: Boxed<T>
     %1 param item: T
@@ -106,23 +81,23 @@ fn push (FuncId(9)) -> Float
     %3 temp: Float
     %4 temp: Float
   bb0:
-    %2 = copy %0.field10
+    %2 = copy %0.field11
     %3 = list_push copy %2, move %1
-    %0.field10 = move %2
-    %4 = len copy %0.field10
+    %0.field11 = move %2
+    %4 = len copy %0.field11
     return move %4
 
-fn new (FuncId(10)) -> Boxed<T>
+fn new (FuncId(8)) -> Boxed<T>
   locals
     %0 user this: Boxed<T>
     %1 temp: List<T>
   bb0:
-    %0 = struct16 {}
+    %0 = struct7 {}
     %1 = []
-    %0.field10 = move %1
+    %0.field11 = move %1
     return move %0
 
-fn main (FuncId(11)) -> None
+fn main (FuncId(9)) -> None
   locals
     %0 user reporting: Reporting
     %1 user declared: DeclaredReporting
@@ -158,14 +133,14 @@ fn main (FuncId(11)) -> None
     %31 temp: String
     %32 temp: None
   bb0:
-    %3 = call fn7() -> bb1
+    %3 = call fn3() -> bb1
   bb1:
     %0 = move %3
-    %4 = call fn2(copy %0, "a") -> bb2
+    %4 = call fn0(copy %0, "a") -> bb2
   bb2:
-    %5 = call fn2(copy %0, "b") -> bb3
+    %5 = call fn0(copy %0, "b") -> bb3
   bb3:
-    %6 = call fn8(move %0) -> bb4
+    %6 = call fn4(move %0) -> bb4
   bb4:
     %7 = "expression subclass: " + move %6
     %8 = call @console_log(move %7) -> bb5
@@ -173,27 +148,27 @@ fn main (FuncId(11)) -> None
     %9 = call fn5() -> bb6
   bb6:
     %1 = move %9
-    %10 = call fn2(copy %1, "c") -> bb7
+    %10 = call fn0(copy %1, "c") -> bb7
   bb7:
     %11 = call fn6(move %1) -> bb8
   bb8:
     %12 = "declared subclass: " + move %11
     %13 = call @console_log(move %12) -> bb9
   bb9:
-    %14 = call fn10() -> bb10
+    %14 = call fn8() -> bb10
   bb10:
     %2 = move %14
-    %15 = call fn9(copy %2, 7.0) -> bb11
+    %15 = call fn7(copy %2, 7.0) -> bb11
   bb11:
     %16 = primitive_cast_string move %15
     %17 = "generic: " + move %16
     %18 = move %17 + " "
-    %19 = copy %2.field10
+    %19 = copy %2.field11
     %20 = primitive_cast_string copy %19[0.0]
     %21 = move %18 + move %20
     %22 = call @console_log(move %21) -> bb12
   bb12:
-    %23 = instanceof move %2, class16
+    %23 = instanceof move %2, class7
     switch move %23 ? bb13 : bb14
   bb13:
     %24 = "yes"

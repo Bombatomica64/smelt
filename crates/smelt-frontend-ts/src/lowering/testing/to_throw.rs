@@ -109,7 +109,7 @@ impl ModuleBuilder<'_> {
             });
             return Ok(Some((caught, both)));
         }
-        let imported_class_candidate = class_name.filter(|name| self.imports.is_value(name));
+        let imported_class_candidate = class_name.filter(|name| self.names_import_value(name));
         let expected = match self.argument(expected_arg, body) {
             Ok(expected) => expected,
             Err(_) if imported_class_candidate.is_some() => {

@@ -46,6 +46,14 @@ pub fn is_vitest_builtin_name(name: &str) -> bool {
     VITEST_BUILTIN_NAMES.contains(&name)
 }
 
+/// Return whether `name` is one of the framework's test-case registrations
+/// (`it`, `test`), whose callback the runner calls after the test file's
+/// module body has finished, never while it runs.
+#[must_use]
+pub fn is_test_case_name(name: &str) -> bool {
+    matches!(name, "it" | "test")
+}
+
 /// Return whether `name` is a supported type-test-only assertion API.
 #[must_use]
 pub fn is_type_test_builtin_name(name: &str) -> bool {

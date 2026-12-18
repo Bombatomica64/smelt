@@ -89,27 +89,17 @@ pub(in crate::lowering) struct InterfaceRegistry {
 impl InterfaceRegistry {
     /// Build the registry a fresh module starts from.
     ///
-    /// `visible` are the interface items already present in the shared crate;
-    /// the sidecar maps are the ones published by earlier modules. The name sets
-    /// start empty: they describe the module about to be lowered.
+    /// The sidecar maps are the ones published by earlier modules. The names
+    /// start empty: [`Self::declare_module_scope`] fills in the module's own and
+    /// [`Self::register_alias`] each imported one.
     pub(in crate::lowering) fn new(
-        visible: HashMap<String, ItemId>,
         extends: Published<HashMap<Symbol, Vec<InterfaceHeritageRef>>>,
         index_values: Published<HashMap<Symbol, TypeId>>,
         call_signatures: Published<HashMap<Symbol, Vec<FunctionType>>>,
         construct_signatures: Published<HashMap<Symbol, Vec<FunctionType>>>,
     ) -> Self {
         Self {
-            names: visible
-                .into_iter()
-                .map(|(name, item)| {
-                    let entry = InterfaceName {
-                        declared: false,
-                        item: Some(item),
-                    };
-                    (name, entry)
-                })
-                .collect(),
+            names: HashMap::new(),
             lowered_local: HashSet::new(),
             extends,
             index_values,
@@ -173,18 +163,6 @@ impl InterfaceRegistry {
         self.names.get(name).and_then(|entry| entry.item)
     }
 
-    /// Return whether `item` is registered under any interface name.
-    pub(in crate::lowering) fn has_item(&self, item: ItemId) -> bool {
-        self.names.values().any(|entry| entry.item == Some(item))
-    }
-
-    /// Iterate the registered `(name, item)` pairs.
-    pub(in crate::lowering) fn entries(&self) -> impl Iterator<Item = (&String, ItemId)> {
-        self.names
-            .iter()
-            .filter_map(|(name, entry)| entry.item.map(|item| (name, item)))
-    }
-
     /// Register an import or export alias for an existing interface item.
     pub(in crate::lowering) fn register_alias(&mut self, name: String, item: ItemId) {
         self.names.entry(name).or_default().item = Some(item);
@@ -237,12 +215,11 @@ impl InterfaceRegistry {
 mod tests {
     use super::{InterfaceRegistry, LoweredInterface};
     use smelt_hir::{ItemId, Symbol};
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     /// Build an empty registry with no cross-module state.
     fn registry() -> InterfaceRegistry {
         InterfaceRegistry::new(
-            HashMap::new(),
             crate::context::Published::default(),
             crate::context::Published::default(),
             crate::context::Published::default(),

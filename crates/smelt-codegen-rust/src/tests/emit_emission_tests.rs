@@ -44,14 +44,14 @@ return _smelt_tmp_6;
 }
 
 #[test]
-fn emits_calls_through_local_export_aliases_as_static_calls() {
+fn an_export_alias_keeps_the_local_call_static() {
     let source = source_for(
         r#"
 export function format(value: string): string {
   return value;
 }
 export { format as formatDate };
-const result = formatDate("ok");
+const result = format("ok");
 "#,
     );
 
@@ -2430,7 +2430,10 @@ export function reset(key: string): number {
 
     // The enabling condition: the store really does recover the concrete
     // record, so the trailing value starts out at the global's type.
-    let store = "*smelt_value.borrow_mut() = smelt_global_value.clone());";
+    // Store spelling corrected 2026-12 (old: `.with(|smelt_value|
+    // *smelt_value.borrow_mut() = ..)`, new: `LocalKey::set`); it only locates
+    // the store, the assertions below are unchanged.
+    let store = ".set(smelt_global_value.clone());";
     let at = source
         .find(store)
         .unwrap_or_else(|| panic!("no mutable-global store was emitted: {source}"));

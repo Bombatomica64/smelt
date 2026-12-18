@@ -6271,7 +6271,7 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
     _smelt_tmp_1 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_0: f64 = SMELT_GLOBAL_CLEANUPS_0.with(::std::cell::Cell::get);
     let _smelt_tmp_1: f64 = _smelt_tmp_0 + 1.0;
-    let _smelt_tmp_2: f64 = { let smelt_global_value = _smelt_tmp_1; SMELT_GLOBAL_CLEANUPS_0.with(|smelt_value| smelt_value.set(smelt_global_value)); smelt_global_value };
+    let _smelt_tmp_2: f64 = { let smelt_global_value = _smelt_tmp_1; SMELT_GLOBAL_CLEANUPS_0.set(smelt_global_value); smelt_global_value };
     ()
     });
     let _smelt_tmp_2: SmeltFuture<f64> = { let smelt_promise_callback = (_smelt_tmp_1).clone(); let smelt_reaction_source = _smelt_tmp_0; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_outcome = smelt_source.smelt_reaction_read().await; let smelt_callback_value = ({ let _ = (); (smelt_promise_callback)() }); let _ = smelt_callback_value; smelt_outcome })) };

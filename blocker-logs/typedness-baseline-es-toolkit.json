@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14552,
+      "concrete": 14562,
       "generic": 469,
-      "erased": 6542
+      "erased": 6541
     },
     "reads": {
       "concrete": 389,
@@ -12,7 +12,7 @@
       "erased": 935
     },
     "calls": {
-      "concrete": 2320,
+      "concrete": 2324,
       "generic": 77,
       "erased": 1055
     }
@@ -292,9 +292,9 @@
     },
     "src/_internal/globalThis.ts": {
       "values": {
-        "concrete": 0,
+        "concrete": 1,
         "generic": 0,
-        "erased": 0
+        "erased": 1
       },
       "reads": {
         "concrete": 0,
@@ -7942,7 +7942,7 @@
     },
     "src/compat/string/template.ts": {
       "values": {
-        "concrete": 131,
+        "concrete": 138,
         "generic": 0,
         "erased": 30
       },
@@ -7952,7 +7952,7 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 5,
+        "concrete": 9,
         "generic": 0,
         "erased": 4
       }
@@ -9200,7 +9200,7 @@
     },
     "src/function/negate.spec.ts": {
       "values": {
-        "concrete": 26,
+        "concrete": 28,
         "generic": 0,
         "erased": 1
       },
@@ -9210,7 +9210,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 5,
+        "concrete": 6,
         "generic": 0,
         "erased": 1
       }
@@ -9508,7 +9508,7 @@
       "values": {
         "concrete": 8,
         "generic": 0,
-        "erased": 24
+        "erased": 22
       },
       "reads": {
         "concrete": 0,
@@ -9516,7 +9516,7 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 1,
+        "concrete": 0,
         "generic": 0,
         "erased": 5
       }

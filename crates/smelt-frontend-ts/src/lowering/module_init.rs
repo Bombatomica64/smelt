@@ -8,12 +8,15 @@
 //! module-exit async drain.
 
 mod binding_usage;
+mod class_shells;
 mod const_collections;
 mod const_items;
 mod construction;
+mod declared_slots;
 mod forward_arrows;
 mod globals;
 mod identity_slots;
+mod import_cycles;
 mod imports;
 mod module_exports;
 mod mutable_globals;
@@ -36,14 +39,21 @@ use phases::ModuleFacts;
 use smelt_hir::{Body, Expr, ExprKind, Item, Language, Module, ModuleId, SourceFile, Span, Type};
 
 impl ModuleBuilder<'_> {
-    /// Lower a TypeScript program to HIR module.
-    pub(super) fn program(&mut self, program: &Program<'_>) -> Result<ModuleId, Vec<SmeltError>> {
-        let span = self.span(program.span.start, program.span.end);
-        // Bodies this module lowers, for the int32 store proofs that run once
-        // every signature they consult exists (see `finish_int32_bodies`).
-        let first_body = self.ctx.krate.bodies.len();
-        let mut body = Body::new(None, span);
-        let mut errors = Vec::new();
+    /// The module this builder lowers, with no item yet.
+    fn empty_module(&self) -> Module {
+        Module::new(
+            "main",
+            SourceFile {
+                path: self.path.clone(),
+                language: Language::TypeScript,
+                file: self.file_id,
+            },
+        )
+    }
+
+    /// Read how the module uses its bindings, which decides the types its
+    /// signatures and bodies are lowered at.
+    fn read_usage_facts(&mut self, program: &Program<'_>) {
         self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(program);
         self.presence_widened_bindings =
             super::presence_tested_locals::presence_tested_keyed_bindings(program);
@@ -53,6 +63,25 @@ impl ModuleBuilder<'_> {
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
         self.function_names = super::function_names::function_names(program);
+        if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
+            // Each name is renamed on its own, so the order does not matter.
+            self.function_names.values_mut().for_each(|name| {
+                if let Some(js_name) = record.js_names().get(name) {
+                    name.clone_from(js_name);
+                }
+            });
+        }
+    }
+
+    /// Lower a TypeScript program to HIR module.
+    pub(super) fn program(&mut self, program: &Program<'_>) -> Result<ModuleId, Vec<SmeltError>> {
+        let span = self.span(program.span.start, program.span.end);
+        // Bodies this module lowers, for the int32 store proofs that run once
+        // every signature they consult exists (see `finish_int32_bodies`).
+        let first_body = self.ctx.krate.bodies.len();
+        let mut body = Body::new(None, span);
+        let mut errors = Vec::new();
+        self.read_usage_facts(program);
         // Top-level code is the program's ENTRY POINT, so it may await: the
         // module body becomes the emitted `main`, which is a
         // `#[tokio::main] async fn` whenever it needs to be. Awaiting here was
@@ -64,14 +93,7 @@ impl ModuleBuilder<'_> {
         // `await` in its own body.
         let outer_fn_ctx = std::mem::replace(&mut self.fn_ctx, FnCtx::module());
 
-        let mut module = Module::new(
-            "main",
-            SourceFile {
-                path: self.path.clone(),
-                language: Language::TypeScript,
-                file: self.file_id,
-            },
-        );
+        let mut module = self.empty_module();
 
         let mut before_each = Vec::new();
         let mut after_each = Vec::new();
@@ -389,8 +411,6 @@ impl ModuleBuilder<'_> {
                     }
                     self.alias_exported_function_consts(variable);
                 }
-            } else if let Statement::ExportNamedDeclaration(export) = statement {
-                self.reexport_named_declaration(export);
             } else if let Statement::ExportFromDeclaration(export) = statement {
                 self.reexport_from_declaration(export, &mut module);
             } else if let Statement::ExportAllDeclaration(export) = statement {
@@ -411,7 +431,18 @@ impl ModuleBuilder<'_> {
         ) {
             errors.push(error);
         }
+        self.stage = super::Stage::ModuleBody;
+        self.unmarked_bindings = self.early_bindings();
+        // The loop body leaves through `continue`s, so what a statement declared
+        // is marked when the next one starts. A variable declaration marks
+        // each binding where its own declarator ends (`variable_declaration`).
+        let mut evaluated: Option<&Statement<'_>> = None;
         for statement in &program.body {
+            if let Some(done) = evaluated.replace(statement) {
+                self.mark_evaluated(done, &mut body);
+            }
+            self.mark_namespaces_started(statement, &mut body);
+            self.check_base_class_early_read(statement, &mut body);
             self.anchor_top_level_statement(
                 self.span(statement.span().start, statement.span().end),
             );
@@ -450,16 +481,10 @@ impl ModuleBuilder<'_> {
                     | Statement::ExportFromDeclaration(_)
                     | Statement::ExportNamedDeclaration(_)
                     | Statement::ExportAllDeclaration(_)
+                    // `export default name`: every other default export was
+                    // written as its declaration (`export_declarations`).
+                    | Statement::ExportDefaultDeclaration(_)
             ) {
-                continue;
-            }
-            // `export default <expression>` is evaluated where it is written, so
-            // its effects run in source order. A function or class declaration
-            // is an item, consumed by the item pass.
-            if let Statement::ExportDefaultDeclaration(export) = statement {
-                if let Err(error) = self.export_default_statement(export, &mut body) {
-                    errors.push(error);
-                }
                 continue;
             }
             if self.is_predeclared_arrow_const_statement(statement) {
@@ -489,6 +514,11 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        if let Some(done) = evaluated {
+            self.mark_evaluated(done, &mut body);
+        }
+        self.stage = super::Stage::Items;
+
         // A module-scope `fn.prop = value` claimed onto a function-typed *local*
         // is only ever restored by a callable-interface coercion; nothing else
         // consumes the module body's registry, so a leftover here is a write
@@ -507,6 +537,10 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        self.record_js_names();
+        if errors.is_empty() {
+            self.report_unfilled_reservations(&mut errors);
+        }
         if !errors.is_empty() {
             return Err(errors);
         }

@@ -427,7 +427,7 @@ impl ModuleBuilder<'_> {
         };
         if !self.names_host(callee.name.as_str(), "Object")
             || self.classes.contains("Object")
-            || self.imports.is_value("Object")
+            || self.names_import_value("Object")
         {
             return Ok(None);
         }

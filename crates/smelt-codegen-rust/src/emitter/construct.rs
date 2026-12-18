@@ -262,7 +262,7 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?;
             let store_text = match store {
-                StaticStore::Global(global) => self.global_store_text(*global, &value)?,
+                StaticStore::Global(global) => self.global_store_text(*global, &value),
                 StaticStore::Inherited(field) => format!(
                     "let _ = {}",
                     crate::classes::inherited_static_write_text(

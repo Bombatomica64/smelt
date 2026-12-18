@@ -14,6 +14,11 @@ pub const CONSOLE_LOG_SYMBOL: &str = "console_log";
 pub const CONSOLE_WRITE_SYMBOL: &str = "console_write";
 /// Internal exact stderr write builtin used for specialization replay.
 pub const CONSOLE_ERROR_WRITE_SYMBOL: &str = "console_error_write";
+/// Internal builtin throwing a builtin-class error through the panic channel.
+///
+/// Its arguments are the class name and the message. It serves a throw that
+/// must not give its function an error channel (MIR `BuiltinFn::PanicThrow`).
+pub const PANIC_THROW_SYMBOL: &str = "smelt_panic_throw";
 /// Synthesized private field name backing a class/interface index signature.
 ///
 /// A class declaring `[key: string]: T` carries a real runtime
@@ -69,6 +74,11 @@ pub struct Crate {
     /// a crate-unique `f__module_<id>` item reports `"f"`).
     #[serde(default)]
     pub function_js_names: Vec<(ItemId, Symbol)>,
+    /// The JavaScript name of each class declared by another one: the class
+    /// `class Inner {}` bound by `const Outer = class Inner {}` reports
+    /// `"Inner"`. Keyed by the class's symbol.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub class_js_names: Vec<(Symbol, String)>,
     /// How each test module's tests run; see [`TestPlan`].
     #[serde(default)]
     pub test_plans: Vec<TestPlan>,
@@ -93,6 +103,12 @@ pub struct TestPlan {
     /// The module body evaluated once before the module's first test, when the
     /// module has one.
     pub module_body: Option<BodyId>,
+    /// The bodies of the modules the file imports, directly or through other
+    /// modules, in the order they evaluate (a module's imports before it).
+    /// Node evaluates them before the file's own body, so the plan runs them
+    /// first, each once.
+    #[serde(default)]
+    pub import_bodies: Vec<BodyId>,
     /// The `describe` scopes; scope 0 is the file itself, and every other
     /// scope's parent precedes it.
     pub scopes: Vec<TestScope>,

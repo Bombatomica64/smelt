@@ -85,6 +85,24 @@ impl FunctionEmitter<'_> {
             // the runtime scope only on whether it is async: an async `main`
             // builds its own runtime inside the body, so the two questions are
             // answered separately.
+            // A test plan that runs the entry module's body runs it without
+            // the start-up calls (it runs the imports as steps of its own), so
+            // the body is then a function of its own that `main` calls.
+            let split = crate::test_plan::plan_runs_body(self.mir, self.function);
+            if split {
+                let asyncness = if self.function.is_async { "async " } else { "" };
+                let returns = if self.function.can_throw {
+                    format!(" -> Result<(), {ERROR_BOX}>")
+                } else {
+                    String::new()
+                };
+                out.push_str(&format!(
+                    "pub(crate) {asyncness}fn {}(){returns} {{\n",
+                    crate::test_plan::ENTRY_BODY_NAME
+                ));
+                self.emit_body(out)?;
+                out.push_str("}\n\n");
+            }
             if self.function.can_throw {
                 out.push_str(&format!(
                     "{visibility_text}fn main() -> Result<(), {ERROR_BOX}> {{\n"
@@ -103,7 +121,15 @@ impl FunctionEmitter<'_> {
                 Some(self.function.id),
                 self.function.can_throw,
             )?);
-            self.emit_body(out)?;
+            if split {
+                let awaited = if self.function.is_async { ".await" } else { "" };
+                out.push_str(&format!(
+                    "{}(){awaited}\n",
+                    crate::test_plan::ENTRY_BODY_NAME
+                ));
+            } else {
+                self.emit_body(out)?;
+            }
             if self.function.is_async {
                 out.push_str(Self::ASYNC_MAIN_RUNTIME_EPILOGUE);
             }

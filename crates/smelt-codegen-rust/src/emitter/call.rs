@@ -132,6 +132,23 @@ impl FunctionEmitter<'_> {
                 ))
                 .into())
             }
+            Callee::Builtin(BuiltinFn::PanicThrow) => {
+                let [
+                    Operand::Const(Constant::String(class)),
+                    Operand::Const(Constant::String(message)),
+                ] = args
+                else {
+                    return Err(EmitError::new(
+                        "a panic throw takes the class and the message as string constants",
+                    ));
+                };
+                // The record `new <class>(message)` builds, so a `catch` sees
+                // its class and message as for a source-level throw.
+                Ok(RustExpr::atom(format!(
+                    "{{ smelt_throw_builtin_error({class:?}, {message:?}.to_owned()); }}"
+                ))
+                .into())
+            }
             Callee::Builtin(BuiltinFn::ConsoleWrite | BuiltinFn::ConsoleErrorWrite) => {
                 // `process.stdout.write` takes a string, so the optional arm is
                 // unreachable from here; the TypeScript spelling is the right
@@ -741,7 +758,8 @@ impl FunctionEmitter<'_> {
                 BuiltinFn::ConsoleLog { .. }
                 | BuiltinFn::ConsoleWrite
                 | BuiltinFn::ConsoleErrorWrite
-                | BuiltinFn::ErasedListWriteBack,
+                | BuiltinFn::ErasedListWriteBack
+                | BuiltinFn::PanicThrow,
             ) => self.none_ty,
             Callee::Op(_, Some(ty)) => return Ok(*ty),
             Callee::Op(op, None) => return Ok(self.fallible_op_call(op, dest_ty)?.source_ty),

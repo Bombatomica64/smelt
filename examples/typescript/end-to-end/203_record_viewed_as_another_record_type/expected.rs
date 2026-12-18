@@ -6694,7 +6694,7 @@ use super::*;
 
 pub(crate) fn rename(mut target: Named, label: JsString) -> Named {
     (*target.0.label_mut()) = label;
-    let _smelt_tmp_2: Named = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
+    let _smelt_tmp_2: Named = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_NAMED_0.set(smelt_global_value.clone()); smelt_global_value };
     return target;
 }
 
@@ -6704,7 +6704,7 @@ pub(crate) fn move_(mut target: Spot, by: f64) -> Spot {
     let _smelt_tmp_3: JsString = (*target.0.label()).clone() + &JsString::from("@");
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string((*target.0.x()).clone()));
     (*target.0.label_mut()) = _smelt_tmp_4;
-    let _smelt_tmp_5: Spot = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
+    let _smelt_tmp_5: Spot = { let smelt_global_value = target.clone(); SMELT_GLOBAL_KEPT_SPOT_1.set(smelt_global_value.clone()); smelt_global_value };
     return target;
 }
 
@@ -6836,7 +6836,7 @@ pub(crate) fn main__10() -> () {
     let _ = { println!("{} {}", (*_smelt_tmp_15.0.label()).clone(), (*named.0.label()).clone()); };
     _smelt_tmp_17 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     (*_smelt_tmp_17.0.label_mut()) = JsString::from("through");
-    _smelt_tmp_18 = { let smelt_global_value = _smelt_tmp_17; SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
+    _smelt_tmp_18 = { let smelt_global_value = _smelt_tmp_17; SMELT_GLOBAL_KEPT_NAMED_0.set(smelt_global_value.clone()); smelt_global_value };
     let _ = { println!("{}", point.0.borrow().label.clone()); };
     _smelt_tmp_20 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_21 = (::std::rc::Rc::as_ptr(&(named.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_20).0) as *const () as usize);
@@ -6855,7 +6855,7 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_32 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_33 = (*_smelt_tmp_32.0.x()).clone() + 2.0;
     (*_smelt_tmp_32.0.x_mut()) = _smelt_tmp_33;
-    _smelt_tmp_34 = { let smelt_global_value = _smelt_tmp_32; SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone()); smelt_global_value };
+    _smelt_tmp_34 = { let smelt_global_value = _smelt_tmp_32; SMELT_GLOBAL_KEPT_SPOT_1.set(smelt_global_value.clone()); smelt_global_value };
     let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
     _smelt_tmp_36 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_37 = (::std::rc::Rc::as_ptr(&(spot.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_36).0) as *const () as usize);

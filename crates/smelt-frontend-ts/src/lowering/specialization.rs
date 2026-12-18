@@ -675,8 +675,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class a static-member receiver names: a class identifier no
-    /// lexical binding shadows, or `this` inside a static field initializer
-    /// (see `ModuleBuilder::static_initializer_class`).
+    /// lexical binding shadows, a class read through a namespace import
+    /// (`ns.C`), or `this` inside a static field initializer (see
+    /// `ModuleBuilder::static_initializer_class`).
     ///
     /// A class whose body is being lowered (`static bump() { Box.n++ }`) is
     /// not registered yet, so only a LEXICAL binding of the spelling
@@ -693,7 +694,7 @@ impl ModuleBuilder<'_> {
             ))
             .then(|| class_name.name.to_string()),
             Expression::ThisExpression(_) => self.static_initializer_this(),
-            _ => None,
+            _ => self.namespace_class_path(object),
         }
     }
 

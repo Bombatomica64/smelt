@@ -29,10 +29,14 @@ export function uniqueId(): number {
         source.contains("SMELT_GLOBAL_ID_COUNTER_0.with(::std::cell::Cell::get)"),
         "expected Cell get read, got:\n{source}"
     );
+    // Expectation corrected 2026-12 (old: `.with(|smelt_value| ..)` around the
+    // cell's own `set` / `borrow_mut`; new: `LocalKey::set`). Same guarantee: the
+    // store writes the one cell and the block yields the stored value. The new
+    // spelling also does not run the cell's lazy initializer when the first
+    // access is a store, which a slot filled by its declaration statement needs
+    // (`import-binding` fixtures, `cycles` declared slots).
     assert!(
-        source.contains(
-            "SMELT_GLOBAL_ID_COUNTER_0.with(|smelt_value| smelt_value.set(smelt_global_value))"
-        ),
+        source.contains("SMELT_GLOBAL_ID_COUNTER_0.set(smelt_global_value)"),
         "expected Cell set write returning the stored value, got:\n{source}"
     );
 }
@@ -59,10 +63,14 @@ export function remember(tag: string): string {
         source.contains("SMELT_GLOBAL_LAST_TAG_0.with(|smelt_value| smelt_value.borrow().clone())"),
         "expected RefCell clone read, got:\n{source}"
     );
+    // Expectation corrected 2026-12 (old: `.with(|smelt_value| ..)` around the
+    // cell's own `set` / `borrow_mut`; new: `LocalKey::set`). Same guarantee: the
+    // store writes the one cell and the block yields the stored value. The new
+    // spelling also does not run the cell's lazy initializer when the first
+    // access is a store, which a slot filled by its declaration statement needs
+    // (`import-binding` fixtures, `cycles` declared slots).
     assert!(
-        source.contains(
-            "SMELT_GLOBAL_LAST_TAG_0.with(|smelt_value| *smelt_value.borrow_mut() = smelt_global_value.clone())"
-        ),
+        source.contains("SMELT_GLOBAL_LAST_TAG_0.set(smelt_global_value.clone())"),
         "expected RefCell replace write, got:\n{source}"
     );
 }

@@ -814,47 +814,6 @@ impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct __smelt_anon_class_1394<T>(::std::rc::Rc<::std::cell::RefCell<__smelt_anon_class_1394Inner<T>>>);
-#[allow(dead_code)]
-struct __smelt_anon_class_1394Inner<T> {
-    items: SmeltList<T>,
-    _smelt_phantom: ::std::marker::PhantomData<(T)>,
-}
-impl<T: Clone + Default + 'static> Default for __smelt_anon_class_1394Inner<T> {
-    fn default() -> Self {
-        Self {
-            items: SmeltList::new(Vec::<T>::new()),
-            _smelt_phantom: ::std::marker::PhantomData,
-        }
-    }
-}
-impl<T> ::std::fmt::Debug for __smelt_anon_class_1394Inner<T> {
-    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        formatter.debug_struct("__smelt_anon_class_1394Inner").finish_non_exhaustive()
-    }
-}
-impl<T: Clone + Default + 'static> Clone for __smelt_anon_class_1394<T> {
-    fn clone(&self) -> Self {
-        __smelt_anon_class_1394(::std::rc::Rc::clone(&self.0))
-    }
-}
-impl<T: Clone + Default + 'static> PartialEq for __smelt_anon_class_1394<T> {
-    fn eq(&self, other: &Self) -> bool {
-        ::std::rc::Rc::ptr_eq(&self.0, &other.0)
-    }
-}
-impl<T: Clone + Default + 'static> Default for __smelt_anon_class_1394<T> {
-    fn default() -> Self {
-        __smelt_anon_class_1394(::std::rc::Rc::new(::std::cell::RefCell::new(__smelt_anon_class_1394Inner::default())))
-    }
-}
-impl<T: Clone + Default + 'static> ::std::fmt::Debug for __smelt_anon_class_1394<T> {
-    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        formatter.debug_struct("__smelt_anon_class_1394").finish_non_exhaustive()
-    }
-}
-
-#[allow(dead_code)]
 struct Counter(::std::rc::Rc<dyn CounterSmeltCell>);
 #[derive(Debug, Default)]
 #[allow(dead_code)]
@@ -887,37 +846,6 @@ impl ::std::fmt::Debug for Counter {
 }
 
 #[allow(dead_code)]
-struct DeclaredReporting(::std::rc::Rc<::std::cell::RefCell<DeclaredReportingInner>>);
-#[derive(Debug, Default)]
-#[allow(dead_code)]
-struct DeclaredReportingInner {
-    __smelt_base: CounterInner,
-}
-impl ::std::ops::Deref for DeclaredReportingInner { type Target = CounterInner; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
-impl ::std::ops::DerefMut for DeclaredReportingInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl CounterSmeltCell for ::std::cell::RefCell<DeclaredReportingInner> { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "DeclaredReporting" } }
-impl Clone for DeclaredReporting {
-    fn clone(&self) -> Self {
-        DeclaredReporting(::std::rc::Rc::clone(&self.0))
-    }
-}
-impl PartialEq for DeclaredReporting {
-    fn eq(&self, other: &Self) -> bool {
-        ::std::rc::Rc::ptr_eq(&self.0, &other.0)
-    }
-}
-impl Default for DeclaredReporting {
-    fn default() -> Self {
-        DeclaredReporting(::std::rc::Rc::new(::std::cell::RefCell::new(DeclaredReportingInner::default())))
-    }
-}
-impl ::std::fmt::Debug for DeclaredReporting {
-    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
-    }
-}
-
-#[allow(dead_code)]
 struct Reporting(::std::rc::Rc<::std::cell::RefCell<ReportingInner>>);
 #[derive(Debug, Default)]
 #[allow(dead_code)]
@@ -943,6 +871,37 @@ impl Default for Reporting {
     }
 }
 impl ::std::fmt::Debug for Reporting {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+    }
+}
+
+#[allow(dead_code)]
+struct DeclaredReporting(::std::rc::Rc<::std::cell::RefCell<DeclaredReportingInner>>);
+#[derive(Debug, Default)]
+#[allow(dead_code)]
+struct DeclaredReportingInner {
+    __smelt_base: CounterInner,
+}
+impl ::std::ops::Deref for DeclaredReportingInner { type Target = CounterInner; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
+impl ::std::ops::DerefMut for DeclaredReportingInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
+impl CounterSmeltCell for ::std::cell::RefCell<DeclaredReportingInner> { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "DeclaredReporting" } }
+impl Clone for DeclaredReporting {
+    fn clone(&self) -> Self {
+        DeclaredReporting(::std::rc::Rc::clone(&self.0))
+    }
+}
+impl PartialEq for DeclaredReporting {
+    fn eq(&self, other: &Self) -> bool {
+        ::std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Default for DeclaredReporting {
+    fn default() -> Self {
+        DeclaredReporting(::std::rc::Rc::new(::std::cell::RefCell::new(DeclaredReportingInner::default())))
+    }
+}
+impl ::std::fmt::Debug for DeclaredReporting {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
     }
@@ -1043,22 +1002,6 @@ fn main() {
     return;
 }
 
-impl<T: Clone + Default + 'static> __smelt_anon_class_1394<T> {
-    fn new() -> Self {
-    let mut this: Self = __smelt_anon_class_1394(::std::rc::Rc::new(::std::cell::RefCell::new(__smelt_anon_class_1394Inner { items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
-    return this;
-    }
-    fn push(&self, item: T) -> f64 {
-    let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_3: f64 = { let smelt_push_item = item; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    let _smelt_tmp_4: f64 = self.0.borrow().items.clone().len() as f64;
-    return _smelt_tmp_4;
-    }
-}
-
 impl Counter {
     fn new() -> Self {
     let mut this: Self = Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) })));
@@ -1078,9 +1021,9 @@ impl Counter {
     }
 }
 
-impl DeclaredReporting {
+impl Reporting {
     fn new() -> Self {
-    let mut this: Self = DeclaredReporting(::std::rc::Rc::new(::std::cell::RefCell::new(DeclaredReportingInner { __smelt_base: CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) } })));
+    let mut this: Self = Reporting(::std::rc::Rc::new(::std::cell::RefCell::new(ReportingInner { __smelt_base: CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) } })));
     let _smelt_tmp_1: Self = Self::__smelt_init_Counter(this);
     this = _smelt_tmp_1;
     return this;
@@ -1107,9 +1050,9 @@ impl DeclaredReporting {
     }
 }
 
-impl Reporting {
+impl DeclaredReporting {
     fn new() -> Self {
-    let mut this: Self = Reporting(::std::rc::Rc::new(::std::cell::RefCell::new(ReportingInner { __smelt_base: CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) } })));
+    let mut this: Self = DeclaredReporting(::std::rc::Rc::new(::std::cell::RefCell::new(DeclaredReportingInner { __smelt_base: CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) } })));
     let _smelt_tmp_1: Self = Self::__smelt_init_Counter(this);
     this = _smelt_tmp_1;
     return this;

@@ -107,6 +107,33 @@ impl ModuleBuilder<'_> {
         self.ctx.items_truncated_to(mark.items);
     }
 
+    /// Run `probe`, then discard everything it added to the crate, the items
+    /// it declared and their bodies included.
+    ///
+    /// Only for a probe whose builder is dropped right after, so that no name
+    /// table still names a discarded item: the early phase of an import cycle
+    /// lowers a function body to learn its return type
+    /// (`module_init::import_cycles`), and the module's own lowering lowers
+    /// it again.
+    pub(in crate::lowering) fn discarding_everything<T>(
+        &mut self,
+        probe: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let items = self.ctx.krate.items.len();
+        let bodies = self.ctx.krate.bodies.len();
+        let erasures = self.ctx.krate.erasures.len();
+        let identity_slots = self.ctx.identity_slot_log.len();
+        let result = probe(self);
+        for (key, _) in self.ctx.identity_slot_log.drain(identity_slots..) {
+            self.ctx.identity_slots.remove(&key);
+        }
+        self.ctx.krate.items.truncate(items);
+        self.ctx.items_discarded_from(items);
+        self.ctx.krate.bodies.truncate(bodies);
+        self.ctx.krate.erasures.truncate(erasures);
+        result
+    }
+
     /// Run `probe` and keep what it lowered only when it returns `Ok(Some(_))`.
     ///
     /// `Ok(None)` (the probe declined) and `Err` (it failed, through any
