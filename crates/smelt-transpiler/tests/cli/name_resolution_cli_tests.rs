@@ -307,9 +307,19 @@ fn generic_record_helpers_instantiate_from_their_arguments() -> TestResult {
     // program's keys happen to be names: `invert({ 1: 'a' })` makes TypeScript
     // bind `K := 1` while the value is the string `'1'` (`Object.keys(obj) as
     // K[]`), which no `f64` holds. `property_key_cli_tests` runs that case.
+    //
+    // `invert` declares a `V` no argument binds a Rust parameter for, so each
+    // call reaches an instance at the types the checker resolved
+    // (`decls/overload_bodies.rs`): here `K := "a" | "b" | "c"` and `"x" |
+    // "y"`, which `Object.keys` really holds, so the inverted values are
+    // strings. A call binding `K` to numbers keeps no instance: its `as K[]`
+    // asserts numbers of strings.
+    //
+    // Old requirement: `SmeltPropKeyRecord<SmeltUnion..>` for both, the
+    // constraint `PropertyKey` the erased definition held the keys as.
     for typed in [
-        "let s: SmeltPropKeyRecord<SmeltUnion",
-        "let r: SmeltPropKeyRecord<SmeltUnion",
+        "let s: SmeltPropKeyRecord<JsString>",
+        "let r: SmeltPropKeyRecord<JsString>",
     ] {
         common::ensure(
             rust.contains(typed),
