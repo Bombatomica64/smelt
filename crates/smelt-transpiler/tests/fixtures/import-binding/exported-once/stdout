@@ -20,3 +20,6 @@ main
 1 1
 21 box3
 2 dflt!
+1 2 true true | 1 true 7 2+3 true 1 4 true true 7 4
+1 2 true true | 1 true 7 2+3 true 2 4 true true 7 4
+21 true
