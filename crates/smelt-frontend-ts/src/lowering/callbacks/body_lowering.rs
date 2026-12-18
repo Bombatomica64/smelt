@@ -15,7 +15,7 @@ use crate::lowering::{
     Param, SimpleAssignmentTarget, SmeltError, Span, Statement, Stmt, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::ErasureReason;
+use smelt_hir::{ErasureReason, TypeParamDef};
 /// The body form of a callback lowered through a real HIR closure body.
 ///
 /// Selects how [`ModuleBuilder::closure_body_expr_from_parts`] lowers the
@@ -1276,6 +1276,57 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Instantiate a generic closure's own type parameters (`declared`, scoped
+    /// as `own`) at the non-generic function type it is contextually typed
+    /// by, as TypeScript instantiates a generic signature in the context of a
+    /// non-generic one: `take(n): <T>(items: T[]) => T[]` returning
+    /// `<U>(items: U[]) => items.slice(0, n)` checks the arrow at `take`'s
+    /// `T`, so `U` is `T` inside it.
+    ///
+    /// A closure is a Rust value and no value is generic, so a parameter of
+    /// its own can only be a type the enclosing declaration names. Each one an
+    /// annotated parameter binds against the contextual parameter at its
+    /// position to a type of the enclosing scope (a concrete type, or an
+    /// enclosing declaration's type parameter) is rebound to it in the
+    /// closure's scope; one left open keeps its own `TypeParam`, as before.
+    fn instantiate_closure_type_params_at(
+        &mut self,
+        (declared, own): (
+            &oxc::ast::ast::TSTypeParameterDeclaration<'_>,
+            &[TypeParamDef],
+        ),
+        params: &oxc::ast::ast::FormalParameters<'_>,
+        contextual: &FunctionType,
+    ) -> Result<(), SmeltError> {
+        if own.len() != declared.params.len() {
+            return Ok(());
+        }
+        let mut found = HashMap::new();
+        for (param, expected) in params.items.iter().zip(&contextual.params) {
+            let Some(annotation) = param.type_annotation.as_ref() else {
+                continue;
+            };
+            let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
+            self.infer_callee_type_bindings(own, annotated, *expected, &mut found);
+        }
+        for (spelling, def) in declared.params.iter().zip(own) {
+            let Some(bound) = found.get(&def.name).copied() else {
+                continue;
+            };
+            let mut mentioned = Vec::new();
+            self.collect_type_params(bound, &mut mentioned);
+            let in_enclosing_scope = mentioned.iter().all(|name| {
+                let param = self.ctx.krate.types.intern(Type::TypeParam { name: *name });
+                self.types.enclosing_scopes_hold(param)
+            });
+            if !self.type_mentions_unknown(bound) && in_enclosing_scope {
+                self.types
+                    .rebind_innermost(spelling.name.name.as_str(), bound);
+            }
+        }
+        Ok(())
+    }
+
     /// Lower an arrow function expression as a first-class closure value.
     pub(in crate::lowering) fn arrow_function_expression(
         &mut self,
@@ -1292,7 +1343,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
+        let own_type_params =
+            self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
         let result = (|| {
             let contextual_function = type_hint.and_then(|hint| {
                 let function_hint = self.function_member_type(hint).unwrap_or(hint);
@@ -1302,6 +1354,16 @@ impl ModuleBuilder<'_> {
                     None
                 }
             });
+            if let (Some(declared), Some(function)) = (
+                arrow.type_parameters.as_deref(),
+                contextual_function.as_ref(),
+            ) {
+                self.instantiate_closure_type_params_at(
+                    (declared, &own_type_params),
+                    &arrow.params,
+                    function,
+                )?;
+            }
             let params =
                 self.arrow_callback_param_types_with_hint(arrow, contextual_function.as_ref())?;
             let explicit_return_ty = arrow

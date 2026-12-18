@@ -863,6 +863,9 @@ pub(crate) fn liftable_type_params(
         return HashSet::new();
     }
 
+    let return_only = return_only_type_params(mir, function);
+    let return_only_pinned = return_only.is_empty()
+        || return_only_params_bound_at_every_call_site(mir, function, &return_only);
     let base: HashSet<Symbol> = function
         .type_params
         .iter()
@@ -900,7 +903,11 @@ pub(crate) fn liftable_type_params(
                     owned_callback_params,
                     elision,
                     name,
-                ))
+                )
+                // ... or, for a parameter only the return spells, the
+                // destination of every call, which the call site names in a
+                // turbofish (`return_only_type_params`).
+                || (return_only_pinned && return_only.contains(&name)))
                 // ... and every callback position it *also* occupies must be one
                 // the renderer can express (§4.4). This stays ANDed onto BOTH
                 // branches: it is the renderability rule and applies to every
@@ -931,6 +938,84 @@ pub(crate) fn liftable_type_params(
                 && !type_param_used_as_map_key(mir, function, *name)
         })
         .collect()
+}
+
+/// The type parameters of the free function `function` that only its return
+/// type spells: no parameter mentions them, and the return does
+/// (`take(n: number): <T>(items: T[]) => T[]`, whose `T` the frontend hoists
+/// from the returned signature, or `empty<T>(): T[]`).
+///
+/// Rust cannot infer such a parameter from an argument, so a hand-written port
+/// names it at the call: `take::<f64>(2.0)`. The call's destination holds the
+/// instance the checker resolved (the frontend binds it from the call's type),
+/// so the call site binds it from there ([`return_only_bindings`]) and renders
+/// the turbofish.
+pub(crate) fn return_only_type_params(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
+    if !matches!(function.origin, smelt_mir::HirOrigin::Body(_)) || function.rest.is_some() {
+        return Vec::new();
+    }
+    function
+        .type_params
+        .iter()
+        .map(|type_param| type_param.name)
+        .filter(|name| {
+            generic_bindings::type_param_occurs(mir, function.return_ty, *name)
+                && !function.params.iter().any(|param| {
+                    function
+                        .locals
+                        .get(
+                            id_index(param.0, "local index does not fit usize")
+                                .unwrap_or(usize::MAX),
+                        )
+                        .is_none_or(|local| {
+                            generic_bindings::type_param_occurs(mir, local.ty, *name)
+                        })
+                })
+        })
+        .collect()
+}
+
+/// The bindings of `names`, return-only type parameters of `function`
+/// ([`return_only_type_params`]), at a call whose destination is `dest_ty`:
+/// the callee's return matched against it.
+pub(crate) fn return_only_bindings(
+    mir: &Mir,
+    function: &MirFunction,
+    names: &[Symbol],
+    dest_ty: TypeId,
+) -> generic_bindings::CalleeTypeParamBindings {
+    generic_bindings::collect_bindings_from_types(
+        mir,
+        names,
+        &[function.return_ty],
+        &[Some(dest_ty)],
+    )
+}
+
+/// Whether every call of `function`, in every function and closure body, has
+/// a destination that binds each of `names` concretely. One that does not (a
+/// destination left erased, or typed by a type parameter of the caller) gives
+/// the call nothing to name in its turbofish, so the parameters erase, as they
+/// did before this source of inference existed. A function referenced as a
+/// value is reached through a closure that calls it, so that call is checked
+/// here too.
+fn return_only_params_bound_at_every_call_site(
+    mir: &Mir,
+    function: &MirFunction,
+    names: &[Symbol],
+) -> bool {
+    mir.bodies().all(|body| {
+        body.blocks.iter().all(|block| match &block.terminator {
+            Some(Terminator::Call {
+                callee: smelt_mir::Callee::Static(target),
+                dest,
+                ..
+            }) if *target == function.id => body.local_decl(*dest).is_some_and(|local| {
+                return_only_bindings(mir, function, names, local.ty).all_concrete()
+            }),
+            _ => true,
+        })
+    })
 }
 
 /// Why the type parameter `name` of `function` does not lift to a Rust
@@ -994,7 +1079,13 @@ pub(crate) fn type_param_refusal(
             name,
         )
     {
-        return Some("no inference source in the emitted signature");
+        let return_only = return_only_type_params(mir, function);
+        if !return_only.contains(&name) {
+            return Some("no inference source in the emitted signature");
+        }
+        if !return_only_params_bound_at_every_call_site(mir, function, &return_only) {
+            return Some("a call site's destination leaves a return-only type parameter open");
+        }
     }
     if !callback_occurrences_are_liftable(mir, function, owned_callback_params, name) {
         return Some("a callback position the renderer cannot express");

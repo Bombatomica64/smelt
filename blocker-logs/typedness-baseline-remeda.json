@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14868,
-      "generic": 569,
-      "erased": 6625
+      "concrete": 14918,
+      "generic": 519,
+      "erased": 6624
     },
     "reads": {
       "concrete": 335,
@@ -12,8 +12,8 @@
       "erased": 785
     },
     "calls": {
-      "concrete": 2813,
-      "generic": 90,
+      "concrete": 2837,
+      "generic": 66,
       "erased": 1687
     }
   },
@@ -638,8 +638,8 @@
     },
     "packages/remeda/src/debounce.test.ts": {
       "values": {
-        "concrete": 235,
-        "generic": 25,
+        "concrete": 260,
+        "generic": 0,
         "erased": 177
       },
       "reads": {
@@ -648,8 +648,8 @@
         "erased": 58
       },
       "calls": {
-        "concrete": 52,
-        "generic": 12,
+        "concrete": 64,
+        "generic": 0,
         "erased": 70
       }
     },
@@ -1675,8 +1675,8 @@
     },
     "packages/remeda/src/funnel.remeda-debounce.test.ts": {
       "values": {
-        "concrete": 268,
-        "generic": 26,
+        "concrete": 293,
+        "generic": 1,
         "erased": 202
       },
       "reads": {
@@ -1685,8 +1685,8 @@
         "erased": 62
       },
       "calls": {
-        "concrete": 55,
-        "generic": 12,
+        "concrete": 67,
+        "generic": 0,
         "erased": 72
       }
     },
@@ -1898,7 +1898,7 @@
       "values": {
         "concrete": 17,
         "generic": 0,
-        "erased": 29
+        "erased": 28
       },
       "reads": {
         "concrete": 2,

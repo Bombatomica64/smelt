@@ -163,6 +163,18 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
+        // Two spellings of one Rust type (a callee's erased `T` against the
+        // caller's `unknown`) take the same arguments the same way: the value
+        // already fits, and an adapter would only re-wrap it.
+        let source_text = Self::type_text_for_with_scoped_type_params(
+            self.mir,
+            self.context,
+            source,
+            &scope.substitution(),
+        )?;
+        if source_text == self.rendered_type(target)?.into_string() {
+            return Ok(None);
+        }
 
         // The target's parameters are declared in the caller's lexical scope,
         // the scope its binding type (below) is rendered in: a target over the
@@ -426,6 +438,25 @@ impl FunctionEmitter<'_> {
         if let Some((rest, element)) = source_rest
             && index == rest
         {
+            // A target whose own rest list starts at the same position hands
+            // over that list whole: its trailing arguments are already the
+            // list `...args` binds, not one argument of it.
+            if target_function.rest == Some(rest)
+                && let [.., target_rest] = target_function.params.as_slice()
+                && target_function.params.len().checked_sub(1) == Some(rest)
+            {
+                let base =
+                    if self.callback_param_is_shared_reference(target_function, rest, *target_rest)
+                    {
+                        RustExpr::path(format!("smelt_arg{rest}")).cloned_value()
+                    } else {
+                        RustExpr::path(format!("smelt_arg{rest}"))
+                    };
+                let text = self
+                    .rendered_at_type(&base, *target_rest, source_param, scope)?
+                    .into_string();
+                return Ok(self.callback_call_arg_expr(source_function, index, source_param, text));
+            }
             let elements = target_function
                 .params
                 .iter()

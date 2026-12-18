@@ -190,10 +190,11 @@ impl ModuleBuilder<'_> {
         &mut self,
         return_type: Option<&oxc::ast::ast::TSTypeAnnotation<'_>>,
     ) -> Result<Vec<smelt_hir::TypeParamDef>, SmeltError> {
-        let Some(TSType::TSFunctionType(function)) =
-            return_type.map(|annotation| &annotation.type_annotation)
-        else {
+        let Some(annotation) = return_type.map(|annotation| &annotation.type_annotation) else {
             return Ok(Vec::new());
+        };
+        let TSType::TSFunctionType(function) = annotation else {
+            return self.push_hoisted_named_return_type_params(annotation);
         };
         let Some(type_parameters) = function.type_parameters.as_deref() else {
             return Ok(Vec::new());
@@ -206,6 +207,92 @@ impl ModuleBuilder<'_> {
         let hoisted = self.push_function_type_parameter_scope(Some(type_parameters), signature)?;
         self.types.merge_param_scope_into_enclosing();
         self.hoisted_return_signatures.insert(function.span.start);
+        Ok(hoisted)
+    }
+
+    /// [`Self::push_hoisted_return_type_params`] for a return that NAMES a
+    /// generic function type (`type IdentityFunction = <T>(x: T) => T;`,
+    /// `identity(): IdentityFunction`), declared here or in another module.
+    ///
+    /// The alias's lowered function type mentions the parameters its own
+    /// signature declared, and no scope of the declaration holds them: left
+    /// so, they leak into every call's type as a `T` nothing binds. They are
+    /// taken as the declaration's own, keeping the alias's identity for them
+    /// (the alias declares them; each declaration returning it adopts them, as
+    /// `identity<T>(): (x: T) => T` would), and put in its scope under a key
+    /// no source spells, so a closure it returns can be instantiated at them.
+    /// A constrained parameter of the alias already resolved to its
+    /// constraint, so each one taken is unconstrained.
+    fn push_hoisted_named_return_type_params(
+        &mut self,
+        annotation: &TSType<'_>,
+    ) -> Result<Vec<smelt_hir::TypeParamDef>, SmeltError> {
+        let TSType::TSTypeReference(reference) = annotation else {
+            return Ok(Vec::new());
+        };
+        let oxc::ast::ast::TSTypeName::IdentifierReference(name) = &reference.type_name else {
+            return Ok(Vec::new());
+        };
+        // Read off the alias as declared, without lowering the annotation a
+        // second time or interning a name the declaration has not (it lowers
+        // the annotation itself, afterwards): a type parameter in scope, and
+        // a name never interned, name no alias.
+        let spelling = name.name.as_str();
+        if reference.type_arguments.is_some()
+            || self.types.param_type(spelling).is_some()
+            || self
+                .ctx
+                .krate
+                .symbols
+                .lookup_rendered(spelling, spelling)
+                .is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let symbol = self.resolve_type_reference_symbol(name.name.as_str());
+        if self.find_interface(symbol).is_some()
+            && !self.alias_shadows_interface(symbol, name.name.as_str())
+        {
+            return Ok(Vec::new());
+        }
+        let Some(lowered) = self
+            .visible_type_alias(symbol, name.name.as_str())
+            .filter(|alias| alias.type_params.is_empty())
+            .map(|alias| alias.ty)
+        else {
+            return Ok(Vec::new());
+        };
+        if !matches!(self.ctx.krate.types.get(lowered), Some(Type::Function(_))) {
+            return Ok(Vec::new());
+        }
+        let mut mentioned = Vec::new();
+        self.collect_type_params(lowered, &mut mentioned);
+        let span = self.span(reference.span.start, reference.span.end);
+        let mut hoisted = Vec::new();
+        for hoisted_name in mentioned {
+            let param = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::TypeParam { name: hoisted_name });
+            if self.types.any_scope_holds(param)
+                || hoisted
+                    .iter()
+                    .any(|def: &smelt_hir::TypeParamDef| def.name == hoisted_name)
+            {
+                continue;
+            }
+            self.types
+                .rebind_innermost(&format!("\u{1f}hoisted:{}", hoisted_name.0), param);
+            hoisted.push(smelt_hir::TypeParamDef {
+                name: hoisted_name,
+                constraint: None,
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            });
+        }
         Ok(hoisted)
     }
 

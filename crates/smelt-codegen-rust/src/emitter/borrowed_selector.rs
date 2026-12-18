@@ -97,7 +97,7 @@ impl FunctionEmitter<'_> {
         if self.function_parameter_requires_owned_in(callee, slot)? {
             return Ok(None);
         }
-        let Some(site) = self.static_call_monomorphization(callee, args)? else {
+        let Some(site) = self.static_call_monomorphization(callee, args, None)? else {
             return Ok(None);
         };
         let params = self.emitted_function_param_types(&self.emitted_signature_key(callee)?)?;

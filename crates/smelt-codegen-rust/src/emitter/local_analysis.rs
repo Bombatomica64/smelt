@@ -376,7 +376,7 @@ impl FunctionEmitter<'_> {
             .call_emitted_source_ty(static_call, args, dest_ty)
             .ok()?;
         if self
-            .bridged_callable_return(static_call, args, source_ty)
+            .bridged_callable_return(static_call, args, (source_ty, dest_ty))
             .ok()?
             .is_some()
         {

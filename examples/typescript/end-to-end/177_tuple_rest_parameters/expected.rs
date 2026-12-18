@@ -938,7 +938,7 @@ impl Ctx {
     _smelt_tmp_9
     }
 });
-    return Respond { __smelt_call: { let smelt_callback = _smelt_tmp_1.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: Option<f64>, smelt_arg2: Option<JsString>| (smelt_callback)(smelt_arg0, smelt_arg1, smelt_arg2)); smelt_adapted } };
+    return Respond { __smelt_call: _smelt_tmp_1 };
     }
 }
 

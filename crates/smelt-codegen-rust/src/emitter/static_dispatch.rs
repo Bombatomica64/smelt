@@ -477,7 +477,7 @@ impl FunctionEmitter<'_> {
             // A static method with its own generics answers its type at this
             // call's instantiation, as a direct call does.
             let source_ty = self
-                .static_call_monomorphization(target, args)?
+                .static_call_monomorphization(target, args, None)?
                 .map_or(target.return_ty, |pinned| pinned.return_ty);
             return Ok((call, source_ty));
         }
@@ -499,7 +499,7 @@ impl FunctionEmitter<'_> {
                     };
                     let call = self.class_static_method_call(target, owner, args, None)?;
                     let source_ty = self
-                        .static_call_monomorphization(target, args)?
+                        .static_call_monomorphization(target, args, None)?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);
                     Ok((call, source_ty))
                 }
@@ -509,7 +509,7 @@ impl FunctionEmitter<'_> {
                         .and_then(|id| self.function_by_id(id))
                         .ok_or_else(|| EmitError::new("`new this()` needs a constructor"))?;
                     Ok((
-                        self.static_call(constructor.id, args)?,
+                        self.static_call(constructor.id, args, None)?,
                         constructor.return_ty,
                     ))
                 }
@@ -531,7 +531,7 @@ impl FunctionEmitter<'_> {
         let source_ty = match member {
             StaticMember::Call(method) => match self.implementing_static_method(class, method) {
                 Some(target) => self
-                    .static_call_monomorphization(target, args)?
+                    .static_call_monomorphization(target, args, None)?
                     .map_or(signature.ret_ty, |pinned| pinned.return_ty),
                 None => signature.ret_ty,
             },

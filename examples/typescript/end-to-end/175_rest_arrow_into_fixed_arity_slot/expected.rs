@@ -5251,7 +5251,7 @@ impl Ctx {
     _smelt_tmp_6
     }
 });
-    return Respond { __smelt_call: { let smelt_callback = _smelt_tmp_1.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, SmeltUnion2) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltUnion2| (smelt_callback)(smelt_arg0, smelt_arg1)); smelt_adapted } };
+    return Respond { __smelt_call: _smelt_tmp_1 };
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

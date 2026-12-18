@@ -161,9 +161,16 @@ fn backend_records_erased_generics() -> TestResult {
     // demoted or why. New requirement: it names the owner and the refusal:
     // the callee's `T` left unbound at its caller, and the gate's reason for
     // a function's own parameter (bounded, or no inference source).
+    //
+    // Old requirement: `make<R>(): R[]` erased `R` with no inference source.
+    // New requirement: a parameter only the return names is pinned from each
+    // call's destination (`make::<f64>()`), so `make` records nothing; one
+    // the signature does not name at all (`hold`) still has no inference
+    // source, and a call whose destination leaves the return-only parameter
+    // open (`const opened = open()`) erases it with that reason.
     fs::write(
         project.path().join("main.ts"),
-        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf(1, 2));\nfunction sizeOf<T extends { size: number }>(x: T): number {\n  return x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\n",
+        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf(1, 2));\nfunction sizeOf<T extends { size: number }>(x: T): number {\n  return x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\nfunction hold<R>(): number {\n  const xs: R[] = [];\n  return xs.length;\n}\nconsole.log(hold<string>());\nfunction open<R>(): R[] {\n  return [];\n}\nconst opened = open();\nconsole.log(opened.length);\n",
     )?;
     let (ok, _, stderr) = run(project.path(), &["build"])?;
     ensure(ok, stderr)?;
@@ -176,7 +183,8 @@ fn backend_records_erased_generics() -> TestResult {
     for detail in [
         "T of callee first_of: unbound at this caller",
         "T of size_of: bounded parameter without a liftable bound trait",
-        "R of make: no inference source in the emitted signature",
+        "R of hold: no inference source in the emitted signature",
+        "R of open: a call site's destination leaves a return-only type parameter open",
     ] {
         ensure(
             records.iter().any(|record| {
@@ -188,6 +196,15 @@ fn backend_records_erased_generics() -> TestResult {
             format!("no erased-generic record `{detail}`: {sidecar}"),
         )?;
     }
+    ensure(
+        !records.iter().any(|record| {
+            record
+                .get("detail")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|detail| detail.contains(" of make:"))
+        }),
+        format!("`make`'s return-only `R` is erased: {sidecar}"),
+    )?;
     Ok(())
 }
 

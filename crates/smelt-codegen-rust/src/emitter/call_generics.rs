@@ -344,6 +344,7 @@ impl FunctionEmitter<'_> {
         &self,
         function: &MirFunction,
         args: &[Operand],
+        dest_ty: Option<TypeId>,
     ) -> Result<Option<CallMonomorphization>, EmitError> {
         // (1) — the crate-wide generic-emission decision.
         let own_params = self.callee_free_function_type_params(function);
@@ -442,6 +443,23 @@ impl FunctionEmitter<'_> {
             &actual,
             &self.current_function_type_params(),
         );
+        // A lifted parameter only the return spells is bound from the call's
+        // destination, which holds the instance the checker resolved; the call
+        // names it in a turbofish (`return_only_type_params`). The lift
+        // required every call's destination to bind it.
+        let return_only: Vec<Symbol> =
+            crate::generic_lifting::return_only_type_params(self.mir, function)
+                .into_iter()
+                .filter(|name| type_params.contains(name))
+                .collect();
+        if let (false, Some(destination)) = (return_only.is_empty(), dest_ty) {
+            bindings.observe_all(&crate::generic_lifting::return_only_bindings(
+                self.mir,
+                function,
+                &return_only,
+                destination,
+            ));
+        }
         // (4) — every type parameter pinned, or the site demotes.
         if !bindings.all_concrete() {
             return Ok(None);
@@ -821,6 +839,48 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The `::<..>` a call of `function` names its generics with, when the
+    /// call binds a parameter only the callee's return spells
+    /// (`return_only_type_params`): no argument lets rustc infer it, so the
+    /// call states it (`take::<f64>(2.0)`). Every other generic stays `_`,
+    /// inferred from its argument as it would be without the turbofish. Empty
+    /// for any other call.
+    pub(super) fn return_only_turbofish(
+        &self,
+        function: &MirFunction,
+        monomorphization: Option<&CallMonomorphization>,
+    ) -> Result<String, EmitError> {
+        let Some(pinned) = monomorphization else {
+            return Ok(String::new());
+        };
+        let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
+        let liftable = self.context.liftable_type_params(self.mir, function);
+        if !return_only.iter().any(|name| liftable.contains(name)) {
+            return Ok(String::new());
+        }
+        let mut parts = Vec::new();
+        for type_param in &function.type_params {
+            if !liftable.contains(&type_param.name) {
+                continue;
+            }
+            match pinned.bindings.get(type_param.name) {
+                Some(crate::generic_bindings::TypeParamBinding::Concrete(ty))
+                    if return_only.contains(&type_param.name) =>
+                {
+                    parts.push(self.rendered_type(ty)?.into_string());
+                }
+                _ => parts.push("_".to_owned()),
+            }
+        }
+        parts.extend(
+            self.context
+                .callback_generic_params(self.mir, function)?
+                .into_iter()
+                .map(|_| "_".to_owned()),
+        );
+        Ok(format!("::<{}>", parts.join(", ")))
+    }
+
     /// Return a monomorphized generic free function's substituted return type.
     ///
     /// `None` when this call site does not monomorphize the callee, and also
@@ -832,13 +892,14 @@ impl FunctionEmitter<'_> {
         &self,
         function: &MirFunction,
         args: &[Operand],
+        dest_ty: TypeId,
     ) -> Result<Option<TypeId>, EmitError> {
         let own_params = self.callee_free_function_type_params(function);
         if own_params.is_empty() || !self.type_mentions_any(function.return_ty, &own_params) {
             return Ok(None);
         }
         Ok(self
-            .static_call_monomorphization(function, args)?
+            .static_call_monomorphization(function, args, Some(dest_ty))?
             .map(|monomorphization| monomorphization.return_ty))
     }
 
@@ -860,6 +921,7 @@ impl FunctionEmitter<'_> {
         &self,
         callee: &Callee,
         args: &[Operand],
+        dest_ty: TypeId,
     ) -> Option<CallMonomorphization> {
         let Callee::Static(func) = callee else {
             return None;
@@ -868,7 +930,8 @@ impl FunctionEmitter<'_> {
             .mir
             .functions
             .get(id_index(func.0, "function index does not fit usize").ok()?)?;
-        self.static_call_monomorphization(function, args).ok()?
+        self.static_call_monomorphization(function, args, Some(dest_ty))
+            .ok()?
     }
 
     /// A callee's Rust name for a seam-assertion message.

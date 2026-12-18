@@ -1,9 +1,9 @@
 {
   "version": 1,
   "files_scanned": 76,
-  "total": 45521,
+  "total": 45518,
   "category_totals": {
-    "avoidable-erasure": 9113,
+    "avoidable-erasure": 9110,
     "legitimate-boundary": 33755,
     "runtime-prelude": 2653
   },
@@ -4196,13 +4196,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "_smelt_tmp_N = Some(_smelt_tmp_N.unwrap_or({ let smelt_struct_value = _smelt_tmp_N.clone(); Router { name: smelt_struct_value.N.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, (SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: (SmeltUnknown, RouterRoute)| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_argN.clone(), smelt_argN.clone(), SmeltUnknown::Array(vec![smelt_argN.clone().N.clone(), IntoSmeltUnknown::into_smelt_unknown(smelt_argN.clone().N.clone())].into())).unwrap_or_else(|_| Default::default()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &(SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: &(SmeltUnknown, RouterRoute)| (smelt_slot_callback)(smelt_argN, smelt_argN, smelt_argN.clone())); smelt_slot_adapted }, match_: { let smelt_slot_receiver = smelt_struct_value.clone(); let smelt_slot: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_slot_arg_N, smelt_slot_arg_N| { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || ::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()) }); let smelt_slot_callee = { let smelt_callback = smelt_slot_receiver.N.borrow().match_.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString| (smelt_callback)(smelt_argN, smelt_argN)); smelt_adapted }; (smelt_slot_callee)(smelt_slot_arg_N, smelt_slot_arg_N) }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }));",
-      "occurrences": 7,
-      "files": 1,
-      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:24682"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "_smelt_tmp_N = closure_arg_N(&({ let smelt_object_value = _smelt_tmp_N; let smelt_struct_value = smelt_object_value.clone(); SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_reference_object_identity(&smelt_struct_value.N), { let smelt_lazy_handle = smelt_struct_value.clone(); move || { let smelt_object_value = smelt_lazy_handle; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::new(); if smelt_object_value.N.borrow().name.clone() != \"S\" { smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String((smelt_object_value.N.borrow().name.clone()).into()))); } smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String((smelt_object_value.N.borrow().message.clone()).into()))); if let Some(smelt_value) = smelt_object_value.N.borrow().stack.clone() { smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(smelt_value.into()))); } smelt_object_entries.push((\"S\".to_owned(), smelt_object_value.N.borrow().cause.clone())); if let Some(smelt_value) = smelt_object_value.N.borrow().res.clone() { smelt_object_entries.push((\"S\".to_owned(), smelt_value.clone().into_smelt_unknown())); } smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::Number(smelt_object_value.N.borrow().status.clone() as fN))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(\"S\".into()))); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::String(\"S\".into()))); smelt_object_entries.extend(smelt_struct_value.__smelt_proto_entries()); smelt_object_entries.push((\"S\".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new({ let smelt_receiver = smelt_struct_value.clone(); move |smelt_args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::String(smelt_key)) = smelt_args.first() { smelt_receiver.__smelt_set_field(&smelt_key.to_string(), smelt_args.get(N).cloned().unwrap_or(SmeltUnknown::Undefined)); } Ok(SmeltUnknown::Undefined) } })))); smelt_object_entries } }).smelt_with_origin(smelt_struct_value.clone())) }));",
       "occurrences": 7,
       "files": 1,
@@ -4634,6 +4627,13 @@
       "occurrences": 6,
       "files": 3,
       "example": "target/compat-repos/hono/dist-smelt/src/body_test.rs:1240"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "_smelt_tmp_N = Some(_smelt_tmp_N.unwrap_or({ let smelt_struct_value = _smelt_tmp_N.clone(); Router { name: smelt_struct_value.N.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, (SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: (SmeltUnknown, RouterRoute)| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_argN.clone(), smelt_argN.clone(), SmeltUnknown::Array(vec![smelt_argN.clone().N.clone(), IntoSmeltUnknown::into_smelt_unknown(smelt_argN.clone().N.clone())].into())).unwrap_or_else(|_| Default::default()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &(SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: &(SmeltUnknown, RouterRoute)| (smelt_slot_callback)(smelt_argN, smelt_argN, smelt_argN.clone())); smelt_slot_adapted }, match_: { let smelt_slot_receiver = smelt_struct_value.clone(); let smelt_slot: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_slot_arg_N, smelt_slot_arg_N| { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || ::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()) }); let smelt_slot_callee = smelt_slot_receiver.N.borrow().match_.clone(); (smelt_slot_callee)(smelt_slot_arg_N, smelt_slot_arg_N) }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }));",
+      "occurrences": 6,
+      "files": 1,
+      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:24682"
     },
     {
       "category": "avoidable-erasure",
@@ -11889,13 +11889,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: JsString = get_router_name({ let smelt_struct_value = app.clone(); Hono_N(::std::rc::Rc::new(::std::cell::RefCell::new(Hono_NInner { __smelt_base: Hono_NInner { get: { let smelt_struct_value = smelt_struct_value.N.borrow().get.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, post: { let smelt_struct_value = smelt_struct_value.N.borrow().post.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, put: { let smelt_struct_value = smelt_struct_value.N.borrow().put.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, delete: { let smelt_struct_value = smelt_struct_value.N.borrow().delete.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, options: { let smelt_struct_value = smelt_struct_value.N.borrow().options.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, patch: { let smelt_struct_value = smelt_struct_value.N.borrow().patch.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, query: { let smelt_struct_value = smelt_struct_value.N.borrow().query.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, all: { let smelt_struct_value = smelt_struct_value.N.borrow().all.clone(); HandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, on: { let smelt_struct_value = smelt_struct_value.N.borrow().on.clone(); OnHandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, use_: { let smelt_struct_value = smelt_struct_value.N.borrow().use_.clone(); MiddlewareHandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, on_error: { let smelt_struct_value = smelt_struct_value.N.borrow().on_error.clone(); FallbackHandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, not_found: { let smelt_struct_value = smelt_struct_value.N.borrow().not_found.clone(); FallbackHandlerInterface { __smelt_call: smelt_struct_value.__smelt_call.clone() } }, router: smelt_struct_value.N.borrow().router.clone(), get_path: smelt_struct_value.N.borrow().get_path.clone(), _base_path: smelt_struct_value.N.borrow()._base_path.clone(), _path: smelt_struct_value.N.borrow()._path.clone(), routes: smelt_struct_value.N.borrow().routes.clone(), _handle_error: { let smelt_callback = smelt_struct_value.N.borrow()._handle_error.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(&SmeltUnknown, Context_N) -> SmeltUnionN> = ::std::rc::Rc::new(move |smelt_argN: &SmeltUnknown, smelt_argN: Context_N| (smelt_callback)(&(smelt_argN), smelt_argN.clone())); smelt_adapted }, _not_found: { let smelt_callback = smelt_struct_value.N.borrow()._not_found.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(Context_N) -> SmeltUnionN> = ::std::rc::Rc::new(move |smelt_argN: Context_N| (smelt_callback)(smelt_argN.clone())); smelt_adapted }, fetch: smelt_struct_value.N.borrow().fetch.clone(), request: smelt_struct_value.N.borrow().request.clone() } }))) })?;",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/hono/dist-smelt/src/tiny_test.rs:13"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let _smelt_tmp_N: JsString = serialize(JsString::from(\"S\"), JsString::from(\"S\"), Some(SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_N.clone()))))?;",
       "occurrences": 2,
       "files": 1,
@@ -17356,7 +17349,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "_smelt_tmp_N = Some(_smelt_tmp_N.unwrap_or({ let smelt_struct_value = _smelt_tmp_N.clone(); Router { name: smelt_struct_value.N.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, (SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: (SmeltUnknown, RouterRoute)| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_argN.clone(), smelt_argN.clone(), SmeltUnknown::Array(vec![smelt_argN.clone().N.clone(), IntoSmeltUnknown::into_smelt_unknown(smelt_argN.clone().N.clone())].into())).unwrap_or_else(|_| Default::default()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &(SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: &(SmeltUnknown, RouterRoute)| (smelt_slot_callback)(smelt_argN, smelt_argN, smelt_argN.clone())); smelt_slot_adapted }, match_: { let smelt_slot_receiver = smelt_struct_value.clone(); let smelt_slot: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_slot_arg_N, smelt_slot_arg_N| { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || ::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()) }); let smelt_slot_callee = { let smelt_callback = smelt_slot_receiver.N.borrow().match_.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString| (smelt_callback)(smelt_argN, smelt_argN)); smelt_adapted }; (smelt_slot_callee)(smelt_slot_arg_N, smelt_slot_arg_N) }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }));",
+      "shape": "_smelt_tmp_N = Some(_smelt_tmp_N.unwrap_or({ let smelt_struct_value = _smelt_tmp_N.clone(); Router { name: smelt_struct_value.N.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, (SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: (SmeltUnknown, RouterRoute)| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_argN.clone(), smelt_argN.clone(), SmeltUnknown::Array(vec![smelt_argN.clone().N.clone(), IntoSmeltUnknown::into_smelt_unknown(smelt_argN.clone().N.clone())].into())).unwrap_or_else(|_| Default::default()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &(SmeltUnknown, RouterRoute)) -> ()> = ::std::rc::Rc::new(move |smelt_argN: JsString, smelt_argN: JsString, smelt_argN: &(SmeltUnknown, RouterRoute)| (smelt_slot_callback)(smelt_argN, smelt_argN, smelt_argN.clone())); smelt_slot_adapted }, match_: { let smelt_slot_receiver = smelt_struct_value.clone(); let smelt_slot: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_slot_arg_N, smelt_slot_arg_N| { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || ::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()) }); let smelt_slot_callee = smelt_slot_receiver.N.borrow().match_.clone(); (smelt_slot_callee)(smelt_slot_arg_N, smelt_slot_arg_N) }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.N) } }));",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/hono/dist-smelt/src/main.rs:24682"
@@ -20968,8 +20961,8 @@
     }
   ],
   "erasure": {
-    "records": 2442,
-    "avoidable": 2242,
+    "records": 2439,
+    "avoidable": 2239,
     "by_reason": [
       {
         "reason": "type-level",
@@ -20989,7 +20982,7 @@
       {
         "reason": "erased-generic",
         "class": "avoidable",
-        "count": 241
+        "count": 240
       },
       {
         "reason": "unmodeled-type",
@@ -21052,17 +21045,17 @@
         "count": 3
       },
       {
-        "reason": "unfilled-generic",
-        "class": "avoidable",
-        "count": 3
-      },
-      {
         "reason": "untyped-package",
         "class": "legitimate",
         "count": 2
+      },
+      {
+        "reason": "unfilled-generic",
+        "class": "avoidable",
+        "count": 1
       }
     ],
-    "avoidable_lines_total": 1866,
+    "avoidable_lines_total": 1864,
     "avoidable_lines": [
       {
         "file": "src/compose.ts",
@@ -21928,13 +21921,6 @@
         "detail": "?: union arms"
       },
       {
-        "file": "src/preset/tiny.test.ts",
-        "line": 5,
-        "reason": "erased-generic",
-        "count": 2,
-        "detail": "E of callee get_router_name: unbound at this caller"
-      },
-      {
         "file": "src/request.ts",
         "line": 92,
         "reason": "type-level",
@@ -22380,6 +22366,12 @@
         "line": 1246,
         "reason": "explicit-any",
         "count": 2
+      },
+      {
+        "file": "src/types.ts",
+        "line": 1247,
+        "reason": "explicit-any",
+        "count": 2
       }
     ],
     "sections": {
@@ -22388,9 +22380,9 @@
           "files": "library",
           "source_files": 51,
           "avoidable_occurrences": 519,
-          "records": 1672,
-          "avoidable": 1580,
-          "avoidable_except_explicit_any": 1020,
+          "records": 1670,
+          "avoidable": 1578,
+          "avoidable_except_explicit_any": 1018,
           "by_reason": [
             {
               "reason": "explicit-any",
@@ -22470,17 +22462,17 @@
             {
               "reason": "unfilled-generic",
               "class": "avoidable",
-              "count": 3
+              "count": 1
             }
           ]
         },
         {
           "files": "test",
           "source_files": 25,
-          "avoidable_occurrences": 7409,
-          "records": 770,
-          "avoidable": 662,
-          "avoidable_except_explicit_any": 661,
+          "avoidable_occurrences": 7407,
+          "records": 769,
+          "avoidable": 661,
+          "avoidable_except_explicit_any": 660,
           "by_reason": [
             {
               "reason": "erased-union",
@@ -22490,7 +22482,7 @@
             {
               "reason": "erased-generic",
               "class": "avoidable",
-              "count": 199
+              "count": 198
             },
             {
               "reason": "type-level",
@@ -22560,7 +22552,7 @@
           ]
         }
       ],
-      "shared_avoidable_occurrences": 1185
+      "shared_avoidable_occurrences": 1184
     }
   }
 }
