@@ -225,6 +225,16 @@ impl ModuleBuilder<'_> {
         {
             return self.class_value_expression(&class, start, end, body);
         }
+        // An import of this module's own export whose declaration has no item
+        // yet (a body lowered above an exported `const` whose initializer runs
+        // code) is another name for that binding: it reads what the
+        // declaration's own name reads there, unless a lexical binding shadows
+        // it (`ModuleBuilder::bind_declared_self_imports`).
+        if self.scope.lookup(name).is_none()
+            && let Some(declared) = self.pending_self_import_target(name)
+        {
+            return self.identifier_expression(&declared, start, end, body);
+        }
         // One resolver decides what the name is, lexical scope first: a local
         // `const Item = xs[0]` beside a module `class Item`, or a local named
         // `Date`, is the local.

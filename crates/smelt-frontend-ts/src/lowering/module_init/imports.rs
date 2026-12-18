@@ -281,17 +281,66 @@ impl ModuleBuilder<'_> {
     /// declared it as, as an importer binds it: `import m from "./self"`
     /// reads the default export's slot, not a host value.
     ///
-    /// Runs once every declaration has its item, so a function declared
-    /// below its reader is bound too. A binding the module gives no item keeps
-    /// the erased module global any unresolved import has.
+    /// Rule (ECMA-262 module namespace resolution): an import of the module's
+    /// own export resolves to the SAME binding as the declaration's own name,
+    /// live, whatever kind of declaration it is and wherever it stands. Runs
+    /// once every signature is declared, so a function, a class or a slot the
+    /// binding passes lifted is bound here. A declaration whose item only its
+    /// own statement creates (an exported `const` whose initializer runs code)
+    /// stays pending; [`Self::bind_declared_self_imports`] binds it when that
+    /// statement is lowered, before any body after it and the module body
+    /// read the import.
     pub(in crate::lowering) fn bind_self_imports(&mut self) {
-        let pending = std::mem::take(&mut self.pending_self_imports);
-        if pending.is_empty() {
+        if self.pending_self_imports.is_empty() {
             return;
         }
         self.publish_module_bindings(&[]);
+        self.bind_declared_self_imports();
+    }
+
+    /// Bind each pending self-import whose declaration has its item now
+    /// ([`Self::bind_self_imports`]); the others stay pending.
+    ///
+    /// Behaviour: the import reads, writes and compares as the declaration's
+    /// own name does (`v2 === val`, a `let` reassigned later). Type
+    /// preservation: it takes the declaration's item, so its type is the
+    /// declaration's, never the erased module global an unresolved import has.
+    pub(in crate::lowering) fn bind_declared_self_imports(&mut self) {
+        if self.pending_self_imports.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending_self_imports);
+        let mut published = false;
         for (declared, local) in pending {
+            let declared_item = self.items.contains_key(&declared.name)
+                || self.classes.item(&declared.name).is_some()
+                || self.interfaces.item(&declared.name).is_some();
+            if !declared_item {
+                self.pending_self_imports.push((declared, local));
+                continue;
+            }
+            if !published {
+                self.publish_module_bindings(&[]);
+                published = true;
+            }
             self.bind_declaration(&declared, &local);
+        }
+    }
+
+    /// The declaration's own name of `local`, when `local` is a self-import
+    /// still waiting for its declaration's item.
+    pub(in crate::lowering) fn pending_self_import_target(&self, local: &str) -> Option<String> {
+        self.pending_self_imports
+            .iter()
+            .find(|(_, pending)| pending == local)
+            .map(|(declared, _)| declared.name.clone())
+    }
+
+    /// Give each self-import still unbound once every module item is lowered
+    /// the erased module global any unresolved import has: its declaration
+    /// has no item (a binding only the module body holds).
+    pub(in crate::lowering) fn erase_unbound_self_imports(&mut self) {
+        for (_, local) in std::mem::take(&mut self.pending_self_imports) {
             if !self.import_alias_resolved(&local) && !self.imports.is_type_only(&local) {
                 let unknown_ty = self.erase_with(ErasureReason::UntypedPackage, &local);
                 self.module_globals.insert(local, unknown_ty);

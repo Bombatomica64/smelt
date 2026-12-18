@@ -5,6 +5,8 @@ import * as records from "./records.ts";
 import { bump, rec } from "./records.ts";
 import { N } from "./space.ts";
 import { run, build, tally, read, greet } from "./selfish.ts";
+import { raise, report } from "./selfobj.ts";
+import { stamp as stamped } from "./main.ts";
 
 console.log("main");
 console.log(n, n, s, s);
@@ -26,3 +28,8 @@ console.log(run(), build().label());
 tally();
 tally();
 console.log(read(), greet());
+console.log(report());
+raise();
+console.log(report());
+export const stamp = { at: run() };
+console.log(stamped.at, stamped === stamp);
