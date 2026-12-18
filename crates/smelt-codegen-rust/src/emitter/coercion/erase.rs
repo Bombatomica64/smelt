@@ -367,7 +367,12 @@ impl FunctionEmitter<'_> {
                 let _bound_conversion = self
                     .current_function_has_type_param(*name)
                     .then(|| self.context.bound_conversion());
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("({value_text}).into_smelt_unknown()", value_text = value_text.delimited()))))
+                // Through `smelt_into_shared_unknown`, not the plain impl: a
+                // `T` bound to a mutable object (a string-keyed record) must
+                // stay that one object behind the erased handle. Every
+                // spelling of `T` here carries `SmeltFromUnknown` (a lifted
+                // bound, or the carrier itself).
+                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("({value_text}).smelt_into_shared_unknown()", value_text = value_text.delimited()))))
             }
             // As in `rendered_at_type`: erase the `void` value, but run the
             // expression that produced it.

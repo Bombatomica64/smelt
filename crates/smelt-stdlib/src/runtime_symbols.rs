@@ -794,6 +794,11 @@ pub mod boundary {
     /// same boundary as [`INTO_METHOD`], with the typed container kept
     /// behind the erased value instead of a snapshot of it.
     pub const INTO_LIVE_METHOD: &str = "into_live_smelt_unknown";
+    /// The erasure of a lifted type parameter's value
+    /// (`SmeltFromUnknown::smelt_into_shared_unknown`): the same boundary as
+    /// [`INTO_METHOD`], answered by a live view for a type that has one (a
+    /// string-keyed record), so the erased value stays the typed one.
+    pub const INTO_SHARED_METHOD: &str = "smelt_into_shared_unknown";
     /// The `typeof` type-test method.
     pub const JS_TYPEOF: &str = "js_typeof";
     /// The `typeof` helper.

@@ -222,6 +222,16 @@ pub trait SmeltFromUnknown {
     //~ so a container tracks its element index for the error path.
     const HOLDS_RECORD: bool = false;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
+    //~ This value at an erased slot of a generic body (a lifted `T` handed to
+    //~ `unknown`), for a type that also converts back. A value whose erasure
+    //~ is a copy that cannot be told apart from it keeps `into_smelt_unknown`.
+    //~ A mutable object overrides it with a live view, so the erased handle and
+    //~ the typed value stay ONE object (see `SmeltRecord`'s impl below). The
+    //~ `where` keeps a type with no way back (a generator, a hash) out: it
+    //~ never reaches here and erases by its `IntoSmeltUnknown`, as before.
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+        self.into_smelt_unknown()
+    }
 }
 
 impl SmeltFromUnknown for SmeltUnknown {
@@ -281,7 +291,17 @@ impl SmeltFromUnknown for () {
 //~ container (the JS-coercion fallback, matching the scalar impls above).
 impl<T: SmeltFromUnknown + 'static> SmeltFromUnknown for SmeltList<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*/let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
 
-impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltFromUnknown + Clone> SmeltFromUnknown for SmeltRecord<K, V> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
+//~ A string-keyed record that a generic body erases is a live view of itself
+//~ (`SmeltLiveDict`, `into_live_smelt_unknown_with`), as a typed dictionary
+//~ handed to `unknown` at a concrete site already is: a write made through
+//~ either handle is read through the other, and the two are `===`. Without
+//~ the live views (`live_views`), or under another key type, it is a copy.
+impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, V: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static> SmeltFromUnknown for SmeltRecord<K, V> {
+    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
+        /*@if live_views*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().into_smelt_unknown()); }/*@end*/
+        self.into_smelt_unknown()
+    }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 //~ Un-erase a `Map`. A `__smelt_map` marker object restores the original
 //~ entries (from the `[[k, v], ...]` pair array) and the source `id`, so the

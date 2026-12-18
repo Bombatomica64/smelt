@@ -906,6 +906,29 @@ fn record_identity_generic() -> TestResult {
     verify_node_parity("record_identity_generic")
 }
 
+/// A string-keyed record handed to a LIFTED generic body that erases its `T`
+/// (`stash<T>` pushes it into an `unknown[]`, `assignInto<T>` writes through
+/// it) stays one object: the erased handle is a live view of the record, not
+/// a copy (`SmeltFromUnknown::smelt_into_shared_unknown`).
+#[test]
+fn record_identity_erased_generic() -> TestResult {
+    let program = verified_program("record_identity_erased_generic", &[])?;
+    // Type preservation, on the same source: both bodies stay Rust generics,
+    // and the record keeps its declared value type.
+    for expected in [
+        "fn stash<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(",
+        "fn assign_into<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(",
+        "(value.clone()).smelt_into_shared_unknown()",
+        "SmeltRecord<JsString, bool>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `console.log` follows `util.inspect`: quoting, depth, grouping, line breaks,
 /// absent optional properties, class prefixes, tuples and collections.
 #[test]
