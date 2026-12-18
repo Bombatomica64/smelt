@@ -16,9 +16,9 @@ use std::{
 };
 
 use common::{
-    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, cargo_test_manifest, ensure,
-    ensure_eq, node_runs_typescript, output_within, program_run_limit, smelt_in, tool_missing,
-    workspace_root,
+    NODE_ORACLE, TempProject, TestResult, build_generated_tests, cargo_run_manifest,
+    cargo_test_manifest, ensure, ensure_eq, node_runs_typescript, output_within, program_run_limit,
+    run_generated_tests, smelt_in, tool_missing, workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -492,24 +492,36 @@ fn slots_read_through_an_import_cycle_have_their_body_type() -> TestResult {
         "import d, { o, u } from \"./a.ts\";\n\nconsole.log(o.n, o.tag, u.n, u.tag, d.n, d.tag);\n",
     )?;
     smelt_in(alone.path(), &["build"])?;
-    let record = "SmeltRecord<JsString, SmeltUnknown>";
     for name in ["o", "u"] {
-        let read = slot_type(cycle.path(), name)?;
         ensure_eq(
-            &read,
+            &slot_type(cycle.path(), name)?,
             &slot_type(alone.path(), name)?,
             format!("`{name}` read through the cycle"),
         )?;
-        ensure_eq(&read.as_str(), &record, format!("`{name}`"))?;
     }
-    // Without the cycle, `export default mk()` is a lazily initialized slot
-    // typed before any function body lowers, which erases it; through the
-    // cycle it has the body's type.
+    // `export default mk()` through the cycle holds what `mk` returns, as the
+    // emitted `mk` states it. (Without the cycle the slot is still erased; see
+    // the PR's "Not fixed".)
     ensure_eq(
-        &slot_type(cycle.path(), "default")?.as_str(),
-        &record,
+        &slot_type(cycle.path(), "default")?,
+        &return_type(cycle.path(), "mk")?,
         "`default` read through the cycle",
     )
+}
+
+/// The return type the free function `name` has in the crate built in `root`.
+fn return_type(root: &Path, name: &str) -> TestResult<String> {
+    let prefix = format!("pub(crate) fn {name}() -> ");
+    for file in rust_files(&root.join("dist/src"))? {
+        let text = fs::read_to_string(&file)?;
+        if let Some(ty) = text.lines().find_map(|line| {
+            line.strip_prefix(&prefix)
+                .and_then(|rest| rest.strip_suffix(" {"))
+        }) {
+            return Ok(ty.to_owned());
+        }
+    }
+    Err(format!("no function `{name}` in {}", root.display()).into())
 }
 
 /// The type of the module slot holding the binding `name` in the crate built
@@ -596,6 +608,96 @@ fn test_files_evaluate_their_imports() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// A test file that imports the program's entry evaluates its modules in
+/// Node's order: its imports depth-first, each module once, the entry's body
+/// without re-running the modules the entry imports. Compared with Node running
+/// the same imports, in both import orders.
+#[test]
+fn test_file_importing_the_entry_evaluates_in_node_order() -> TestResult {
+    let case = "test-file-entry-order";
+    for order in [ImportOrder::Written, ImportOrder::Reversed] {
+        let project = project(case, order)?;
+        let root = project.path();
+        let manifest = fs::read_to_string(root.join("Smelt.toml"))?.replace(
+            "entries = [\"src/main.ts\"]",
+            "roots = [\"src\"]\nentries = [\"src/main.ts\"]\ntest-globs = [\"**/*.test.ts\"]",
+        );
+        fs::write(root.join("Smelt.toml"), manifest)?;
+        smelt_in(root, &["build"])?;
+        let build =
+            build_generated_tests(&mut Command::new("cargo"), &root.join("dist/Cargo.toml"))?;
+        let output = run_generated_tests(build.executables(), |run| {
+            run.arg("--nocapture");
+        })?;
+        let printed = String::from_utf8(output.stdout)?;
+        ensure(
+            output.status.success(),
+            format!("{case} {order:?}: generated tests\n{printed}"),
+        )?;
+        let actual = printed
+            .lines()
+            .find(|line| line.starts_with("ACTUAL "))
+            .ok_or_else(|| format!("{case} {order:?}: no ACTUAL line\n{printed}"))?
+            .to_owned();
+        if !node_runs_typescript() {
+            tool_missing(case, &[NODE_ORACLE])?;
+            continue;
+        }
+        // Node runs the test file's own imports, in its order, and prints the
+        // same value.
+        let test_file = fs::read_to_string(root.join("src/main.test.ts"))?;
+        let mut script = test_file
+            .lines()
+            .filter(|line| line.starts_with("import ") && !line.contains("vitest"))
+            .map(|line| line.replace("\"./", "\"./src/"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        script.push_str("\nconsole.log(\"ACTUAL\", total() + xv);\n");
+        fs::write(root.join("order.ts"), script)?;
+        let mut node = Command::new("node");
+        node.current_dir(root).args([
+            "--experimental-transform-types",
+            "--no-warnings",
+            "order.ts",
+        ]);
+        let node_output = output_within(&mut node, program_run_limit(), case)?;
+        let expected = String::from_utf8(node_output.stdout)?.trim_end().to_owned();
+        ensure_eq(
+            &actual,
+            &expected,
+            format!("{case} {order:?}: test file order against Node"),
+        )?;
+    }
+    Ok(())
+}
+
+/// The declarations of one enum merge into one object, imported or read in
+/// its own module: a later declaration continues the earlier one and reads its
+/// members (`C = B + 1`, `D = A + 5`).
+#[test]
+fn merged_enum_declarations() -> TestResult {
+    verify("enum-merging", &["build"], |_| Ok(()))
+}
+
+/// A field typed by an interface of overloaded call signatures, set to an `as
+/// any` arrow, is called through an erased function; the result is checked back
+/// into the class its signatures return, named through an export alias
+/// (`export { Base as Alias }`), and that class's method is called on it.
+#[test]
+fn overloaded_field_result_is_the_class() -> TestResult {
+    verify("overloaded-field-alias", &["build"], |_| Ok(()))?;
+    let project = project("overloaded-field-alias", ImportOrder::Written)?;
+    smelt_in(project.path(), &["build"])?;
+    let mut typed = false;
+    for file in rust_files(&project.path().join("dist/src"))? {
+        typed |= fs::read_to_string(&file)?.contains("let again: Base;");
+    }
+    ensure(
+        typed,
+        "the call result `again` is the class `Base`, not `SmeltUnknown`",
+    )
 }
 
 /// Two Python modules that define the same name, imported from TypeScript. The

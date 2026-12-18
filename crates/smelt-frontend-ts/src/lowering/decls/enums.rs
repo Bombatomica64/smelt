@@ -66,18 +66,33 @@ impl ModuleBuilder<'_> {
         publish: bool,
     ) {
         let enum_name = decl.id.name.to_string();
-        let mut reverse = Vec::new();
         let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let mut members: std::collections::HashMap<String, ConstLiteral> =
-            std::collections::HashMap::new();
+        // A later declaration of the same enum adds to the object the earlier
+        // ones built, and its initializers may read their members.
+        let symbol = decl.id.symbol_id.get();
+        let earlier = symbol.and_then(|symbol| self.enums_by_symbol.get(&symbol).cloned());
+        let mut reverse = earlier
+            .as_ref()
+            .map(|facts| facts.reverse_names.clone())
+            .unwrap_or_default();
+        let mut members: std::collections::HashMap<String, ConstLiteral> = earlier
+            .as_ref()
+            .map(|facts| facts.members.clone())
+            .unwrap_or_default();
         // Running value for members declared without an initializer. TypeScript
         // starts implicit numbering at 0 and increments after each numeric
         // member (implicit or explicit numeric).
         let mut next_auto = 0.0_f64;
         // The enum object's assignments in the order the emitted code runs
         // them: `E[E["A"] = 0] = "A"` writes `A`, then its reverse key `"0"`.
-        let mut assignments: Vec<(String, Literal)> = Vec::new();
-        let mut unfolded = Vec::new();
+        let mut assignments: Vec<(String, Literal)> = earlier
+            .as_ref()
+            .map(|facts| facts.assignments.clone())
+            .unwrap_or_default();
+        let mut unfolded = earlier
+            .as_ref()
+            .map(|facts| facts.unfolded.clone())
+            .unwrap_or_default();
 
         for member in &decl.body.members {
             let Some(member_name) = Self::enum_member_name(&member.id) else {
@@ -139,9 +154,14 @@ impl ModuleBuilder<'_> {
             reverse_names: reverse,
             object_entries: unfolded
                 .is_empty()
-                .then(|| Self::enum_object_entries(assignments)),
+                .then(|| Self::enum_object_entries(assignments.clone())),
+            assignments,
             unfolded,
         });
+        if let Some(symbol) = symbol {
+            self.enums_by_symbol
+                .insert(symbol, std::rc::Rc::clone(&facts));
+        }
         self.consts
             .set_enum(enum_name.clone(), std::rc::Rc::clone(&facts));
         if publish {

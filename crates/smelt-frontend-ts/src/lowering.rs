@@ -139,6 +139,10 @@ pub struct EnumFacts {
     /// JavaScript's own-key order (see [`ModuleBuilder::enum_object_entries`]);
     /// `None` when a member did not fold.
     object_entries: Option<Vec<(String, Literal)>>,
+    /// The enum object's assignments in the order the emitted code runs them,
+    /// from which [`Self::object_entries`] is computed: a later declaration of
+    /// the same enum continues them.
+    assignments: Vec<(String, Literal)>,
     /// Members whose initializer does not fold to a constant (TypeScript's
     /// computed members, `B = s.length`), so a read of one reports that cause
     /// instead of an unresolved name.
@@ -1133,6 +1137,11 @@ struct ModuleBuilder<'ctx> {
     /// The bindings of this module an early read checks whose marker the
     /// module body has not set yet (`lowering::early_reads`).
     unmarked_bindings: std::collections::BTreeSet<String>,
+    /// What each `enum` declared so far folds to, by its symbol: the
+    /// declarations of one enum share it and merge into one object
+    /// (`enum E { A } enum E { B = 1 }`), while an enum of an inner scope that
+    /// reuses the name is a symbol of its own.
+    enums_by_symbol: HashMap<oxc::semantic::SymbolId, std::rc::Rc<EnumFacts>>,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a

@@ -65,6 +65,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             static_initializer_class: None,
             stage: super::super::Stage::Items,
             unmarked_bindings: std::collections::BTreeSet::new(),
+            enums_by_symbol: HashMap::new(),
             static_method_this: None,
             class_static_blocks: HashMap::new(),
             lowering_evaluation_statics: None,
