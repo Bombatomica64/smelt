@@ -290,6 +290,47 @@ memo(sum, { key: probe => probe.join(",") });
     Ok(())
 }
 
+/// Whether analysing `source` reports a TypeScript error.
+fn analyze_rejects(source: &str) -> bool {
+    facts(source).is_err()
+}
+
+/// A mock's members are typed from its function as vitest types them: no member
+/// reads as `any`, and one vitest does not declare is a type error.
+#[test]
+fn test_framework_mock_members_are_typed_from_its_function() -> Result<(), String> {
+    let source = r#"
+import { vi } from "vitest";
+const greet = vi.fn<(name: string) => number>();
+greet.mockReturnValue(1);
+export const firstCall = greet.mock.calls[0];
+export const lastResult = greet.mock.results[0];
+export const named = greet.getMockName();
+export const chained = greet.mockClear();
+"#;
+    let facts = facts(source)?;
+    let display = |needle: &str| {
+        type_of(&facts, source, needle, 0).map(|ty| ty.display.clone().unwrap_or_default())
+    };
+    assert_eq!(display("greet.mock.calls[0]")?, "[name: string]");
+    assert_eq!(display("greet.getMockName()")?, "string");
+    assert_eq!(display("greet.mock.results[0]")?, "SmeltMockResult<number>");
+    assert!(
+        !display("greet.mockClear()")?.contains("any"),
+        "a chained call keeps the mock"
+    );
+    let undeclared_source = r#"
+import { vi } from "vitest";
+const greet = vi.fn<(name: string) => number>();
+greet.notAMockMember();
+"#;
+    assert!(
+        analyze_rejects(undeclared_source),
+        "a member vitest does not declare is a type error"
+    );
+    Ok(())
+}
+
 #[test]
 fn callback_inference_instantiates_map_result() -> Result<(), String> {
     let source = "export const labels = [1, 2].map((n) => String(n));\n";
