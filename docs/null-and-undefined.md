@@ -49,6 +49,64 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 
+## Reading an absent value at a type without `undefined`
+
+Status: decided by the project owner on 2026-12-18.
+
+**Smelt refuses a program in which a read can find a module binding `undefined` at a place whose type does not
+admit `undefined`.** It never puts a made-up value there (`NaN`, `0`, `""`, `{}`, `[]`). Where Smelt can give the
+right behaviour (the value, a `ReferenceError`, or the `TypeError` JavaScript throws when it needs an object), it does
+that instead, and refuses only where the only other choice would be a made-up value.
+
+The reads it refuses are the ones the early-read analysis (`ModuleGraph::early_reads`) finds can run while the
+binding is still `undefined`:
+
+- a hoisted `var` read before its declaration runs;
+- a top-level `let x: T;` read after its declaration and before the first top-level statement that assigns it
+  (`x = v;`, not inside a condition or a function).
+
+A function reads a binding when it is called, and the analysis counts it as called from the first place the module
+body names it (calls it, passes it, stores it). The read is refused when its value goes to a parameter, a return
+value or an assignment whose type has no `undefined` (`SmeltError::absent_read`, code `smelt::absent-read`). The
+error points at the read, names the binding and where it is declared, and says that the read can run before the
+binding is assigned.
+
+```ts
+function f(): number { return x; }
+console.log(f());      // Node: undefined; Smelt used to print NaN
+var x = 5;
+```
+
+```text
+error[smelt::absent-read]: `x` (declared at line 3, column 5) can be read here before it is assigned: the read finds
+`undefined`, which the type it is read at does not admit
+```
+
+```ts
+let total: number;
+function report(): number { return total; }
+console.log(report()); // Node: undefined; Smelt used to print NaN
+total = 3;
+```
+
+Not refused, because the read either cannot find `undefined` or is read at a type that admits it:
+
+- `let x: number; x = 3;` and then a function that reads `x` is called;
+- a function that reads `x` and is called only after `var x = 5` or `x = 3` has run;
+- `function f(): number | undefined { return x; }`, and `console.log(x)`, `typeof x` or `x === undefined` inside a
+  function called early: each prints or answers `undefined`, as Node does.
+
+`crates/smelt-frontend-ts/src/tests/absent_read_tests.rs` tests the refusals, and
+`crates/smelt-transpiler/tests/fixtures/node-parity/absent_read_near_misses.ts` checks the cases above against Node.
+
+Still undecided or not covered:
+
+- A class `static n: number;` with no initializer, read at `number` before anything assigns it, still prints `NaN`.
+  Nothing yet tracks when a static field is first assigned, so refusing it would also refuse programs that assign it
+  before any read.
+- Reads past the end of an array or a string (see **Open**).
+- `record[key]` that is not proven present is `V | undefined` ([#677](https://github.com/Bombatomica64/smelt/pull/677)).
+
 ## Why not something else
 
 - **One `Option<T>` for both** gives wrong results without an error. A cache that stores `null` for "looked up, not

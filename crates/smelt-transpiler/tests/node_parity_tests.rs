@@ -5050,3 +5050,13 @@ fn function_length_residuals() -> TestResult {
     }
     Ok(())
 }
+
+/// Reads of a module binding that is `undefined` for a while and that Smelt
+/// does not refuse (`SmeltError::absent_read`): a `let` assigned before any
+/// read runs, a function called only after the assignment, and early reads at
+/// a type admitting `undefined` (`number | undefined`, `console.log`,
+/// `typeof`, `=== undefined`), which print `undefined` as Node does.
+#[test]
+fn absent_read_near_misses() -> TestResult {
+    verify_node_parity("absent_read_near_misses")
+}
