@@ -213,6 +213,27 @@ importer read a stand-in instead of the value: `typeof` printed `function` where
 lives in one `SmeltUnknown` slot, the occurrences are that slot and its initializer, and they stay
 counted as avoidable until `typeof globalThis` has a type.
 
+Corrected expectation: calling a nested record's hoisted conversion helper instead of inlining it
+raised Hono's avoidable count by 4, from 9,117 to 9,121 on main `4c7ce17a2`. The project owner
+approved it on 2026-12-18 as a recount. No token was added: the same text is in main's output, and only its
+class changed. The four tokens are:
+
+- the `Hono` class tag `SmeltUnknown::String("Hono".into())`, pushed as `__smelt_class` when a
+  `Hono` instance is erased, on the two long lines of `main.rs` that build that erased object;
+- the erased options object `SmeltUnknown::Object(SmeltObject::new(smelt_object_entries))` passed
+  to `mount`, on two lines of the output for `src/middleware/mount/index.test.ts`.
+
+On main each of those lines also held a full inlined conversion of a nested record
+(`ExecutionContext`, `HonoRequest`, about 100 KB on the `main.rs` lines). Per-token classification
+covers a token only through boundary markers on its own line (see "Per-token classification"
+above), and that inlined text supplied the marker that covered these four tokens. Calling the
+helper removes the inlined text from the line, so each token is judged on its own and counts as
+avoidable, as the same tokens already do on sibling lines that never held an inlined conversion.
+Replacing the inlined text with the helper call in main's own line flips exactly that token
+(27 -> 28 avoidable on one `main.rs` line). The same change lowered Hono's legitimate boundaries
+from 36,647 to 33,750 and Remeda's from 48,670 to 48,557, and cut generated output by 3.7 MB
+across the CI corpora.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 
