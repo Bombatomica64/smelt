@@ -923,6 +923,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` JavaScript throws where an absent value is used as an
+/// object.
+fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
     static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -3233,7 +3237,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4436,6 +4440,11 @@ thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnkno
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
 fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+/// An erased value about to be used as an object: `undefined` throws, as
+/// JavaScript does, and any other value is returned unchanged.
+#[allow(dead_code)]
+fn smelt_present_erased(value: SmeltUnknown, message: &str) -> SmeltUnknown { if matches!(value, SmeltUnknown::Undefined) { smelt_throw_absent(message) } value }
+
 
 impl Eq for SmeltUnknown {}
 
@@ -4605,7 +4614,7 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 }
 
@@ -6083,9 +6092,9 @@ impl TableRouter {
     self.0.borrow_mut().table = _smelt_tmp_9;
     }
     _smelt_tmp_11 = self.0.borrow().table.clone();
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into(_smelt_tmp_11.get(&k.clone()).unwrap_or(SmeltList::new(Vec::<JsString>::new())));
+    _smelt_tmp_12 = Into::<SmeltList<_>>::into(_smelt_tmp_11.get(&k).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")));
     self.0.borrow_mut().table = _smelt_tmp_11.clone();
-    _smelt_tmp_13 = { let smelt_push_item = handler; _smelt_tmp_12.borrow_mut().push(smelt_push_item); let smelt_result = _smelt_tmp_12.len() as f64; _smelt_tmp_11.insert(k.clone(), _smelt_tmp_12.clone()); smelt_result };
+    _smelt_tmp_13 = { let smelt_push_item = handler; _smelt_tmp_12.borrow_mut().push(smelt_push_item); _smelt_tmp_12.len() as f64 };
     _smelt_tmp_11.insert(k.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_12));
     return;
     }

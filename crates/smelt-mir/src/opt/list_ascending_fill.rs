@@ -111,7 +111,7 @@ impl Pass for ListAscendingFill {
         }
         // Interned only when there is a push to type, so a program with no
         // fill keeps its type table unchanged.
-        let none_ty = mir.types.intern(Type::None);
+        let none_ty = mir.types.intern(Type::UNDEFINED);
         let mut changed = false;
         for (function, fills) in mir.functions.iter_mut().zip(&function_fills) {
             changed |= rewrite(&mut function.locals, &mut function.blocks, fills, none_ty);

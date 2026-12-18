@@ -20,21 +20,11 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 //~ `abort(undefined)` is `abort()`: Node answers the default `AbortError`
 //~ for both, so an absent argument and an explicit `undefined` are the
-//~ same request. Every other value -- a string, a number, a plain object
-//~ -- is carried VERBATIM, which is why the reason is an erased value and
-//~ not an error type.
-//~
-//~ `Null` counts as absent here too, and that is a KNOWN approximation
-//~ rather than the spec: Node gives `abort(null)` the reason `null`. HIR
-//~ lowers `null` and `undefined` to the same `Type::None`, so the two
-//~ spellings are indistinguishable by the time this helper sees them
-//~ (the deferred `Type::Null` family -- see the round-9 note in
-//~ `standards-round9-progress.md` (in git history) section 8, which records
-//~ the same conflation costing the `Optional` string coercion). Given one
-//~ answer for both, the default is the right one: `abort(undefined)` is a
-//~ spelling real code uses and `abort(null)` is not.
+//~ same request. Every other value -- `null`, a string, a number, a plain
+//~ object -- is carried VERBATIM (`abort(null)`'s reason is `null`), which is
+//~ why the reason is an erased value and not an error type.
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 //~ Only the slots a signal always has. An un-aborted signal's `reason`
 //~ is `undefined`, which is what reading an absent key answers, and the
 //~ follow list is created by `smelt_abort_signal_follow` when something

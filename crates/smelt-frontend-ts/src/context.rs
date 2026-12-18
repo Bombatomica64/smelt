@@ -1,14 +1,18 @@
 //! HIR construction context for TypeScript frontend lowering.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Deref;
 use std::rc::Rc;
 
 use indexmap::IndexMap;
 
-use crate::lowering::{ConstCollection, ConstLiteral, RestParam};
+use crate::lowering::decls::evaluation_statics::EvaluationStatics;
+use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
+use crate::module_graph::EarlyReads;
+use crate::module_references::ModuleReferences;
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FunctionType, ItemId, Literal, Span, TypeId, TypeParamDef,
+    Crate as HirCrate, ExprKind, Field, FileId, FunctionType, ItemId, Literal, Span, TypeId,
+    TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -69,7 +73,7 @@ impl ObjectConstEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IdentitySlotKey {
     /// A folded object constant, by its declaring binding's span.
-    Site(smelt_hir::FileId, u32, u32),
+    Site(FileId, u32, u32),
     /// A const item.
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
@@ -167,20 +171,53 @@ impl ModuleKey {
         }
         Self(normalized.display().to_string())
     }
+
+    /// The modules a relative `specifier` written in this module can name, most
+    /// specific first: the rule for a module handed to the frontend without a
+    /// manifest, whose imports nothing resolved.
+    pub(crate) fn relative_candidates(&self, specifier: &str) -> Vec<Self> {
+        if !specifier.starts_with('.') && !specifier.starts_with('/') {
+            return Vec::new();
+        }
+        let directory = std::path::Path::new(&self.0)
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new(""));
+        let base = directory.join(specifier).display().to_string();
+        let mut candidates = vec![Self::of_path(&base)];
+        for suffix in [".ts", ".tsx", ".d.ts", "/index.ts", "/index.d.ts"] {
+            candidates.push(Self::of_path(&format!("{base}{suffix}")));
+        }
+        if let Some(output) = base.strip_suffix(".js") {
+            candidates.push(Self::of_path(&format!("{output}.ts")));
+        }
+        candidates
+    }
+
+    /// The key of the namespace `path` this module declares.
+    pub(crate) fn namespace(&self, path: &str) -> Self {
+        Self(format!("{}#{path}", self.0))
+    }
+
+    /// The path this key spells.
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
-/// A name as one module exports it: the key of every crate-wide table that
-/// carries facts from a declaring module to its importers.
+/// A binding of one module: the key of every crate-wide table that carries
+/// facts from a declaring module to its importers.
 ///
-/// Two modules may export the same name (`a.ts` and `b.ts` both
+/// Two modules may declare the same name (`a.ts` and `b.ts` both
 /// `export const DEFAULTS`), so a table keyed by the bare name answers with
-/// whichever module wrote last. An importer instead asks for the name in the
-/// module its `from` clause resolves to.
+/// whichever module wrote last. An importer instead asks the
+/// [`ModuleGraph`](crate::ModuleGraph) which declaration its `from` clause
+/// names, and reads the facts under that.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct QualifiedExport {
-    /// The exporting module.
+    /// The declaring module.
     pub module: ModuleKey,
-    /// The exported name (dotted for a static hung off an export: `partial.placeholder`).
+    /// The name it is declared by there (dotted for a static hung off a
+    /// function: `partial.placeholder`).
     pub name: String,
 }
 
@@ -241,6 +278,30 @@ pub struct ItemPredicate {
     pub target: TypeId,
 }
 
+/// A source position, as a set or map key.
+type SourceSpan = (FileId, u32, u32);
+
+/// What lowering knows about reads that may miss; see `lowering::record_reads`.
+#[derive(Debug, Default)]
+pub struct RecordReadFacts {
+    /// The declarations of the locals bound to a read that may miss. A closure
+    /// captures a local under a new id with the same declaration span, so the
+    /// span is what identifies the binding everywhere.
+    pub absent_locals: HashSet<SourceSpan>,
+    /// The expressions used where JavaScript needs an object.
+    pub object_positions: HashMap<SourceSpan, ObjectPosition>,
+}
+
+/// A use of an expression that needs an object.
+#[derive(Clone, Debug)]
+pub struct ObjectPosition {
+    /// The message of the `TypeError` an absent value throws there.
+    pub message: String,
+    /// The name the use is a function of (`Object` in `Object.keys(x)`), when
+    /// it only needs an object if that name is the host's.
+    pub host: Option<String>,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -251,9 +312,62 @@ pub struct HirCtx {
     /// The classes, interfaces and type aliases of each name among `krate.items`;
     /// see [`Self::latest_interface`].
     type_declarations: crate::type_declarations::TypeDeclarationIndex,
-    /// Exported aliases created by re-export declarations, keyed by the
-    /// module that publishes them.
-    pub export_aliases: HashMap<QualifiedExport, ItemId>,
+    /// What each module imports and exports, and which declaration an import
+    /// names. The only answer to that question; see `crate::module_graph`.
+    pub module_graph: crate::ModuleGraph,
+    /// The item of each exported binding of the modules lowered so far, by
+    /// declaring module and declared name. A type alias, and a function an
+    /// import cycle reads early, is here from predeclaration on.
+    pub module_bindings: HashMap<ModuleKey, BTreeMap<String, ItemId>>,
+    /// The declarations a module lowered before their own module imports, set by
+    /// [`Self::find_early_declarations`]; see `lowering::module_init::import_cycles`.
+    pub(crate) early_declarations: HashMap<ModuleKey, BTreeSet<String>>,
+    /// The item reserved for a declaration read before it lowers, or for a member
+    /// of a class read so, by source span and name, until the declaration's own
+    /// lowering fills it (`ModuleBuilder::declare_item`).
+    pub(crate) reserved_items: HashMap<(Span, String), ItemId>,
+    /// The return type of a function declaration that only its body gives,
+    /// by source span and name, for one an import cycle reads before its
+    /// module lowers. The early phase lowers the body to learn it, and the
+    /// module's own lowering declares the function at it, so the callers
+    /// lowered before and the module agree
+    /// (`lowering::module_init::import_cycles`).
+    pub(crate) body_return_types: HashMap<(Span, String), TypeId>,
+    /// The early classes whose base a call computes: the base is known once the
+    /// called function is lowered, so such a class has no shell
+    /// (`lowering::module_init::class_shells`).
+    pub(crate) computed_base_classes: HashSet<QualifiedExport>,
+    /// What [`Self::find_early_reads`] works on, until it has run.
+    pub(crate) module_references: HashMap<ModuleKey, ModuleReferences>,
+    /// The reads that can run before the binding they read is initialized; see
+    /// `lowering::early_reads`.
+    pub(crate) early_reads: EarlyReads,
+    /// The module bindings whose value some code can change; see
+    /// [`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings).
+    pub(crate) changing_bindings: HashSet<QualifiedExport>,
+    /// The module bindings another module assigns; see
+    /// [`ModuleGraph::assigned_elsewhere`](crate::module_graph::ModuleGraph::assigned_elsewhere).
+    pub(crate) assigned_elsewhere: HashSet<QualifiedExport>,
+    /// The slot that says whether the declaration of a binding an early read
+    /// reads was evaluated.
+    pub(crate) evaluation_markers: HashMap<QualifiedExport, ItemId>,
+    /// The function that throws what an early read throws, by the binding's
+    /// marker and the message.
+    pub(crate) early_read_checks: HashMap<(ItemId, String), ItemId>,
+    /// The per-evaluation statics of each class that needs them, by owner class
+    /// (`lowering::decls::evaluation_statics`).
+    pub(crate) evaluation_statics: HashMap<smelt_hir::Symbol, EvaluationStatics>,
+    /// Each statics frame class, to its owner class.
+    pub(crate) evaluation_frames: HashMap<smelt_hir::Symbol, smelt_hir::Symbol>,
+    /// The module global holding the statics frame of each module-level
+    /// per-evaluation class (one whose base is a class a function returns),
+    /// with the frame's type, by owner class.
+    pub(crate) module_class_frames: HashMap<smelt_hir::Symbol, (ItemId, TypeId)>,
+    /// The literal an early constant folds to.
+    pub(crate) const_literals: ExportTable<ConstLiteral>,
+    /// The declaration files whose declarations are globals of the program, in
+    /// source order.
+    pub ambient_modules: indexmap::IndexSet<ModuleKey>,
     /// Generic functions whose declared type-parameter return is fed by an
     /// erased value (`lowering::unchecked_returns`): a call keeps the erased
     /// result instead of converting it to the instantiation.
@@ -274,6 +388,9 @@ pub struct HirCtx {
     /// holds before the first assignment is still `undefined` when printed,
     /// compared or used in arithmetic.
     pub absent_static_storage: HashSet<ItemId>,
+    /// The record reads by a key nothing proves present, and the bindings that
+    /// hold one (`lowering::record_reads`).
+    pub record_reads: RecordReadFacts,
     /// The arrow-valued class fields of the crate that lower as methods
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
@@ -285,17 +402,12 @@ pub struct HirCtx {
     /// The same fact for a per-evaluation class, whose statics are fields of
     /// its statics frame: `(frame class, field)`.
     pub absent_frame_fields: HashSet<(smelt_hir::Symbol, smelt_hir::Symbol)>,
-    /// Every module a builder has been created for, so an importer can tell
-    /// which of a specifier's candidate paths names a crate module.
-    pub known_modules: HashSet<ModuleKey>,
-    /// Exported item names grouped by source module path.
-    pub module_exports: HashMap<String, HashMap<String, ItemId>>,
     /// What each exported `value is T` or `asserts value is T` function proves.
     ///
     /// A type predicate is a fact of the signature, so it reaches an importer
     /// with the item, under whatever local name the importer gives it.
     pub item_predicates: HashMap<ItemId, ItemPredicate>,
-    /// Names that alias the ambient global object, grouped by source module path.
+    /// Module bindings that alias the ambient global object.
     ///
     /// Populated when a module binds the global object (`const g = globalThis;`
     /// or the portable `(typeof globalThis === 'object' && globalThis) || …`
@@ -303,7 +415,7 @@ pub struct HirCtx {
     /// global object too. Without this carry, `import { globalThis } from
     /// './globalThis'` would read members off a fresh empty record instead of
     /// resolving them against the modeled global.
-    pub module_global_object_aliases: HashMap<String, HashSet<String>>,
+    pub global_object_aliases: HashSet<QualifiedExport>,
     /// Exported object constants used as namespace-like API surfaces, each with
     /// its entries in source order.
     pub object_namespaces: ExportTable<IndexMap<String, ItemId>>,
@@ -321,7 +433,7 @@ pub struct HirCtx {
     /// Exported consts, by declaring file and name, whose source annotation
     /// is itself erased (`export const falsey: unknown[]`); see
     /// `lowering::module_init::identity_slots`.
-    pub source_erased_consts: HashSet<(smelt_hir::FileId, String)>,
+    pub source_erased_consts: HashSet<(FileId, String)>,
     /// Module-level `let`/`var` bindings lifted to a mutable global: the
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
@@ -333,13 +445,9 @@ pub struct HirCtx {
     pub object_value_collections: ExportTable<ConstCollection>,
     /// Exported array/set constants that can be inlined by later modules.
     pub const_collections: ExportTable<ConstCollection>,
-    /// Const-folded TypeScript `enum` member values visible to later modules.
-    ///
-    /// Keyed by the exporting enum then member name. Populated when an `enum`
-    /// declaration is lowered, and read by later modules so an imported enum's
-    /// members still fold to their constant literal in `EnumName.Member` reads
-    /// and `case EnumName.Member:` labels.
-    pub enum_members: ExportTable<HashMap<String, ConstLiteral>>,
+    /// What each exported `enum` folds to, so a module that imports it reads the
+    /// same members, reverse names and object as the declaring one.
+    pub enums: ExportTable<Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
     /// The instantiated overload body each call (path and span) reaches, when
@@ -466,7 +574,7 @@ pub struct HirCtx {
     /// `standards-generic-arm-and-typeof-indexed-alias.md` (in git history).
     pub project_sources_outside_crate: HashSet<String>,
     /// Rust-facing class names for source class names that are AMBIGUOUS across
-    /// the crate, keyed by module path then by source class name.
+    /// the crate, keyed by module then by source class name.
     ///
     /// Class identity in HIR is the class's name symbol (`Type::Class { name }`),
     /// and method resolution goes from that symbol back to the class item. Two
@@ -488,7 +596,7 @@ pub struct HirCtx {
     /// Only the RUST RENDERING changes. The source spelling stays the recorded
     /// original name (`krate.names`), because that is what reflection reads:
     /// `instanceof` and `__smelt_class` must still answer `Node`.
-    pub type_renames: HashMap<String, HashMap<String, String>>,
+    pub type_renames: HashMap<ModuleKey, HashMap<String, String>>,
     /// Every type name some module of the crate declares at its top level.
     ///
     /// A block-local declaration (a class in a test callback) must not take
@@ -521,35 +629,114 @@ pub struct HirCtx {
     /// `dump-hir`), and then the path is used as before.
     pub module_identities: HashMap<String, String>,
     /// Module-level `const X = Symbol(..)` bindings, recorded crate-wide by
-    /// [`crate::predeclare_unique_symbol_consts_with_path`] before any module
-    /// body is lowered: declaring-module key (the module path, plus its
-    /// canonical form) -> binding name -> the symbol's value spelling.
+    /// [`crate::record_module_declarations`] before any module body is lowered:
+    /// the symbol's value spelling.
     ///
     /// A unique symbol bound once at module level is a static member name
     /// (`class C { get [K]() {..} }`, `c[K]`). An import cycle can lower a
     /// consumer of `K` before `K`'s own module, so the consumer could not
     /// otherwise know which member `c[K]` names; this table is what lets it.
-    pub predeclared_unique_symbols: HashMap<String, HashMap<String, String>>,
+    pub predeclared_unique_symbols: HashMap<QualifiedExport, String>,
 }
 
 impl HirCtx {
+    /// Find which declarations a module lowered earlier imports, given the
+    /// `paths` of the crate's modules in the order they lower.
+    ///
+    /// Returns, in that order, the path of each module with such a declaration,
+    /// after the path of the first module that imports one from it: right before
+    /// that one lowers, the other is due for
+    /// [`declare_early_bindings`](crate::declare_early_bindings). The modules must
+    /// be recorded already
+    /// ([`record_module_declarations`](crate::record_module_declarations)),
+    /// which is when an `export default` of an imported binding is known to
+    /// copy it ([`crate::ModuleGraph::copy_changing_default_imports`]).
+    pub fn find_early_declarations<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<(String, String)> {
+        self.module_graph.copy_changing_default_imports();
+        let paths = paths.into_iter().collect::<Vec<_>>();
+        let order = paths
+            .iter()
+            .map(|path| ModuleKey::of_path(path))
+            .collect::<Vec<_>>();
+        let early = self.module_graph.early_declarations(&order);
+        self.early_declarations.clear();
+        let mut due = Vec::new();
+        for (index, module) in early {
+            let (Some(path), Some(importer), Some(key)) = (
+                paths.get(index),
+                paths.get(module.first_importer),
+                order.get(index),
+            ) else {
+                continue;
+            };
+            due.push(((*importer).to_owned(), (*path).to_owned()));
+            self.early_declarations.insert(key.clone(), module.names);
+        }
+        due
+    }
+
+    /// Find the module bindings whose value some code can change, from what
+    /// each module reads and writes
+    /// ([`record_module_references`](crate::record_module_references)), and
+    /// drop those facts: nothing else asks them afterwards.
+    pub fn find_changing_bindings(&mut self) {
+        let references = std::mem::take(&mut self.module_references);
+        self.changing_bindings = self.module_graph.changing_bindings(&references);
+    }
+
+    /// Find the reads that can run before the module of the binding they read is
+    /// evaluated, given the `paths` of the crate's modules in evaluation order
+    /// and what each reads
+    /// ([`record_module_references`](crate::record_module_references)), and
+    /// the bindings one module assigns that another declares.
+    pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        let order = paths
+            .into_iter()
+            .map(ModuleKey::of_path)
+            .collect::<Vec<_>>();
+        self.early_reads = self
+            .module_graph
+            .early_reads(&order, &self.module_references);
+        self.assigned_elsewhere = self
+            .module_graph
+            .assigned_elsewhere(&self.module_references);
+    }
+
     /// Create a new empty HIR context.
     #[must_use]
     pub fn new() -> Self {
         Self {
             krate: HirCrate::new(),
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
-            export_aliases: HashMap::new(),
-            known_modules: HashSet::new(),
+            module_graph: crate::ModuleGraph::default(),
+            module_bindings: HashMap::new(),
+            early_declarations: HashMap::new(),
+            reserved_items: HashMap::new(),
+            body_return_types: HashMap::new(),
+            computed_base_classes: HashSet::new(),
+            module_references: HashMap::new(),
+            early_reads: EarlyReads::default(),
+            changing_bindings: HashSet::new(),
+            assigned_elsewhere: HashSet::new(),
+            evaluation_markers: HashMap::new(),
+            early_read_checks: HashMap::new(),
+            evaluation_statics: HashMap::new(),
+            evaluation_frames: HashMap::new(),
+            module_class_frames: HashMap::new(),
+            const_literals: Published::default(),
+            ambient_modules: indexmap::IndexSet::new(),
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
+            record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
-            module_exports: HashMap::new(),
             item_predicates: HashMap::new(),
-            module_global_object_aliases: HashMap::new(),
+            global_object_aliases: HashSet::new(),
             object_namespaces: Published::default(),
             object_consts: Published::default(),
             identity_slots: HashMap::new(),
@@ -559,7 +746,7 @@ impl HirCtx {
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
             const_collections: Published::default(),
-            enum_members: Published::default(),
+            enums: Published::default(),
             overloads: Published::default(),
             call_instances: HashMap::new(),
             function_rests: Published::default(),
@@ -593,6 +780,31 @@ impl HirCtx {
 }
 
 impl HirCtx {
+    /// The item of the declaration `declared`, once its module published it.
+    pub(crate) fn declared_item(&self, declared: &QualifiedExport) -> Option<ItemId> {
+        self.module_bindings
+            .get(&declared.module)?
+            .get(&declared.name)
+            .copied()
+    }
+
+    /// Publish the items of a module another frontend lowered, at `path`: each
+    /// name is a binding it exports, so a TypeScript import of it binds through
+    /// the module like any other.
+    pub fn publish_foreign_module(
+        &mut self,
+        path: &str,
+        items: impl IntoIterator<Item = (String, ItemId)>,
+    ) {
+        let key = ModuleKey::of_path(path);
+        let bindings = items.into_iter().collect::<BTreeMap<_, _>>();
+        self.module_graph.record(
+            key.clone(),
+            crate::ModuleRecord::of_names(bindings.keys().cloned()),
+        );
+        self.module_bindings.insert(key, bindings);
+    }
+
     /// Decides, over every TypeScript `(path, source)` of the crate, which
     /// arrow-valued class fields lower as methods (decision F of
     /// `docs/design/decisions-2026-12.md`), and which property names the
@@ -679,6 +891,30 @@ impl HirCtx {
     /// Record that `krate.items` was truncated to `len` items.
     pub(crate) fn items_truncated_to(&self, len: usize) {
         self.type_declarations.forget_from(len);
+    }
+
+    /// Forget every fact recorded about an item from the `len`th on, after
+    /// `krate.items` was truncated to `len` items: a later item takes the id
+    /// again, and must not inherit what the discarded one had.
+    pub(crate) fn items_discarded_from(&mut self, len: usize) {
+        self.items_truncated_to(len);
+        let kept = |item: &ItemId| usize::try_from(item.0).is_ok_and(|index| index < len);
+        self.reserved_items.retain(|_, item| kept(item));
+        self.evaluation_markers.retain(|_, item| kept(item));
+        self.early_read_checks
+            .retain(|(marker, _), check| kept(marker) && kept(check));
+        self.module_class_frames.retain(|_, (item, _)| kept(item));
+        self.unchecked_generic_returns.retain(|item| kept(item));
+        self.deferred_returns.retain(|item, _| kept(item));
+        self.absent_static_storage.retain(|item| kept(item));
+        self.item_predicates.retain(|item, _| kept(item));
+        self.reassignable_globals.retain(|item| kept(item));
+        self.date_returning_functions.retain(|item| kept(item));
+        self.erased_item_type_params.retain(|item, _| kept(item));
+        self.module_bindings.retain(|_, bindings| {
+            bindings.retain(|_, item| kept(item));
+            true
+        });
     }
 }
 

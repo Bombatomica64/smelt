@@ -45,7 +45,7 @@ impl ModuleBuilder<'_> {
         if let Some(value) = root_call.arguments.first() {
             self.with_type_test_argument_mode(|this| this.argument(value, body))?;
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty,

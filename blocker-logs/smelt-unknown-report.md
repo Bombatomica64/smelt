@@ -168,6 +168,16 @@ raised the count by 7: `pipe.rs` +5, where a union field read builds its entries
 `&SmeltUnknown` is bound. #671 lowered it by 4 (`difference.rs`). The re-snapshot accepts the one
 remaining occurrence; the two #653 shapes are avoidable and stay counted.
 
+#677 raised Remeda's avoidable count by 1, from 12,631 to 12,632 on main `6432f1a42`; the owner approved the rise on
+2026-12-18. A record read by a key that may be missing is now `Option<V>`, as Node's `undefined`
+requires. In `funnel.reference-batch.test.ts` the resolver `(response, _, word) => response[word]`
+reads a `Record<string, number>`, and `batch` takes its result through a type parameter that is
+erased at that call. The `Option<f64>` therefore enters the erased slot as
+`map_or(SmeltUnknown::Undefined, |value| SmeltUnknown::Number(value))`, one erased token more than
+main's `SmeltUnknown::Number(value)`. Main's form turned a missing key into a number; the new
+one keeps `undefined`. The token stays counted as avoidable: it goes once `batch` keeps its
+type parameter at that call. The same change lowered es-toolkit and Hono by 1 each.
+
 Instantiating overload implementations at the signatures their calls resolve to
 (`decls/overload_bodies.rs`) lowered avoidable erasure from 15,072 to 12,691 (Remeda) and from
 13,058 to 12,679 (es-toolkit), and both baselines were re-snapshotted with it. Legitimate
@@ -192,6 +202,17 @@ the `any` boundary, like any argument passed to an `any` parameter. Before, the 
 the callee's own uninstantiated `T`, a type parameter leaking into the caller (`#1: T = []` in the
 HIR). The erased destination is the source's own `any`; it was there before and is unchanged.
 
+In #678 one es-toolkit slot adds 2 avoidable occurrences and 1 legitimate boundary, a rise the
+project owner accepted on 2026-12-18 (the totals still fell with the rest of #678: avoidable
+12,713 -> 12,706, legitimate 29,925 -> 29,916). `src/_internal/globalThis.ts` exports a
+constant declared `typeof globalThis` and built by `||` over `globalThis`, `window`, `self`,
+`global` and an immediately called function. Smelt does not model `typeof globalThis`, so the
+source's own type for the value is erased. Before #678 no slot was made for an erased type, and an
+importer read a stand-in instead of the value: `typeof` printed `function` where Node prints
+`object`, and `=== globalThis` was false (fixture `import-binding/erased-host`). The value now
+lives in one `SmeltUnknown` slot, the occurrences are that slot and its initializer, and they stay
+counted as avoidable until `typeof globalThis` has a type.
+
 Instantiating an overload that returns a generic function (`take(n): <T>(array: T) => T[number][]`)
 at the instance its value is used at lowered Remeda's avoidable erasure from 12,631 to 12,512 (12,500 once rebased on #684 after #683/#689,
 with the two follow-up fixes), and its erased values and calls by 138 and 107. es-toolkit's fell from
@@ -206,6 +227,9 @@ converted where it enters `pipe`'s erased list of operations: `mean_at_2()` retu
 Second, a plain function returning a generic function (`identity(): <T>(x: T) => T`) is still
 erased, because Rust codegen binds a callee's generics from its arguments only, and its value is
 converted at the typed parameter it now reaches (`times_at_3`).
+Re-snapshotted on main after #693 and #695 (2026-12-18), same causes: Remeda avoidable
+12,605 -> 12,475, legitimate 48,670 -> 49,429 (+759), erased values and calls by 145 and 107;
+es-toolkit avoidable 12,592 -> 12,567, erased values and calls by 15 and 2. No program's record rose.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.

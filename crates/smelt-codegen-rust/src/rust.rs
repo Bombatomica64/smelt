@@ -88,7 +88,8 @@ enum ExprFact {
     /// string constant. Holds the quoted Rust literal token (`""` for the
     /// empty string, which is spelled `JsString::new()`).
     JsLiteral(Box<str>),
-    /// The unit value `()`.
+    /// A bare absent value: `()` (`undefined`) or `JsNull` (`null`), unit
+    /// values with no data and no side effects.
     Unit,
     /// The `self` receiver.
     Receiver,
@@ -281,6 +282,15 @@ impl RustExpr {
         }
     }
 
+    /// The bare `null` value, the runtime's `JsNull` unit struct.
+    #[must_use]
+    pub fn js_null() -> Self {
+        Self {
+            fact: ExprFact::Unit,
+            ..Self::path("JsNull")
+        }
+    }
+
     /// The `self` receiver of a method body.
     #[must_use]
     pub fn receiver() -> Self {
@@ -374,7 +384,7 @@ impl RustExpr {
         self.delegates_default
     }
 
-    /// Whether this expression is the unit value.
+    /// Whether this expression is a bare absent value, `()` or `JsNull`.
     #[must_use]
     pub fn is_unit(&self) -> bool {
         self.fact == ExprFact::Unit

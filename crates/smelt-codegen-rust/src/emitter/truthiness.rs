@@ -1,5 +1,6 @@
 //! JavaScript truthiness of a value, per type.
 
+use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -24,8 +25,20 @@ impl FunctionEmitter<'_> {
             Some(Type::Symbol) => Ok(operand_expr.postfix(".is_some()")),
             // A key is truthy unless it is the empty string.
             Some(Type::PropKey) => Ok(operand_expr.postfix(".as_ref().is_some_and(|value| value.as_string().is_none_or(|text| !text.is_empty()))")),
+            // Every present value is an object, so only absence is falsy.
+            Some(Type::Union(_)) if self.union_is_constantly_truthy(inner_ty) => {
+                Ok(operand_expr.inspected().postfix(".is_some()"))
+            }
+            Some(Type::Union(_))
+                if let Some(test) =
+                    self.concrete_union_truthy_text(&RustExpr::path("smelt_value"), inner_ty) =>
+            {
+                Ok(operand_expr
+                    .inspected()
+                    .postfix(format!(".as_ref().is_some_and(|smelt_value| {test})")))
+            }
             Some(Type::Union(_)) => {
-                // A concrete generated union (`SmeltUnionNNNN`) is not a
+                // A union with an arm whose own value is erased is not a
                 // `SmeltUnknown`, so its inner value cannot be matched against
                 // `SmeltUnknown::` arms directly. Erase it through the union's
                 // `IntoSmeltUnknown` boundary adapter first — truthiness is a
@@ -46,7 +59,7 @@ impl FunctionEmitter<'_> {
                     "match {operand_expr} {{ Some(smelt_value) => {nested}, None => false }}", operand_expr = operand_expr.cloned_value().tight(), nested = nested.delimited()
                 )))
             }
-            Some(Type::None) => Ok(RustExpr::path("false")),
+            Some(Type::None(_)) => Ok(RustExpr::path("false")),
             Some(Type::Class { .. })
             | Some(Type::Function(_))
             | Some(Type::List(_))
@@ -75,21 +88,66 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(ty) else {
             return false;
         };
-        members.iter().all(|member| {
-            matches!(
-                self.mir.types.get(*member),
-                Some(
-                    Type::Class { .. }
-                        | Type::Function(_)
-                        | Type::List(_)
-                        | Type::Tuple(_)
-                        | Type::Dict(_, _)
-                        | Type::JsMap(_, _)
-                        | Type::Set(_)
-                        | Type::Future(_)
-                )
+        members.iter().all(|member| self.is_object_surface(*member))
+    }
+
+    /// Whether every value of `ty` is an object, which is never falsy.
+    fn is_object_surface(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(
+                Type::Class { .. }
+                    | Type::Function(_)
+                    | Type::List(_)
+                    | Type::Tuple(_)
+                    | Type::Dict(_, _)
+                    | Type::JsMap(_, _)
+                    | Type::Set(_)
+                    | Type::Future(_)
             )
-        })
+        )
+    }
+
+    /// The truthiness of the concrete generated union `reference` borrows, as a
+    /// `match` over its arms: each arm is tested by its own type's rule, so the
+    /// value is never erased just to be tested. `None` for a union kept on the
+    /// dynamic carrier, or with an arm only the runtime tag can answer for.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: an arm with no typed test of its own leaves the union to the runtime tag"
+    )]
+    fn concrete_union_truthy_text(&self, reference: &RustExpr, union_ty: TypeId) -> Option<String> {
+        let members = self.concrete_union_members(union_ty)?;
+        let name = union_name(union_ty);
+        let mut always = Vec::new();
+        let mut tested = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            if self.is_object_surface(*member) {
+                always.push(format!("{name}::M{index}(_)"));
+                continue;
+            }
+            let test = match self.mir.types.get(*member)? {
+                Type::Bool => "*smelt_arm",
+                Type::Float => "*smelt_arm != 0.0 && !smelt_arm.is_nan()",
+                Type::Int | Type::FixedInt(_) => "*smelt_arm != 0",
+                Type::BigInt => "!::num_traits::Zero::is_zero(smelt_arm)",
+                Type::String | Type::PyStr => "!smelt_arm.is_empty()",
+                Type::Symbol => {
+                    always.push(format!("{name}::M{index}(_)"));
+                    continue;
+                }
+                _ => return None,
+            };
+            tested.push(format!("{name}::M{index}(smelt_arm) => {test}"));
+        }
+        if !always.is_empty() {
+            tested.push(format!("{} => true", always.join(" | ")));
+        }
+        Some(format!(
+            "match {reference} {{ {arms} }}",
+            reference = reference.delimited(),
+            arms = tested.join(", ")
+        ))
     }
 
     /// Convert an operand to a Rust boolean using source-language truthiness.
@@ -124,8 +182,16 @@ impl FunctionEmitter<'_> {
             Some(Type::String | Type::PyStr) => Ok(RustExpr::loose(format!("!({value_text}).is_empty()", value_text = value_text.delimited()))),
             Some(Type::Symbol) => Ok(RustExpr::path("true")),
             Some(Type::PropKey) => Ok(RustExpr::atom(format!("({value_text}).as_string().is_none_or(|smelt_text| !smelt_text.is_empty())", value_text = value_text.delimited()))),
+            Some(Type::Union(_))
+                if let Some(test) = self.concrete_union_truthy_text(
+                    &RustExpr::loose(format!("&({})", value_text.delimited())),
+                    ty,
+                ) =>
+            {
+                Ok(RustExpr::atom(test))
+            }
             Some(Type::Union(_)) => {
-                // A concrete generated union is not a `SmeltUnknown`; erase it
+                // A union with an erased arm is not a `SmeltUnknown`; erase it
                 // through its `IntoSmeltUnknown` boundary adapter before the
                 // runtime-narrowing truthiness match (see `optional_truthy_expr`).
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
@@ -138,7 +204,7 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::Optional(inner, _)) => self.optional_truthy_expr(value_text, *inner),
-            Some(Type::None) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
+            Some(Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
             Some(
                 Type::Class { .. }
                 | Type::Function(_)

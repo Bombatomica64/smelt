@@ -99,7 +99,14 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(owner) = &member.object else {
             return None;
         };
-        if member.optional || !self.name_is_static_property_owner(owner.name.as_str()) {
+        // A property assigned to an imported function is a property of the
+        // declaring module's function object (`area.scale = 3` assigns the
+        // member of the namespace `area` merges with), which every reader of
+        // that module sees, not a constant of this one.
+        if member.optional
+            || !self.name_is_static_property_owner(owner.name.as_str())
+            || self.imports.is_imported_binding(owner.name.as_str())
+        {
             return None;
         }
         // A direct `f.prototype = …` assignment is the constructor-function idiom,
@@ -179,17 +186,17 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(&const_body, value);
         let body = self.ctx.krate.push_body(const_body);
         let name = self.intern_exact_source_name(&key);
-        let item = self.ctx.krate.push_item(Item::Const(ConstItem {
-            name,
-            ty,
-            value,
-            body,
-            span,
-        }));
-        self.items.insert(key.clone(), item);
-        // Exported so an importer's `partial.placeholder` read resolves through the
-        // same item-visibility path as any other module const.
-        self.publish_export_alias(key, item);
+        let item = self.declare_item(
+            &key,
+            Item::Const(ConstItem {
+                name,
+                ty,
+                value,
+                body,
+                span,
+            }),
+        );
+        self.items.insert(key, item);
         Ok(true)
     }
 
@@ -203,8 +210,12 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         // A local binding of the same name shadows the module function, so the
-        // read is not a static-property read at all.
-        if self.scope.lookup(owner.name.as_str()).is_some() {
+        // read is not a static-property read at all. A member of a namespace is
+        // spelled with the same dotted key (`Point.origin`), and is no static:
+        // the namespace member read reads it.
+        if self.scope.lookup(owner.name.as_str()).is_some()
+            || self.namespace_member_name(member).is_some()
+        {
             return Ok(None);
         }
         let key = static_property_key(owner.name.as_str(), member.property.name.as_str());

@@ -3193,7 +3193,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4464,7 +4464,7 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 }
 
@@ -5525,7 +5525,7 @@ pub(crate) fn header_of(arg: SmeltUnion17, name: JsString) -> JsString {
     _smelt_tmp_10 = match _smelt_tmp_5 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_7 = _smelt_tmp_10.headers.clone();
     }
-    _smelt_tmp_4 = match _smelt_tmp_7.clone().map(|smelt_value| smelt_value.into_smelt_unknown()) { None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true };
+    _smelt_tmp_4 = _smelt_tmp_7.is_some();
     } else {
     _smelt_tmp_4 = false;
     }
@@ -5603,7 +5603,7 @@ pub(crate) fn status_of(arg: SmeltUnion17) -> f64 {
     _smelt_tmp_20 = match _smelt_tmp_15 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
     _smelt_tmp_17 = _smelt_tmp_20.status.clone();
     }
-    return _smelt_tmp_17.clone().unwrap_or_else(|| 0.0);
+    return _smelt_tmp_17.unwrap_or(0.0);
     } else {
     return 0.0;
     }

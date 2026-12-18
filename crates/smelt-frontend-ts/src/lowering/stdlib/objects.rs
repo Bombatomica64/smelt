@@ -427,7 +427,7 @@ impl ModuleBuilder<'_> {
         };
         if !self.names_host(callee.name.as_str(), "Object")
             || self.classes.contains("Object")
-            || self.imports.is_value("Object")
+            || self.names_import_value("Object")
         {
             return Ok(None);
         }
@@ -667,7 +667,7 @@ impl ModuleBuilder<'_> {
                 let target_expression = target.as_expression();
                 let target = self.argument(target, body)?;
                 let prototype = self.argument(prototype, body)?;
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let effect = body.push_expr(Expr {
                     kind: ExprKind::SetPrototypeOf { target, prototype },
                     ty: none_ty,
@@ -1126,7 +1126,7 @@ impl ModuleBuilder<'_> {
             ty: record_ty,
             span,
         });
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let absent = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::Undefined),
             ty: none_ty,

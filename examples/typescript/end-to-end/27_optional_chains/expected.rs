@@ -676,6 +676,9 @@ impl SmeltHostText for JsString {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JsNull;
+
 /// Text a host API reads as UTF-8: URLs, header names and values, request
 /// bodies, digests.
 pub trait SmeltHostText {
@@ -838,7 +841,7 @@ fn main() {
     label = present.as_ref().map(|_smelt_value| _smelt_value.label());
     let _ = { println!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     let _ = { println!("{}", match &absent_name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    let _ = { println!("{}", match &score { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{}", match &score { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     let _ = { println!("{}", match &label { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return;
 }

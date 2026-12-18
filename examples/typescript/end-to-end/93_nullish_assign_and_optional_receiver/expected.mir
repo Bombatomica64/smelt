@@ -39,7 +39,7 @@ fn write (FuncId(0)) -> None
   bb6:
     %11 = move %5
     %12 = headers_set move %11, move %1, move %2
-    return none
+    return undefined
 
 fn peek (FuncId(1)) -> String
   locals
@@ -92,7 +92,7 @@ fn append_to (FuncId(2)) -> None
     %5 = headers_append move %4, move %1, move %2
     goto bb2
   bb2:
-    return none
+    return undefined
 
 fn read (FuncId(3)) -> String
   locals
@@ -113,7 +113,7 @@ fn adopt (FuncId(4)) -> None
     %1 param headers: Headers
   bb0:
     %0.field11 = move %1
-    return none
+    return undefined
 
 fn new (FuncId(5)) -> Bag
   locals
@@ -263,5 +263,5 @@ fn main (FuncId(6)) -> None
   bb26:
     %47 = call @console_log(move %45, move %46) -> bb27
   bb27:
-    return none
+    return undefined
 

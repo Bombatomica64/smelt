@@ -41,7 +41,7 @@ fn main (FuncId(2)) -> None throws
   bb3:
     %5 = call @console_log(move %4) -> bb4
   bb4:
-    return none
+    return undefined
 
 closure ClosureId(0) -> T
   locals

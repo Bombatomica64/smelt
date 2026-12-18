@@ -62,16 +62,24 @@ impl ModuleBuilder<'_> {
                 let Some(&first_item) = items.first() else {
                     return hint;
                 };
-                let (first, agree) = self.null_and_undefined_item_type(items, body).map_or_else(
-                    || {
-                        let first = Self::expr_ty(body, first_item);
-                        (
-                            first,
-                            items.iter().all(|item| Self::expr_ty(body, *item) == first),
-                        )
-                    },
-                    |nullish| (nullish, true),
-                );
+                let item_tys = items
+                    .iter()
+                    .map(|item| Self::expr_ty(body, *item))
+                    .collect::<Vec<_>>();
+                // Absent elements alone (`[null, undefined]`) agree on the
+                // union of their absent values.
+                let (first, agree) = if item_tys.iter().all(|ty| {
+                    self.ctx
+                        .krate
+                        .types
+                        .get(*ty)
+                        .is_some_and(Type::is_bare_absent)
+                }) {
+                    (self.union_of_member_types(&item_tys), true)
+                } else {
+                    let first = Self::expr_ty(body, first_item);
+                    (first, item_tys.iter().all(|ty| *ty == first))
+                };
                 if agree && first != hint_item && self.fills_open_slot(first) {
                     self.ctx.krate.types.intern(Type::List(first))
                 } else {

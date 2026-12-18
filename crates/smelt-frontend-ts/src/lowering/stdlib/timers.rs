@@ -48,7 +48,7 @@ impl ModuleBuilder<'_> {
                         span,
                     })));
                 }
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 let ty = self.ctx.krate.types.intern(Type::Future(none_ty));
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::AsyncOp {
@@ -83,7 +83,7 @@ impl ModuleBuilder<'_> {
                     return Ok(None);
                 };
                 let timeout = self.argument(timeout, body)?;
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::AsyncOp {
                         op: AsyncOp::ClearTimeout,
@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
                     return Ok(None);
                 };
                 let timer = self.argument(timer, body)?;
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::AsyncOp {
                         op: AsyncOp::ClearInterval,

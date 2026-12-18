@@ -24,36 +24,15 @@ impl ModuleBuilder<'_> {
         closure_body: &Body,
     ) -> Option<smelt_hir::TypeId> {
         let mut returned = Vec::new();
-        let mut returns_null = false;
         for stmt in &closure_body.stmts {
             let Stmt::Return(value) = stmt else {
                 continue;
             };
             let value = (*value)?;
-            returns_null |= Self::nullish_literal_of(closure_body, value) == Some(true);
             returned.push(Self::expr_ty(closure_body, value));
         }
         if returned.is_empty() {
             return Some(self.ctx.krate.types.intern(Type::Never));
-        }
-        // A body whose every return is nullish and one of them the `null`
-        // literal answers `null | undefined`'s optional, whose present unit is
-        // `null`, as the expression body `() => null` does: a bare `None`
-        // return would erase as `undefined` on every path. es-toolkit's
-        // `mergeWith` customizer returns `null` to store `null` and `undefined`
-        // to merge, and both came back `undefined`.
-        if returns_null
-            && returned
-                .iter()
-                .all(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::None)))
-        {
-            let none = self.ctx.krate.types.intern(Type::None);
-            return Some(
-                self.ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(none, smelt_hir::Absence::Undefined)),
-            );
         }
         Some(self.joined_inferred_type(returned))
     }
@@ -224,7 +203,7 @@ impl ModuleBuilder<'_> {
     /// What a function type returns is not a value held there.
     pub(in crate::lowering) fn type_mentions_void(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::None) | None => true,
+            Some(Type::None(_)) | None => true,
             Some(Type::Function(_)) => false,
             Some(other) => other.children().any(|child| self.type_mentions_void(child)),
         }
@@ -281,7 +260,7 @@ impl ModuleBuilder<'_> {
         Self::collect_return_types_from_block(body, body.root, &mut returned);
         let root_falls_through = Self::generator_root_falls_through(body);
         if returned.is_empty() || root_falls_through {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             if !returned.contains(&none_ty) {
                 returned.push(none_ty);
             }
@@ -319,7 +298,7 @@ impl ModuleBuilder<'_> {
         if !Self::generator_root_falls_through(body)
             || matches!(
                 self.ctx.krate.types.get(return_ty),
-                Some(Type::None | Type::Optional(..))
+                Some(Type::None(_) | Type::Optional(..))
             )
         {
             return generator_ty;
@@ -359,7 +338,7 @@ impl ModuleBuilder<'_> {
         types.sort_unstable_by_key(|ty| ty.0);
         types.dedup();
         let Some((&first, rest)) = types.split_first() else {
-            return self.ctx.krate.types.intern(Type::None);
+            return self.ctx.krate.types.intern(Type::UNDEFINED);
         };
         let mut joined = first;
         for &ty in rest {

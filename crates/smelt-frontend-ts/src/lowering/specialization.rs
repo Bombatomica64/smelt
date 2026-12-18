@@ -384,7 +384,7 @@ impl ModuleBuilder<'_> {
             .ok_or_else(|| {
                 SmeltError::unsupported(span, "class constructor receiver is missing")
             })?;
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut inserted = Vec::new();
         for (order, (method, kind, target_name)) in methods.into_iter().enumerate() {
             let receiver = body.push_expr(Expr {
@@ -675,8 +675,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class a static-member receiver names: a class identifier no
-    /// lexical binding shadows, or `this` inside a static field initializer
-    /// (see `ModuleBuilder::static_initializer_class`).
+    /// lexical binding shadows, a class read through a namespace import
+    /// (`ns.C`), or `this` inside a static field initializer (see
+    /// `ModuleBuilder::static_initializer_class`).
     ///
     /// A class whose body is being lowered (`static bump() { Box.n++ }`) is
     /// not registered yet, so only a LEXICAL binding of the spelling
@@ -693,7 +694,7 @@ impl ModuleBuilder<'_> {
             ))
             .then(|| class_name.name.to_string()),
             Expression::ThisExpression(_) => self.static_initializer_this(),
-            _ => None,
+            _ => self.namespace_class_path(object),
         }
     }
 
@@ -958,7 +959,8 @@ impl ModuleBuilder<'_> {
     /// Converts one manifest type without routing concrete shapes through unknown.
     fn materialized_static_type(&mut self, ty: &smelt_specialize::StaticType) -> smelt_hir::TypeId {
         let lowered = match ty {
-            smelt_specialize::StaticType::Null => Type::None,
+            smelt_specialize::StaticType::Null => Type::NULL,
+            smelt_specialize::StaticType::Undefined => Type::UNDEFINED,
             smelt_specialize::StaticType::Bool => Type::Bool,
             smelt_specialize::StaticType::Int | smelt_specialize::StaticType::Float => Type::Float,
             smelt_specialize::StaticType::String => Type::String,
@@ -1018,6 +1020,7 @@ impl ModuleBuilder<'_> {
     fn materialized_literal(&self, value: smelt_specialize::ValueId) -> Option<Literal> {
         match &self.materialized_value(value)?.value {
             smelt_specialize::GraphValueKind::Null => Some(Literal::None),
+            smelt_specialize::GraphValueKind::Undefined => Some(Literal::Undefined),
             smelt_specialize::GraphValueKind::Bool(value) => Some(Literal::Bool(*value)),
             smelt_specialize::GraphValueKind::Int(value) => {
                 value.parse::<f64>().ok().map(Literal::Float)

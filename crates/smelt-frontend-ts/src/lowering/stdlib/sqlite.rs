@@ -154,7 +154,7 @@ impl ModuleBuilder<'_> {
     /// The HIR type a database or statement operation answers.
     fn sqlite_op_result_type(&mut self, op: SqliteOp) -> smelt_hir::TypeId {
         match op {
-            SqliteOp::Exec | SqliteOp::Close => self.ctx.krate.types.intern(Type::None),
+            SqliteOp::Exec | SqliteOp::Close => self.ctx.krate.types.intern(Type::UNDEFINED),
             SqliteOp::Prepare => self.sqlite_class_type("StatementSync"),
             // A row's columns are decided by the SQL text at run time (`SELECT *`
             // after `ALTER TABLE`), so rows are data from outside the type system.

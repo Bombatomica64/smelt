@@ -66,12 +66,25 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .copied()
                 .any(|item| self.type_matches_typeof(item, kind)),
-            Some(Type::None | Type::Optional(..)) => matches!(kind, "undefined" | "object"),
+            Some(Type::None(_) | Type::Optional(..)) => matches!(kind, "undefined" | "object"),
             Some(concrete) => concrete
                 .runtime_kind()
                 .is_some_and(|actual| actual.typeof_name() == kind),
             None => false,
         }
+    }
+
+    /// Whether a value of `ty` may answer ANY `typeof` kind: an erased value,
+    /// or a type parameter with no constraint to say which. A positive guard
+    /// keeps such an arm (it may be the kind tested); a negative one keeps it
+    /// too (it may be another kind), which [`Self::type_matches_typeof`]
+    /// answering `false` for it already does.
+    fn typeof_any_kind(&self, ty: smelt_hir::TypeId) -> bool {
+        let resolved_ty = self.type_param_constraint_or_self(ty);
+        matches!(
+            self.ctx.krate.types.get(resolved_ty),
+            Some(Type::Unknown | Type::TypeParam { .. })
+        )
     }
 
     /// Recognize `typeof value === "kind"` guard expressions.
@@ -204,7 +217,7 @@ impl ModuleBuilder<'_> {
                         }))
                     })
             }
-            "undefined" => self.ctx.krate.types.intern(Type::None),
+            "undefined" => self.ctx.krate.types.intern(Type::UNDEFINED),
             // `typeof x === 'object'` on a UNION keeps the object-kinded arms
             // rather than erasing the value. Answering `Unknown` here threw
             // away everything the union knew — Hono's
@@ -250,9 +263,12 @@ impl ModuleBuilder<'_> {
         let Some(Type::Union(items)) = self.ctx.krate.types.get(inner).cloned() else {
             return None;
         };
+        // An arm of any runtime kind (`unknown`, an unconstrained `T`) may hold
+        // an object (an array, a class instance), so it stays: dropping it
+        // read `isPlainObject<T>([1, 2, 3])` at its record arm.
         let retained = items
             .into_iter()
-            .filter(|item| self.type_matches_typeof(*item, "object"))
+            .filter(|item| self.typeof_any_kind(*item) || self.type_matches_typeof(*item, "object"))
             .collect::<Vec<_>>();
         match retained.as_slice() {
             [] => None,
@@ -272,6 +288,22 @@ impl ModuleBuilder<'_> {
         let local_ty = self
             .narrowed_type(name)
             .unwrap_or_else(|| Self::local_ty(body, local));
+        // A record lookup (`lowering::record_reads`) holds an `undefined` its
+        // source type does not mention. `typeof v !== "string"` excludes an arm
+        // of the value, and leaves that absence.
+        if kind != "undefined"
+            && self.holds_record_lookup(body, local)
+            && let Some(Type::Optional(value_ty, absence)) =
+                self.ctx.krate.types.get(local_ty).cloned()
+        {
+            let remaining = self.remove_typeof_member(value_ty, kind)?;
+            let narrowed = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Optional(remaining, absence));
+            return Some((name.to_owned(), narrowed));
+        }
         let remaining = self.remove_typeof_member(local_ty, kind)?;
         Some((name.to_owned(), remaining))
     }
@@ -318,8 +350,8 @@ impl ModuleBuilder<'_> {
                     // narrows to the real object-shaped arm, not `string[] | null`.
                     //
                     // A dynamic member is any kind at run time, so it stays.
-                    !matches!(self.ctx.krate.types.get(*item), Some(Type::None))
-                        && (matches!(self.ctx.krate.types.get(*item), Some(Type::Unknown))
+                    !matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))
+                        && (self.typeof_any_kind(*item)
                             || kinds
                                 .iter()
                                 .any(|kind| self.type_matches_typeof(*item, kind)))

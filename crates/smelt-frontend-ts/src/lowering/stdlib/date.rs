@@ -32,7 +32,13 @@ impl ModuleBuilder<'_> {
                 let values = items
                     .iter()
                     .copied()
-                    .filter(|item| self.ctx.krate.types.get(*item) != Some(&Type::None))
+                    .filter(|item| {
+                        self.ctx
+                            .krate
+                            .types
+                            .get(*item)
+                            .is_none_or(|item_ty| !item_ty.is_bare_absent())
+                    })
                     .collect::<Vec<_>>();
                 !values.is_empty()
                     && values
@@ -368,7 +374,7 @@ impl ModuleBuilder<'_> {
             ) => true,
             Some(Type::Optional(item, _)) => self.is_date_constructor_arg_type(*item),
             Some(Type::Union(items)) => items.iter().copied().all(|item| {
-                matches!(self.ctx.krate.types.get(item), Some(Type::None))
+                matches!(self.ctx.krate.types.get(item), Some(Type::None(_)))
                     || self.is_date_constructor_arg_type(item)
             }),
             _ => false,

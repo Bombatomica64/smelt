@@ -960,8 +960,25 @@ pub enum Constant {
     Symbol(String),
     /// JavaScript `undefined` constant.
     Undefined,
-    /// `None`.
+    /// JavaScript's `null` literal, Python's `None`.
     None,
+}
+
+impl Constant {
+    /// The absent value an absent constant holds in a body written in
+    /// `language`, or `None` for any other constant: JavaScript's `null`
+    /// literal is `null`; `undefined` and Python's `None` (the one absent
+    /// value Python has, `smelt_hir::Absence::Undefined`) are `undefined`.
+    #[must_use]
+    pub const fn absence(&self, language: Language) -> Option<smelt_hir::Absence> {
+        match (self, language) {
+            (Self::None, Language::TypeScript) => Some(smelt_hir::Absence::Null),
+            (Self::None, Language::Python) | (Self::Undefined, _) => {
+                Some(smelt_hir::Absence::Undefined)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Generates [`Rvalue`]: the forms only MIR has, then every operation in the op
@@ -980,9 +997,10 @@ macro_rules! define_rvalue {
             Use(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///
-            /// Neither the old nor the new group is copied, and a key that is
-            /// absent is inserted with the value type's default first, so this
-            /// is `groups.entry(key).or_default().push(item)`. `entry` always
+            /// Neither the old nor the new group is copied. `absent` says what a
+            /// missing key does: without a message the key is inserted with the
+            /// value type's default first, so this is
+            /// `groups.entry(key).or_default().push(item)`. `entry` always
             /// reads a [`Place::Index`] into a dict; it is an operand so that a
             /// walk sees the base and key like any other projected read.
             DictEntryPush {
@@ -990,6 +1008,9 @@ macro_rules! define_rvalue {
                 entry: Operand,
                 /// Item to append.
                 item: Operand,
+                /// The message of the `TypeError` a missing key throws
+                /// ([`Rvalue::PresentValue`]), or `None` to insert a default.
+                absent: Option<String>,
             },
             /// Suspend the current generator and expose a value to its caller.
             GeneratorYield {
@@ -1349,4 +1370,14 @@ pub enum BuiltinFn {
     /// so a typed list it is a live view of sees them too; rebinding the
     /// receiver to a new array would leave every other handle on the old one.
     ErasedListWriteBack,
+    /// Throw a new error of a builtin class through the panic channel, which
+    /// every `try` around a call catches (`catch_unwind`), instead of the
+    /// error channel. Arguments: the class name and the message, as string
+    /// constants.
+    ///
+    /// The function it is in keeps its signature: no `Result`, so neither it
+    /// nor any caller gets an error channel only for a throw no valid program
+    /// reaches (the check of a binding read before it is initialized,
+    /// `lowering::early_reads` in the TypeScript frontend).
+    PanicThrow,
 }

@@ -1,18 +1,21 @@
-//! The cross-module export table: what this module publishes (items, type
-//! predicates, global-object aliases) and how an importer resolves the exports of
-//! a source module.
+//! What crosses a module boundary: how a lowered module publishes its exported
+//! bindings, and how an import binds its local name to one.
+//!
+//! Which declaration an import names is the module graph's answer
+//! (`crate::module_graph`), and every table here is keyed by that declaration.
+//! An importer therefore never looks a name up: two modules exporting the same
+//! name are two keys.
 
 use super::super::support::const_literal_from_item;
 use super::super::{AssertionNarrowing, ModuleBuilder};
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::support::source_spelling;
+use crate::module_graph::{ExportResolution, ExportTarget};
+use oxc::ast::ast::{Declaration, Program, Statement, VariableDeclarator};
 use smelt_hir::{Item, Type};
-use std::collections::HashMap;
-use std::path::Path;
 
 impl ModuleBuilder<'_> {
-    /// The key this module publishes `name` under in the crate-wide export
-    /// tables.
+    /// The crate-wide key of this module's binding `name`.
     pub(in crate::lowering) fn export_key(&self, name: impl Into<String>) -> QualifiedExport {
         QualifiedExport {
             module: self.module_key.clone(),
@@ -20,8 +23,8 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Publish `value` for this module's export `name` in one crate-wide
-    /// export table (`table` picks it out of the context).
+    /// Publish `value` for this module's binding `name` in one crate-wide
+    /// table (`table` picks it out of the context).
     pub(in crate::lowering) fn publish_export<V: Clone>(
         &mut self,
         table: impl FnOnce(&mut crate::HirCtx) -> &mut crate::context::ExportTable<V>,
@@ -32,111 +35,316 @@ impl ModuleBuilder<'_> {
         table(self.ctx).write().insert(key, value);
     }
 
-    /// Publish `item` as this module's export `alias`.
-    pub(in crate::lowering) fn publish_export_alias(
-        &mut self,
-        alias: impl Into<String>,
-        item: smelt_hir::ItemId,
-    ) {
-        let key = self.export_key(alias);
-        self.ctx.export_aliases.insert(key, item);
-    }
-
-    /// The crate module an import specifier resolves to, when the crate has
-    /// created a builder for it (in an import cycle, possibly one that has not
-    /// finished lowering).
-    pub(in crate::lowering) fn source_module_key(&self, source: &str) -> Option<ModuleKey> {
-        self.resolved_module_export_keys(source)
-            .into_iter()
-            .map(|candidate| ModuleKey::of_path(&candidate))
-            .find(|key| self.ctx.known_modules.contains(key))
-    }
-
-    /// Copy the facts `source` publishes about its export `imported` into this
-    /// module's tables under the local binding `local`: an object constant and
-    /// its value projection, a collection, enum members, a namespace object,
-    /// overloads and a rest parameter.
-    ///
-    /// The tables are keyed by [`QualifiedExport`], so the facts are the
-    /// exporting module's even when another module exports the same name
-    ///.
-    pub(in crate::lowering) fn adopt_exported_facts(
-        &mut self,
+    /// What importing `imported` from `source` names; `None` when `source` is
+    /// no module of the crate.
+    pub(in crate::lowering) fn resolve_import(
+        &self,
         source: &str,
         imported: &str,
+    ) -> Option<ExportResolution> {
+        self.ctx
+            .module_graph
+            .resolve_import(&self.module_key, source, imported)
+    }
+
+    /// The declaration the imported name `path` names, if it is in the crate;
+    /// see [`ModuleGraph::imported_declaration`](crate::ModuleGraph).
+    pub(in crate::lowering) fn imported_declaration(&self, path: &str) -> Option<QualifiedExport> {
+        self.ctx
+            .module_graph
+            .imported_declaration(&self.module_key, path)
+    }
+
+    /// Bind `local` to the declaration `declared`: its item, the statics hung
+    /// off it (`partial.placeholder`) and every fact its module published.
+    ///
+    /// Binds nothing when the declaring module has published no item for it: Smelt
+    /// has none for that declaration. A module an import cycle lowers later has
+    /// reserved its items (`import_cycles`).
+    pub(in crate::lowering) fn bind_declaration(
+        &mut self,
+        declared: &QualifiedExport,
         local: &str,
     ) {
-        let Some(module) = self.source_module_key(source) else {
+        let statics = format!("{}.", declared.name);
+        let items = self
+            .ctx
+            .module_bindings
+            .get(&declared.module)
+            .map(|bindings| {
+                let own = bindings.get_key_value(&declared.name);
+                let hung = bindings
+                    .range(statics.clone()..)
+                    .take_while(|(name, _)| name.starts_with(&statics));
+                own.into_iter()
+                    .chain(hung)
+                    .map(|(name, item)| (name.clone(), *item))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for (name, item) in items {
+            let member = name.get(declared.name.len()..).unwrap_or_default();
+            self.bind_item(format!("{local}{member}"), item);
+            let key = QualifiedExport {
+                module: declared.module.clone(),
+                name: name.clone(),
+            };
+            self.adopt_declaration_facts(&key, &format!("{local}{member}"));
+        }
+        self.adopt_declaration_facts(declared, local);
+        // What a namespace of the same name adds to a class or function.
+        let added = declared.module.namespace(&declared.name);
+        if self.ctx.module_graph.contains(&added) {
+            self.bind_namespace(&added, local);
+        }
+    }
+
+    /// Bind `local` to the item `item` in every table a name of its kind is
+    /// read from.
+    fn bind_item(&mut self, local: String, item: smelt_hir::ItemId) {
+        self.items.insert(local.clone(), item);
+        self.adopt_imported_predicate(item, &local);
+        match self.item_ref(item) {
+            Item::Class(_) => self.classes.register(local, item),
+            Item::Interface(_) => self.interfaces.register_alias(local, item),
+            // An imported primitive constant (`export const stringTag =
+            // '[object String]'`) folds in the importer, so it can be a switch
+            // case label and fill other constant positions.
+            Item::Const(const_item) => {
+                if let Some(value) = const_literal_from_item(&self.ctx.krate, const_item) {
+                    self.consts.set_literal(local, value);
+                }
+            }
+            Item::Function(_) | Item::TypeAlias(_) | Item::MutableGlobal(_) => {}
+        }
+    }
+
+    /// Bind `local` to the namespace object of `module`: each export `name`
+    /// becomes `local.name`, and a namespace it exports becomes
+    /// `local.name.member`.
+    pub(in crate::lowering) fn bind_namespace(&mut self, module: &ModuleKey, local: &str) {
+        self.bind_namespace_members(module, local, &mut Vec::new());
+    }
+
+    /// Bind each export of `module` under its own name.
+    pub(super) fn bind_module_exports(&mut self, module: &ModuleKey) {
+        for (name, target) in self.ctx.module_graph.namespace_exports(module) {
+            if let ExportTarget::Binding(declared) = target {
+                self.bind_declaration(&declared, &name);
+            }
+        }
+    }
+
+    /// [`Self::bind_namespace`], inside the namespaces `open`: a module whose
+    /// namespace reaches itself is bound once.
+    fn bind_namespace_members(
+        &mut self,
+        module: &ModuleKey,
+        local: &str,
+        open: &mut Vec<ModuleKey>,
+    ) {
+        if open.contains(module) {
             return;
-        };
-        let key = QualifiedExport {
-            module,
-            name: imported.to_owned(),
-        };
+        }
+        open.push(module.clone());
+        for (name, target) in self.ctx.module_graph.namespace_exports(module) {
+            let member = format!("{local}.{name}");
+            match target {
+                ExportTarget::Binding(declared) => self.bind_declaration(&declared, &member),
+                ExportTarget::Namespace(nested) => {
+                    self.imports.mark_namespace(member.clone());
+                    self.bind_namespace_members(&nested, &member, open);
+                }
+            }
+        }
+        open.pop();
+    }
+
+    /// Copy the facts published about `declared` into this module's tables
+    /// under the local binding `local`: an object constant and its value
+    /// projection, a collection, an enum, a namespace object, overloads
+    /// and a rest parameter.
+    fn adopt_declaration_facts(&mut self, declared: &QualifiedExport, local: &str) {
         let local = local.to_owned();
-        if let Some(value) = self.ctx.object_consts.get(&key).cloned() {
+        if let Some(value) = self.ctx.object_consts.get(declared).cloned() {
             self.consts.set_object(local.clone(), value);
         }
-        if let Some(value) = self.ctx.object_value_collections.get(&key).cloned() {
+        if let Some(value) = self.ctx.object_value_collections.get(declared).cloned() {
             self.consts
                 .set_object_value_collection(local.clone(), value);
         }
-        if let Some(value) = self.ctx.const_collections.get(&key).cloned() {
+        if let Some(value) = self.ctx.const_collections.get(declared).cloned() {
             self.consts.set_collection(local.clone(), value);
         }
-        if let Some(members) = self.ctx.enum_members.get(&key).cloned() {
-            self.consts.set_enum_members(local.clone(), members);
+        if let Some(value) = self.ctx.const_literals.get(declared).cloned() {
+            self.consts.set_literal(local.clone(), value);
         }
-        if let Some(namespace) = self.ctx.object_namespaces.get(&key).cloned() {
+        if let Some(facts) = self.ctx.enums.get(declared).cloned() {
+            self.consts.set_enum(local.clone(), facts);
+        }
+        if let Some(namespace) = self.ctx.object_namespaces.get(declared).cloned() {
             self.object_namespaces
                 .write()
                 .insert(local.clone(), namespace);
         }
-        if let Some(overloads) = self.ctx.overloads.get(&key).cloned() {
+        if let Some(overloads) = self.ctx.overloads.get(declared).cloned() {
             self.functions.set_overloads(local.clone(), overloads);
         }
-        if let Some(rest) = self.ctx.function_rests.get(&key).copied() {
+        if let Some(rest) = self.ctx.function_rests.get(declared).copied() {
             self.functions.set_rest(local, rest);
         }
     }
 
-    /// Publish what each exported type predicate proves, for importing modules.
+    /// The bindings this module's variable statements declare and an export
+    /// specifier exports.
+    pub(super) fn specifier_exported_names(&self, program: &Program<'_>) -> Vec<String> {
+        let Some(record) = self.ctx.module_graph.module(&self.module_key) else {
+            return Vec::new();
+        };
+        let exported = record.exported_bindings();
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::VariableDeclaration(variable) => Some(&variable.declarations),
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|declarator| declarator.id.get_binding_identifiers())
+            .map(|binding| binding.name.to_string())
+            .filter(|name| exported.contains(name))
+            .collect()
+    }
+
+    /// The declarators of the bindings this module exports with an `export`
+    /// declaration (`export const box = make()`): the declarations whose one
+    /// value every importer reads. A binding an export specifier names
+    /// (`const box = make(); export { box }`) already reads through its slot,
+    /// made where its declaration runs (`register_class_value_global_decl`).
+    pub(super) fn exported_declarators<'p, 'a>(
+        program: &'p Program<'a>,
+    ) -> Vec<&'p VariableDeclarator<'a>> {
+        program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) if !variable.declare => {
+                        Some(&variable.declarations)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Publish the item of every binding this module exports, with the statics
+    /// hung off it and what it proves if it is a type predicate. `items` are the
+    /// items the module lowered.
+    pub(in crate::lowering) fn publish_module_bindings(&mut self, items: &[smelt_hir::ItemId]) {
+        let Some(record) = self.ctx.module_graph.module(&self.module_key) else {
+            return;
+        };
+        let ambient = record.is_ambient();
+        for name in record.exported_bindings() {
+            self.publish_binding(&name, items);
+        }
+        if ambient {
+            self.ctx.ambient_modules.insert(self.module_key.clone());
+        }
+        self.publish_global_object_aliases();
+    }
+
+    /// Publish the item of this module's binding `name`, if it has one, and of
+    /// the statics hung off it.
+    fn publish_binding(&mut self, name: &str, items: &[smelt_hir::ItemId]) {
+        // Either registry can hold the declaration: a class lives in the class
+        // registry, everything else in the item map.
+        let own = self
+            .items
+            .get(name)
+            .copied()
+            .or_else(|| self.classes.item(name))
+            .or_else(|| self.interfaces.item(name));
+        // A name can declare both a value and a type (`export const matcher =
+        // ..; export type matcher = typeof matcher`). An importer finds the type
+        // by its symbol, so the item a name binds is the value's.
+        let own = own.map(|item| {
+            if !self.is_type_only_item(item) {
+                return item;
+            }
+            items
+                .iter()
+                .copied()
+                .find(|other| !self.is_type_only_item(*other) && self.item_is_named(*other, name))
+                .unwrap_or(item)
+        });
+        if let Some(item) = own {
+            self.publish_exported_predicate(name, item);
+        }
+        let statics = format!("{name}.");
+        let bindings = self
+            .ctx
+            .module_bindings
+            .entry(self.module_key.clone())
+            .or_default();
+        bindings.extend(own.map(|item| (name.to_owned(), item)));
+        bindings.extend(
+            self.items
+                .iter()
+                .filter(|(key, _)| key.starts_with(&statics))
+                .map(|(key, item)| (key.clone(), *item)),
+        );
+    }
+
+    /// Whether `item` declares a type and no value.
+    fn is_type_only_item(&self, item: smelt_hir::ItemId) -> bool {
+        matches!(self.item_ref(item), Item::TypeAlias(_) | Item::Interface(_))
+    }
+
+    /// Whether the source spells the name of `item` `name`.
+    fn item_is_named(&self, item: smelt_hir::ItemId, name: &str) -> bool {
+        let symbol = match self.item_ref(item) {
+            Item::Function(function) => function.name,
+            Item::Class(class) => class.name,
+            Item::Interface(interface) => interface.name,
+            Item::TypeAlias(alias) => alias.name,
+            Item::Const(constant) => constant.name,
+            Item::MutableGlobal(global) => global.name,
+        };
+        source_spelling(&self.ctx.krate, symbol) == Some(name)
+    }
+
+    /// Publish what the exported type predicate `local` proves, for importing
+    /// modules.
     ///
     /// A predicate whose target has no concrete carrier (`value is any[]`,
     /// `value is PropertyKey`) gives an importer no type to read at, only a cast
     /// into one more erased value per read, so it stays with the module that
     /// spells it.
-    pub(super) fn publish_exported_predicates(
-        &mut self,
-        exports: &HashMap<String, smelt_hir::ItemId>,
-    ) {
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "keyed inserts, one per exported item"
-        )]
-        for (exported, item) in exports {
-            let local = self.export_renames.get(exported).unwrap_or(exported);
-            let proof = self
-                .functions
-                .predicate(local)
-                .map(|narrowing| (false, narrowing))
-                .or_else(|| {
-                    self.functions
-                        .assertion(local)
-                        .map(|narrowing| (true, narrowing))
-                });
-            if let Some((is_assertion, narrowing)) = proof
-                && self.has_concrete_carrier(narrowing.target)
-            {
-                self.ctx.item_predicates.insert(
-                    *item,
-                    crate::context::ItemPredicate {
-                        is_assertion,
-                        param_index: narrowing.param_index,
-                        target: narrowing.target,
-                    },
-                );
-            }
+    fn publish_exported_predicate(&mut self, local: &str, item: smelt_hir::ItemId) {
+        let proof = self
+            .functions
+            .predicate(local)
+            .map(|narrowing| (false, narrowing))
+            .or_else(|| {
+                self.functions
+                    .assertion(local)
+                    .map(|narrowing| (true, narrowing))
+            });
+        if let Some((is_assertion, narrowing)) = proof
+            && self.has_concrete_carrier(narrowing.target)
+        {
+            self.ctx.item_predicates.insert(
+                item,
+                crate::context::ItemPredicate {
+                    is_assertion,
+                    param_index: narrowing.param_index,
+                    target: narrowing.target,
+                },
+            );
         }
     }
 
@@ -172,285 +380,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Publish this module's global-object alias names for importing modules.
+    /// Publish this module's bindings that alias the ambient global object.
     ///
     /// A module that binds the ambient global object (`const g = globalThis;` or
     /// the portable `(typeof globalThis === 'object' && globalThis) || …`
     /// detection chain) and exports that binding hands importers the global
-    /// object itself. Recording the names under the same path keys as
-    /// [`Self::record_module_exports`] lets [`Self::import_declaration`] mark the
-    /// imported local as a global alias, so `globalThis.Buffer.isBuffer(x)`
-    /// resolves against the modeled global no matter whether the source reaches
-    /// it through the bare spelling or through a shim module. Only names this
-    /// module can export are ever consulted by an importer, so publishing the
-    /// whole alias set is sound.
-    pub(in crate::lowering) fn record_module_global_object_aliases(&mut self) {
-        let mut aliases = self.imports.global_object_alias_names().clone();
-        if aliases.is_empty() {
-            return;
-        }
-        // Project the aliases onto the spellings they are exported under.
-        let renamed = self
-            .export_renames
+    /// object itself, so `globalThis.Buffer.isBuffer(x)` resolves against the
+    /// modeled global whether the source reaches it through the bare spelling or
+    /// through a shim module.
+    fn publish_global_object_aliases(&mut self) {
+        let keys = self
+            .imports
+            .global_object_alias_names()
             .iter()
-            .filter(|(_, local)| aliases.contains(local.as_str()))
-            .map(|(exported, _)| exported.clone())
+            .map(|name| self.export_key(name.as_str()))
             .collect::<Vec<_>>();
-        aliases.extend(renamed);
-        let mut keys = vec![self.path.clone()];
-        if let Some(stripped) = self.path.strip_prefix("./") {
-            keys.push(stripped.to_owned());
-        }
-        if let Some(canonical) = Self::canonical_module_path(&self.path) {
-            keys.push(canonical);
-        }
-        for key in keys {
-            self.ctx
-                .module_global_object_aliases
-                .entry(key)
-                .or_default()
-                .extend(aliases.iter().cloned());
-        }
-    }
-
-    /// Return whether `imported` is a global-object alias exported by `source`.
-    pub(in crate::lowering) fn source_exports_global_object_alias(
-        &self,
-        source: &str,
-        imported: &str,
-    ) -> bool {
-        self.resolved_module_export_keys(source)
-            .into_iter()
-            .any(|key| {
-                self.ctx
-                    .module_global_object_aliases
-                    .get(&key)
-                    .is_some_and(|aliases| aliases.contains(imported))
-            })
-    }
-
-    /// Return a canonical path string when the path exists on disk.
-    pub(in crate::lowering) fn canonical_module_path(path: &str) -> Option<String> {
-        std::fs::canonicalize(path)
-            .ok()
-            .map(|path| path.display().to_string())
-    }
-
-    /// Whether `source` exports `name` as a namespace re-export
-    /// (`export * as name from ..`): its exports hold `name.<member>` keys.
-    pub(super) fn source_exports_namespace(&self, source: &str, name: &str) -> bool {
-        let prefix = format!("{name}.");
-        self.source_module_exports(source).is_some_and(|exports| {
-            !exports.contains_key(name) && exports.keys().any(|key| key.starts_with(&prefix))
-        })
-    }
-
-    /// Return the exports for an import source resolved relative to this file.
-    pub(in crate::lowering) fn source_module_exports(
-        &self,
-        source: &str,
-    ) -> Option<HashMap<String, smelt_hir::ItemId>> {
-        self.resolved_module_export_keys(source)
-            .into_iter()
-            .find_map(|key| self.ctx.module_exports.get(&key).cloned())
-    }
-
-    /// Return candidate module-export keys for a TypeScript source specifier.
-    pub(in crate::lowering) fn resolved_module_export_keys(&self, source: &str) -> Vec<String> {
-        // A bare specifier that names a modeled host module (`crypto`,
-        // `path`) IS that module: Node resolves a builtin before any file, so
-        // it must never be joined onto the importer's directory, where it
-        // would pick a sibling source file of the same stem (Hono's
-        // `utils/crypto.test.ts` imports `createHash` from `crypto` next to
-        // its own `utils/crypto.ts`).
-        if !source.starts_with('.')
-            && !Path::new(source).is_absolute()
-            && smelt_stdlib::is_host_module(source)
-        {
-            return Vec::new();
-        }
-        let mut keys = Vec::new();
-        Self::push_module_export_key(&mut keys, source);
-        let source_path = Path::new(source);
-        let base = if source_path.is_absolute() {
-            source_path.to_path_buf()
-        } else {
-            Path::new(&self.path)
-                .parent()
-                .unwrap_or_else(|| Path::new(""))
-                .join(source_path)
-        };
-        let candidates = [
-            base.clone(),
-            base.with_extension("ts"),
-            base.with_extension("tsx"),
-            base.with_extension("d.ts"),
-            base.join("index.ts"),
-            base.join("index.d.ts"),
-        ];
-        for candidate in candidates {
-            Self::push_module_export_key(&mut keys, &candidate.display().to_string());
-            if let Some(canonical) = Self::canonical_module_path(&candidate.display().to_string()) {
-                Self::push_module_export_key(&mut keys, &canonical);
-            }
-        }
-        keys
-    }
-
-    /// Push a module-export key and a leading-`./`-less variant.
-    pub(in crate::lowering) fn push_module_export_key(keys: &mut Vec<String>, key: &str) {
-        keys.push(key.to_owned());
-        if let Some(stripped) = key.strip_prefix("./") {
-            keys.push(stripped.to_owned());
-        }
-    }
-
-    /// Add a local alias for an imported item when it is already known.
-    pub(in crate::lowering) fn alias_imported_item(
-        &mut self,
-        source: &str,
-        imported: &str,
-        local: &str,
-    ) {
-        // A static property hung off an exported function (`partial.placeholder`)
-        // is recorded under the compound key `partial.placeholder`, so an importer
-        // has to alias those alongside the name itself. The fallback path below
-        // already does this for locally-known items; the resolved-exports path
-        // returned early and skipped it, which left an imported
-        // `partial.placeholder` unresolved.
-        if let Some(exports) = self.source_module_exports(source) {
-            let imported_prefix = format!("{imported}.");
-            let qualified = exports
-                .iter()
-                .filter_map(|(name, item)| {
-                    let member = name.strip_prefix(&imported_prefix)?;
-                    Some((format!("{local}.{member}"), *item))
-                })
-                .collect::<Vec<_>>();
-            for (alias, item) in qualified {
-                self.items.insert(alias, item);
-            }
-        }
-        // Facts that are not items (an object constant's entries, enum
-        // members, overloads, ...) come from the module `source` resolves to,
-        // never from whichever module last published the bare name.
-        self.adopt_exported_facts(source, imported, local);
-        if let Some(exports) = self.source_module_exports(source)
-            && let Some(item) = exports.get(imported).copied()
-        {
-            self.items.insert(local.to_owned(), item);
-            self.adopt_imported_predicate(item, local);
-            match self.item_ref(item) {
-                Item::Class(_) => {
-                    self.classes.register(local.to_owned(), item);
-                }
-                Item::Interface(_) => {
-                    self.interfaces.register_alias(local.to_owned(), item);
-                }
-                // Imported primitive const literals (e.g. `export const stringTag
-                // = '[object String]'`) must be foldable in the importer so they
-                // can appear in switch case labels and other constant positions.
-                // The construction-time `visible_const_literals` snapshot misses
-                // imports whose source module is lowered after this one, so fold
-                // the resolved crate item here where the dependency is guaranteed
-                // present.
-                Item::Const(const_item) => {
-                    if let Some(value) = const_literal_from_item(&self.ctx.krate, const_item) {
-                        self.consts.set_literal(local.to_owned(), value);
-                    }
-                }
-                _ => {}
-            }
-            return;
-        }
-        if let Some(item) = self.items.get(imported).copied() {
-            self.items.insert(local.to_owned(), item);
-        }
-        let imported_prefix = format!("{imported}.");
-        let qualified_item_aliases = self
-            .items
-            .iter()
-            .filter_map(|(name, item)| {
-                let member = name.strip_prefix(&imported_prefix)?;
-                Some((format!("{local}.{member}"), *item))
-            })
-            .collect::<Vec<_>>();
-        for (alias, item) in qualified_item_aliases {
-            self.items.insert(alias, item);
-        }
-        if let Some(item) = self.classes.item(imported) {
-            self.classes.register(local.to_owned(), item);
-        }
-        let qualified_class_aliases = self
-            .classes
-            .entries()
-            .filter_map(|(name, item)| {
-                let member = name.strip_prefix(&imported_prefix)?;
-                Some((format!("{local}.{member}"), item))
-            })
-            .collect::<Vec<_>>();
-        for (alias, item) in qualified_class_aliases {
-            self.classes.register(alias, item);
-        }
-        if let Some(item) = self.interfaces.item(imported) {
-            self.interfaces.register_alias(local.to_owned(), item);
-        }
-        let qualified_interface_aliases = self
-            .interfaces
-            .entries()
-            .filter_map(|(name, item)| {
-                let member = name.strip_prefix(&imported_prefix)?;
-                Some((format!("{local}.{member}"), item))
-            })
-            .collect::<Vec<_>>();
-        for (alias, item) in qualified_interface_aliases {
-            self.interfaces.register_alias(alias, item);
-        }
-        // Rebinding by the imported name only reaches this module's own
-        // declarations (`import { a as b } from './self'`): another module's
-        // constants were adopted through its qualified exports above.
-        self.consts.rebind_import(local, imported);
-        if let Some(namespace) = self.object_namespaces.get(imported).cloned() {
-            self.object_namespaces
-                .write()
-                .insert(local.to_owned(), namespace);
-        }
-        if let Some(overloads) = self.functions.overloads(imported).cloned() {
-            self.functions.set_overloads(local.to_owned(), overloads);
-        }
-        if let Some(rest) = self.functions.rest(imported) {
-            self.functions.set_rest(local.to_owned(), rest);
-        }
-    }
-
-    /// Alias exports from one source module under a namespace re-export.
-    ///
-    /// For `export * as Types from "./types"`, this records aliases such as
-    /// `Types.Id` only for exports that came from `./types`. Keeping this
-    /// source-scoped prevents namespace imports in large barrel graphs from
-    /// repeatedly re-aliasing every previously seen item.
-    pub(in crate::lowering) fn alias_source_exports_under_namespace(
-        &mut self,
-        source: &str,
-        namespace: &str,
-    ) {
-        let Some(exports) = self.source_module_exports(source) else {
-            return;
-        };
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "keyed inserts of distinct names"
-        )]
-        for (name, item) in exports {
-            let alias = format!("{namespace}.{name}");
-            self.publish_export_alias(alias.clone(), item);
-            self.items.insert(alias.clone(), item);
-            if self.classes.has_item(item) {
-                self.classes.register(alias.clone(), item);
-            }
-            if self.interfaces.has_item(item) {
-                self.interfaces.register_alias(alias, item);
-            }
-        }
+        self.ctx.global_object_aliases.extend(keys);
     }
 }

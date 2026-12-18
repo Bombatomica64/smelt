@@ -140,5 +140,5 @@ async fn main (FuncId(1)) -> None throws
   bb16:
     %58 = async_exit_drain()
     %59 = await move %58
-    return none
+    return undefined
 

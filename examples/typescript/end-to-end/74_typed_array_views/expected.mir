@@ -359,7 +359,7 @@ fn main (FuncId(0)) -> None throws
     %155 = byte_array_length move %154
     %156 = call @console_log(move %155, copy %13[0.0]) -> bb47
   bb47:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

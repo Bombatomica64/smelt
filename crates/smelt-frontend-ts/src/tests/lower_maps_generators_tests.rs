@@ -1797,8 +1797,8 @@ fn lowers_hand_written_iterator_object() -> Result<(), String> {
                     ctx.krate.types.get(function.return_ty),
                     Some(Type::Generator { is_async: false, yield_ty, return_ty, next_ty })
                         if ctx.krate.types.get(*yield_ty) == Some(&Type::Float)
-                            && ctx.krate.types.get(*return_ty) == Some(&Type::None)
-                            && ctx.krate.types.get(*next_ty) == Some(&Type::None)
+                            && ctx.krate.types.get(*return_ty).is_some_and(Type::is_bare_absent)
+                            && ctx.krate.types.get(*next_ty).is_some_and(Type::is_bare_absent)
                 )
             )
         });

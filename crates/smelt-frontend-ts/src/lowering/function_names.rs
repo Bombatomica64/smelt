@@ -104,14 +104,53 @@ impl crate::lowering::ModuleBuilder<'_> {
         )
     }
 
-    /// Record that function `item`, lifted from a `const name = () => ..`
-    /// binding, reports `name` whatever symbol the item itself carries.
+    /// Record the name JavaScript gives each function and class this module
+    /// declares under another one ([`crate::module_shapes`]).
+    pub(in crate::lowering) fn record_js_names(&mut self) {
+        let names = self
+            .ctx
+            .module_graph
+            .module(&self.module_key)
+            .map(|record| record.js_names().clone())
+            .unwrap_or_default();
+        for (declared, name) in names {
+            let Some(item) = self
+                .items
+                .get(&declared)
+                .copied()
+                .or_else(|| self.classes.item(&declared))
+            else {
+                continue;
+            };
+            match self.item_ref(item) {
+                smelt_hir::Item::Function(_) => self.record_function_js_name(item, &name),
+                smelt_hir::Item::Class(class) => {
+                    let symbol = class.name;
+                    self.ctx.krate.class_js_names.push((symbol, name));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The name JavaScript gives what this module declares as `declared`.
+    fn js_name(&self, declared: &str) -> String {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .and_then(|record| record.js_names().get(declared))
+            .map_or_else(|| declared.to_owned(), Clone::clone)
+    }
+
+    /// Record that function `item`, lifted from a `const declared = () => ..`
+    /// binding, reports that name whatever symbol the item itself carries.
     pub(in crate::lowering) fn record_function_js_name(
         &mut self,
         item: smelt_hir::ItemId,
-        name: &str,
+        declared: &str,
     ) {
-        let symbol = self.intern_source_name(name);
+        let name = self.js_name(declared);
+        let symbol = self.intern_source_name(&name);
         self.ctx.krate.function_js_names.push((item, symbol));
     }
 }

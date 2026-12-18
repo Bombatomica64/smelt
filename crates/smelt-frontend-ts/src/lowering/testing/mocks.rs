@@ -245,7 +245,7 @@ impl ModuleBuilder<'_> {
                 format!("{method} does not accept arguments"),
             ));
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty,

@@ -229,7 +229,7 @@ fn main (FuncId(7)) -> None
     %54 = move %53 ?? "null"
     %55 = call @console_log(move %51, move %54) -> bb18
   bb18:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

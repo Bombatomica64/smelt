@@ -95,9 +95,12 @@ fn run (FuncId(5)) -> None
     %16 temp: None
     %17 temp: List<String>
     %18 temp: Dict<String, Float>
-    %19 temp: List<String>
-    %20 temp: String
-    %21 temp: None
+    %19 temp: Optional<Float>
+    %20 temp: Optional<Float>
+    %21 temp: Optional<Float>
+    %22 temp: List<String>
+    %23 temp: String
+    %24 temp: None
   bb0:
     %2 = [3.0, 4.0]
     %3 = call fn0(move %2, 9.0) -> bb1
@@ -129,11 +132,14 @@ fn run (FuncId(5)) -> None
   bb10:
     %1 = move %18
     %1["z"] = 0.0
-    %19 = dict_keys copy %1
-    %20 = string_join move %19, ","
-    %21 = call @console_log(copy %1["x"], copy %1["y"], copy %1["z"], move %20) -> bb11
+    %19 = copy %1?.["x"]
+    %20 = copy %1?.["y"]
+    %21 = copy %1?.["z"]
+    %22 = dict_keys move %1
+    %23 = string_join move %22, ","
+    %24 = call @console_log(move %19, move %20, move %21, move %23) -> bb11
   bb11:
-    return none
+    return undefined
 
 fn main (FuncId(6)) -> None
   locals
@@ -141,7 +147,7 @@ fn main (FuncId(6)) -> None
   bb0:
     %0 = call fn5() -> bb1
   bb1:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

@@ -747,10 +747,17 @@ impl FunctionEmitter<'_> {
         // every later use (a call, `Object.assign(fn, ..)`, an erasure)
         // renders the local as the typed `Rc<dyn Fn>` its MIR type
         // says (remeda `const fn = lazy(...lazyArgs)`).
-        if callee_is_erased_rest && self.mir.types.get(dest_ty) == Some(&Type::None) {
+        if callee_is_erased_rest
+            && self
+                .mir
+                .types
+                .get(dest_ty)
+                .is_some_and(Type::is_bare_absent)
+        {
             return Ok(RustExpr::atom(format!(
-                "{{ {rendered_call_text}; () }}",
-                rendered_call_text = rendered_call_text.delimited()
+                "{{ {rendered_call_text}; {unit} }}",
+                rendered_call_text = rendered_call_text.delimited(),
+                unit = self.default_value(dest_ty)?.as_str()
             )));
         }
         self.rendered_at_type(
@@ -861,10 +868,17 @@ impl FunctionEmitter<'_> {
             } else {
                 inner_call
             };
-            if callee_is_erased_rest && self.mir.types.get(dest_ty) == Some(&Type::None) {
+            if callee_is_erased_rest
+                && self
+                    .mir
+                    .types
+                    .get(dest_ty)
+                    .is_some_and(Type::is_bare_absent)
+            {
                 return Ok(RustExpr::atom(format!(
-                    "{{ {call_text}; () }}",
-                    call_text = call_text.delimited()
+                    "{{ {call_text}; {unit} }}",
+                    call_text = call_text.delimited(),
+                    unit = self.default_value(dest_ty)?.as_str()
                 )));
             }
             // Same rule as the `ClosureCall` arm above, for the same
@@ -1084,20 +1098,18 @@ impl FunctionEmitter<'_> {
         arg: &Operand,
         param: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if matches!(arg, Operand::Const(Constant::Undefined | Constant::None))
+        // An absent constant is the slot's bare `None`, or the `Some(..)` an
+        // inner layer holds it as (`Some(None)` for `null` in a
+        // `T | null | undefined`).
+        if let Operand::Const(constant @ (Constant::Undefined | Constant::None)) = arg
             && matches!(self.mir.types.get(param), Some(Type::Optional(..)))
         {
-            // `null` in a slot that admits both absences is the inner
-            // `None` (`Some(None)`); every other absent value is the outer one.
-            if matches!(arg, Operand::Const(Constant::None))
-                && matches!(
-                    smelt_hir::type_normalize::peel_optional(&self.mir.types, param),
-                    (base, true, true) if base != self.none_ty
-                )
-            {
-                return Ok(RustExpr::path("Some(None)"));
-            }
-            return Ok(RustExpr::path("None"));
+            let absence = constant
+                .absence(self.function.language)
+                .unwrap_or(smelt_hir::Absence::Undefined);
+            return Ok(self
+                .absent_payload_at(param, absence)?
+                .unwrap_or_else(|| RustExpr::path("None")));
         }
         self.value_at_type(arg, param)
     }

@@ -299,7 +299,7 @@ impl ModuleBuilder<'_> {
             | Item::MutableGlobal(_) => match self.item_ref(item_id) {
                 Item::Const(const_item) => const_item.ty,
                 Item::MutableGlobal(global_item) => global_item.ty,
-                _ => self.intern_type(Type::None),
+                _ => self.intern_type(Type::UNDEFINED),
             },
         }
     }

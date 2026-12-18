@@ -527,10 +527,12 @@ impl ModuleBuilder<'_> {
         // primitive left operand (`pattern[2] || LABEL`, `opts.port || 80`)
         // the fallback is taken for those too. `optional` is one HIR value,
         // evaluated once and read by both the test and the selected arm.
+        let selected_ty = self.admitting_absences_of(ty, fallback_ty);
         if matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         ) && (fallback_ty == ty
+            || selected_ty == fallback_ty
             || self.is_string_compatible_type(ty) && self.is_string_compatible_type(fallback_ty))
         {
             let span = self.span(logical.span.start, logical.span.end);
@@ -546,7 +548,7 @@ impl ModuleBuilder<'_> {
                     then_expr: present,
                     else_expr: fallback,
                 },
-                ty,
+                ty: selected_ty,
                 span,
             })));
         }
@@ -591,7 +593,8 @@ impl ModuleBuilder<'_> {
             self.union_of_types_or_unknown(arms)
         } else if self.is_string_compatible_type(ty) && self.is_string_compatible_type(fallback_ty)
         {
-            self.ctx.krate.types.intern(Type::String)
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            self.admitting_absences_of(string_ty, fallback_ty)
         } else {
             return Ok(None);
         };
@@ -818,7 +821,8 @@ impl ModuleBuilder<'_> {
             return Some(value_ty);
         }
         if self.is_string_compatible_type(value_ty) && self.is_string_compatible_type(fallback_ty) {
-            return Some(self.ctx.krate.types.intern(Type::String));
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            return Some(self.admitting_absences_of(string_ty, fallback_ty));
         }
         if self.type_contains_unknown(value_ty) || self.type_contains_unknown(fallback_ty) {
             // An operand already holds `unknown`; a concrete other operand is
@@ -830,9 +834,21 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(fallback_ty),
         ) {
             (Some(Type::Optional(value, _)), _) if *value == fallback_ty => Some(fallback_ty),
-            (_, Some(Type::Optional(fallback, _))) if value_ty == *fallback => Some(value_ty),
+            (_, Some(Type::Optional(fallback, _))) if value_ty == *fallback => Some(fallback_ty),
             _ => None,
         }
+    }
+
+    /// `ty` with the absences `fallback_ty` admits: the type of `left || right`
+    /// for a truthy `left` of type `ty`, which is absent when `right` is.
+    fn admitting_absences_of(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        fallback_ty: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
+        smelt_hir::type_normalize::rebuild_optional(&mut self.ctx.krate.types, ty, undefined, null)
     }
 
     /// Lower numeric JavaScript `left || right` value fallback expressions.
@@ -852,9 +868,12 @@ impl ModuleBuilder<'_> {
         }
         let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
         let fallback_ty = Self::expr_ty(body, fallback);
-        if !self.numeric_type_compatible(value_ty, fallback_ty) {
+        let (present_fallback_ty, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
+        if !self.numeric_type_compatible(value_ty, present_fallback_ty) {
             return Ok(None);
         }
+        let ty = self.admitting_absences_of(value_ty, fallback_ty);
         let span = self.span(logical.span.start, logical.span.end);
         let cond = self.number_truthiness(value, value_ty, span, body);
         Ok(Some(body.push_expr(Expr {
@@ -863,7 +882,7 @@ impl ModuleBuilder<'_> {
                 then_expr: value,
                 else_expr: fallback,
             },
-            ty: value_ty,
+            ty,
             span: self.span(logical.span.start, logical.span.end),
         })))
     }
@@ -893,7 +912,7 @@ impl ModuleBuilder<'_> {
             && items.iter().any(|item| {
                 !matches!(
                     self.ctx.krate.types.get(*item),
-                    Some(Type::String | Type::None)
+                    Some(Type::String | Type::None(_))
                 )
             })
         {
@@ -902,7 +921,8 @@ impl ModuleBuilder<'_> {
         let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
         let fallback_ty = Self::expr_ty(body, fallback);
         let result_ty = if self.is_string_compatible_type(fallback_ty) {
-            self.ctx.krate.types.intern(Type::String)
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            self.admitting_absences_of(string_ty, fallback_ty)
         } else if self.is_numeric_like_type(fallback_ty) {
             self.erase_with(ErasureReason::DynamicOperator, "string || number")
         } else {
@@ -983,9 +1003,16 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
+        let optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {
-            if self.ctx.krate.types.get(optional_ty) == Some(&Type::None) {
+            if self
+                .ctx
+                .krate
+                .types
+                .get(optional_ty)
+                .is_some_and(Type::is_bare_absent)
+            {
                 let fallback = self.expression(&logical.right, body)?;
                 return Ok(fallback);
             }
@@ -1171,7 +1198,7 @@ impl ModuleBuilder<'_> {
     /// (which can hold anything).
     fn is_nullable_value_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None | Type::Unknown) => true,
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) => true,
             Some(Type::Union(items)) => items.iter().any(|item| self.is_nullable_value_type(*item)),
             _ => false,
         }
@@ -1240,7 +1267,7 @@ impl ModuleBuilder<'_> {
     /// normalizes and so can report a difference for wholly non-nullish types.
     pub(in crate::lowering) fn type_admits_nullish(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None) => true,
+            Some(Type::Optional(..) | Type::None(_)) => true,
             Some(Type::Union(items)) => items
                 .iter()
                 .copied()

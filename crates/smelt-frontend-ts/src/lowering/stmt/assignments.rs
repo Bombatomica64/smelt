@@ -74,7 +74,7 @@ impl ModuleBuilder<'_> {
                     ty: self.item_expr_type(setter, span)?,
                     span,
                 });
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 body.push_expr(Expr {
                     kind: ExprKind::Call {
                         callee,
@@ -376,7 +376,7 @@ impl ModuleBuilder<'_> {
             body.expr_at(target).map(|expr| &expr.kind),
             self.ctx.krate.types.get(target_ty),
         ) {
-            (Some(ExprKind::Local(local)), Some(Type::None)) => Self::local_ty(body, *local),
+            (Some(ExprKind::Local(local)), Some(Type::None(_))) => Self::local_ty(body, *local),
             _ => target_ty,
         };
         let right_ty_hint = match assign.operator {
@@ -456,6 +456,10 @@ impl ModuleBuilder<'_> {
                     }
                 };
                 let span = self.span(assign.span.start, assign.span.end);
+                let ty = Self::expr_ty(body, target);
+                // A missing record entry is `undefined` to the operator, as it
+                // is to any read of it.
+                let target = self.record_current_value(target, body);
                 let (target, right) = if self.binary_operands_are_numeric(op, target, right, body) {
                     (
                         self.optional_number_operand(target, body),
@@ -464,7 +468,10 @@ impl ModuleBuilder<'_> {
                 } else {
                     (target, right)
                 };
-                let ty = Self::expr_ty(body, target);
+                let ty = match self.ctx.krate.types.get(ty) {
+                    Some(Type::Optional(..)) => Self::expr_ty(body, target),
+                    _ => ty,
+                };
                 self.bigint_fallible_binary(op, target, right, span, body)
                     .unwrap_or_else(|| {
                         body.push_expr(Expr {
@@ -990,7 +997,7 @@ impl ModuleBuilder<'_> {
         let inner_ty = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty).0;
         if matches!(
             self.ctx.krate.types.get(observed_ty),
-            Some(Type::Optional(..) | Type::None | Type::Unknown)
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown)
         ) {
             return None;
         }
@@ -1045,7 +1052,16 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
         let target = self.simple_assignment_target_expr(&update.argument, body)?;
-        let one_ty = Self::expr_ty(body, target);
+        // A record read that may miss its key, and a place that may hold
+        // `undefined`, count in `number` as `try_global_update_expression`
+        // does: `ToNumber(undefined)` is `NaN`.
+        let current = self.current_number_value(target, body);
+        let current = if current == target {
+            Self::optional_number_operand_in(&self.ctx.krate.types, target, body)
+        } else {
+            current
+        };
+        let one_ty = Self::expr_ty(body, current);
         let one = body.push_expr(Expr {
             kind: ExprKind::Literal(self.unit_step_literal(one_ty)),
             ty: one_ty,
@@ -1058,7 +1074,7 @@ impl ModuleBuilder<'_> {
         let value = body.push_expr(Expr {
             kind: ExprKind::BinOp {
                 op,
-                lhs: target,
+                lhs: current,
                 rhs: one,
             },
             ty: one_ty,
@@ -1093,7 +1109,7 @@ impl ModuleBuilder<'_> {
         // bare `target` read.
         if !update.prefix {
             match self.defer_postfix_update(Stmt::Assign { target, value }) {
-                Ok(()) => return Ok(target),
+                Ok(()) => return Ok(self.current_number_value(target, body)),
                 // Updates are immediate here: the same store is emitted below,
                 // after the old value is snapshotted.
                 Err(_immediate) => {}
@@ -1109,7 +1125,11 @@ impl ModuleBuilder<'_> {
         let result_ty = Self::expr_ty(body, target);
         // Snapshot expression captured before the store: postfix keeps the old
         // `target` read; prefix keeps the incremented `value`.
-        let snapshot = if update.prefix { value } else { target };
+        let snapshot = if update.prefix {
+            value
+        } else {
+            self.current_number_value(target, body)
+        };
         let temp_local = body.push_local(LocalDecl {
             name: Some(
                 self.ctx
@@ -1533,7 +1553,8 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             AssignmentTarget::ComputedMemberExpression(member) => {
-                self.computed_member(member, body)
+                let read = self.computed_member(member, body)?;
+                Ok(self.record_entry_place(read, body))
             }
             AssignmentTarget::ArrayAssignmentTarget(array) => {
                 let Some(Some(first)) = array.elements.first() else {
@@ -1629,7 +1650,8 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
-                self.computed_member(member, body)
+                let read = self.computed_member(member, body)?;
+                Ok(self.record_entry_place(read, body))
             }
             _ => Err(SmeltError::unsupported(
                 self.span(target.span().start, target.span().end),

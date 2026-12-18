@@ -172,7 +172,7 @@ fn main (FuncId(1)) -> None
   bb23:
     %48 = call @console_log(move %47) -> bb24
   bb24:
-    return none
+    return undefined
 
 closure ClosureId(0) -> fn(String) -> Float
   locals

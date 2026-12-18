@@ -73,6 +73,9 @@ impl ModuleBuilder<'_> {
         }
         let name = binding.name.as_str();
         let span = self.span(declarator.span.start, declarator.span.end);
+        if self.is_lifted_global_declarator(name, binding.span) {
+            return Err(self.class_choice_outside_module_body(name, declarator.span));
+        }
         let cond_value = self.expression(&conditional.test, body)?;
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let symbol = self.intern_synthesized_name(&format!("smelt_{name}_arm"));
@@ -107,6 +110,22 @@ impl ModuleBuilder<'_> {
             },
         );
         Ok(true)
+    }
+
+    /// The error for a binding that holds one class or another (or a class
+    /// copied where it is not an alias of it, see `module_shapes`), declared at
+    /// `span`, which a body other than the module body reads.
+    pub(in crate::lowering) fn class_choice_outside_module_body(
+        &self,
+        name: &str,
+        span: oxc::span::Span,
+    ) -> SmeltError {
+        SmeltError::unsupported(
+            self.span(span.start, span.end),
+            format!(
+                "`{name}` holds a class the module body reads when it runs (one class or another, an imported class, or one code may run before), which only the module body can read yet; a function or another module reads it here"
+            ),
+        )
     }
 
     /// Lower `class D extends Base` over a [`ConditionalBase`] once per arm.

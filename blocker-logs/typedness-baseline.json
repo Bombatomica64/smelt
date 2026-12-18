@@ -2,13 +2,13 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 9340,
-      "generic": 202,
+      "concrete": 9368,
+      "generic": 196,
       "erased": 57
     },
     "reads": {
-      "concrete": 1028,
-      "generic": 52,
+      "concrete": 1010,
+      "generic": 50,
       "erased": 20
     },
     "calls": {
@@ -17,6 +17,7 @@
       "erased": 2
     }
   },
+  "test_files": [],
   "programs": {
     "examples/typescript/end-to-end/01_number/input.ts": {
       "values": {
@@ -139,7 +140,7 @@
     },
     "examples/typescript/end-to-end/08_record_literal/input.ts": {
       "values": {
-        "concrete": 2,
+        "concrete": 3,
         "generic": 0,
         "erased": 0
       },
@@ -156,7 +157,7 @@
     },
     "examples/typescript/end-to-end/09_index_access/input.ts": {
       "values": {
-        "concrete": 3,
+        "concrete": 4,
         "generic": 0,
         "erased": 0
       },
@@ -581,12 +582,12 @@
     },
     "examples/typescript/end-to-end/125_module_const_state_and_record_union/input.ts": {
       "values": {
-        "concrete": 52,
+        "concrete": 54,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 11,
+        "concrete": 10,
         "generic": 0,
         "erased": 0
       },
@@ -632,7 +633,7 @@
     },
     "examples/typescript/end-to-end/128_match_array_groups/input.ts": {
       "values": {
-        "concrete": 116,
+        "concrete": 117,
         "generic": 0,
         "erased": 0
       },
@@ -649,7 +650,7 @@
     },
     "examples/typescript/end-to-end/129_keyed_presence_and_throw_sentinel/input.ts": {
       "values": {
-        "concrete": 115,
+        "concrete": 120,
         "generic": 0,
         "erased": 2
       },
@@ -734,7 +735,7 @@
     },
     "examples/typescript/end-to-end/133_presence_rules/input.ts": {
       "values": {
-        "concrete": 97,
+        "concrete": 98,
         "generic": 0,
         "erased": 0
       },
@@ -751,7 +752,7 @@
     },
     "examples/typescript/end-to-end/134_absence_and_host_boundaries/input.ts": {
       "values": {
-        "concrete": 109,
+        "concrete": 114,
         "generic": 0,
         "erased": 0
       },
@@ -802,7 +803,7 @@
     },
     "examples/typescript/end-to-end/142_module_global_reads_see_module_values/input.ts": {
       "values": {
-        "concrete": 48,
+        "concrete": 52,
         "generic": 0,
         "erased": 0
       },
@@ -854,11 +855,11 @@
     "examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/input.ts": {
       "values": {
         "concrete": 105,
-        "generic": 12,
+        "generic": 11,
         "erased": 0
       },
       "reads": {
-        "concrete": 37,
+        "concrete": 35,
         "generic": 0,
         "erased": 0
       },
@@ -870,12 +871,12 @@
     },
     "examples/typescript/end-to-end/152_callable_interface_fields/input.ts": {
       "values": {
-        "concrete": 83,
+        "concrete": 64,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 29,
+        "concrete": 17,
         "generic": 0,
         "erased": 0
       },
@@ -887,7 +888,7 @@
     },
     "examples/typescript/end-to-end/153_this_param_function_as_method/input.ts": {
       "values": {
-        "concrete": 182,
+        "concrete": 183,
         "generic": 0,
         "erased": 5
       },
@@ -989,7 +990,7 @@
     },
     "examples/typescript/end-to-end/159_spread_join_tuple_return_finally/input.ts": {
       "values": {
-        "concrete": 65,
+        "concrete": 66,
         "generic": 0,
         "erased": 3
       },
@@ -1074,12 +1075,12 @@
     },
     "examples/typescript/end-to-end/166_closure_stored_on_its_receiver/input.ts": {
       "values": {
-        "concrete": 48,
+        "concrete": 46,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 8,
+        "concrete": 5,
         "generic": 0,
         "erased": 0
       },
@@ -1125,7 +1126,7 @@
     },
     "examples/typescript/end-to-end/169_json_typed_entry_decode/input.ts": {
       "values": {
-        "concrete": 75,
+        "concrete": 77,
         "generic": 0,
         "erased": 0
       },
@@ -1159,7 +1160,7 @@
     },
     "examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts": {
       "values": {
-        "concrete": 183,
+        "concrete": 184,
         "generic": 3,
         "erased": 0
       },
@@ -1601,7 +1602,7 @@
     },
     "examples/typescript/end-to-end/195_closure_return_from_the_checker/input.ts": {
       "values": {
-        "concrete": 46,
+        "concrete": 48,
         "generic": 3,
         "erased": 0
       },
@@ -1618,7 +1619,7 @@
     },
     "examples/typescript/end-to-end/196_record_value_at_a_record_parameter/input.ts": {
       "values": {
-        "concrete": 23,
+        "concrete": 25,
         "generic": 0,
         "erased": 0
       },
@@ -1652,7 +1653,7 @@
     },
     "examples/typescript/end-to-end/198_record_shared_as_a_typed_dictionary/input.ts": {
       "values": {
-        "concrete": 40,
+        "concrete": 50,
         "generic": 0,
         "erased": 0
       },
@@ -1839,7 +1840,7 @@
     },
     "examples/typescript/end-to-end/208_promise_stored_then_returned/input.ts": {
       "values": {
-        "concrete": 39,
+        "concrete": 41,
         "generic": 0,
         "erased": 0
       },
@@ -1890,7 +1891,7 @@
     },
     "examples/typescript/end-to-end/210_checker_types_respelled_precisely/input.ts": {
       "values": {
-        "concrete": 39,
+        "concrete": 42,
         "generic": 5,
         "erased": 0
       },
@@ -2434,7 +2435,7 @@
     },
     "examples/typescript/end-to-end/51_web_crypto/input.ts": {
       "values": {
-        "concrete": 56,
+        "concrete": 57,
         "generic": 0,
         "erased": 0
       },
@@ -2468,7 +2469,7 @@
     },
     "examples/typescript/end-to-end/54_regex_test_predicate/input.ts": {
       "values": {
-        "concrete": 62,
+        "concrete": 69,
         "generic": 0,
         "erased": 0
       },
@@ -2876,7 +2877,7 @@
     },
     "examples/typescript/end-to-end/79_logical_assignment_store/input.ts": {
       "values": {
-        "concrete": 138,
+        "concrete": 137,
         "generic": 0,
         "erased": 0
       },
@@ -2944,13 +2945,13 @@
     },
     "examples/typescript/end-to-end/83_class_expression_binding/input.ts": {
       "values": {
-        "concrete": 53,
-        "generic": 10,
+        "concrete": 51,
+        "generic": 5,
         "erased": 0
       },
       "reads": {
         "concrete": 4,
-        "generic": 4,
+        "generic": 2,
         "erased": 0
       },
       "calls": {

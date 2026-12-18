@@ -61,7 +61,7 @@ fn main (FuncId(1)) -> None throws
     %11 = closure_call copy %0.field2()
     %12 = call @console_log(move %11) -> bb6
   bb6:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals
@@ -93,5 +93,5 @@ closure ClosureId(3) -> None
     %0 user count: Float
   bb0:
     %0 = 0.0
-    return none
+    return undefined
 

@@ -324,7 +324,7 @@ fn ts_signature(krate: &Crate, function: &Function) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("({params}): {}", ts_type(krate, function.return_ty))
+    format!("({params}): {}", ts_return_type(krate, function.return_ty))
 }
 
 /// Format a TypeScript declaration file for one HIR module: every function,
@@ -693,6 +693,15 @@ fn is_ts_reserved_property_name(name: &str) -> bool {
     )
 }
 
+/// Render a function's return type as TypeScript: a function that answers
+/// `undefined` is declared `void`, as its source spelled it.
+fn ts_return_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
+    match krate.types.get(ty) {
+        Some(Type::None(smelt_hir::Absence::Undefined)) => "void".to_owned(),
+        _ => ts_type(krate, ty),
+    }
+}
+
 /// Render a HIR type as TypeScript.
 fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
@@ -707,7 +716,7 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }
-        Some(Type::None) => "void".to_owned(),
+        Some(Type::None(absence)) => absence.js_text().to_owned(),
         Some(Type::List(item) | Type::Set(item)) => {
             format!("Array<{}>", ts_type(krate, *item))
         }
@@ -729,7 +738,13 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
                 .join(", ");
             format!("[{tuple_items}]")
         }
-        Some(Type::Optional(item, _)) => format!("{} | null", ts_union_member_type(krate, *item)),
+        Some(Type::Optional(item, absence)) => {
+            format!(
+                "{} | {}",
+                ts_union_member_type(krate, *item),
+                absence.js_text()
+            )
+        }
         Some(Type::Union(items)) => items
             .iter()
             .map(|item| ts_union_member_type(krate, *item))
@@ -742,7 +757,10 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
                 .map(|param| ts_type(krate, *param))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("({params}) => {}", ts_type(krate, function.return_ty))
+            format!(
+                "({params}) => {}",
+                ts_return_type(krate, function.return_ty)
+            )
         }
         Some(Type::Future(item)) => format!("Promise<{}>", ts_type(krate, *item)),
         Some(Type::Generator {
@@ -791,7 +809,7 @@ fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }
-        Some(Type::None) => "None".to_owned(),
+        Some(Type::None(_)) => "None".to_owned(),
         Some(Type::List(item)) => format!("list[{}]", py_type(krate, *item)),
         Some(Type::Set(item)) => format!("set[{}]", py_type(krate, *item)),
         Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {

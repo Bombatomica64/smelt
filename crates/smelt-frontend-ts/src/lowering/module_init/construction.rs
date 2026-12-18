@@ -1,5 +1,4 @@
-//! `ModuleBuilder` construction: the builder's initial state and the items and
-//! const literals carried over from modules lowered earlier.
+//! `ModuleBuilder` construction: the builder's initial state.
 
 use super::super::state::class_registry::ClassRegistry;
 use super::super::state::const_registry::ConstRegistry;
@@ -10,11 +9,10 @@ use super::super::state::interface_registry::InterfaceRegistry;
 use super::super::state::local_scope::LocalScope;
 use super::super::state::lowering_mode::UnknownIndexAccess;
 use super::super::state::type_scope::TypeScope;
-use super::super::support::{const_literal_from_item, insert_visible_item, item_name};
-use super::super::{ConstLiteral, ModuleBuilder, SourceTrust, SpecializationData};
+use super::super::{ModuleBuilder, SourceTrust, SpecializationData};
 use crate::HirCtx;
 use oxc::ast::ast::Program;
-use smelt_hir::{FileId, Item, Span};
+use smelt_hir::{FileId, Span};
 use std::collections::{HashMap, HashSet};
 
 impl<'ctx> ModuleBuilder<'ctx> {
@@ -27,10 +25,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         specialization: Option<SpecializationData>,
         excluded_modules: Vec<String>,
     ) -> Self {
-        let (items, classes, interfaces) = Self::visible_items(ctx);
-        let const_literals = Self::visible_const_literals(ctx);
         let module_key = crate::context::ModuleKey::of_path(&path);
-        ctx.known_modules.insert(module_key.clone());
         let type_alias_fields = ctx.type_alias_fields.clone();
         let interface_extends = ctx.interface_extends.clone();
         let interface_index_values = ctx.interface_index_values.clone();
@@ -41,7 +36,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let callable_object_aliases = ctx.callable_object_aliases.clone();
         let unknown_index_access =
             UnknownIndexAccess::for_module(Self::is_declaration_type_test_path(&path));
-        Self {
+        let mut builder = Self {
             test_tier_module: false,
             file_id,
             path,
@@ -52,16 +47,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_globals: HashMap::new(),
             ambient_value_declarations: HashSet::new(),
             mutable_global_items: HashMap::new(),
-            items,
+            items: HashMap::new(),
             imports: ImportScope::default(),
-            export_renames: HashMap::new(),
             conditional_bases: HashMap::new(),
             conditional_classes: HashMap::new(),
             forced_class_name: None,
             switch_break_label: None,
-            classes: ClassRegistry::new(classes, class_index_values),
+            classes: ClassRegistry::new(class_index_values),
             interfaces: InterfaceRegistry::new(
-                interfaces,
                 interface_extends,
                 interface_index_values,
                 interface_call_signatures,
@@ -70,12 +63,12 @@ impl<'ctx> ModuleBuilder<'ctx> {
             types: TypeScope::new(type_alias_fields, callable_fields, callable_object_aliases),
             current_class: None,
             static_initializer_class: None,
+            stage: super::super::Stage::Items,
+            unmarked_bindings: std::collections::BTreeSet::new(),
+            enums_by_symbol: HashMap::new(),
             static_method_this: None,
             class_static_blocks: HashMap::new(),
-            evaluation_statics: HashMap::new(),
-            evaluation_frames: HashMap::new(),
             lowering_evaluation_statics: None,
-            module_class_frames: HashMap::new(),
             fn_ctx: FnCtx::default(),
             array_view_receivers: Vec::new(),
             pinned_nodes: Vec::new(),
@@ -93,10 +86,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
             defining_local_functions: Vec::new(),
             unknown_index_access,
             object_namespaces: crate::context::Published::default(),
-            consts: ConstRegistry::new(const_literals),
+            consts: ConstRegistry::default(),
             functions: FunctionRegistry::default(),
             specialization,
             pending_host_imports: Vec::new(),
+            pending_self_imports: Vec::new(),
             overload_body_items: Vec::new(),
             excluded_modules,
             ts_facts: None,
@@ -107,17 +101,27 @@ impl<'ctx> ModuleBuilder<'ctx> {
             type_param_owners: HashMap::new(),
             receiver_frames: Vec::new(),
             kept_receivers: Vec::new(),
-            enum_reverse_names: HashMap::new(),
-            enum_objects: HashMap::new(),
             enum_folding_scope: None,
-            enum_unfolded_members: HashMap::new(),
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             uniform_literal_lowering: super::super::UniformLiteralLowering::Dictionary,
             union_arm_literal: None,
+            checked_early_reads: HashSet::new(),
             literal_adoptions: HashMap::new(),
             asserted_call_return: None,
             erasure_anchor: Span::new(file_id, 0, 0),
+        };
+        builder.bind_ambient_declarations();
+        builder
+    }
+
+    /// Bind the globals the program's declaration files declare
+    /// (`interface Env {}` in a `.d.ts` with no import or export), which every
+    /// module sees without importing them. They are the only declarations of
+    /// another module in scope before this one's imports are read.
+    fn bind_ambient_declarations(&mut self) {
+        for module in self.ctx.ambient_modules.clone() {
+            self.bind_module_exports(&module);
         }
     }
 
@@ -147,95 +151,5 @@ impl<'ctx> ModuleBuilder<'ctx> {
             .declared_member_names
             .extend(facts.declared_members().cloned());
         self.source_facts = facts;
-    }
-
-    /// Collect items already present in the shared crate for cross-module references.
-    pub(in crate::lowering) fn visible_items(
-        ctx: &HirCtx,
-    ) -> (
-        HashMap<String, smelt_hir::ItemId>,
-        HashMap<String, smelt_hir::ItemId>,
-        HashMap<String, smelt_hir::ItemId>,
-    ) {
-        let mut items = HashMap::new();
-        let mut classes = HashMap::new();
-        let mut interfaces = HashMap::new();
-        for (idx, item) in ctx.krate.items.iter().enumerate() {
-            let item_id = smelt_hir::ItemId(u32::try_from(idx).unwrap_or(u32::MAX));
-            let Some(name) = item_name(&ctx.krate, item) else {
-                continue;
-            };
-            if matches!(item, Item::Class(class) if ctx.local_class_expressions.contains(&class.name))
-            {
-                continue;
-            }
-            insert_visible_item(
-                &mut items,
-                &mut classes,
-                &mut interfaces,
-                name,
-                item_id,
-                item,
-            );
-        }
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "keyed inserts of distinct aliases"
-        )]
-        for (alias, item_id) in &ctx.export_aliases {
-            let alias = &alias.name;
-            let Some(item) = ctx
-                .krate
-                .items
-                .get(usize::try_from(item_id.0).unwrap_or(usize::MAX))
-            else {
-                continue;
-            };
-            insert_visible_item(
-                &mut items,
-                &mut classes,
-                &mut interfaces,
-                alias,
-                *item_id,
-                item,
-            );
-        }
-        (items, classes, interfaces)
-    }
-
-    /// Collect literal constant items already present in the shared crate.
-    pub(in crate::lowering) fn visible_const_literals(
-        ctx: &HirCtx,
-    ) -> HashMap<String, ConstLiteral> {
-        let mut values = HashMap::new();
-        for item in &ctx.krate.items {
-            let Item::Const(const_item) = item else {
-                continue;
-            };
-            let Some(name) = item_name(&ctx.krate, item) else {
-                continue;
-            };
-            if let Some(value) = const_literal_from_item(&ctx.krate, const_item) {
-                values.insert(name.to_owned(), value);
-            }
-        }
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "keyed inserts of distinct aliases"
-        )]
-        for (alias, item_id) in &ctx.export_aliases {
-            let alias = &alias.name;
-            let Some(Item::Const(const_item)) = ctx
-                .krate
-                .items
-                .get(usize::try_from(item_id.0).unwrap_or(usize::MAX))
-            else {
-                continue;
-            };
-            if let Some(value) = const_literal_from_item(&ctx.krate, const_item) {
-                values.insert(alias.to_owned(), value);
-            }
-        }
-        values
     }
 }

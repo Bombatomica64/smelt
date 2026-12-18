@@ -198,7 +198,8 @@ fn resolves_literal_types_without_emitter_state() {
     let int_ty = types.intern(Type::Int);
     let float_ty = types.intern(Type::Float);
     let string_ty = types.intern(Type::String);
-    let none_ty = types.intern(Type::None);
+    let none_ty = types.intern(Type::UNDEFINED);
+    let null_ty = types.intern(Type::NULL);
     let symbol_ty = types.intern(Type::Symbol);
     let mir = mir_with_types(types);
 
@@ -224,7 +225,7 @@ fn resolves_literal_types_without_emitter_state() {
     );
     assert_eq!(
         literal_type(&mir, smelt_hir::Language::TypeScript, &Constant::None),
-        Some(none_ty)
+        Some(null_ty)
     );
     assert_eq!(
         literal_type(&mir, smelt_hir::Language::TypeScript, &Constant::Undefined),

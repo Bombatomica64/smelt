@@ -14,13 +14,20 @@ impl ModuleBuilder<'_> {
         argument: &Argument<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let lowered = self.argument_shape(argument, body)?;
-        // A read of a Bun `int32` slot is a `number` to every consumer.
+        let lowered = match argument.as_expression() {
+            Some(expression) => self.with_early_reads_checked(expression, body, |this, body| {
+                this.refuse_computed_base_read(expression)?;
+                this.argument_shape(argument, body)
+            })?,
+            None => self.argument_shape(argument, body)?,
+        };
         let lowered = self.int32_read_as_number(lowered, body);
         // A value from a Python module (a call result passed straight on) is
         // seen at its TypeScript view, as every other expression is.
         let lowered = self.in_own_language_view(lowered, body);
-        Ok(self.kept_map_literal_at_record(argument.span(), lowered, body))
+        let lowered = self.kept_map_literal_at_record(argument.span(), lowered, body);
+        let span = self.span(argument.span().start, argument.span().end);
+        Ok(self.present_at_object_position(lowered, span, body))
     }
 
     /// Lower one call argument; see [`Self::argument`].
@@ -58,7 +65,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Argument::NullLiteral(lit) => {
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::NULL);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,

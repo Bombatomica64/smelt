@@ -25,32 +25,52 @@ impl FunctionEmitter<'_> {
             returns_future: source_returns_future,
             output_may_throw: source_async_output_may_throw,
         } = adapter_source;
+        // A target returning a bare absent value answers its unit (`()` for
+        // `undefined`/`void`, `JsNull` for `null`) whatever the source returned.
+        let absent_unit = || -> Result<(String, String), EmitError> {
+            Ok((
+                self.default_value(target_return_ty)?.into_string(),
+                self.rendered_type(target_return_ty)?.to_string(),
+            ))
+        };
         Ok(
-            if self.mir.types.get(target_return_ty) == Some(&Type::None) && !source_returns_future {
+            if self
+                .mir
+                .types
+                .get(target_return_ty)
+                .is_some_and(Type::is_bare_absent)
+                && !source_returns_future
+            {
+                let (unit, unit_ty) = absent_unit()?;
                 if target_function.may_throw {
                     RustExpr::atom(format!(
-                        "{{ {call_value}; Ok::<(), {ERROR_BOX}>(()) }}",
+                        "{{ {call_value}; Ok::<{unit_ty}, {ERROR_BOX}>({unit}) }}",
                         call_value = call_value.delimited()
                     ))
                 } else {
                     RustExpr::atom(format!(
-                        "{{ {call_value}; () }}",
+                        "{{ {call_value}; {unit} }}",
                         call_value = call_value.delimited()
                     ))
                 }
-            } else if self.mir.types.get(target_return_ty) == Some(&Type::None)
+            } else if self
+                .mir
+                .types
+                .get(target_return_ty)
+                .is_some_and(Type::is_bare_absent)
                 && source_returns_future
             {
+                let (unit, unit_ty) = absent_unit()?;
                 if target_function.may_throw {
                     RustExpr::atom(format!(
-                        "{{ {spawn_promise_task}(Box::pin(async move {{ let _ = {call_value}.await; }})); Ok::<(), {ERROR_BOX}>(()) }}",
+                        "{{ {spawn_promise_task}(Box::pin(async move {{ let _ = {call_value}.await; }})); Ok::<{unit_ty}, {ERROR_BOX}>({unit}) }}",
                         spawn_promise_task =
                             smelt_stdlib::runtime_symbols::timers::SPAWN_PROMISE_TASK,
                         call_value = call_value.tight(),
                     ))
                 } else {
                     RustExpr::atom(format!(
-                        "{{ {spawn_promise_task}(Box::pin(async move {{ let _ = {call_value}.await; }})); () }}",
+                        "{{ {spawn_promise_task}(Box::pin(async move {{ let _ = {call_value}.await; }})); {unit} }}",
                         spawn_promise_task =
                             smelt_stdlib::runtime_symbols::timers::SPAWN_PROMISE_TASK,
                         call_value = call_value.tight(),
@@ -254,21 +274,22 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
-        let converted = if self.mir.types.get(call_return_ty) == Some(&Type::None)
+        let converted = if let Some(&Type::None(absence)) = self.mir.types.get(call_return_ty)
             && matches!(
                 self.mir.types.get(target_function.return_ty),
                 Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
             ) {
-            // A `void`-returning source callback adapted into an erased return
-            // slot yields JavaScript `undefined`, not `null`. Invoke the
-            // callback for its side effects, then materialize
-            // `SmeltUnknown::Undefined` so downstream `!== undefined` guards
-            // treat the result as "no value".
+            // A source callback answering a bare absent value, adapted into an
+            // erased return slot, yields that value's tag: `undefined` for a
+            // `void` callback, `null` for one answering `null`. Invoke the
+            // callback for its side effects, then materialize the tag so
+            // downstream `!== undefined` / `=== null` guards read it.
             self.carrier_format(
                 self.carrier()?,
                 format_args!(
-                    "{{ {call_value}; SmeltUnknown::Undefined }}",
-                    call_value = call_value.delimited()
+                    "{{ {call_value}; {tag} }}",
+                    call_value = call_value.delimited(),
+                    tag = Self::absent_tag(absence)
                 ),
             )
         } else {
@@ -1202,23 +1223,25 @@ impl FunctionEmitter<'_> {
                     target_return_ty,
                     &self.render_scope(),
                 )?
-            } else if self.mir.types.get(source.return_ty) == Some(&Type::None)
+            } else if let Some(&Type::None(absence)) = self.mir.types.get(source.return_ty)
                 && matches!(
                     self.mir.types.get(target_return_ty),
                     Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
                 )
             {
-                // A `void`-returning source callback adapted into an erased return
-                // slot produces JavaScript `undefined`, not `null`. Invoke the
-                // callback for its side effects, then materialize
-                // `SmeltUnknown::Undefined` so downstream `!== undefined` guards
-                // (e.g. cloneDeepWith's customizer wrapper) correctly treat the
-                // result as "no value" rather than a real `null` clone.
+                // A source callback answering a bare absent value, adapted into
+                // an erased return slot, produces that value's tag: `undefined`
+                // for a `void` callback, `null` for one answering `null`.
+                // Invoke the callback for its side effects, then materialize
+                // the tag so downstream `!== undefined` guards (e.g.
+                // cloneDeepWith's customizer wrapper) treat a `void` result as
+                // "no value" rather than a real `null` clone.
                 RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{{ {call_value}; SmeltUnknown::Undefined }}",
-                        call_value = call_value.delimited()
+                        "{{ {call_value}; {tag} }}",
+                        call_value = call_value.delimited(),
+                        tag = Self::absent_tag(absence)
                     ),
                 ))
             } else {
@@ -1267,7 +1290,7 @@ impl FunctionEmitter<'_> {
         //
         // A coercion answers with a bare constant — `SmeltUnknown::Null`,
         // `None::<bool>`, `Default::default()` — precisely when the source has
-        // NO VALUE to convert: its return type is `void` (`Type::None`) or
+        // NO VALUE to convert: its return type is a bare absent value (`Type::None`) or
         // uninhabited (`Type::Never`, an arrow whose body only throws). Such an
         // arm ignores the value text it was handed, so the adapter body loses
         // the call and the callback is never invoked. Two shapes hit this in
@@ -1290,7 +1313,7 @@ impl FunctionEmitter<'_> {
         // future would construct it without polling.
         let source_has_no_value = matches!(
             self.mir.types.get(source.return_ty),
-            Some(Type::None | Type::Never)
+            Some(Type::None(_) | Type::Never)
         );
         let return_text = if source_has_no_value && !source_returns_future && drops_call {
             format!(
@@ -1474,7 +1497,7 @@ impl FunctionEmitter<'_> {
                 {
                     let item_text = if matches!(
                         self.mir.types.get(*source_item),
-                        Some(Type::Unknown | Type::Never | Type::None)
+                        Some(Type::Unknown | Type::Never | Type::None(_))
                     ) && self.mir.types.get(*target_item) == Some(&Type::Unknown)
                     {
                         "smelt_value".to_owned()
@@ -1830,17 +1853,20 @@ impl FunctionEmitter<'_> {
         // its throw is the whole point of invoking it, and erasing its "result"
         // must not replace the call with a constant. It therefore takes the
         // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if matches!(
-            self.mir.types.get(source.return_ty),
-            Some(Type::None | Type::Never)
-        ) {
-            // A `void`-returning callback erased to a callable value returns
-            // JavaScript `undefined`, not `null`.
+        let return_text = if let Some(returned) = match self.mir.types.get(source.return_ty) {
+            Some(Type::None(absence)) => Some(*absence),
+            Some(Type::Never) => Some(smelt_hir::Absence::Undefined),
+            _ => None,
+        } {
+            // A callback answering a bare absent value erased to a callable
+            // value returns that value's tag: a `void` one JavaScript
+            // `undefined`, not `null`.
+            let tag = Self::absent_tag(returned);
             if source.may_throw {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}",
+                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
                         call = call.tight()
                     ),
                 )
@@ -1848,7 +1874,7 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}",
+                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
                         call = call.delimited()
                     ),
                 )
@@ -2005,17 +2031,20 @@ impl FunctionEmitter<'_> {
         // its throw is the whole point of invoking it, and erasing its "result"
         // must not replace the call with a constant. It therefore takes the
         // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if matches!(
-            self.mir.types.get(source.return_ty),
-            Some(Type::None | Type::Never)
-        ) {
-            // A `void`-returning callback erased to a callable value returns
-            // JavaScript `undefined`, not `null`.
+        let return_text = if let Some(returned) = match self.mir.types.get(source.return_ty) {
+            Some(Type::None(absence)) => Some(*absence),
+            Some(Type::Never) => Some(smelt_hir::Absence::Undefined),
+            _ => None,
+        } {
+            // A callback answering a bare absent value erased to a callable
+            // value returns that value's tag: a `void` one JavaScript
+            // `undefined`, not `null`.
+            let tag = Self::absent_tag(returned);
             if source.may_throw {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}",
+                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
                         call = call.tight()
                     ),
                 )
@@ -2023,7 +2052,7 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
-                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Undefined) }}",
+                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
                         call = call.delimited()
                     ),
                 )

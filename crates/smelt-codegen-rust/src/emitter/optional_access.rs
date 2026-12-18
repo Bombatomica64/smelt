@@ -18,7 +18,7 @@ impl FunctionEmitter<'_> {
         // `window?.document`) always short-circuits to `undefined`. The receiver
         // carries no value to read, so fold to the destination's absent default
         // instead of attempting a field access on a unit type.
-        if matches!(self.mir.types.get(inner_ty), Some(Type::None)) {
+        if matches!(self.mir.types.get(inner_ty), Some(Type::None(_))) {
             return self.default_value(dest_ty);
         }
         let field_ty = self.field_access_type(inner_ty, field)?;
@@ -452,7 +452,7 @@ impl FunctionEmitter<'_> {
         // absences take the fallback.
         if let (base, true, true) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, optional_ty)
-            && base != self.none_ty
+            && !self.is_bare_absent(base)
             && !self.has_dynamic_shape(base)
         {
             let present_text = self.rendered_at_type(
@@ -479,7 +479,7 @@ impl FunctionEmitter<'_> {
         // regexp-matched path param.
         if !matches!(
             self.mir.types.get(optional_ty),
-            Some(Type::Optional(..) | Type::None)
+            Some(Type::Optional(..) | Type::None(_))
         ) && let Some(read) = self.optional_element_read_expr(optional, optional_ty)?
         {
             let present_text = self.rendered_at_type(
@@ -504,7 +504,7 @@ impl FunctionEmitter<'_> {
                 if matches!(self.mir.types.get(*inner), Some(Type::Unknown))
                     && !matches!(
                         self.mir.types.get(self.operand_ty(fallback)?),
-                        Some(Type::None)
+                        Some(Type::None(_))
                     ) =>
             {
                 let optional_text = self.operand_expr(optional)?;
@@ -541,7 +541,7 @@ impl FunctionEmitter<'_> {
                 // rendered at the INNER type invented a present default
                 // (`Some(value.unwrap_or(0.0))`), or dropped the value entirely
                 // for an inner type with no default (a function).
-                if matches!(self.mir.types.get(fallback_ty), Some(Type::None)) {
+                if matches!(self.mir.types.get(fallback_ty), Some(Type::None(_))) {
                     return self.value_at_type(optional, dest_ty);
                 }
                 if self.has_dynamic_shape(fallback_ty) {
@@ -646,7 +646,7 @@ impl FunctionEmitter<'_> {
             // of `string | undefined` with `3000` is `string | number`, so the
             // selected arm is lifted into that union instead of being emitted at
             // its own type under the union's declaration.
-            Some(Type::None) => self.value_at_type(fallback, dest_ty),
+            Some(Type::None(_)) => self.value_at_type(fallback, dest_ty),
             _ => self.value_at_type(optional, dest_ty),
         }
     }
@@ -698,7 +698,12 @@ impl FunctionEmitter<'_> {
                     receiver_text = receiver_text.tight()
                 ),
             );
-            return self.dict_index_optional_read_expr(&store_text, key_ty, value_ty, index);
+            return self.dict_index_optional_read_expr(
+                &store_text,
+                (key_ty, value_ty),
+                index,
+                result_ty,
+            );
         }
         match self.mir.types.get(receiver_ty) {
             Some(Type::List(item_ty)) => {
@@ -728,9 +733,12 @@ impl FunctionEmitter<'_> {
                     )))
                 }
             }
-            Some(Type::Dict(key_ty, value_ty)) => {
-                self.dict_index_optional_read_expr(receiver_text, *key_ty, *value_ty, index)
-            }
+            Some(Type::Dict(key_ty, value_ty)) => self.dict_index_optional_read_expr(
+                receiver_text,
+                (*key_ty, *value_ty),
+                index,
+                result_ty,
+            ),
             Some(Type::String | Type::PyStr) => {
                 let index_text = self.optional_normalized_index_expr(
                     &self.string_len_expr(receiver_text),

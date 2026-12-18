@@ -116,9 +116,10 @@ impl ModuleBuilder<'_> {
             }
             TSType::TSSymbolKeyword(_) => Ok(self.ctx.krate.types.intern(Type::Symbol)),
             TSType::TSNeverKeyword(_) => Ok(self.ctx.krate.types.intern(Type::Never)),
-            TSType::TSVoidKeyword(_) | TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) => {
-                Ok(self.ctx.krate.types.intern(Type::None))
+            TSType::TSVoidKeyword(_) | TSType::TSUndefinedKeyword(_) => {
+                Ok(self.ctx.krate.types.intern(Type::UNDEFINED))
             }
+            TSType::TSNullKeyword(_) => Ok(self.ctx.krate.types.intern(Type::NULL)),
             TSType::TSLiteralType(literal) => match &literal.literal {
                 oxc::ast::ast::TSLiteral::StringLiteral(_) => {
                     Ok(self.ctx.krate.types.intern(Type::String))
@@ -143,39 +144,8 @@ impl ModuleBuilder<'_> {
                     format!("literal type annotation is not lowered yet: {ty:?}"),
                 )),
             },
-            // `null | undefined` (and nothing else) keeps which of the two a
-            // value is: `Optional<None>`, present unit for `null`, as the
-            // ternary join `c ? null : undefined` does (see
-            // `null_or_undefined_join`). With any other arm the two collapse
-            // into that arm's `Optional`, as everywhere else.
-            TSType::TSUnionType(union)
-                if union
-                    .types
-                    .iter()
-                    .any(|member| matches!(member, TSType::TSNullKeyword(_)))
-                    && union
-                        .types
-                        .iter()
-                        .any(|member| matches!(member, TSType::TSUndefinedKeyword(_)))
-                    && union.types.iter().all(|member| {
-                        matches!(
-                            member,
-                            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_)
-                        )
-                    }) =>
-            {
-                let none = self.ctx.krate.types.intern(Type::None);
-                Ok(self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(none, smelt_hir::Absence::Undefined)))
-            }
             TSType::TSUnionType(union) => {
                 let mut members = Vec::new();
-                // Which absent values the union admits, so the result keeps
-                // `null` apart from `undefined` (`Type::Optional`'s tag).
-                let (mut admits_undefined, mut admits_null) = (false, false);
                 // A direct object-literal arm of a union with another
                 // non-nullish arm may be a discriminated arm
                 // (`anonymous_record_literal_type`); nested literals are not,
@@ -233,10 +203,6 @@ impl ModuleBuilder<'_> {
                     let member_ty = self.ts_type_to_hir(member);
                     self.union_arm_literal = previous_arm;
                     let mut member_ty = member_ty?;
-                    let (member_undefined, member_null) =
-                        self.ts_member_absences(member, member_ty);
-                    admits_undefined |= member_undefined;
-                    admits_null |= member_null;
                     if matches!(self.ctx.krate.types.get(member_ty), Some(Type::Function(_)))
                         && self.ts_type_is_known_callable_object_surface(member)
                     {
@@ -255,13 +221,9 @@ impl ModuleBuilder<'_> {
                         .map(|member| self.iterable_member_as_array(member))
                         .collect();
                 }
-                Ok(
-                    self.union_of_member_types_with_absence(
-                        &members,
-                        admits_undefined,
-                        admits_null,
-                    ),
-                )
+                // Each member's type says which absent values it admits
+                // (`Type::None`'s and `Type::Optional`'s `Absence`).
+                Ok(self.union_of_member_types(&members))
             }
             TSType::TSIntersectionType(intersection) => {
                 // An intersection of a call signature with object members is a
@@ -306,7 +268,7 @@ impl ModuleBuilder<'_> {
                     meaningful.push(member_ty);
                 }
                 match meaningful.as_slice() {
-                    [] => Ok(self.ctx.krate.types.intern(Type::None)),
+                    [] => Ok(self.ctx.krate.types.intern(Type::UNDEFINED)),
                     [single] => Ok(*single),
                     _ if meaningful.iter().any(|member_ty| {
                         matches!(

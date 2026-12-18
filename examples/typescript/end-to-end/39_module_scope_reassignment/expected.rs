@@ -681,6 +681,9 @@ impl SmeltHostText for JsString {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JsNull;
+
 /// Text a host API reads as UTF-8: URLs, header names and values, request
 /// bodies, digests.
 pub trait SmeltHostText {
@@ -889,7 +892,7 @@ fn main() {
     if _smelt_tmp_27 {
     _smelt_tmp_28 = -1.0;
     } else {
-    _smelt_tmp_30 = via_iife.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_30 = via_iife.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
     _smelt_tmp_28 = (_smelt_tmp_30)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_28)); };
@@ -898,7 +901,7 @@ fn main() {
     if _smelt_tmp_33 {
     _smelt_tmp_34 = -1.0;
     } else {
-    _smelt_tmp_36 = via_or_assign.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_36 = via_or_assign.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
     _smelt_tmp_34 = (_smelt_tmp_36)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_34)); };
@@ -907,7 +910,7 @@ fn main() {
     if _smelt_tmp_39 {
     _smelt_tmp_40 = -1.0;
     } else {
-    _smelt_tmp_42 = via_nullish_assign.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_42 = via_nullish_assign.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
     _smelt_tmp_40 = (_smelt_tmp_42)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_40)); };

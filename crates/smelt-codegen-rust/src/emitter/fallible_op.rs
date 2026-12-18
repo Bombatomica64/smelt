@@ -551,7 +551,7 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::PyListDeleteAt { list, index } => (
                 RenderedCall::propagating(self.python_list_delete_at_expr(list, index)?),
-                self.type_id(Type::None)?,
+                self.type_id(Type::UNDEFINED)?,
             ),
             Rvalue::PyFormat { value, spec } => self.py_format_call(value, &format!("{spec:?}"))?,
             Rvalue::PyFormatDynamic { value, spec } => self.py_format_call(
@@ -599,7 +599,7 @@ impl FunctionEmitter<'_> {
             ),
             Rvalue::ListRemove { list, item } => (
                 RenderedCall::propagating(self.list_remove_expr(list, item)?),
-                self.type_id(Type::None)?,
+                self.type_id(Type::UNDEFINED)?,
             ),
             Rvalue::PythonSequenceRead { sequence, index } => {
                 self.python_sequence_read_call(sequence, index)?
@@ -622,7 +622,7 @@ impl FunctionEmitter<'_> {
                     end.as_ref(),
                     step.as_ref(),
                 )?),
-                self.type_id(Type::None)?,
+                self.type_id(Type::UNDEFINED)?,
             ),
             Rvalue::PythonSliceAssign {
                 list,
@@ -638,7 +638,7 @@ impl FunctionEmitter<'_> {
                     step.as_ref(),
                     items,
                 )?),
-                self.type_id(Type::None)?,
+                self.type_id(Type::UNDEFINED)?,
             ),
             Rvalue::PyJsonLoads { text } => {
                 // The destination's own static type picks the decoder
@@ -763,7 +763,7 @@ impl FunctionEmitter<'_> {
                     predicate,
                     parameters.as_ref(),
                 )?),
-                self.type_id(Type::None)?,
+                self.type_id(Type::UNDEFINED)?,
             ),
             other => {
                 return Err(EmitError::new(format!(

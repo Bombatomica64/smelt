@@ -94,7 +94,7 @@ async fn run (FuncId(2)) -> None
     %27 = move %5 != move %6
     %28 = call @console_log(move %25, move %26, move %27) -> bb17
   bb17:
-    return none
+    return undefined
 
 fn header (FuncId(3)) -> None
   locals
@@ -109,7 +109,7 @@ fn header (FuncId(3)) -> None
     %0.field4 = move %2
     %4 = copy %0.field12 + 1.0
     %0.field12 = move %4
-    return none
+    return undefined
 
 fn new (FuncId(4)) -> Context
   locals
@@ -146,5 +146,5 @@ async fn main (FuncId(6)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 

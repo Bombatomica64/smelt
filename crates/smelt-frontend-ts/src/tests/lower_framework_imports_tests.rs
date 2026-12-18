@@ -817,11 +817,20 @@ export function numberCount(): number {
 }
 
 /// An imported const whose initializer is a callback chain (es-toolkit's
-/// `whitespace = [...].filter(chr => /\s/.exec(chr)).join('')` shape) inlines
-/// the computed `ListCallback`/`StringJoin` expressions, cloning the closure
-/// callback reference into the importing function body.
+/// `whitespace = [...].filter(chr => /\s/.exec(chr)).join('')` shape) is
+/// evaluated once, by its own module, and every importer reads that one value.
+///
+/// Old requirement: the importer inlined the computed `ListCallback` and
+/// `StringJoin` expressions, cloning the callback into its own body, so each
+/// read re-ran the initializer. New requirement: JavaScript evaluates the
+/// declaration once when its module runs, and an importer reads the binding
+/// (ES2015 §15.2.1.16.4, module bindings are live views of the exporting
+/// module's environment), so the chain runs once, in the declaring module, and
+/// the importer reads the module's slot, still typed `String` (no erasure).
+/// For this pure chain the two print the same; the evaluation count is what an
+/// initializer with effects (`export const x = make()`) observes.
 #[test]
-fn imported_const_with_callback_chain_initializer_inlines() -> Result<(), String> {
+fn imported_const_with_callback_chain_initializer_is_evaluated_once() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     lower_path_ok(
         ts!(r#"
@@ -846,16 +855,41 @@ export function padded(value: string): string {
     let function = function_item(&ctx, module, 0)?;
     let body = function_body(&ctx, function)?;
     ensure!(
-        body.exprs
-            .iter()
-            .any(|expr| matches!(&expr.kind, ExprKind::StringJoin { .. })),
-        "expected the imported callback-chain const to inline its StringJoin expression"
+        !body.exprs.iter().any(|expr| matches!(
+            &expr.kind,
+            ExprKind::StringJoin { .. } | ExprKind::ListCallback { .. }
+        )),
+        "the importer must not re-run the imported initializer"
     );
+    let slot = body
+        .exprs
+        .iter()
+        .find_map(|expr| match &expr.kind {
+            ExprKind::GlobalGet { item } => Some(*item),
+            _ => None,
+        })
+        .ok_or("expected the importer to read the imported binding's slot")?;
+    let Some(Item::MutableGlobal(global)) = ctx
+        .krate
+        .items
+        .get(usize::try_from(slot.0).map_err(|error| error.to_string())?)
+    else {
+        return Err("the importer's read is no module slot".to_owned());
+    };
     ensure!(
-        body.exprs
-            .iter()
-            .any(|expr| matches!(&expr.kind, ExprKind::ListCallback { .. })),
-        "expected the imported callback-chain const to inline its ListCallback expression"
+        matches!(ctx.krate.types.get(global.ty), Some(Type::String)),
+        "the imported slot keeps the initializer's `String` type"
+    );
+    let joins = ctx
+        .krate
+        .bodies
+        .iter()
+        .flat_map(|any_body| any_body.exprs.iter())
+        .filter(|expr| matches!(&expr.kind, ExprKind::StringJoin { .. }))
+        .count();
+    ensure!(
+        joins == 1,
+        "the chain is lowered once, by its module: {joins} joins"
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())

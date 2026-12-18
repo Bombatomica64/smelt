@@ -943,6 +943,14 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// Whether `name` is an import whose methods are library helpers taking the
+    /// string or array as an argument (`path.join(a, b)`). A binding another
+    /// module of the project declares is the receiver itself.
+    fn imports_helper_object(&self, name: &str) -> bool {
+        self.names_import_namespace(name)
+            || (self.names_import_value(name) && self.imported_declaration(name).is_none())
+    }
+
     /// Lower direct TypeScript `Array.prototype.join` for string arrays.
     pub(in crate::lowering) fn string_join_call(
         &mut self,
@@ -961,8 +969,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         if let Expression::Identifier(object) = &member.object
-            && (self.imports.is_namespace(object.name.as_str())
-                || self.imports.is_value(object.name.as_str()))
+            && self.imports_helper_object(object.name.as_str())
         {
             if call.arguments.is_empty() || call.arguments.len() > 2 {
                 return Err(SmeltError::unsupported(
@@ -1639,8 +1646,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         if let Expression::Identifier(object) = &member.object
-            && (self.imports.is_namespace(object.name.as_str())
-                || self.imports.is_value(object.name.as_str()))
+            && self.imports_helper_object(object.name.as_str())
         {
             if call.arguments.len() < 2 || call.arguments.len() > 3 {
                 return Err(SmeltError::unsupported(
@@ -1769,9 +1775,9 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::Int | Type::Float | Type::None | Type::Unknown | Type::TypeParam { .. }) => {
-                true
-            }
+            Some(
+                Type::Int | Type::Float | Type::None(_) | Type::Unknown | Type::TypeParam { .. },
+            ) => true,
             Some(Type::Optional(item, _)) => self.string_split_limit_type_is_supported(*item),
             Some(Type::Union(items)) => items
                 .iter()

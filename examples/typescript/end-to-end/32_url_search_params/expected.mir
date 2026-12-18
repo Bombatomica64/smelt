@@ -90,7 +90,7 @@ fn main (FuncId(0)) -> None
     %32 = copy %32 + 1
     goto bb9
   bb12:
-    return none
+    return undefined
   bb13:
     goto bb11
 

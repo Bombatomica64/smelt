@@ -189,7 +189,7 @@ impl FunctionEmitter<'_> {
             // `{ edges: ['leading'] }` projected into an interface whose `edges` is
             // `Array<...> | undefined` silently became `edges: None`.
             if self.can_render_non_function_dict_value_as(source, *inner)
-                || matches!(self.mir.types.get(source), Some(Type::None))
+                || matches!(self.mir.types.get(source), Some(Type::None(_)))
             {
                 return true;
             }

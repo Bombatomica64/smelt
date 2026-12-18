@@ -265,7 +265,7 @@ impl ModuleBuilder<'_> {
             RuffPattern::MatchSingleton(singleton) => {
                 let read = Self::pattern_subject_read(subject, span, body);
                 let (literal, ty) = match singleton.value {
-                    Singleton::None => (Literal::None, self.intern_type(Type::None)),
+                    Singleton::None => (Literal::None, self.intern_type(Type::UNDEFINED)),
                     Singleton::True => (Literal::Bool(true), self.intern_type(Type::Bool)),
                     Singleton::False => (Literal::Bool(false), self.intern_type(Type::Bool)),
                 };

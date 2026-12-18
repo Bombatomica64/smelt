@@ -484,10 +484,10 @@ impl FunctionEmitter<'_> {
                 // (A slot that itself holds a unit value keeps the ordinary
                 // read.)
                 if let Rvalue::GlobalGet { global } = value
-                    && matches!(self.mir.types.get(local.ty), Some(Type::None))
+                    && matches!(self.mir.types.get(local.ty), Some(Type::None(_)))
                     && !matches!(
                         self.mir.types.get(self.global_ty(*global)?),
-                        Some(Type::None)
+                        Some(Type::None(_))
                     )
                 {
                     out.push_str(&format!(
@@ -855,9 +855,39 @@ pub(super) fn control_flow_successors(terminator: &Terminator) -> Vec<smelt_mir:
 }
 
 impl FunctionEmitter<'_> {
+    /// The operand a `return` reads. A narrowed temporary returned as
+    /// `unknown` returns the erased value it was cast from, as the same tagged
+    /// value; its cast statement is not emitted
+    /// (`statement_is_dead_unknown_return_cast`, same condition). Every return
+    /// kind reads the source, a fallible or async one included: reading the
+    /// temporary there read an unassigned local.
+    fn returned_operand<'a>(&'a self, returned: &'a Operand) -> Result<&'a Operand, EmitError> {
+        if self.mir.types.get(self.function.return_ty) != Some(&Type::Unknown) {
+            return Ok(returned);
+        }
+        let Some(local) = returned.local() else {
+            return Ok(returned);
+        };
+        match self.single_assignment_unknown_cast_source(local) {
+            Some(source)
+                if self.mir.types.get(self.operand_ty(source)?) == Some(&Type::Unknown) =>
+            {
+                Ok(source)
+            }
+            Some(_) | None => Ok(returned),
+        }
+    }
+}
+
+impl FunctionEmitter<'_> {
     /// A `return`, with the adoption and wrapping the function kind asks of it.
-    fn emit_return_terminator(&self, operand: &Operand, out: &mut String) -> Result<(), EmitError> {
+    fn emit_return_terminator(
+        &self,
+        returned: &Operand,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
+        let operand = self.returned_operand(returned)?;
         // `async function f(): Promise<T> { return p; }` ADOPTS `p` in
         // JavaScript: the returned promise is awaited and `f`'s promise
         // settles with *its* result, never with the promise object. Smelt
@@ -921,8 +951,10 @@ impl FunctionEmitter<'_> {
             // `Result<(), _>` whenever the function is fallible *or*
             // async (async lowering always produces a `Result` output),
             // so wrap the terminator in `Ok(())` in both those cases.
-            if !matches!(operand, Operand::Const(Constant::None))
-                && self.operand_ty(operand)? != self.none_ty
+            if !matches!(
+                operand,
+                Operand::Const(Constant::None | Constant::Undefined)
+            ) && !self.is_bare_absent(self.operand_ty(operand)?)
             {
                 out.push_str(&format!(
                     "    {};\n",
@@ -946,10 +978,17 @@ impl FunctionEmitter<'_> {
             // future whose `Output` is `Result<T, _>` even when the
             // source body never throws, so a bare `return value;` would
             // mismatch the `Result` output (E0308).
-            if matches!(operand, Operand::Const(Constant::None))
+            if let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand
                 && self.has_plain_default_value(body_return_ty)
             {
-                let value = self.default_value(body_return_ty)?;
+                // The constant's own absent value at the return type: an
+                // erased return carries its tag (`undefined` for a body that
+                // falls through), which the type's default (`SmeltUnknown::Null`)
+                // did not.
+                let absence = constant
+                    .absence(self.function.language)
+                    .unwrap_or(smelt_hir::Absence::Undefined);
+                let value = self.absent_value_at(body_return_ty, absence)?;
                 if self.function.is_generator {
                     let return_ty_text = self.rendered_type(body_return_ty)?;
                     self.binding_uses.record_early_return();
@@ -981,15 +1020,6 @@ impl FunctionEmitter<'_> {
                     ));
                 }
             }
-        } else if self.mir.types.get(body_return_ty) == Some(&Type::Unknown)
-            && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = operand
-            && let Some(source) = self.single_assignment_unknown_cast_source(*local)
-            && self.mir.types.get(self.operand_ty(source)?) == Some(&Type::Unknown)
-        {
-            out.push_str(&format!(
-                "    return {};\n",
-                self.value_at_type(source, body_return_ty)?.delimited()
-            ));
         } else {
             out.push_str(&format!(
                 "    return {};\n",

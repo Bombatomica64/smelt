@@ -39,13 +39,15 @@ pub(crate) fn test_body_name(test_name: &str) -> String {
 }
 
 /// Whether `function` is a step a test plan calls besides the tests: a scope
-/// hook, a scope's collection step or a test module's body.
+/// hook, a scope's collection step, a test module's body or the body of a
+/// module it imports.
 pub(crate) fn is_plan_step(mir: &Mir, function: &MirFunction) -> bool {
     let HirOrigin::Body(body) = function.origin else {
         return false;
     };
     mir.test_plans.iter().any(|plan| {
         plan.module_body == Some(body)
+            || plan.import_bodies.contains(&body)
             || plan.scopes.iter().any(|scope| {
                 scope.collect == Some(body)
                     || scope.before_all.contains(&body)
@@ -127,6 +129,11 @@ pub(crate) fn emit_test_runners(
                 scope.saturating_add(offset)
             }
         };
+        for function in import_steps(plan, &by_body) {
+            runner
+                .setup
+                .push(step_text(context, function, homes, &home)?);
+        }
         if let Some(body) = plan.module_body
             && let Some(function) = by_body.get(&body)
         {
@@ -205,6 +212,35 @@ pub(crate) fn emit_test_runners(
         .collect()
 }
 
+/// The functions running the bodies of the modules `plan`'s file imports, in
+/// the order they evaluate. The entry module's body is a step like any other:
+/// its step runs [`ENTRY_BODY_NAME`], the body without `main`'s start-up calls,
+/// so each body runs once, in the file's own order.
+fn import_steps<'mir>(
+    plan: &smelt_hir::TestPlan,
+    by_body: &HashMap<BodyId, &'mir MirFunction>,
+) -> Vec<&'mir MirFunction> {
+    plan.import_bodies
+        .iter()
+        .filter_map(|body| by_body.get(body).copied())
+        .collect()
+}
+
+/// The name of the entry module's own body, without the start-up calls `main`
+/// makes first: what a test plan runs when it evaluates the entry module.
+pub(crate) const ENTRY_BODY_NAME: &str = "smelt_entry_body";
+
+/// Whether a test plan runs `function`'s body as a step of its own, as its
+/// file's body or the body of a module the file imports.
+pub(crate) fn plan_runs_body(mir: &Mir, function: &MirFunction) -> bool {
+    let HirOrigin::Body(body) = function.origin else {
+        return false;
+    };
+    mir.test_plans
+        .iter()
+        .any(|plan| plan.module_body == Some(body) || plan.import_bodies.contains(&body))
+}
+
 /// Every free function by the HIR body it was lowered from.
 fn functions_by_body(mir: &Mir) -> HashMap<BodyId, &MirFunction> {
     let mut by_body = HashMap::new();
@@ -238,23 +274,31 @@ fn step_text(
     runner_home: &Home,
 ) -> Result<String, EmitError> {
     let planned = rust_name(context, function)?;
+    let entry = is_emitted_main(context, function);
     let name = if function.is_test {
         test_body_name(&planned)
+    } else if entry {
+        ENTRY_BODY_NAME.to_owned()
     } else {
         planned
     };
     // A function of another module (the crate's `main`, the module body of a
     // program whose entry is the test file) is reached through the crate
     // root, which defines or re-exports every free function.
-    let path = if homes.get(&function.id) == Some(runner_home) {
-        name
-    } else {
-        format!("crate::{name}")
+    // Named through its own module when it has one: through the root's glob
+    // re-export, a body named like a root item (the tuple struct of a class)
+    // would resolve to that item instead (`crate::startup`).
+    let path = match homes.get(&function.id) {
+        Some(home) if home == runner_home => name,
+        Some(Some(module)) => format!(
+            "crate::{}::{name}",
+            crate::module_map::generated_source_module_ident(module)
+        ),
+        _ => format!("crate::{name}"),
     };
-    // The crate's `main` builds its own async runtime inside a synchronous
-    // signature (`FunctionEmitter`'s `main` emission), so it is a sync step
-    // even for an async module body.
-    let emitted_async = function.is_async && !is_emitted_main(context, function);
+    // The entry's body is its own function beside `main` (`FunctionEmitter`'s
+    // `main` emission), async when the module body is.
+    let emitted_async = function.is_async;
     Ok(if emitted_async {
         format!(
             "SmeltTestStep::Async(|| -> SmeltTestFuture {{ Box::pin(async {{ SmeltTestReturn::into_test_result({path}().await) }}) }})"

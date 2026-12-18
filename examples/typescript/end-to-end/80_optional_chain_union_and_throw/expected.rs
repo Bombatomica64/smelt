@@ -3114,7 +3114,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4385,7 +4385,7 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 }
 
@@ -5033,8 +5033,8 @@ impl Registry {
     }
     fn has(&self, key: JsString) -> JsString {
     let mut _smelt_tmp_4: JsString;
-    let _smelt_tmp_2: SmeltRecord<JsString, bool> = self.0.borrow()._seen.clone();
-    let _smelt_tmp_3: bool = (_smelt_tmp_2.get(&key)).is_none();
+    let _smelt_tmp_2: Option<bool> = self.0.borrow()._seen.clone().get(&key);
+    let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
     let _smelt_tmp_4: JsString = if _smelt_tmp_3 { JsString::from("absent") } else { JsString::from("present") };
     return _smelt_tmp_4;
     }

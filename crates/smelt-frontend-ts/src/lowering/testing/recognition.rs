@@ -52,7 +52,8 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let name = callee.name.as_str();
-        (self.imports.is_test_builtin(name) && matches!(name, "it" | "test")).then_some(call)
+        (self.imports.is_test_builtin(name) && crate::test_support::is_test_case_name(name))
+            .then_some(call)
     }
 
     /// Return whether an expression is a skipped Vitest test case.
@@ -70,7 +71,7 @@ impl ModuleBuilder<'_> {
             &member.object,
             Expression::Identifier(object)
                 if self.imports.is_test_builtin(object.name.as_str())
-                    && matches!(object.name.as_str(), "it" | "test")
+                    && crate::test_support::is_test_case_name(object.name.as_str())
         )
     }
 

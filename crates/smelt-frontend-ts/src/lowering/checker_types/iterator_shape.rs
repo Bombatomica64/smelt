@@ -259,7 +259,7 @@ impl ModuleBuilder<'_> {
             || function.r#async
             || !matches!(
                 self.ctx.krate.types.get(return_ty),
-                Some(smelt_hir::Type::None)
+                Some(smelt_hir::Type::None(_))
             )
             || !leaves_return_open(annotation)
         {

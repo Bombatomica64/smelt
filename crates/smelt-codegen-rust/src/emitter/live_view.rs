@@ -94,7 +94,16 @@ pub(crate) fn live_records(
 
 /// Whether some body hands a typed JavaScript dictionary (`Record<string, V>`
 /// or a property-key record, `V` not `unknown`) to an erased slot: `unknown`
-/// (`any`), or an `unknown`-valued dictionary (`Record<PropertyKey, unknown>`).
+/// (`any`), an `unknown`-valued dictionary (`Record<PropertyKey, unknown>`),
+/// or a type parameter of the callee.
+///
+/// A type parameter erases when its function cannot lift it into a Rust
+/// generic (`generic_lifting::liftable_type_params`: a bound with no rendering,
+/// as `T extends Record<string, unknown>`), which is decided per function at
+/// emission, after this demand. A lifted parameter takes the dictionary itself
+/// and never reads the view, so the scan counts every type-parameter slot: the
+/// demand may carry the view for a program that does not use it, never the
+/// other way round, which would copy the caller's object and lose its writes.
 ///
 /// Such a dictionary erases to a live view of itself (`SmeltLiveDict` in the
 /// runtime, `FunctionEmitter::dict_erases_live`), which needs the live-view
@@ -117,7 +126,7 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
         )
     };
     let erased_slot = |ty: TypeId| match mir.types.get(strip(ty)) {
-        Some(Type::Unknown) => true,
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
         Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
         _ => false,
     };

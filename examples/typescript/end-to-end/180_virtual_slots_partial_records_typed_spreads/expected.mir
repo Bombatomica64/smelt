@@ -441,7 +441,7 @@ fn main (FuncId(27)) -> None throws
     %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
     %52 = call @console_log(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
   bb34:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Pair<T>
   locals

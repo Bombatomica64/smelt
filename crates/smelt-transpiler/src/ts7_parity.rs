@@ -141,7 +141,7 @@ fn shape_at_depth(krate: &Crate, id: TypeId, depth: usize) -> String {
         Type::PropKey => "PropKey".to_owned(),
         Type::Unknown | Type::IndexedAccess { .. } => "Unknown".to_owned(),
         Type::Never => "Never".to_owned(),
-        Type::None => "None".to_owned(),
+        Type::None(_) => "None".to_owned(),
         Type::Dict(..) => "Dict".to_owned(),
         Type::JsMap(..) => "JsMap".to_owned(),
         Type::Function(_) => "Function".to_owned(),
@@ -260,7 +260,7 @@ impl Comparer<'_> {
             TsTypeKind::Boolean | TsTypeKind::BooleanLiteral(_) => Some(matches!(hir, Type::Bool)),
             TsTypeKind::BigInt | TsTypeKind::BigIntLiteral(_) => Some(matches!(hir, Type::BigInt)),
             TsTypeKind::Void | TsTypeKind::Undefined | TsTypeKind::Null => {
-                Some(matches!(hir, Type::None))
+                Some(matches!(hir, Type::None(_)))
             }
             // `never` is the bottom type: every HIR type can hold it (an empty
             // array literal is `never[]` before its uses widen it).
@@ -502,7 +502,7 @@ impl Comparer<'_> {
             | Type::IndexedAccess { .. }
             | Type::Never
             | Type::TypeParam { .. }
-            | Type::None
+            | Type::None(_)
             | Type::Set(_)
             | Type::Dict(..)
             | Type::JsMap(..)

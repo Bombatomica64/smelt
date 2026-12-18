@@ -217,7 +217,7 @@ async fn main (FuncId(9)) -> None throws
     %20 = async_spawn_local(move %19)
     %21 = async_exit_drain()
     %22 = await move %21
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -228,7 +228,7 @@ closure ClosureId(0) -> None
     %0 = global_get #0
     %1 = move %0 + 1.0
     %2 = global_set #0 = move %1
-    return none
+    return undefined
 
 closure ClosureId(1) -> Future<String>
   locals

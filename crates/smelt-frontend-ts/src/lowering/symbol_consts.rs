@@ -20,6 +20,7 @@
 //! `Symbol('description')` call. Anything else keeps the existing path.
 
 use crate::HirCtx;
+use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::stdlib::symbols::unique_symbol_spelling;
@@ -28,7 +29,6 @@ use oxc::ast::ast::{
 };
 use smelt_hir::{FileId, Span};
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 /// The host global this pre-pass recognizes; [`module_binds_value`] decides
 /// whether the module shadows it.
@@ -45,8 +45,7 @@ fn module_binds_value(program: &Program<'_>, name: &str) -> bool {
 }
 
 /// Record the module-level unique-symbol consts `program` declares into
-/// `ctx.predeclared_unique_symbols`, under every key an importer's specifier
-/// can resolve to (the path as given and its canonical form).
+/// `ctx.predeclared_unique_symbols`.
 pub(in crate::lowering) fn record_unique_symbol_consts(
     program: &Program<'_>,
     file_id: FileId,
@@ -60,7 +59,7 @@ pub(in crate::lowering) fn record_unique_symbol_consts(
     if module_binds_value(program, "Symbol") {
         return;
     }
-    let mut bindings = HashMap::new();
+    let module = ModuleKey::of_path(path);
     for statement in &program.body {
         let declaration = match statement {
             Statement::VariableDeclaration(declaration) => declaration,
@@ -90,29 +89,14 @@ pub(in crate::lowering) fn record_unique_symbol_consts(
                 _ => continue,
             };
             let site = Span::new(file_id, call.span.start, call.span.end);
-            bindings.insert(
-                id.name.as_str().to_owned(),
+            ctx.predeclared_unique_symbols.insert(
+                QualifiedExport {
+                    module: module.clone(),
+                    name: id.name.to_string(),
+                },
                 unique_symbol_spelling(&description, site),
             );
         }
-    }
-    if bindings.is_empty() {
-        return;
-    }
-    let mut keys = Vec::new();
-    ModuleBuilder::push_module_export_key(&mut keys, path);
-    if let Some(canonical) = ModuleBuilder::canonical_module_path(path) {
-        ModuleBuilder::push_module_export_key(&mut keys, &canonical);
-    }
-    for key in keys {
-        ctx.predeclared_unique_symbols
-            .entry(key)
-            .or_default()
-            .extend(
-                bindings
-                    .iter()
-                    .map(|(name, spelling)| (name.clone(), spelling.clone())),
-            );
     }
 }
 
@@ -121,21 +105,17 @@ impl ModuleBuilder<'_> {
     /// this module, from the crate-wide pre-pass (module docs).
     ///
     /// `name` is either declared at this module's top level or imported; an
-    /// import is followed to its declaring module through the specifier the
-    /// import names. A name bound by an enclosing local scope never answers
+    /// import is followed to its declaring module. A name bound by an enclosing local scope never answers
     /// here: it shadows the module binding.
     pub(in crate::lowering) fn predeclared_unique_symbol(&self, name: &str) -> Option<String> {
         if self.scope.is_bound(name) {
             return None;
         }
-        let table = &self.ctx.predeclared_unique_symbols;
-        if let Some(source) = self.imports.import_source(name) {
-            let exported = self.imports.imported_name(name).unwrap_or(name);
-            return self
-                .resolved_module_export_keys(source)
-                .iter()
-                .find_map(|key| table.get(key)?.get(exported).cloned());
-        }
-        table.get(&self.path)?.get(name).cloned()
+        let declared = if self.imports.import_source(name).is_some() {
+            self.imported_declaration(name)?
+        } else {
+            self.export_key(name)
+        };
+        self.ctx.predeclared_unique_symbols.get(&declared).cloned()
     }
 }

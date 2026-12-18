@@ -191,46 +191,47 @@ fn main (FuncId(4)) -> None throws
     %126 temp: BigInt
     %127 temp: BigInt
     %128 temp: None
-    %129 temp: None
-    %130 temp: List<BigInt>
-    %131 temp: BigInt
-    %132 temp: List<BigInt>
-    %133 temp: Float
-    %134 temp: None
-    %135 temp: BigInt
+    %129 temp: Float
+    %130 temp: None
+    %131 temp: List<BigInt>
+    %132 temp: BigInt
+    %133 temp: List<BigInt>
+    %134 temp: Float
+    %135 temp: None
     %136 temp: BigInt
     %137 temp: BigInt
     %138 temp: BigInt
     %139 temp: BigInt
-    %140 temp: None
-    %141 temp: BigInt
+    %140 temp: BigInt
+    %141 temp: None
     %142 temp: BigInt
     %143 temp: BigInt
-    %144 temp: Bool
-    %145 temp: None
-    %146 temp: Map<BigInt, String>
-    %147 temp: Set<BigInt>
-    %148 temp: Optional<String>
-    %149 temp: BigInt
-    %150 temp: Bool
-    %151 temp: Float
-    %152 temp: Bool
-    %153 temp: None
-    %154 temp: BigInt
-    %155 temp: List<BigInt>
-    %156 temp: fn(BigInt, BigInt) -> Float
-    %157 temp: List<BigInt>
-    %158 temp: fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt
-    %159 temp: BigInt
-    %160 temp: None
-    %161 temp: Bool
-    %162 temp: BigInt
-    %163 temp: Bool
+    %144 temp: BigInt
+    %145 temp: Bool
+    %146 temp: None
+    %147 temp: Map<BigInt, String>
+    %148 temp: Set<BigInt>
+    %149 temp: Optional<String>
+    %150 temp: BigInt
+    %151 temp: Bool
+    %152 temp: Float
+    %153 temp: Bool
+    %154 temp: None
+    %155 temp: BigInt
+    %156 temp: List<BigInt>
+    %157 temp: fn(BigInt, BigInt) -> Float
+    %158 temp: List<BigInt>
+    %159 temp: fn(BigInt, BigInt, Int, List<BigInt>) -> BigInt
+    %160 temp: BigInt
+    %161 temp: None
+    %162 temp: Bool
+    %163 temp: BigInt
     %164 temp: Bool
-    %165 temp: String
-    %166 temp: Bool
-    %167 temp: String
-    %168 temp: None
+    %165 temp: Bool
+    %166 temp: String
+    %167 temp: Bool
+    %168 temp: String
+    %169 temp: None
   bb0:
     %0 = 9007199254740992n
     %1 = 18446744073709551616n
@@ -411,77 +412,78 @@ fn main (FuncId(4)) -> None throws
   bb55:
     %128 = call @console_log("BigInt():", move %122, move %123, move %124, move %126, move %127) -> bb56
   bb56:
-    %129 = call @console_log("typeof:", "bigint", "bigint", "number") -> bb57
+    %129 = primitive_cast_js_number copy %2
+    %130 = call @console_log("typeof:", "bigint", "bigint", "number") -> bb57
   bb57:
-    %130 = call fn3(copy %0, copy %2) -> bb58
+    %131 = call fn3(copy %0, copy %2) -> bb58
   bb58:
-    %131 = -1n
-    %132 = call fn3(1n, move %131) -> bb59
+    %132 = -1n
+    %133 = call fn3(1n, move %132) -> bb59
   bb59:
-    %133 = len move %132
-    %134 = call @console_log("generic:", move %130, move %133) -> bb60
+    %134 = len move %133
+    %135 = call @console_log("generic:", move %131, move %134) -> bb60
   bb60:
     %3 = copy %0
     %3 = move %3 + 1n
     %3 = move %3 * 3n
     %3 = move %3 - copy %0
-    %138 = call @bigint_div(move %3, 2n) -> bb61
+    %139 = call @bigint_div(move %3, 2n) -> bb61
   bb61:
-    %3 = move %138
-    %139 = call @bigint_pow(move %3, 2n) -> bb62
-  bb62:
     %3 = move %139
-    %140 = call @console_log("compound:", move %3) -> bb63
+    %140 = call @bigint_pow(move %3, 2n) -> bb62
+  bb62:
+    %3 = move %140
+    %141 = call @console_log("compound:", move %3) -> bb63
   bb63:
     %4 = copy %1
     %4 = move %4 + 1n
     %4 = move %4 + 1n
     %4 = move %4 - 1n
-    %144 = copy %4 > copy %1
-    %145 = call @console_log("update:", move %4, move %144) -> bb64
+    %145 = copy %4 > copy %1
+    %146 = call @console_log("update:", move %4, move %145) -> bb64
   bb64:
     %5 = {copy %1: "2^64", copy %2: "huge"}
     %6 = set{1n, 2n, 1n, copy %1, copy %1}
-    %148 = dict_get copy %5, copy %1, _
-    %149 = copy %2 + 1n
-    %150 = dict_contains_key move %5, move %149, own
-    %151 = len copy %6
-    %152 = set_contains move %6, move %1
-    %153 = call @console_log("collections:", move %148, move %150, move %151, move %152) -> bb65
+    %149 = dict_get copy %5, copy %1, _
+    %150 = copy %2 + 1n
+    %151 = dict_contains_key move %5, move %150, own
+    %152 = len copy %6
+    %153 = set_contains move %6, move %1
+    %154 = call @console_log("collections:", move %149, move %151, move %152, move %153) -> bb65
   bb65:
-    %154 = -1n
-    %155 = [copy %2, move %154, move %0, 0n]
-    %156 = closure ClosureId(0) []
-    %7 = list_sort move %155 <comparator>
-    %158 = closure ClosureId(1) []
-    %159 = list_reduce copy %7, 0n, move %158
-    %160 = call @console_log("sorted:", move %7, move %159) -> bb66
+    %155 = -1n
+    %156 = [copy %2, move %155, move %0, 0n]
+    %157 = closure ClosureId(0) []
+    %7 = list_sort move %156 <comparator>
+    %159 = closure ClosureId(1) []
+    %160 = list_reduce copy %7, 0n, move %159
+    %161 = call @console_log("sorted:", move %7, move %160) -> bb66
   bb66:
     %8 = 0n
-    %161 = primitive_cast_bool 0n
-    %162 = -1n
-    %163 = primitive_cast_bool move %162
-    %164 = move %8 != 0n
-    switch move %164 ? bb67 : bb68
+    %162 = primitive_cast_bool 0n
+    %163 = -1n
+    %164 = primitive_cast_bool move %163
+    %165 = move %8 != 0n
+    switch move %165 ? bb67 : bb68
   bb67:
-    %165 = "yes"
+    %166 = "yes"
     goto bb69
   bb68:
-    %165 = "no"
+    %166 = "no"
     goto bb69
   bb69:
-    %166 = move %2 != 0n
-    switch move %166 ? bb70 : bb71
+    %167 = move %2 != 0n
+    switch move %167 ? bb70 : bb71
   bb70:
-    %167 = "yes"
+    %168 = "yes"
     goto bb72
   bb71:
-    %167 = "no"
+    %168 = "no"
     goto bb72
   bb72:
-    %168 = call @console_log("truthy:", move %161, move %163, move %165, move %167) -> bb73
+    %169 = call @console_log("truthy:", move %162, move %164, move %166, move %168) -> bb73
   bb73:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

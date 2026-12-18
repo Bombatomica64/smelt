@@ -283,7 +283,7 @@ impl FunctionEmitter<'_> {
         // statement shape of a `void` callback, whose value is never observed.
         let return_text = if matches!(
             self.mir.types.get(source.return_ty),
-            Some(Type::None | Type::Never)
+            Some(Type::None(_) | Type::Never)
         ) {
             let null_text = self.null_value()?;
             format!(

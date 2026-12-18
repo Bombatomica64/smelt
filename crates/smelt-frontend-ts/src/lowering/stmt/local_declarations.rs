@@ -526,7 +526,13 @@ impl ModuleBuilder<'_> {
         // A block-local arrow or predicate-typed binding narrows its callers'
         // arguments exactly like a top-level one (see `type_predicates`).
         self.register_variable_type_predicates(decl);
+        // The loop body leaves through `continue`s, so a declarator's bindings
+        // are marked initialized when the next declarator starts.
+        let mut evaluated = None;
         for declarator in &decl.declarations {
+            if let Some(done) = evaluated.replace(declarator) {
+                self.mark_declarator_evaluated(done, body);
+            }
             if self.conditional_base_declarator(declarator, body, block)? {
                 continue;
             }
@@ -550,10 +556,18 @@ impl ModuleBuilder<'_> {
                 // becomes a synthesized nullary initializer function the cell
                 // calls lazily. A literal initializer is already stored on the
                 // item and this is a no-op.
-                if let Some(init) = &declarator.init {
+                if let Some(init) = &declarator.init
+                    && !self.store_awaited_slot(binding, init, body, block)?
+                {
                     self.lower_pending_mutable_global_init(binding.name.as_str(), init)?;
                     self.force_module_slot_init(binding.name.as_str(), binding.span, body, block);
                 }
+                continue;
+            }
+            // A pattern the module body stores in module slots is not evaluated
+            // again where a test replays the declaration.
+            let stored_pattern = self.is_stored_pattern(declarator);
+            if stored_pattern && !self.in_module_body() {
                 continue;
             }
             // A `const Foo = function () { … }` binding recognized as a
@@ -581,7 +595,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some(owner) = owner
-                    && let Some(evaluation) = self.evaluation_statics.get_mut(&owner)
+                    && let Some(evaluation) = self.ctx.evaluation_statics.get_mut(&owner)
                     && evaluation.binding.is_none()
                 {
                     evaluation.binding = Some(name.to_owned());
@@ -831,6 +845,12 @@ impl ModuleBuilder<'_> {
             for update in deferred_updates {
                 body.push_stmt_to_block(block, update);
             }
+            if stored_pattern {
+                self.store_declared_slots(declarator, body, block);
+            }
+        }
+        if let Some(done) = evaluated {
+            self.mark_declarator_evaluated(done, body);
         }
         Ok(())
     }
@@ -1025,7 +1045,7 @@ impl ModuleBuilder<'_> {
         value: Option<smelt_hir::ExprId>,
         body: &Body,
     ) -> Option<smelt_hir::TypeId> {
-        let Some(value) = value.filter(|value| self.reads_absent_static(body, *value)) else {
+        let Some(value) = value.filter(|value| self.reads_absent_value(body, *value)) else {
             return annotated_ty;
         };
         let value_ty = Self::expr_ty(body, value);
@@ -1033,6 +1053,17 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let declared = annotated_ty.unwrap_or(present);
+        // `const p: P | null = record[key]`: the missing key is `undefined`,
+        // which is neither a `P` nor `null`.
+        if matches!(
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared),
+            (_, false, true)
+        ) {
+            return Some(smelt_hir::type_normalize::admit_undefined(
+                &mut self.ctx.krate.types,
+                declared,
+            ));
+        }
         if self.is_nullishable_type(declared)
             || matches!(
                 self.ctx.krate.types.get(declared),
@@ -1074,7 +1105,7 @@ impl ModuleBuilder<'_> {
         let Some(slot) = slot else {
             return value;
         };
-        if !self.reads_absent_static(body, value) {
+        if !self.reads_absent_value(body, value) {
             return value;
         }
         let Some(Type::Optional(present, _)) = self
@@ -1086,21 +1117,41 @@ impl ModuleBuilder<'_> {
         else {
             return value;
         };
-        if present != slot {
+        // A slot of another type (a generic parameter, a wider union) takes the
+        // present value through its ordinary conversion, which has no place for
+        // a missing record entry either.
+        if present != slot && !self.record_read_may_miss(body, value) {
             return value;
         }
-        let fallback = match self.ctx.krate.types.get(slot) {
+        if self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Unknown | Type::None(_))
+            )
+        {
+            // A slot that can hold an absent value keeps it: a `T | null` as
+            // its absent case, an erased value or `T` as `undefined`.
+            return value;
+        }
+        let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
-            _ => return value,
+            // No use of an absent object does anything but throw.
+            _ => {
+                return self.present_value(
+                    value,
+                    "Cannot read properties of undefined".to_owned(),
+                    body,
+                );
+            }
         };
         let span = body
             .expr_at(value)
             .map_or_else(|| self.span(0, 0), |expr| expr.span);
         let fallback = body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::Literal(fallback),
-            ty: slot,
+            ty: present,
             span,
         });
         body.push_expr(smelt_hir::Expr {
@@ -1108,9 +1159,15 @@ impl ModuleBuilder<'_> {
                 optional: value,
                 fallback,
             },
-            ty: slot,
+            ty: present,
             span,
         })
+    }
+
+    /// Whether `value` may be `undefined` although its source type hides it: a
+    /// static nothing assigned yet, or a missing record entry.
+    fn reads_absent_value(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        self.reads_absent_static(body, value) || self.record_read_may_miss(body, value)
     }
 
     /// Whether `value` reads a static whose declared type hides that it is
@@ -1191,8 +1248,11 @@ impl ModuleBuilder<'_> {
                     "dynamic import destructuring requires static keys and identifier bindings",
                 ));
             };
-            self.alias_imported_item(source, &static_name_text(imported), local.name.as_str());
-            self.imports.mark_value(local.name.as_str().to_owned());
+            let imported = static_name_text(imported);
+            let local = local.name.as_str();
+            self.imports.mark_value(local.to_owned());
+            let resolution = self.resolve_import(source, &imported);
+            self.bind_import(resolution, source, &imported, local);
         }
         Ok(())
     }

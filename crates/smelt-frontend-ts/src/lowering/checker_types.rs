@@ -250,22 +250,6 @@ impl ModuleBuilder<'_> {
         if checker_type_joins_null_and_undefined(facts, return_type, 0) {
             return None;
         }
-        // A function answering `null` (and nothing else) returns `null |
-        // undefined`'s optional with the present unit, `null`: a bare `None`
-        // return would erase as a `void` function's `undefined` through a
-        // function adapter (`conditional::null_or_undefined_join`).
-        if matches!(
-            facts.types.get(return_type).map(|ty| &ty.kind),
-            Some(TsTypeKind::Null)
-        ) {
-            let none = self.ctx.krate.types.intern(Type::None);
-            return Some(
-                self.ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(none, smelt_hir::Absence::Undefined)),
-            );
-        }
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self
             .respell_and_lower(facts, return_type, start, end)
@@ -304,6 +288,18 @@ impl ModuleBuilder<'_> {
             facts.types.get(signature.return_type).map(|ty| &ty.kind),
             Some(TsTypeKind::Any)
         )
+    }
+
+    /// Whether the checker types the binding at `start..end` `any` or
+    /// `unknown`: the source makes its value dynamic, as opposed to a type
+    /// Smelt's own inference could not see.
+    pub(in crate::lowering) fn checker_binding_is_dynamic(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| {
+                let id = facts.type_id_at(&self.path, start, end)?;
+                facts.types.get(id)
+            })
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Any | TsTypeKind::Unknown))
     }
 
     /// The return the checker inferred for an unannotated function
@@ -1285,7 +1281,7 @@ impl ModuleBuilder<'_> {
         match (wide_ty, narrow_ty) {
             (_, Type::Unknown) => false,
             (Type::Unknown, _) => true,
-            (Type::Optional(..), Type::None) => true,
+            (Type::Optional(..), Type::None(_)) => true,
             (Type::Optional(wide_item, _), Type::Optional(narrow_item, _)) => {
                 self.type_accepts_all_of(*wide_item, *narrow_item)
             }
@@ -1352,7 +1348,7 @@ impl ModuleBuilder<'_> {
             facts.types.get(id)?.kind,
             TsTypeKind::Void | TsTypeKind::Undefined
         ) {
-            return Some(self.ctx.krate.types.intern(Type::None));
+            return Some(self.ctx.krate.types.intern(Type::UNDEFINED));
         }
         let records = self.ctx.krate.erasures.len();
         let lowered = self.respell_and_lower_spelling(facts, id, 0, 0, true);
@@ -2211,7 +2207,7 @@ fn module_program_relative(module_path: &str) -> String {
 }
 
 /// Whether the checker's program `file` is the module at `module_path`.
-fn same_file(file: &str, module_path: &str) -> bool {
+pub(in crate::lowering) fn same_file(file: &str, module_path: &str) -> bool {
     program_relative(file) == module_program_relative(module_path)
 }
 

@@ -516,7 +516,7 @@ impl ModuleBuilder<'_> {
         matches!(
             expression,
             Expression::Identifier(object)
-                if self.imports.is_namespace(object.name.as_str())
+                if self.names_import_namespace(object.name.as_str())
                     || self.object_namespaces.contains_key(object.name.as_str())
         )
     }

@@ -261,8 +261,9 @@ macro_rules! define_rvalue_text {
         fn rvalue_text(rvalue: &Rvalue) -> String {
             match rvalue {
                 Rvalue::Use(operand) => operand_text(operand),
-                Rvalue::DictEntryPush { entry, item } => {
-                    format!("dict_entry_push {}, {}", operand_text(entry), operand_text(item))
+                Rvalue::DictEntryPush { entry, item, absent } => {
+                    let push = format!("dict_entry_push {}, {}", operand_text(entry), operand_text(item));
+                    absent.as_ref().map_or_else(|| push.clone(), |message| format!("{push} else {message:?}"))
                 }
                 Rvalue::GeneratorYield {
                     value,
@@ -508,6 +509,7 @@ fn callee_text(callee: &Callee) -> String {
         Callee::Builtin(BuiltinFn::ConsoleWrite) => "@console_write".to_owned(),
         Callee::Builtin(BuiltinFn::ConsoleErrorWrite) => "@console_error_write".to_owned(),
         Callee::Builtin(BuiltinFn::ErasedListWriteBack) => "@erased_list_write_back".to_owned(),
+        Callee::Builtin(BuiltinFn::PanicThrow) => "@panic_throw".to_owned(),
         Callee::Op(_, Some(_)) => "@callback_op".to_owned(),
         Callee::Op(op, None) => op_call_text(op),
     }
@@ -619,7 +621,7 @@ fn type_ref(mir: &Mir, ty: TypeId) -> String {
         Type::Unknown => "Unknown".to_owned(),
         Type::Never => "Never".to_owned(),
         Type::TypeParam { name } => mir.symbols.get(*name).unwrap_or("<unknown>").to_owned(),
-        Type::None => "None".to_owned(),
+        Type::None(_) => "None".to_owned(),
         Type::List(item) => format!("List<{}>", type_ref(mir, *item)),
         Type::Set(item) => format!("Set<{}>", type_ref(mir, *item)),
         Type::Dict(key, value) => {

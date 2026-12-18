@@ -407,7 +407,7 @@ impl FunctionEmitter<'_> {
             // Nullish unions remain `Option`/erased-boundary work. Keeping them
             // out of tagged unions preserves missing-property/default semantics;
             // the concrete-union feature targets distinct value-bearing arms.
-            Some(Type::None | Type::Optional(..)) => false,
+            Some(Type::None(_) | Type::Optional(..)) => false,
         }
     }
 
@@ -1026,7 +1026,7 @@ impl FunctionEmitter<'_> {
         let text = self.operand_borrow_expr(value)?;
         let none_passes = arms
             .iter()
-            .any(|arm| matches!(self.mir.types.get(*arm), Some(Type::None)));
+            .any(|arm| matches!(self.mir.types.get(*arm), Some(Type::None(_))));
         let (payload_ty, optional) = match self.mir.types.get(value_ty) {
             Some(Type::Optional(inner, _)) => (*inner, true),
             _ => (value_ty, false),
@@ -2807,7 +2807,7 @@ impl FunctionEmitter<'_> {
         use smelt_hir::UnknownKind as Kind;
 
         match self.mir.types.get(ty) {
-            Some(Type::None) => matches!(kind, Kind::Null | Kind::Undefined),
+            Some(Type::None(_)) => matches!(kind, Kind::Null | Kind::Undefined),
             Some(Type::Optional(..)) => kind == Kind::Undefined,
             Some(member) => member
                 .runtime_kind()

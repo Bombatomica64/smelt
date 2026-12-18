@@ -364,9 +364,17 @@ impl SmeltInspect for JsString {
 }
 // @smelt:end
 
+//~ Rust `()` is a value typed exactly `undefined` (or `void`); a bare `null`
+//~ is `JsNull`.
 impl SmeltInspect for () {
+    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "undefined".to_owned() }
+}
+
+// @smelt:if js_null
+impl SmeltInspect for JsNull {
     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "null".to_owned() }
 }
+// @smelt:end
 
 impl<T: SmeltInspect> SmeltInspect for Option<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {

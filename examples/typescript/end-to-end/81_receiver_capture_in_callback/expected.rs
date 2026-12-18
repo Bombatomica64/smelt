@@ -1263,16 +1263,16 @@ impl Index {
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_2: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
-    let _smelt_tmp_3: bool = _smelt_tmp_2.get(&closure_arg_0.clone()).unwrap_or(false) == true;
+    let _smelt_tmp_2: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0);
+    let _smelt_tmp_3: bool = _smelt_tmp_2 == Some(true);
     _smelt_tmp_3
     }
 });
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_2: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
-    let _smelt_tmp_3: bool = _smelt_tmp_2.get(&closure_arg_0.clone()).unwrap_or(false) == true;
+    let _smelt_tmp_2: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0);
+    let _smelt_tmp_3: bool = _smelt_tmp_2 == Some(true);
     _smelt_tmp_3
     }
 }); let smelt_array = keys; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
@@ -1284,8 +1284,8 @@ impl Index {
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: JsString;
-    let _smelt_tmp_3: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
-    let _smelt_tmp_4: bool = _smelt_tmp_3.get(&closure_arg_0.clone()).unwrap_or(false) == true;
+    let _smelt_tmp_3: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0.clone());
+    let _smelt_tmp_4: bool = _smelt_tmp_3 == Some(true);
     if _smelt_tmp_4 {
     _smelt_tmp_5 = closure_arg_0 + &suffix;
     } else {
@@ -1299,8 +1299,8 @@ impl Index {
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: JsString;
-    let _smelt_tmp_3: SmeltRecord<JsString, bool> = smelt_self.0.borrow()._known.clone();
-    let _smelt_tmp_4: bool = _smelt_tmp_3.get(&closure_arg_0.clone()).unwrap_or(false) == true;
+    let _smelt_tmp_3: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0.clone());
+    let _smelt_tmp_4: bool = _smelt_tmp_3 == Some(true);
     if _smelt_tmp_4 {
     _smelt_tmp_5 = closure_arg_0 + &suffix;
     } else {

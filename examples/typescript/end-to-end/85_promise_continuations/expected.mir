@@ -86,7 +86,7 @@ async fn main (FuncId(2)) -> None throws
   bb2:
     %3 = async_exit_drain()
     %4 = await move %3
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   bb0:

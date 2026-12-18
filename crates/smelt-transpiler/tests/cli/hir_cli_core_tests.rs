@@ -129,7 +129,15 @@ fn dump_mir_prints_optimized_mir_for_single_file() -> TestResult {
         stdout.contains("%2 = call @console_log(move %0) -> bb1"),
         "missing log call",
     )?;
-    ensure(stdout.contains("return none"), "missing return none")?;
+    // Expectation corrected 2026-12 (bare `undefined` typed apart from
+    // `null`): a TypeScript function that ends without a value returns
+    // `undefined`, so its MIR return reads `return undefined` (was `return
+    // none`, the one absent constant both values shared). The requirement is
+    // unchanged: `main` ends with a value-less return.
+    ensure(
+        stdout.contains("return undefined"),
+        "missing return undefined",
+    )?;
 
     Ok(())
 }

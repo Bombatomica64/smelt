@@ -613,7 +613,7 @@ impl ModuleBuilder<'_> {
             } else {
                 declared_return_ty
                     .or_else(|| this.last_return_type(&closure_body))
-                    .unwrap_or_else(|| this.ctx.krate.types.intern(Type::None))
+                    .unwrap_or_else(|| this.ctx.krate.types.intern(Type::UNDEFINED))
             };
             // As for a module function: an `async` body's inferred return is the
             // awaited value, and the call yields a Promise of it.

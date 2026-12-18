@@ -2,10 +2,12 @@ fn main (FuncId(0)) -> None
   locals
     %0 user scores: Dict<String, Float>
     %1 temp: Dict<String, Float>
-    %2 temp: None
+    %2 temp: Optional<Float>
+    %3 temp: None
   bb0:
     %0 = {"ada": 10.0, "grace": 20.0}
-    %2 = call @console_log(copy %0.field1) -> bb1
+    %2 = move %0?.["ada"]
+    %3 = call @console_log(move %2) -> bb1
   bb1:
-    return none
+    return undefined
 

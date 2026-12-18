@@ -210,7 +210,7 @@ fn main (FuncId(4)) -> None
     %46 = copy %46 + 1
     goto bb29
   bb32:
-    return none
+    return undefined
   bb33:
     %50 = unknown_cast move %5 as t13
     %51 = blob_name move %50

@@ -6,6 +6,7 @@ use crate::SmeltError;
 use crate::context::MutableGlobalRef;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::specialization::StaticWriteTarget;
+use crate::module_graph::{awaits, runs_code};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use smelt_hir::{
     Body, Expr, ExprKind, Function, FunctionOwner, Item, Literal, Module, Type, Visibility,
@@ -20,8 +21,7 @@ impl ModuleBuilder<'_> {
     /// [`MutatedNameCollector`] scan). Lifted bindings register a HIR item so
     /// reads lower to `GlobalGet` and writes to `GlobalSet`; the item is added
     /// to the module's item list so exported globals are visible cross-module.
-    /// The current rules are enforced here with named blocker errors: a declaration
-    /// with no initializer is a blocker; a non-literal initializer is recorded as
+    /// The current rules are enforced here with named blocker errors: a non-literal initializer is recorded as
     /// `Pending` when the binding carries a type annotation and is a blocker
     /// without one; a nested write (`x[a][b] = v`) is a blocker only for a
     /// non-`Copy` global; and writes through a binding lift it.
@@ -52,20 +52,29 @@ impl ModuleBuilder<'_> {
         // written and read only by module-body statements keeps its ordinary
         // local, byte-identical to before.
         let (body_reassigned, body_through, body_nested) = Self::collect_all_mutated_names(program);
-        let body_mutated: HashSet<String> = body_reassigned
+        let mut body_mutated: HashSet<String> = body_reassigned
             .into_iter()
             .chain(body_through)
             .chain(body_nested.iter().cloned())
             .collect();
+        // Another module assigning a binding (a namespace member) is a write
+        // no reader of this module sees except through the slot.
+        let assigned_elsewhere = self.assigned_elsewhere_names();
+        body_mutated.extend(assigned_elsewhere.iter().cloned());
+        mutated.extend(assigned_elsewhere);
         //
         // Only a binding WITH an initializer: `let cached: string[];` starts
         // as `undefined`, which the declared type cannot hold, so a slot of
         // that type would have no honest initial value, and lifting it would
         // turn a lowering that works today into the no-initializer blocker.
         // Such a binding keeps its existing path.
+        // So is a write to an exported binding: an importer, too, reads it from
+        // outside the module body (`export let y = 1; y = 7;`).
         let initialized = Self::initialized_module_binding_names(program);
+        let exported = Self::exported_variable_names(program);
         let lifted_by_body_write = body_mutated
-            .intersection(item_reads)
+            .iter()
+            .filter(|name| item_reads.contains(*name) || exported.contains(*name))
             .filter(|name| initialized.contains(*name))
             .cloned()
             .collect::<HashSet<_>>();
@@ -163,11 +172,34 @@ impl ModuleBuilder<'_> {
         test_only_reads: &HashSet<String>,
         module: &mut Module,
     ) {
-        if read_in_items.is_empty() {
+        // An importer reads an export from outside the module body, as an
+        // item does. An initializer that runs code makes the value an importer
+        // reads observably the ONE evaluation the declaration makes (its
+        // effects run once, in source order), so such an export is read
+        // through its slot as well.
+        let mut read_outside_the_body = read_in_items.clone();
+        read_outside_the_body.extend(Self::exported_bindings_running_code(program));
+        if read_outside_the_body.is_empty() {
             return;
         }
         let called = Self::collect_called_identifiers(program);
-        let identity_observed = Self::collect_identity_observed_names(program);
+        let mut identity_observed = Self::collect_identity_observed_names(program);
+        // Another module reads a binding this module exports from a plain
+        // declaration (`const x = v; export { x }`, and what
+        // `module_graph::export_declarations` leaves in place) through the
+        // binding's slot: the importer has no access to this module's folded
+        // constants, so the fold does not stand in for the slot.
+        let exported_here = self
+            .specifier_exported_names(program)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        identity_observed.extend(exported_here.iter().cloned());
+        // The type an exported binding's slot takes when no other pass recorded
+        // one is the checker's: specifier and declaration exports alike.
+        let exported_any = exported_here
+            .union(&Self::exported_variable_names(program))
+            .cloned()
+            .collect::<HashSet<_>>();
         // Names an item context reaches though they are no item yet: arrow
         // consts lowered to items once their dependencies are (the
         // forward-arrow queue), and ambient `declare` bindings, which resolve
@@ -193,9 +225,9 @@ impl ModuleBuilder<'_> {
                 Statement::VariableDeclaration(variable) => {
                     self.register_class_value_global_decl(
                         variable,
-                        read_in_items,
+                        &read_outside_the_body,
                         (&called, &later_items, test_only_reads),
-                        &identity_observed,
+                        (&identity_observed, &exported_here, &exported_any),
                         Visibility::Private,
                         module,
                     );
@@ -204,9 +236,9 @@ impl ModuleBuilder<'_> {
                     if let Declaration::VariableDeclaration(variable) = &export.declaration {
                         self.register_class_value_global_decl(
                             variable,
-                            read_in_items,
+                            &read_outside_the_body,
                             (&called, &later_items, test_only_reads),
-                            &identity_observed,
+                            (&identity_observed, &exported_here, &exported_any),
                             Visibility::Public,
                             module,
                         );
@@ -215,6 +247,17 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// The exported bindings whose initializer runs code (`export const config
+    /// = load()`), by [`runs_code`].
+    fn exported_bindings_running_code(program: &Program<'_>) -> Vec<String> {
+        Self::exported_declarators(program)
+            .into_iter()
+            .filter(|declarator| declarator.init.as_ref().is_some_and(runs_code))
+            .filter_map(|declarator| declarator.id.get_binding_identifier())
+            .map(|binding| binding.name.to_string())
+            .collect()
     }
 
     /// Lift each item-read, unfolded binding in one declaration to a module global.
@@ -232,7 +275,11 @@ impl ModuleBuilder<'_> {
             &HashSet<String>,
             &HashSet<String>,
         ),
-        identity_observed: &HashSet<String>,
+        (identity_observed, exported_here, exported_any): (
+            &HashSet<String>,
+            &HashSet<String>,
+            &HashSet<String>,
+        ),
         visibility: Visibility,
         module: &mut Module,
     ) {
@@ -254,6 +301,13 @@ impl ModuleBuilder<'_> {
             if !read_in_items.contains(name) {
                 continue;
             }
+            // A module lowered earlier reads this binding's slot already
+            // (`import_cycles`), so it takes one whatever its shape.
+            let span = self.span(binding.span.start, binding.span.end);
+            let reserved_ty = self
+                .reserved_item(name, span)
+                .and_then(|item| self.mutable_global_type(item));
+            let reserved = reserved_ty.is_some();
             // Already a mutable global: that pass owns the slot.
             if self.mutable_global_items.contains_key(name) {
                 continue;
@@ -295,16 +349,50 @@ impl ModuleBuilder<'_> {
             // is dropped.
             let folded_aggregate =
                 self.consts.object(name).is_some() || self.consts.collection(name).is_some();
-            if self.consts.regexp(name).is_some()
-                || self.consts.literal(name).is_some()
-                || (folded_aggregate && !identity_observed.contains(name))
+            if !reserved
+                && (self.consts.regexp(name).is_some()
+                    || (self.consts.literal(name).is_some() && !exported_here.contains(name))
+                    || (folded_aggregate && !identity_observed.contains(name)))
             {
                 continue;
             }
             // The type `collect_module_globals` already inferred for this
             // binding is the one the slot gets, so the slot and the old
             // fabricated default agree on the type and only the VALUE changes.
-            let Some(ty) = self.module_globals.get(name).copied() else {
+            // An exported copy of an import (`export let x = v`) has no
+            // recorded type; the slot an importer reads takes its
+            // initializer's type, as an unannotated `const` does
+            // (`collect_module_globals`).
+            // An erased inference is the slot's type when the source gives the
+            // binding that type: the checker types it `any` or `unknown`, or its
+            // annotation names a type Smelt does not model (`typeof globalThis`).
+            // Then the value is dynamic and this slot is where it is made once.
+            // Otherwise the erasure is only what inference could see before the
+            // module's bodies were lowered (`make()` of an unannotated `make`),
+            // and the binding is typed by the value it lowers to where its
+            // declaration runs (`force_const_identity_slot`).
+            let source_erased = self
+                .checker_binding_is_dynamic(binding.span.start, binding.span.end)
+                || declarator
+                    .type_annotation
+                    .as_ref()
+                    .is_some_and(|annotation| {
+                        self.ts_type_to_hir(&annotation.type_annotation)
+                            .is_ok_and(|declared| self.type_holds_erasure(declared, 0))
+                    });
+            let ty = reserved_ty
+                .or_else(|| self.module_globals.get(name).copied())
+                .or_else(|| {
+                    exported_any
+                        .contains(name)
+                        .then(|| self.infer_module_global_literal_type(init, binding).ok())
+                        .flatten()
+                        .filter(|inferred| {
+                            !matches!(self.ctx.krate.types.get(*inferred), Some(Type::Unknown))
+                                || source_erased
+                        })
+                });
+            let Some(ty) = ty else {
                 continue;
             };
             // Every binding that reaches here is read from an item context and
@@ -333,7 +421,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Unknown | Type::Union(_))
             );
             if matches!(init.without_parentheses(), Expression::ClassExpression(_))
-                || (is_erased && called.contains(name))
+                || (is_erased && called.contains(name) && !reserved)
             {
                 continue;
             }
@@ -370,7 +458,8 @@ impl ModuleBuilder<'_> {
             // callable items, or a const item — and every read resolves to that
             // item. A written one was already lifted by
             // `register_mutable_global_decl`.
-            if matches!(visibility, Visibility::Public)
+            if !reserved
+                && matches!(visibility, Visibility::Public)
                 && matches!(
                     init.without_parentheses(),
                     Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
@@ -381,18 +470,17 @@ impl ModuleBuilder<'_> {
             if folded_aggregate {
                 self.forget_folded_aggregate(name);
             }
-            let span = self.span(binding.span.start, binding.span.end);
             let symbol = self.intern_source_name(name);
-            let item =
-                self.ctx
-                    .krate
-                    .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                        name: symbol,
-                        ty,
-                        init: smelt_hir::MutableGlobalInit::Pending,
-                        visibility,
-                        span,
-                    }));
+            let item = self.declare_item(
+                name,
+                Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                    name: symbol,
+                    ty,
+                    init: smelt_hir::MutableGlobalInit::Pending,
+                    visibility,
+                    span,
+                }),
+            );
             module.items.push(item);
             self.items.insert(name.to_owned(), item);
             self.mutable_global_items.insert(name.to_owned(), item);
@@ -437,6 +525,14 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let name = binding.name.as_str();
+            // A binding without an initializer, or whose initializer waits,
+            // may have its slot already (`declared_slots`).
+            let Some(init) = &declarator.init else {
+                continue;
+            };
+            if awaits(init) && self.mutable_global_items.contains_key(name) {
+                continue;
+            }
             if !mutated.contains(name) {
                 continue;
             }
@@ -444,25 +540,14 @@ impl ModuleBuilder<'_> {
             // initializer is a call or class construction keeps its existing
             // path (`collect_class_value_globals` owns class instances).
             if is_const
-                && !declarator.init.as_ref().is_some_and(|init| {
-                    matches!(
-                        init.without_parentheses(),
-                        Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
-                    )
-                })
+                && !matches!(
+                    init.without_parentheses(),
+                    Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+                )
             {
                 continue;
             }
             let span = self.span(binding.span.start, binding.span.end);
-            let Some(init) = &declarator.init else {
-                // `let x;` with no initializer is `undefined`, which has no
-                // type to give the cell. Left as a blocker rather than guessed.
-                errors.push(SmeltError::unsupported(
-                    span,
-                    "module-level mutable binding initializer must be a literal for now",
-                ));
-                continue;
-            };
             // A literal initializer is stored inline. Anything else is an
             // EXPRESSION that has to run, and it cannot be lowered here: this
             // pass runs before imports and function items are resolvable (see
@@ -494,8 +579,21 @@ impl ModuleBuilder<'_> {
                     !matches!(self.ctx.krate.types.get(*recorded), Some(Type::Unknown))
                 })
             });
+            // The type an earlier module already reads the slot at
+            // (`import_cycles`) is the slot's.
+            let ty = self
+                .reserved_item(name, span)
+                .and_then(|item| self.mutable_global_type(item))
+                .or(ty)
+                .or_else(|| {
+                    // An erased answer is no type: the blocker below asks for one.
+                    self.checker_binding_type(binding.span.start, binding.span.end)
+                        .filter(|checked| {
+                            !matches!(self.ctx.krate.types.get(*checked), Some(Type::Unknown))
+                        })
+                });
             let Some(ty) = ty else {
-                // No annotation and no literal to infer from: the cell's type
+                // Nothing to infer from and no checker facts: the cell's type
                 // is genuinely unknown at this point in the pass order. An
                 // honest blocker rather than an erased cell.
                 errors.push(SmeltError::unsupported(
@@ -504,6 +602,15 @@ impl ModuleBuilder<'_> {
                      explicit type annotation",
                 ));
                 continue;
+            };
+            // A literal stored inline has the literal's type. In a cell of a
+            // wider type (`let v: string | number = "s"`) it is a value of that
+            // type, which the initializer lowered against the cell's type
+            // makes.
+            let init_kind = if literal_ty.is_some_and(|literal| literal != ty) {
+                smelt_hir::MutableGlobalInit::Pending
+            } else {
+                init_kind
             };
             // A ONE-DEEP write through the binding (`cache[key] = value`,
             // `cache.field = value`) is lowered: `Place::Global` names the
@@ -536,16 +643,16 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let symbol = self.intern_source_name(name);
-            let item =
-                self.ctx
-                    .krate
-                    .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                        name: symbol,
-                        ty,
-                        init: init_kind,
-                        visibility,
-                        span,
-                    }));
+            let item = self.declare_item(
+                name,
+                Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+                    name: symbol,
+                    ty,
+                    init: init_kind,
+                    visibility,
+                    span,
+                }),
+            );
             module.items.push(item);
             self.items.insert(name.to_owned(), item);
             self.mutable_global_items.insert(name.to_owned(), item);
@@ -553,6 +660,17 @@ impl ModuleBuilder<'_> {
                 self.ctx.reassignable_globals.insert(item);
             }
         }
+    }
+
+    /// The bindings of this module that another module assigns
+    /// (`HirCtx::assigned_elsewhere`).
+    fn assigned_elsewhere_names(&self) -> Vec<String> {
+        self.ctx
+            .assigned_elsewhere
+            .iter()
+            .filter(|declared| declared.module == self.module_key)
+            .map(|declared| declared.name.clone())
+            .collect()
     }
 
     /// Lower a mutable global's non-literal initializer, once the module body
@@ -575,6 +693,11 @@ impl ModuleBuilder<'_> {
         name: &str,
         init: &Expression<'_>,
     ) -> Result<(), SmeltError> {
+        // The module body evaluates an initializer that waits
+        // (`store_awaited_slot`).
+        if awaits(init) {
+            return Ok(());
+        }
         let Some(item) = self.slot_item(name) else {
             return Ok(());
         };
@@ -696,7 +819,7 @@ impl ModuleBuilder<'_> {
         // lazy cell (`NAME.with(|_| ())`) instead of cloning the slot's value
         // into a typed temporary.
         let span = global.span;
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let read = body.push_expr(Expr {
             kind: ExprKind::GlobalGet { item },
             ty,
@@ -751,22 +874,13 @@ impl ModuleBuilder<'_> {
     /// live value, if it was lifted.
     ///
     /// An open `describe` scope's slot answers first, then this module's own
-    /// slot (see [`Self::slot_item`]). Otherwise the name may be an
-    /// imported slot, which `items` carries under its local name. `items` is
-    /// seeded with every earlier module's items by bare name
-    /// (`visible_items`), so a same-named PRIVATE slot of another module is
-    /// in there too. A binding this module declares at its top level shadows
-    /// that slot, as JavaScript module scope does. Without this rule, date-fns'
-    /// `eo` locale read `en-US`'s `matchMonthPatterns` slot in place of its own
-    /// folded `matchMonthPatterns`.
+    /// slot (see [`Self::slot_item`]), then an imported one, which `items`
+    /// carries under its local name.
     pub(in crate::lowering) fn mutable_global_ref(&self, name: &str) -> Option<MutableGlobalRef> {
         if let Some(item) = self.slot_item(name) {
             return self
                 .mutable_global_type(item)
                 .map(|ty| MutableGlobalRef { item, ty });
-        }
-        if self.source_facts.declares_module_value(name) {
-            return None;
         }
         let item = self.items.get(name).copied()?;
         self.mutable_global_type(item)

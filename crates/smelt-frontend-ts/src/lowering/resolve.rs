@@ -105,6 +105,20 @@ pub(in crate::lowering) enum TypeBinding {
 }
 
 impl ModuleBuilder<'_> {
+    /// Whether `name`, a name or a dotted path, reads a namespace the module
+    /// imports (`import * as M`) at the current lowering point: no local
+    /// binding of its first name shadows the import.
+    pub(in crate::lowering) fn names_import_namespace(&self, name: &str) -> bool {
+        let root = name.split_once('.').map_or(name, |(root, _)| root);
+        !self.scope.is_bound(root) && self.imports.is_namespace(name)
+    }
+
+    /// Whether `name` reads a value the module imports at the current lowering
+    /// point: no local binding shadows the import.
+    pub(in crate::lowering) fn names_import_value(&self, name: &str) -> bool {
+        !self.scope.is_bound(name) && self.imports.is_value(name)
+    }
+
     /// Resolve the value name `name` at the current lowering point; see the
     /// module docs. The lexical scope is asked first, always.
     pub(in crate::lowering) fn resolve_value<'name>(

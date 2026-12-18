@@ -38,8 +38,9 @@ interned types
   t18 = Future<Bool>
   t19 = async fn(Float) -> Future<Bool>
   t20 = fn(String) -> Dict<String, Float>
-  t21 = List<String>
-  t22 = List<Dict<String, Float>>
-  t23 = fn(String) -> R
-  t24 = fn(List<T>, fn(T) -> R) -> List<R>
-  t25 = async fn() -> Future<None>
+  t21 = Optional<Float>
+  t22 = List<String>
+  t23 = List<Dict<String, Float>>
+  t24 = fn(String) -> R
+  t25 = fn(List<T>, fn(T) -> R) -> List<R>
+  t26 = async fn() -> Future<None>

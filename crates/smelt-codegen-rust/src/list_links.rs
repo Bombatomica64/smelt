@@ -60,7 +60,7 @@ pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool 
     matches!(mir.types.get(target), Some(Type::Unknown))
         && !matches!(
             mir.types.get(source),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::None) | None
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::None(_)) | None
         )
 }
 

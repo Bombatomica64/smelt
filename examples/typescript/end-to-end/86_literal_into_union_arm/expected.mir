@@ -167,7 +167,7 @@ fn main (FuncId(3)) -> None
     %27 = "ambiguous: " + move %26
     %28 = call @console_log(move %27) -> bb12
   bb12:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

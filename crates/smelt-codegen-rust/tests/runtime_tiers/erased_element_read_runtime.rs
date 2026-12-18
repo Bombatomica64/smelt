@@ -151,11 +151,9 @@ test('a missing string character on an erased receiver is undefined', () => {
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
 fn an_object_literal_holding_undefined_erases_as_undefined() {
-    // `null` and `undefined` both collapse to MIR `Type::None`, so a
-    // `Dict<_, None>` cannot say which JS singleton it holds; only the defining
-    // constants can. The list arm recovered that from its defining
-    // `Rvalue::List`; the dict arm did not, and `{ k: undefined }` crossing into
-    // `unknown` emitted a per-entry `SmeltUnknown::Null` constant. es-toolkit's
+    // `{ k: undefined }` crossing into `unknown` once emitted a per-entry
+    // `SmeltUnknown::Null` constant, when `null` and `undefined` shared one MIR
+    // type (they are now `Type::None(Absence)`). es-toolkit's
     // `isJSONObject({ undefinedProperty: undefined })` then answered `true`,
     // because `null` IS valid JSON and `undefined` is not.
     let source = r"

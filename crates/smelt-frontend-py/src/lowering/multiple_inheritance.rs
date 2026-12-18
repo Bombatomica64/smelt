@@ -189,7 +189,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "an `__init__` method is not a function"));
         };
         let init_sym = self.intern_name("__init__");
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let (body, params) = self.with_fn_scope(FnKind::Sync, |this| {
             let mut body = Body::new(None, span);
             let self_local = body.push_local(LocalDecl {
@@ -269,7 +269,7 @@ impl ModuleBuilder<'_> {
         alias_sym: Symbol,
         span: Span,
     ) -> ItemId {
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let (body, self_param) = self.with_fn_scope(FnKind::Sync, |this| {
             let mut body = Body::new(None, span);
             let self_sym = this.intern_name("self");

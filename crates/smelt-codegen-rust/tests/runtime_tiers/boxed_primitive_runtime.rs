@@ -225,11 +225,10 @@ fn a_valueless_return_reads_as_undefined_not_null() {
     // The `apply` helper below is that protocol in miniature. An explicit
     // `return null` must stay `null`, so both spellings are asserted together.
     //
-    // The null-returning customizer is spelled with an explicit `: any` return
-    // annotation on purpose. A bare `(v) => null` infers `Type::None`, which HIR
-    // still conflates with `void`, so the callback adapter drops the value and
-    // substitutes `undefined` — a separate, pre-existing gap (the `null`/`void`
-    // conflation tracked by `specs/distinct-undefined.md`), not this fix.
+    // The null-returning customizer is spelled both with an explicit `: any`
+    // return annotation and bare: a bare `(v) => null` infers the bare `null`
+    // type (`Type::NULL`), which the callback adapter erases as `null`, apart
+    // from a `void` callback's `undefined`.
     let source = r#"
 import { test, expect } from "vitest";
 function apply(value: any, customize: (v: any) => any): any {
@@ -253,6 +252,8 @@ test("an explicit null still replaces", () => {
     return null;
   };
   expect(apply("gone", nullify)).toBe(null);
+  const bareNullify = (v: any) => null;
+  expect(apply("gone", bareNullify)).toBe(null);
 });
 test("a bare return and a missing return both read as undefined", () => {
   const bare = (v: any) => {

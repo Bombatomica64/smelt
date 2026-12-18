@@ -64,6 +64,11 @@ struct ClassName {
 }
 
 impl ClassName {
+    /// Whether the module being lowered declares the class.
+    const fn is_declared_here(self) -> bool {
+        self.declared.is_some()
+    }
+
     /// Whether the entry carries no fact at all and can be dropped.
     const fn is_empty(self) -> bool {
         self.declared.is_none() && self.item.is_none()
@@ -147,26 +152,11 @@ pub(in crate::lowering) struct ClassRegistry {
 impl ClassRegistry {
     /// Build the registry a fresh module starts from.
     ///
-    /// `visible` are the class items already present in the shared crate
-    /// (cross-module references and export aliases) and `index_values` are the
-    /// class index-signature value types published by earlier modules. The name
-    /// sets start empty: they describe the module about to be lowered and are
-    /// filled by [`Self::declare_module_scope`].
-    pub(in crate::lowering) fn new(
-        visible: HashMap<String, ItemId>,
-        index_values: Published<HashMap<Symbol, TypeId>>,
-    ) -> Self {
+    /// `index_values` are the class index-signature value types published by
+    /// earlier modules. The names start empty: [`Self::declare_module_scope`]
+    /// fills in the module's own and [`Self::register`] each imported one.
+    pub(in crate::lowering) fn new(index_values: Published<HashMap<Symbol, TypeId>>) -> Self {
         Self {
-            names: visible
-                .into_iter()
-                .map(|(name, item)| {
-                    let entry = ClassName {
-                        declared: None,
-                        item: Some(item),
-                    };
-                    (name, entry)
-                })
-                .collect(),
             index_values,
             ..Self::default()
         }
@@ -220,7 +210,7 @@ impl ClassRegistry {
             || self
                 .names
                 .get(name)
-                .is_some_and(|entry| entry.declared.is_some())
+                .is_some_and(|entry| entry.is_declared_here())
     }
 
     /// Whether `name` names a class nominally: registered, or declared by
@@ -244,7 +234,7 @@ impl ClassRegistry {
     pub(in crate::lowering) fn is_pending(&self, name: &str) -> bool {
         self.names
             .get(name)
-            .is_some_and(|entry| entry.declared.is_some())
+            .is_some_and(|entry| entry.is_declared_here())
     }
 
     /// Publish the static fields of class `name` for its own method bodies.
@@ -345,11 +335,6 @@ impl ClassRegistry {
             .rev()
             .find(|(from, _)| from == name)
             .map_or(name, |(_, to)| to.as_str())
-    }
-
-    /// Return whether `item` is registered under any class name.
-    pub(in crate::lowering) fn has_item(&self, item: ItemId) -> bool {
-        self.names.values().any(|entry| entry.item == Some(item))
     }
 
     /// Iterate the registered `(name, item)` pairs.
@@ -708,10 +693,8 @@ mod tests {
     /// the suite is dropped, one visible before it comes back.
     #[test]
     fn restoring_a_scope_restores_items_only() {
-        let mut registry = ClassRegistry::new(
-            std::collections::HashMap::from([("Imported".to_owned(), ItemId(5))]),
-            crate::context::Published::default(),
-        );
+        let mut registry = ClassRegistry::new(crate::context::Published::default());
+        registry.register("Imported".to_owned(), ItemId(5));
         registry.declare_module_scope(names(&["Declared"]), HashSet::new());
         let scope = registry.snapshot_scope();
         registry.register("Declared".to_owned(), ItemId(6));

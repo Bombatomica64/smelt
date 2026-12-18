@@ -408,7 +408,10 @@ impl FunctionEmitter<'_> {
                 self.type_param_rust_type(*name, substitution, allow_impl_trait)
             }
             Type::Class { name, args } => self.class_rust_type(*name, args, substitution),
-            Type::None => Ok(RustType::raw("()")),
+            // Two Rust unit types, so a generic instantiated at either one
+            // still erases, prints and compares its value as Node does.
+            Type::None(smelt_hir::Absence::Undefined) => Ok(RustType::raw("()")),
+            Type::None(smelt_hir::Absence::Null) => Ok(RustType::raw("JsNull")),
             Type::List(item) => {
                 let item = self.rust_type(*item, false, substitution)?;
                 Ok(RustType::composed(format!("SmeltList<{item}>"), [&item]))

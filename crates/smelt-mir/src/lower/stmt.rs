@@ -49,7 +49,8 @@ impl LoweringCtx<'_> {
         } else if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
             self.terminate(Terminator::Return(Operand::Move(Place::Local(LocalId(0)))))?;
         } else {
-            self.terminate(Terminator::Return(self.valueless_return_operand()))?;
+            let operand = self.valueless_return_operand()?;
+            self.terminate(Terminator::Return(operand))?;
         }
 
         Ok(self.finish())
@@ -65,29 +66,24 @@ impl LoweringCtx<'_> {
         }
     }
 
-    /// The operand a value-less `return` yields.
+    /// The operand a value-less `return` yields: the source language's own
+    /// absent value.
     ///
     /// Falling off the end of a JavaScript function — or a bare `return;` —
-    /// evaluates to `undefined`, never `null`. The two are one `Constant::None`
-    /// once a typed return has erased them, but at an *erased* return type the
-    /// distinction is observable: es-toolkit's `cloneDeepWith` guards its
-    /// customizer with `if (cloned !== undefined) return cloned;`, so a
-    /// customizer that falls through (`(v) => { if (typeof v === 'number') return
-    /// v * 2; }`) used to answer `null`, satisfy the guard on its very first
-    /// call, and make the whole clone collapse to `null`.
-    ///
-    /// Only the erased return type switches: a `None`/void return emits Rust `()`
-    /// and an `Optional<T>` return needs Rust `None`, so both keep
-    /// `Constant::None`. An explicit `return null` carries a `Literal::None`
-    /// operand and never reaches here.
-    fn valueless_return_operand(&self) -> Operand {
-        if matches!(
-            self.krate.types.get(self.function.return_ty),
-            Some(smelt_hir::Type::Unknown)
-        ) {
-            return Operand::Const(Constant::Undefined);
-        }
-        Operand::Const(Constant::None)
+    /// evaluates to `undefined`, never `null`; Python's is `None`, its one
+    /// absent value, which is the same absence (`Constant::absence`) spelled
+    /// as Python spells it. The return type then decides the Rust value: `()`
+    /// for `void`, `None` for an optional, the erased `undefined` tag for
+    /// `unknown`. es-toolkit's `cloneDeepWith` guards its customizer with
+    /// `if (cloned !== undefined) return cloned;`, so a customizer that falls
+    /// through must answer `undefined`, and a `T | null | undefined` function
+    /// that falls through must not answer `null`.
+    fn valueless_return_operand(&self) -> Result<Operand, LowerError> {
+        let span = self.hir_block(self.body.root)?.span;
+        Ok(Operand::Const(match self.source_language(span) {
+            smelt_hir::Language::TypeScript => Constant::Undefined,
+            smelt_hir::Language::Python => Constant::None,
+        }))
     }
 
     /// Lowers all statements in a HIR block.
@@ -333,7 +329,7 @@ impl LoweringCtx<'_> {
                 self.lower_return(lowered_operand)
             }
             HirStmt::Return(None) => {
-                let lowered_operand = self.valueless_return_operand();
+                let lowered_operand = self.valueless_return_operand()?;
                 self.lower_return(lowered_operand)
             }
             HirStmt::If {

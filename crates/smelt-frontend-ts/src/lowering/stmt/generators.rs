@@ -26,7 +26,7 @@ impl ModuleBuilder<'_> {
         let value = if let Some(argument) = &yield_expr.argument {
             self.expression(argument, body)?
         } else {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::None),
                 ty: none_ty,
@@ -74,7 +74,7 @@ impl ModuleBuilder<'_> {
         let value = if let Some(argument) = &yield_expr.argument {
             self.expression(argument, body)?
         } else {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::None),
                 ty: none_ty,
@@ -159,12 +159,18 @@ impl ModuleBuilder<'_> {
                         return_ty,
                         ..
                     }) => (*is_async, *yield_ty, *return_ty),
-                    Some(Type::List(item_ty) | Type::Set(item_ty)) => {
-                        (false, *item_ty, self.ctx.krate.types.intern(Type::None))
-                    }
+                    Some(Type::List(item_ty) | Type::Set(item_ty)) => (
+                        false,
+                        *item_ty,
+                        self.ctx.krate.types.intern(Type::UNDEFINED),
+                    ),
                     Some(Type::String) => {
                         let string_ty = self.ctx.krate.types.intern(Type::String);
-                        (false, string_ty, self.ctx.krate.types.intern(Type::None))
+                        (
+                            false,
+                            string_ty,
+                            self.ctx.krate.types.intern(Type::UNDEFINED),
+                        )
                     }
                     _ => {
                         return Err(SmeltError::unsupported(
@@ -212,7 +218,7 @@ impl ModuleBuilder<'_> {
             // is represented by the frontend's void/none result type. The
             // operand remains a collection rather than masquerading as a
             // generator carrier; MIR/codegen adapt its concrete protocol.
-            (value, self.ctx.krate.types.intern(Type::None))
+            (value, self.ctx.krate.types.intern(Type::UNDEFINED))
         } else if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
             // An `Iterable<T>` value delegates to the iterator its thunk
             // answers (module `iterable_values`); its completion is
@@ -227,7 +233,7 @@ impl ModuleBuilder<'_> {
                     "yield* iterable item type is not assignable to the outer yield type",
                 ));
             }
-            (iterator, self.ctx.krate.types.intern(Type::None))
+            (iterator, self.ctx.krate.types.intern(Type::UNDEFINED))
         } else {
             // TypeScript's iterable protocol delegates through the
             // well-known `Symbol.iterator` member. Computed-key lowering

@@ -199,5 +199,5 @@ fn main (FuncId(0)) -> None
     %57 = list_push copy %11, move %16
     goto bb35
   bb39:
-    return none
+    return undefined
 

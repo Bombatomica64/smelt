@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
         let name = self.intern_name(&generated_name);
         // An `async def` test row is itself async, exactly like an
         // unparametrized `async def` test (see `function_def`).
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let return_ty = if func.is_async {
             self.future_type(none_ty)
         } else {

@@ -31,7 +31,7 @@ fn set (FuncId(1)) -> None
   bb0:
     %3 = primitive_cast_string move %2
     %4 = dict_set copy %0.field12, move %1, move %3
-    return none
+    return undefined
 
 fn header (FuncId(2)) -> None
   locals
@@ -59,7 +59,7 @@ fn header (FuncId(2)) -> None
     switch move %5 ? bb1 : bb2
   bb1:
     %6 = dict_remove_key copy %0.field13, move %1
-    return none
+    return undefined
   bb2:
     %4 = dict_get copy %0.field13, copy %1, _
     %8 = move %3?.field20
@@ -79,11 +79,11 @@ fn header (FuncId(2)) -> None
     %14 = move %2
     %15 = move %13 + move %14
     %16 = dict_set copy %0.field13, move %1, move %15
-    return none
+    return undefined
   bb7:
     %17 = move %2
     %18 = dict_set copy %0.field13, move %1, move %17
-    return none
+    return undefined
 
 fn echo (FuncId(3)) -> String
   locals
@@ -198,5 +198,5 @@ fn main (FuncId(6)) -> None
   bb19:
     %26 = call @console_log(copy %0.field21) -> bb20
   bb20:
-    return none
+    return undefined
 

@@ -239,6 +239,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/js_string.rs"),
     },
     RuntimeModule {
+        name: "js_null",
+        source: include_str!("runtime/js_null.rs"),
+    },
+    RuntimeModule {
         name: "json_indent",
         source: include_str!("runtime/json_indent.rs"),
     },

@@ -3339,7 +3339,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4987,7 +4987,7 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 }
 
@@ -5688,8 +5688,11 @@ pub(crate) fn run() -> () {
     let _smelt_tmp_9: ::std::rc::Rc<dyn Fn(f64) -> JsString>;
     let _smelt_tmp_15: f64;
     let _smelt_tmp_17: SmeltList<JsString>;
-    let _smelt_tmp_19: SmeltList<JsString>;
-    let _smelt_tmp_20: JsString;
+    let _smelt_tmp_19: Option<f64>;
+    let _smelt_tmp_20: Option<f64>;
+    let _smelt_tmp_21: Option<f64>;
+    let _smelt_tmp_22: SmeltList<JsString>;
+    let _smelt_tmp_23: JsString;
     let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 4.0]; smelt_list_items }));
     let _smelt_tmp_3: f64 = keep(_smelt_tmp_2, 9.0);
     _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
@@ -5714,8 +5717,11 @@ pub(crate) fn run() -> () {
     let _smelt_tmp_18: SmeltRecord<JsString, f64> = tally(_smelt_tmp_17);
     counts = _smelt_tmp_18;
     counts.insert(JsString::from("z"), 0.0);
-    _smelt_tmp_19 = Into::<SmeltList<_>>::into(counts.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&counts.clone(), smelt_key)).collect::<Vec<_>>());
-    _smelt_tmp_20 = JsString::join(_smelt_tmp_19.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{} {} {} {}", smelt_console_number(counts.get(&JsString::from("x").clone()).unwrap_or(0.0)), smelt_console_number(counts.get(&JsString::from("y").clone()).unwrap_or(0.0)), smelt_console_number(counts.get(&JsString::from("z").clone()).unwrap_or(0.0)), _smelt_tmp_20); };
+    _smelt_tmp_19 = counts.clone().get(&JsString::from("x"));
+    _smelt_tmp_20 = counts.clone().get(&JsString::from("y"));
+    _smelt_tmp_21 = counts.clone().get(&JsString::from("z"));
+    _smelt_tmp_22 = Into::<SmeltList<_>>::into(counts.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&counts, smelt_key)).collect::<Vec<_>>());
+    _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), &JsString::from(","));
+    let _ = { println!("{} {} {} {}", match &_smelt_tmp_19 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_20 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_21 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_23); };
     return;
 }

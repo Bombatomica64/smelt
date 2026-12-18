@@ -490,7 +490,7 @@ impl ModuleBuilder<'_> {
                 let value = self.expression(stored, body)?;
                 (
                     ExprKind::PyMemoStore { key, value, cache: memo.cache, value_ty },
-                    self.intern_type(Type::None),
+                    self.intern_type(Type::UNDEFINED),
                 )
             }
         };

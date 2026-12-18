@@ -1244,7 +1244,7 @@ fn main() {
     _smelt_tmp_33 = q.alpha.clone().map(f64::from);
     _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(0.0);
     _smelt_tmp_35 = _smelt_tmp_34 + 1.0;
-    let _ = { println!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35)); };
+    let _ = { println!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35)); };
     _smelt_tmp_37 = 65536.0 as i32;
     _smelt_tmp_38 = 65536.0 as i32;
     let _smelt_tmp_39: i32 = mix(_smelt_tmp_37, _smelt_tmp_38);

@@ -75,7 +75,7 @@ fn main_ (FuncId(3)) -> None
     %18 = json_stringify move %0
     %19 = call @console_log(move %18) -> bb9
   bb9:
-    return none
+    return undefined
 
 fn main (FuncId(4)) -> None
   locals
@@ -83,5 +83,5 @@ fn main (FuncId(4)) -> None
   bb0:
     %0 = call fn3() -> bb1
   bb1:
-    return none
+    return undefined
 

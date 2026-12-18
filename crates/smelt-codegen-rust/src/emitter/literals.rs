@@ -5,8 +5,9 @@ use crate::rust::RustExpr;
 
 /// Converts a MIR constant to Rust source text.
 ///
-/// `js_text` says whether a string constant is a JavaScript string
-/// (`JsString`) rather than a Python `str` (`String`).
+/// `js_text` says whether the constant is JavaScript's: a string constant is
+/// then a `JsString` rather than a Python `str` (`String`), and `None` is the
+/// `null` literal (`JsNull`) rather than Python's `None` (`()`).
 pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
     match constant {
         Constant::Bool(value) => RustExpr::path(value.to_string()),
@@ -39,6 +40,7 @@ pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
             RustExpr::chain(format!("SmeltSymbol::from_spelling({value:?})"))
         }
         Constant::Undefined => RustExpr::unit(),
+        Constant::None if js_text => RustExpr::js_null(),
         Constant::None => RustExpr::unit(),
     }
 }

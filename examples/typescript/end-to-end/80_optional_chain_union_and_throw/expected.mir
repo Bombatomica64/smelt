@@ -45,18 +45,18 @@ fn insert (FuncId(1)) -> None throws
     %6 = copy %0.field7
     %6[copy %1] = move %2
     %0.field7 = move %6
-    return none
+    return undefined
 
 fn has (FuncId(2)) -> String
   locals
     %0 param this: Registry
     %1 param key: String
-    %2 temp: Dict<String, Bool>
+    %2 temp: Optional<Bool>
     %3 temp: Bool
     %4 temp: String
   bb0:
-    %2 = copy %0.field7
-    %3 = copy %2[copy %1] == undefined
+    %2 = copy %0.field7?.[move %1]
+    %3 = move %2 == undefined
     switch move %3 ? bb1 : bb2
   bb1:
     %4 = "absent"
@@ -99,5 +99,5 @@ fn main (FuncId(4)) -> None throws
     %5 = "receiver: " + move %4
     %6 = call @console_log(move %5) -> bb5
   bb5:
-    return none
+    return undefined
 

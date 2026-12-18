@@ -15,7 +15,7 @@ fn add (FuncId(0)) -> None
     %4 = copy %0.field7
     %5 = list_push copy %4, move %3
     %0.field7 = move %4
-    return none
+    return undefined
 
 fn match (FuncId(1)) -> List<T>
   locals
@@ -100,7 +100,7 @@ fn main (FuncId(5)) -> None throws
     %11 = string_join move %10, ","
     %12 = call @console_log(move %8, move %11) -> bb3
   bb3:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

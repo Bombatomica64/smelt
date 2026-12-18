@@ -1071,8 +1071,9 @@ impl SmeltInspect for JsString {
 }
 
 impl SmeltInspect for () {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "null".to_owned() }
+    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "undefined".to_owned() }
 }
+
 
 impl<T: SmeltInspect> SmeltInspect for Option<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {

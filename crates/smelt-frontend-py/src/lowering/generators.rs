@@ -61,7 +61,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "'Generator' takes at most three type arguments"));
         }
         let yield_ty = self.annotation_to_hir(yielded)?;
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let next_ty = match rest.first() {
             Some(sent) => self.annotation_to_hir(sent)?,
             None => none_ty,
@@ -149,7 +149,7 @@ impl ModuleBuilder<'_> {
         let value = if let Some(yielded) = yield_expr.value.as_deref() {
             self.expression_with_hint(yielded, body, Some(generator.yielded))?
         } else {
-            let none_ty = self.intern_type(Type::None);
+            let none_ty = self.intern_type(Type::UNDEFINED);
             body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span })
         };
         if Self::expr_ty(body, value) != generator.yielded {
@@ -190,11 +190,11 @@ impl ModuleBuilder<'_> {
             // Each item (each character of a `str`), its sent values
             // discarded; the expression is `None`.
             Some(Type::List(item)) if item == generator.yielded => {
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 Ok(body.push_expr(HirExpr { kind: ExprKind::GeneratorDelegate { generator: source }, ty: none_ty, span }))
             }
             Some(Type::PyStr) if source_ty == generator.yielded => {
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 Ok(body.push_expr(HirExpr { kind: ExprKind::GeneratorDelegate { generator: source }, ty: none_ty, span }))
             }
             _ => Err(SmeltError::unsupported(
@@ -239,7 +239,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "next()'s default must have the generator's yield type"));
         }
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let step_ty = self.intern_type(Type::GeneratorResult { yield_ty, return_ty });
         let block = body.push_block(span);
         let next = body.push_expr(HirExpr {
@@ -312,7 +312,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let generator_ty = Self::expr_ty(body, generator);
         let sent_ty = Self::expr_ty(body, sent);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         if sent_ty == none_ty {
             return self.generator_resume_expression(generator, Some(sent), smelt_hir::GeneratorResumeKind::Next, None, span, body);
         }
@@ -381,7 +381,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "internal error: expected a generator"));
         };
         let bool_ty = self.intern_type(Type::Bool);
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let step_ty = self.intern_type(Type::GeneratorResult { yield_ty, return_ty });
         let exception_ty = self.py_exception_type();
         let block = body.push_block(span);

@@ -612,7 +612,7 @@ impl ModuleBuilder<'_> {
             lists.push(list);
             item_tys.push(item_ty);
         }
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let tuple_ty = self.intern_type(Type::Tuple(item_tys.clone()));
         let list_ty = self.intern_type(Type::List(tuple_ty));
         let outer = body.push_block(span);
@@ -756,7 +756,7 @@ impl ModuleBuilder<'_> {
                 "list.extend() argument must match the receiver list type",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListExtend { list, other },
             ty,
@@ -806,7 +806,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let position = self.py_int_as_size(index, body);
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListInsert { list, index: position, item },
             ty,
@@ -880,7 +880,7 @@ impl ModuleBuilder<'_> {
                 "list.remove() item must match the list element type",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListRemove { list, item },
             ty,
@@ -929,7 +929,7 @@ impl ModuleBuilder<'_> {
                 "list.sort() supports bool, int, float, and str lists for now",
             ));
         }
-        let ty = self.intern_type(Type::None);
+        let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListSort {
                 list,

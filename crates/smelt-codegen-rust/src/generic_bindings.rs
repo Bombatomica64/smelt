@@ -859,7 +859,11 @@ fn literal_type(mir: &Mir, language: smelt_hir::Language, constant: &Constant) -
         Constant::PyInt(_) => Type::PyInt,
         Constant::String(_) if language == smelt_hir::Language::Python => Type::PyStr,
         Constant::String(_) | Constant::StringUnits(_) => Type::String,
-        Constant::None | Constant::Undefined => Type::None,
+        Constant::None | Constant::Undefined => Type::None(
+            constant
+                .absence(language)
+                .unwrap_or(smelt_hir::Absence::Undefined),
+        ),
         Constant::Symbol(_) => Type::Symbol,
     };
     mir.types

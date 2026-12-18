@@ -445,7 +445,7 @@ fn main (FuncId(14)) -> None
     %81 = len move %2
     %82 = call @console_log(move %79, copy %80.field31, move %81) -> bb52
   bb52:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

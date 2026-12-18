@@ -21,21 +21,23 @@ async fn main_ (FuncId(1)) -> None
     %9 temp: Future<Dict<String, Float>>
     %10 temp: Dict<String, Float>
     %11 temp: String
-    %12 temp: Float
-    %13 temp: None
-    %14 temp: async fn(Float) -> Future<Bool>
-    %15 temp: Future<Bool>
-    %16 temp: Bool
+    %12 temp: Optional<Float>
+    %13 temp: Float
+    %14 temp: Float
+    %15 temp: None
+    %16 temp: async fn(Float) -> Future<Bool>
     %17 temp: Future<Bool>
     %18 temp: Bool
-    %19 temp: None
-    %20 temp: fn(String) -> Dict<String, Float>
-    %21 temp: List<String>
-    %22 temp: List<Dict<String, Float>>
-    %23 temp: Float
-    %24 temp: Dict<String, Float>
-    %25 temp: String
-    %26 temp: None
+    %19 temp: Future<Bool>
+    %20 temp: Bool
+    %21 temp: None
+    %22 temp: fn(String) -> Dict<String, Float>
+    %23 temp: List<String>
+    %24 temp: List<Dict<String, Float>>
+    %25 temp: Float
+    %26 temp: Optional<Float>
+    %27 temp: String
+    %28 temp: None
   bb0:
     %5 = closure ClosureId(0) []
     %0 = move %5
@@ -45,29 +47,31 @@ async fn main_ (FuncId(1)) -> None
     %9 = closure_call move %0(move %8, "bb")
     %3 = await move %9
     %11 = json_stringify copy %3
-    %12 = copy %3["bb"] + 1.0
-    %13 = call @console_log(move %11, move %12) -> bb1
+    %12 = move %3?.["bb"]
+    %13 = move %12 ?? NaN
+    %14 = move %13 + 1.0
+    %15 = call @console_log(move %11, move %14) -> bb1
   bb1:
-    %14 = closure ClosureId(1) []
-    %1 = move %14
-    %15 = closure_call copy %1(4.0)
-    %16 = await move %15
-    %17 = closure_call move %1(5.0)
+    %16 = closure ClosureId(1) []
+    %1 = move %16
+    %17 = closure_call copy %1(4.0)
     %18 = await move %17
-    %19 = call @console_log(move %16, move %18) -> bb2
+    %19 = closure_call move %1(5.0)
+    %20 = await move %19
+    %21 = call @console_log(move %18, move %20) -> bb2
   bb2:
-    %20 = closure ClosureId(2) []
-    %2 = move %20
-    %21 = ["aab", "c"]
-    %22 = call fn0(move %21, move %2) -> bb3
+    %22 = closure ClosureId(2) []
+    %2 = move %22
+    %23 = ["aab", "c"]
+    %24 = call fn0(move %23, move %2) -> bb3
   bb3:
-    %4 = move %22
-    %23 = len copy %4
-    %24 = copy %4[0.0]
-    %25 = json_stringify copy %4[1.0]
-    %26 = call @console_log(move %23, copy %24["a"], move %25) -> bb4
+    %4 = move %24
+    %25 = len copy %4
+    %26 = copy %4[0.0]?.["a"]
+    %27 = json_stringify copy %4[1.0]
+    %28 = call @console_log(move %25, move %26, move %27) -> bb4
   bb4:
-    return none
+    return undefined
 
 async fn main (FuncId(2)) -> None throws
   locals
@@ -81,7 +85,7 @@ async fn main (FuncId(2)) -> None throws
     %1 = async_spawn_local(move %0)
     %2 = async_exit_drain()
     %3 = await move %2
-    return none
+    return undefined
 
 closure ClosureId(0) -> Future<Dict<String, Float>>
   locals

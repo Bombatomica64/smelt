@@ -505,7 +505,12 @@ impl FunctionEmitter<'_> {
     pub(super) fn operand_ty(&self, operand: &Operand) -> Result<TypeId, EmitError> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_ty(place),
-            Operand::Const(Constant::None | Constant::Undefined) => Ok(self.none_ty),
+            Operand::Const(constant @ (Constant::None | Constant::Undefined)) => {
+                match constant.absence(self.function.language) {
+                    Some(smelt_hir::Absence::Null) => self.type_id(Type::NULL),
+                    _ => Ok(self.none_ty),
+                }
+            }
             Operand::Const(Constant::Bool(_)) => self.type_id(Type::Bool),
             Operand::Const(Constant::Int(_)) => self.type_id(Type::Int),
             Operand::Const(Constant::Float(_)) => self.type_id(Type::Float),

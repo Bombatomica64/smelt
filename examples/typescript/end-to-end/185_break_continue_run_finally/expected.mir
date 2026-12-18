@@ -38,7 +38,7 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
   bb4:
     %17 = global_get #0
     %18 = list_push move %17, "after for-of"
-    return none
+    return undefined
   bb5:
     %7 = copy %0 == 2.0
     switch move %7 ? bb8 : bb9
@@ -98,7 +98,7 @@ fn continue_in_while (FuncId(1)) -> None throws
   bb3:
     %15 = global_get #0
     %16 = list_push move %15, "after while"
-    return none
+    return undefined
   bb4:
     %5 = copy %0 == 2
     switch move %5 ? bb7 : bb8
@@ -176,7 +176,7 @@ fn nested_try (FuncId(2)) -> None
   bb4:
     %28 = global_get #0
     %29 = list_push move %28, "after nested"
-    return none
+    return undefined
   bb5:
     %7 = undefined
     %8 = false
@@ -231,7 +231,7 @@ fn loop_inside_try (FuncId(3)) -> None throws
     %0 = 0
     goto bb5
   bb2:
-    return none
+    return undefined
   bb3:
     %16 = global_get #0
     %17 = list_push move %16, "outer finally"
@@ -318,7 +318,7 @@ fn break_from_catch (FuncId(4)) -> None throws
   bb4:
     %17 = global_get #0
     %18 = list_push move %17, "after catch"
-    return none
+    return undefined
   bb5:
     %7 = copy %0 == 1.0
     switch move %7 ? bb9 : bb10
@@ -425,7 +425,7 @@ fn main (FuncId(7)) -> None throws
     %14 = copy %14 + 1
     goto bb8
   bb11:
-    return none
+    return undefined
   bb12:
     goto bb10
 

@@ -117,7 +117,7 @@ fn main (FuncId(3)) -> None throws
   bb13:
     goto bb10
   bb14:
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -132,5 +132,5 @@ closure ClosureId(0) -> None
     %2 = global_get #0
     %3 = move %2 + 1.0
     %4 = global_set #0 = move %3
-    return none
+    return undefined
 

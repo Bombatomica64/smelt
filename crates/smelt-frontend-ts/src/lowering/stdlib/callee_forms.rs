@@ -65,6 +65,8 @@ impl ModuleBuilder<'_> {
         // JavaScript evaluates the callee (`object[key]`) before the
         // arguments, so the member read is lowered first.
         let callee = self.computed_member(member, body)?;
+        let callee_span = self.span(member.span.start, member.span.end);
+        let callee = self.present_at_object_position(callee, callee_span, body);
         let callee_ty = Self::expr_ty(body, callee);
         if self.callable_through_erased_abi(callee_ty) {
             return self.erased_value_call(callee, member.span, call, body);
@@ -144,7 +146,7 @@ impl ModuleBuilder<'_> {
                 value
             });
         }
-        let ty = self.ctx.krate.types.intern(Type::None);
+        let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let callee_item =
             self.ensure_console_log_item(self.span(member.span.start, member.span.end));
         let callee = body.push_expr(Expr {
@@ -631,7 +633,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             }));
         }
-        if self.imports.is_value(callee_ident.name.as_str()) {
+        if self.names_import_value(callee_ident.name.as_str()) {
             for arg in &call.arguments {
                 let _ = self.argument(arg, body)?;
             }

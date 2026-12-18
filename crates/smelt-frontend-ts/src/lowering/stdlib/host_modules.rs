@@ -75,10 +75,7 @@ impl ModuleBuilder<'_> {
         name: &str,
     ) -> Option<(HostModuleId, String)> {
         // Only a LOCAL binding can shadow an import (a second top-level
-        // declaration of the name is a TypeScript error); the crate-wide item
-        // tables are no evidence either way, since another module may declare
-        // an item of the same name (Hono's own `utils/crypto.ts` exports a
-        // `createHash`).
+        // declaration of the name is a TypeScript error).
         if self.scope.is_bound(name) {
             return None;
         }

@@ -67,6 +67,8 @@ declare_needs! {
     PrimSet,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The `TypeError` of a member read on an absent value (`PresentValue`).
+    AbsentRead,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -118,6 +120,8 @@ declare_needs! {
     StringToNumber,
     /// The `JsString` UTF-16 string type and its borrowed `JsStr` view.
     JsString,
+    /// `JsNull`, the Rust type of a value typed exactly `null`.
+    JsNull,
     /// Python's `repr`, for a container `print` shows.
     PyRepr,
     /// `smelt_erased_pattern_call`: `.match`/`.search` on an erased receiver.
@@ -468,6 +472,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
+    (Need::AbsentRead, &[Need::PanicRoute]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -968,6 +973,8 @@ impl RuntimeDemand {
             {
                 self.add(Need::JsString);
             }
+            // JavaScript's `null` literal is a `JsNull`.
+            Constant::None if language != smelt_hir::Language::Python => self.add(Need::JsNull),
             Constant::String(_)
             | Constant::StringUnits(_)
             | Constant::Bool(_)
@@ -1185,6 +1192,7 @@ impl RuntimeDemand {
                         self.add(Need::WideTuple);
                     }
                 }
+                Type::None(smelt_hir::Absence::Null) => self.add(Need::JsNull),
                 // Nothing beyond the always-emitted core: a scalar, a type
                 // parameter, the unit, a dict that is no record, a tuple
                 // narrower than three.
@@ -1194,7 +1202,7 @@ impl RuntimeDemand {
                 | Type::FixedInt(_)
                 | Type::PyStr
                 | Type::TypeParam { .. }
-                | Type::None
+                | Type::None(smelt_hir::Absence::Undefined)
                 | Type::Dict(..)
                 | Type::Tuple(_) => {}
             }
@@ -1472,6 +1480,10 @@ impl RuntimeDemand {
             Callee::Builtin(smelt_mir::BuiltinFn::ErasedListWriteBack)
         ) {
             self.add(Need::ErasedListWriteBack);
+        }
+        if matches!(callee, Callee::Builtin(smelt_mir::BuiltinFn::PanicThrow)) {
+            self.add(Need::PanicRoute);
+            self.add(Need::Unknown);
         }
     }
 }

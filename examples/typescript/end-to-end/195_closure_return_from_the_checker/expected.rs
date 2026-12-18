@@ -3192,7 +3192,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4620,11 +4620,10 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
-    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
-        out.push_str("null");
-        Ok(true)
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, _out: &mut String) -> Result<bool, &'static str> {
+        Ok(false)
     }
 }
 
@@ -5568,14 +5567,14 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let is_even: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<bool>>;
     let scored: ::std::rc::Rc<dyn Fn(JsString) -> SmeltRecord<JsString, f64>>;
     let tallies: Vec<SmeltRecord<JsString, f64>>;
-    let _smelt_tmp_14: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<bool>>;
-    let _smelt_tmp_16: bool;
+    let _smelt_tmp_16: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<bool>>;
     let _smelt_tmp_18: bool;
-    let _smelt_tmp_20: ::std::rc::Rc<dyn Fn(JsString) -> SmeltRecord<JsString, f64>>;
-    let _smelt_tmp_21: SmeltList<JsString>;
-    let _smelt_tmp_23: f64;
-    let _smelt_tmp_24: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_25: JsString;
+    let _smelt_tmp_20: bool;
+    let _smelt_tmp_22: ::std::rc::Rc<dyn Fn(JsString) -> SmeltRecord<JsString, f64>>;
+    let _smelt_tmp_23: SmeltList<JsString>;
+    let _smelt_tmp_25: f64;
+    let _smelt_tmp_26: Option<f64>;
+    let _smelt_tmp_27: JsString;
     let _smelt_tmp_5 = ::std::rc::Rc::new(move |mut closure_arg_0: SmeltRecord<JsString, f64>, closure_arg_1: JsString| { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_2: f64 = closure_arg_1.len() as f64;
@@ -5592,9 +5591,11 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_9: SmeltFuture<SmeltRecord<JsString, f64>> = (doubled)(_smelt_tmp_8, JsString::from("bb"));
     let result: SmeltRecord<JsString, f64> = _smelt_tmp_9.await?;
     let _smelt_tmp_11: JsString = JsString::from(smelt_json_stringify(&result.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _smelt_tmp_12: f64 = result.get(&JsString::from("bb").clone()).unwrap_or(0.0) + 1.0;
-    let _ = { println!("{} {}", _smelt_tmp_11, smelt_console_number(_smelt_tmp_12)); };
-    _smelt_tmp_14 = ::std::rc::Rc::new(move |closure_arg_0: f64| { SmeltFuture::from_future_primed(Box::pin(async move {
+    let _smelt_tmp_12: Option<f64> = result.get(&JsString::from("bb"));
+    let _smelt_tmp_13: f64 = _smelt_tmp_12.unwrap_or(f64::NAN);
+    let _smelt_tmp_14: f64 = _smelt_tmp_13 + 1.0;
+    let _ = { println!("{} {}", _smelt_tmp_11, smelt_console_number(_smelt_tmp_14)); };
+    _smelt_tmp_16 = ::std::rc::Rc::new(move |closure_arg_0: f64| { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     let _smelt_tmp_1: f64 = closure_arg_0 % 2.0;
     let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
@@ -5602,13 +5603,13 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
         };
         Ok::<bool, Box<dyn std::error::Error>>(smelt_async_value)
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<bool, Box<dyn std::error::Error>>>>>) });
-    is_even = _smelt_tmp_14.clone();
-    let _smelt_tmp_15: SmeltFuture<bool> = (is_even)(4.0);
-    _smelt_tmp_16 = _smelt_tmp_15.await?;
-    let _smelt_tmp_17: SmeltFuture<bool> = (is_even)(5.0);
+    is_even = _smelt_tmp_16.clone();
+    let _smelt_tmp_17: SmeltFuture<bool> = (is_even)(4.0);
     _smelt_tmp_18 = _smelt_tmp_17.await?;
-    let _ = { println!("{} {}", _smelt_tmp_16, _smelt_tmp_18); };
-    _smelt_tmp_20 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
+    let _smelt_tmp_19: SmeltFuture<bool> = (is_even)(5.0);
+    _smelt_tmp_20 = _smelt_tmp_19.await?;
+    let _ = { println!("{} {}", _smelt_tmp_18, _smelt_tmp_20); };
+    _smelt_tmp_22 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let mut letter: JsString;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
@@ -5632,13 +5633,13 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     }
     }
     });
-    scored = _smelt_tmp_20.clone();
-    _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_22: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_21, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
-    tallies = _smelt_tmp_22;
-    _smelt_tmp_23 = tallies.len() as f64;
-    _smelt_tmp_24 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new());
-    _smelt_tmp_25 = JsString::from(smelt_json_stringify(&tallies.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_24.get(&JsString::from("a").clone()).unwrap_or(0.0)), _smelt_tmp_25); };
+    scored = _smelt_tmp_22.clone();
+    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items }));
+    let _smelt_tmp_24: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_23, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
+    tallies = _smelt_tmp_24;
+    _smelt_tmp_25 = tallies.len() as f64;
+    _smelt_tmp_26 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).get(&JsString::from("a"));
+    _smelt_tmp_27 = JsString::from(smelt_json_stringify(&tallies.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_25), match &_smelt_tmp_26 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_27); };
     return Ok(());
 }

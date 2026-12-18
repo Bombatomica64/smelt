@@ -102,12 +102,22 @@ pub fn peel_optional(types: &TypeInterner, ty: TypeId) -> (TypeId, bool, bool) {
 
 /// Wrap `base` in the canonical optional layers for the given absences (see
 /// [`optional_with`]); `base` itself when it admits neither.
+///
+/// A bare `undefined` base that also admits `null` is `null | undefined`,
+/// whose one spelling is the optional `null` (`Optional(Null, Undefined)`),
+/// as a union of the two normalizes; a bare `null` base needs no `null`
+/// layer of its own.
 pub fn rebuild_optional(
     types: &mut TypeInterner,
     base: TypeId,
     undefined: bool,
     null: bool,
 ) -> TypeId {
+    let null = null && !matches!(types.get(base), Some(Type::None(Absence::Null)));
+    if null && matches!(types.get(base), Some(Type::None(Absence::Undefined))) {
+        let null_ty = types.intern(Type::NULL);
+        return types.intern(Type::Optional(null_ty, Absence::Undefined));
+    }
     let mut ty = base;
     if null {
         ty = types.intern(Type::Optional(ty, Absence::Null));
@@ -126,10 +136,9 @@ pub fn non_nullish_type(types: &mut TypeInterner, ty: TypeId) -> Option<TypeId> 
             Some(normalize_type(types, base, NormalizeOptions::default()))
         }
         Some(Type::Union(items)) => {
-            let none_ty = types.intern(Type::None);
             let mut remaining = Vec::new();
             for item in items {
-                if item == none_ty {
+                if types.get(item).is_some_and(Type::is_bare_absent) {
                     continue;
                 }
                 let normalized = normalize_type(types, item, NormalizeOptions::default());
@@ -144,7 +153,7 @@ pub fn non_nullish_type(types: &mut TypeInterner, ty: TypeId) -> Option<TypeId> 
                 _ => Some(types.intern(Type::Union(remaining))),
             }
         }
-        Some(Type::None) | None => None,
+        Some(Type::None(_)) | None => None,
         Some(_) => Some(normalize_type(types, ty, NormalizeOptions::default())),
     }
 }
@@ -256,7 +265,7 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
         | Type::Unknown
         | Type::Never
         | Type::TypeParam { .. }
-        | Type::None => ty,
+        | Type::None(_) => ty,
     }
 }
 
@@ -299,15 +308,25 @@ fn normalize_union_type(
     items: Vec<TypeId>,
     options: NormalizeOptions,
 ) -> TypeId {
-    let none_ty = types.intern(Type::None);
+    let none_ty = types.intern(Type::UNDEFINED);
     let mut normalized = Vec::new();
     let mut has_none = false;
     let mut has_null = false;
+    // Whether a `null` came from an optional layer (`Optional(_, Null)`)
+    // rather than from a bare `null` arm.
+    let mut null_layer = false;
     for item in items {
         let item = normalize_type(types, item, options);
-        if item == none_ty {
-            has_none = true;
-            continue;
+        match types.get(item) {
+            Some(Type::None(Absence::Undefined)) => {
+                has_none = true;
+                continue;
+            }
+            Some(Type::None(Absence::Null)) => {
+                has_null = true;
+                continue;
+            }
+            _ => {}
         }
         let item = if matches!(types.get(item), Some(Type::Optional(..)))
             && options.flatten_union_none
@@ -316,6 +335,7 @@ fn normalize_union_type(
             let (base, undefined, null) = peel_optional(types, item);
             has_none |= undefined;
             has_null |= null;
+            null_layer |= null;
             base
         } else {
             item
@@ -329,28 +349,53 @@ fn normalize_union_type(
             _ => vec![item],
         };
         for arm in arms {
-            if arm == none_ty {
-                has_none = true;
-            } else if !normalized.contains(&arm) {
-                normalized.push(arm);
+            match types.get(arm) {
+                Some(Type::None(Absence::Undefined)) => has_none = true,
+                Some(Type::None(Absence::Null)) => has_null = true,
+                _ if !normalized.contains(&arm) => normalized.push(arm),
+                _ => {}
             }
         }
     }
-    // A bare `None` arm is the language's own absent value (`undefined`); a
-    // `null` arrives only inside an optional arm that says so.
+    // A bare absent arm is its own absent value: `undefined` (Python's
+    // `None`) or `null`.
     match (
         normalized.as_slice(),
         (has_none || has_null) && options.flatten_union_none,
     ) {
+        // Only absent values: `null | undefined` is the optional `null`
+        // (`Some(JsNull)` is `null`, `None` is `undefined`).
+        ([], _) if has_null && has_none => {
+            let null = types.intern(Type::NULL);
+            types.intern(Type::Optional(null, Absence::Undefined))
+        }
+        ([], _) if has_null => types.intern(Type::NULL),
         ([], _) => none_ty,
         ([single], true) => rebuild_optional(types, *single, has_none, has_null),
         ([single], false) => *single,
+        // Two or more present arms. A `null` that an optional layer carried
+        // stays a layer around the present union. A bare absent arm stays an
+        // arm, as a bare `undefined` arm always has: the annotation lowering
+        // keeps such a union as written when an arm is stored erased
+        // (`union_arm_has_concrete_storage`), and normalizing must not undo
+        // that choice. A union with an erased arm is the erased value, which
+        // holds both absent values itself (`SmeltUnknown::Null`/`Undefined`),
+        // so a layer's `null` becomes an arm there too. The absent arms come
+        // last, `null` before `undefined`, so the same union has one id.
         (_, true) if !options.preserve_observable_absence => {
-            if has_null {
+            let erased = normalized
+                .iter()
+                .any(|arm| matches!(types.get(*arm), Some(Type::Unknown)));
+            if null_layer && !erased {
                 let union = types.intern(Type::Union(normalized));
                 return rebuild_optional(types, union, has_none, true);
             }
-            normalized.push(none_ty);
+            if has_null {
+                normalized.push(types.intern(Type::NULL));
+            }
+            if has_none || !has_null {
+                normalized.push(none_ty);
+            }
             types.intern(Type::Union(normalized))
         }
         _ => types.intern(Type::Union(normalized)),
@@ -380,7 +425,7 @@ mod tests {
     fn flattens_union_none_into_optional() {
         let mut types = TypeInterner::default();
         let string = types.intern(Type::String);
-        let none = types.intern(Type::None);
+        let none = types.intern(Type::UNDEFINED);
         let union = types.intern(Type::Union(vec![string, none]));
 
         let normalized = normalize_type(&mut types, union, NormalizeOptions::default());

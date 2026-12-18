@@ -176,7 +176,7 @@ impl FunctionEmitter<'_> {
                 "smelt_integrity_guard({id}, {code}, {key_text})",
                 id = id.delimited()
             ))),
-            self.type_id(Type::None)?,
+            self.type_id(Type::UNDEFINED)?,
         ))
     }
 }

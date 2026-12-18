@@ -16,15 +16,16 @@
 //! compile error. The individual passes a phase runs are called from that
 //! phase only.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use oxc::ast::ast::{Program, Statement};
 use oxc::span::GetSpan;
 use smelt_hir::Module;
 
-use super::super::support::{implemented_function_names, item_name};
+use super::super::support::implemented_function_names;
 use super::ModuleBuilder;
 use crate::SmeltError;
+use crate::module_graph::ModuleRecord;
 
 /// Every import declaration has been read; host imports are still pending.
 pub(in crate::lowering) struct ImportsRead {
@@ -77,6 +78,31 @@ pub(in crate::lowering) struct SignaturesDeclared {
 }
 
 impl ModuleBuilder<'_> {
+    /// Phases 1, 2 and 4 for a module whose own lowering comes later
+    /// (`import_cycles`): everything a signature of it reads, and no item.
+    pub(super) fn declare_early_scope(&mut self, program: &Program<'_>) -> ModuleFacts {
+        let mut module = self.empty_module();
+        let imports = self.read_imports(program, &mut module);
+        // An import of a crate module that has not lowered is no host import.
+        let mut pending = std::mem::take(&mut self.pending_host_imports);
+        pending.retain(|import| {
+            self.ctx
+                .module_graph
+                .resolve_specifier(&self.module_key, &import.module)
+                .is_none()
+        });
+        self.pending_host_imports = pending;
+        // The module declares no item here, so its own bindings stay unbound.
+        self.pending_self_imports.clear();
+        let types = self.declare_module_types(program, imports);
+        let bindings = ModuleBindingsCollected {
+            facts: types.facts,
+            item_reads: HashSet::new(),
+            _sealed: (),
+        };
+        self.declare_class_scope(program, bindings).facts
+    }
+
     /// Phase 1: read every import declaration of the module.
     pub(in crate::lowering) fn read_imports(
         &mut self,
@@ -90,6 +116,23 @@ impl ModuleBuilder<'_> {
                 );
                 self.import_declaration(import, module);
             }
+        }
+        // A namespace the module declares is read as an imported one is.
+        let namespaces = self
+            .ctx
+            .module_graph
+            .module(&self.module_key)
+            .into_iter()
+            .flat_map(ModuleRecord::own_namespaces)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for path in namespaces {
+            self.imports.mark_namespace(path);
+        }
+        // An exported second name of an imported class is the class, read
+        // as an import of it is (`names_class_in_time`).
+        for (alias, class) in self.imported_class_aliases(program) {
+            self.bind_declaration(&class, &alias);
         }
         ImportsRead { _sealed: () }
     }
@@ -140,7 +183,14 @@ impl ModuleBuilder<'_> {
         // initializer function — has no module-body local to read through.
         // Each one must resolve to a provably identical folded value or to a
         // module slot; see `collect_item_context_reads`.
-        let item_reads = Self::collect_item_context_reads(program, self.test_tier_module);
+        let mut item_reads = Self::collect_item_context_reads(program, self.test_tier_module);
+        // An importer reads an exported binding from its own functions. `export
+        // const` declares its items itself; a name a specifier exports (`const x
+        // = f(); export { x }`) is reached through its slot.
+        item_reads.extend(self.specifier_exported_names(program));
+        // So does a module an import cycle lowered before this one.
+        item_reads.extend(self.reserved_names());
+        self.collect_declared_slots(program, &item_reads, module);
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();
         // The bindings only a test module's tests and hooks read: their slot
@@ -211,6 +261,7 @@ impl ModuleBuilder<'_> {
         self.collect_overload_signatures(program, &facts.implemented_functions);
         self.collect_forward_function_types(program, &facts.implemented_functions);
         self.predeclare_function_items(program, &facts.implemented_functions, errors);
+        self.declare_class_shells(program, &Self::classes_read_above(program), errors);
         // Type predicates carried by arrows, predicate-typed variables and class
         // methods are recorded before any body is lowered, like the function
         // declarations' own (`predeclare_function_item`), so a hoisted body
@@ -232,103 +283,17 @@ impl ModuleBuilder<'_> {
         (SignaturesDeclared { _sealed: () }, facts)
     }
 
-    /// Closing step: record item exports lowered from the current source path.
+    /// Closing step: publish the module's exported bindings.
     ///
     /// Takes the [`SignaturesDeclared`] token by value, the last use of the
-    /// typestate: the export-rename
-    /// projection below reads every module item, so it runs once, after the
-    /// signature phase and the statement lowering that follows it.
+    /// typestate: a binding is read off the module scope once everything the
+    /// module declares is in it, so this runs once, after the signature phase
+    /// and the statement lowering that follows it.
     pub(in crate::lowering) fn record_module_exports(
         &mut self,
         module: &Module,
         _lowered: SignaturesDeclared,
     ) {
-        // Resolve the renames the export prepass could not: `export { Store as
-        // StoreBase }` is visited before a non-exported `class Store {}` has
-        // been predeclared, so the alias found no item then and was recorded as
-        // a rename only. By the time the module is done its items exist, so the
-        // alias is published here — otherwise the importing module sees a name
-        // no declaration is bound to, and `class X extends StoreBase` recorded a
-        // base class nothing declares (silently dropping every inherited member).
-        //
-        // Every local resolves before any alias is published: in `export { a as
-        // b, b as c }` the alias `b` must not capture the local `b` of `c`.
-        let resolved = self
-            .export_renames
-            .iter()
-            .filter(|(exported, _)| {
-                !self
-                    .ctx
-                    .export_aliases
-                    .contains_key(&self.export_key(exported.as_str()))
-            })
-            // A namespace import re-exported under a new name published its
-            // members instead (`reexport_namespace_members`).
-            .filter(|(_, local)| !self.imports.is_namespace(local))
-            .filter_map(|(exported, local)| {
-                // Either registry can hold the declaration at this point: a class
-                // lives in the class registry, everything else in the item map.
-                let item = self
-                    .items
-                    .get(local)
-                    .copied()
-                    .or_else(|| self.classes.item(local))?;
-                Some((exported.clone(), item))
-            })
-            .collect::<Vec<_>>();
-        for (exported, item) in resolved {
-            self.items.insert(exported.clone(), item);
-            self.publish_export_alias(exported, item);
-        }
-        let mut exports = HashMap::new();
-        for item_id in &module.items {
-            let Some(item) = self
-                .ctx
-                .krate
-                .items
-                .get(usize::try_from(item_id.0).unwrap_or(usize::MAX))
-            else {
-                continue;
-            };
-            if let Some(name) = item_name(&self.ctx.krate, item) {
-                exports.insert(name.to_owned(), *item_id);
-            }
-        }
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "keyed inserts of distinct aliases"
-        )]
-        for (alias, item_id) in &self.ctx.export_aliases {
-            if alias.module == self.module_key {
-                exports.insert(alias.name.clone(), *item_id);
-            }
-        }
-        // The module's own `export { local as exported }` specifiers, including
-        // re-exports of an import (`import { matcher } from ..; export { matcher }`)
-        // that bound no alias of their own.
-        let own = self
-            .export_renames
-            .iter()
-            .filter(|(_, local)| !self.imports.is_namespace(local))
-            .filter_map(|(exported, local)| {
-                Some((exported.clone(), self.items.get(local).copied()?))
-            })
-            .collect::<Vec<_>>();
-        for (exported, item_id) in own {
-            exports.entry(exported).or_insert(item_id);
-        }
-        self.publish_exported_predicates(&exports);
-        self.ctx
-            .module_exports
-            .insert(self.path.clone(), exports.clone());
-        if let Some(stripped) = self.path.strip_prefix("./") {
-            self.ctx
-                .module_exports
-                .insert(stripped.to_owned(), exports.clone());
-        }
-        if let Some(canonical) = Self::canonical_module_path(&self.path) {
-            self.ctx.module_exports.insert(canonical, exports);
-        }
-        self.record_module_global_object_aliases();
+        self.publish_module_bindings(&module.items);
     }
 }

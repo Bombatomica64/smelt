@@ -1,0 +1,22 @@
+tick 1
+str
+tick 2
+tick 3
+effects body 3
+tick 4
+after specifier 4
+made 1 10
+made 2 10
+init 1
+space size 0 0
+main
+10 10 s1 s1
+20 20 30 30
+40 40
+2 2
+5 5
+6 6
+0 true 0
+1 1
+21 box3
+2 dflt!

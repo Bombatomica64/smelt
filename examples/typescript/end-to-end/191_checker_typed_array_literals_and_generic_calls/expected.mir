@@ -192,7 +192,7 @@ fn main (FuncId(3)) -> None
     %51 = len move %50
     %52 = call @console_log(move %47, move %49, move %51) -> bb11
   bb11:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals

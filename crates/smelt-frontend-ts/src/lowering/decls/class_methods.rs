@@ -534,7 +534,7 @@ impl ModuleBuilder<'_> {
             touched.sort_by_key(|(_, span)| span.start);
         }
         // Typed UNIT: a unit-typed `GlobalGet` is a bare touch of the cell.
-        let unit = self.ctx.krate.types.intern(Type::None);
+        let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         for (item, span) in touched {
             let read = body.push_expr(Expr {
                 kind: ExprKind::GlobalGet { item },
@@ -566,7 +566,7 @@ impl ModuleBuilder<'_> {
         if blocks.is_empty() {
             return Ok(());
         }
-        let unit = self.ctx.krate.types.intern(Type::None);
+        let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut slots = Vec::with_capacity(blocks.len());
         for (index, block) in blocks.iter().enumerate() {
             let span = self.span(block.span.start, block.span.end);
@@ -760,7 +760,7 @@ impl ModuleBuilder<'_> {
                     }
                     class_ty
                 } else if method.kind == MethodDefinitionKind::Set {
-                    this.ctx.krate.types.intern(Type::None)
+                    this.ctx.krate.types.intern(Type::UNDEFINED)
                 } else {
                     method
                         .value
@@ -1038,6 +1038,10 @@ impl ModuleBuilder<'_> {
                         }
                         None => None,
                     };
+                    // A class that is only declared needs its signatures.
+                    if this.declaring_class() {
+                        return Ok((body, params, rest, Vec::new()));
+                    }
                     // A DERIVED constructor initializes its own fields and parameter
                     // properties when `super(...)` returns, not on entry: JavaScript runs the
                     // base constructor over the instance first, so a field the derived class
@@ -1063,7 +1067,7 @@ impl ModuleBuilder<'_> {
                         let value = body.push_expr(Expr {
                             kind: ExprKind::Local(local),
                             ty,
-                            span: this.span(method.span.start, method.span.end),
+                            span: this.span(pattern.span().start, pattern.span().end),
                         });
                         if let Err(error) = this.binding_declaration(
                             pattern,
@@ -1178,8 +1182,8 @@ impl ModuleBuilder<'_> {
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
-        let body_id = self.ctx.krate.push_body(body);
-        let item = self.ctx.krate.push_item(Item::Function(Function {
+        let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
+        let item = self.declare_class_member(Item::Function(Function {
             name: method_name,
             span: self.span(method.span.start, method.span.end),
             // A method's own type parameters (`map<U>(..)`) are its own
@@ -1200,7 +1204,7 @@ impl ModuleBuilder<'_> {
             return_ty,
             is_async: method.value.r#async,
             is_test: false,
-            body: Some(body_id),
+            body: body_id,
             owner: if is_constructor {
                 FunctionOwner::Constructor { class: class_name }
             } else if is_static {

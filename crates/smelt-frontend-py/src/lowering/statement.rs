@@ -333,7 +333,7 @@ impl ModuleBuilder<'_> {
         let end = bound(slice.upper.as_deref(), self)?;
         let step = bound(slice.step.as_deref(), self)?;
         let items = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let assign = body.push_expr(HirExpr {
             kind: ExprKind::PythonSliceAssign { list, start, end, step, items },
             ty: none_ty,
@@ -383,7 +383,7 @@ impl ModuleBuilder<'_> {
                 let start = bound(slice.lower.as_deref(), self)?;
                 let end = bound(slice.upper.as_deref(), self)?;
                 let step = bound(slice.step.as_deref(), self)?;
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 let delete = body.push_expr(HirExpr {
                     kind: ExprKind::PythonSliceDelete { list, start, end, step },
                     ty: none_ty,
@@ -403,7 +403,7 @@ impl ModuleBuilder<'_> {
                 // A position past a machine word is out of range, which the
                 // saturated bound reports as `IndexError` like any other.
                 let position = self.py_int_as_clamped_bound(index, body);
-                let none_ty = self.intern_type(Type::None);
+                let none_ty = self.intern_type(Type::UNDEFINED);
                 let delete = body.push_expr(HirExpr {
                     kind: ExprKind::PyListDeleteAt { list: dict, index: position },
                     ty: none_ty,

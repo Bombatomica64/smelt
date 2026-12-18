@@ -24,7 +24,7 @@ fn range (FuncId(0)) -> Generator<Float, None, None>
     %4 = move %4 + copy %3
     goto bb1
   bb4:
-    return none
+    return undefined
 
 fn labels (FuncId(1)) -> Generator<String, None, None>
   locals
@@ -49,7 +49,7 @@ fn labels (FuncId(1)) -> Generator<String, None, None>
     %1 = move %1 + 1.0
     goto bb1
   bb4:
-    return none
+    return undefined
 
 fn main (FuncId(2)) -> None throws
   locals
@@ -108,5 +108,5 @@ fn main (FuncId(2)) -> None throws
     %19 = copy %3[0.0] + copy %3[1.0]
     %20 = call @console_log(move %18, move %19) -> bb12
   bb12:
-    return none
+    return undefined
 

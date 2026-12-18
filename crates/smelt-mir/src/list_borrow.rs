@@ -1280,7 +1280,7 @@ impl<'mir> Analysis<'mir> {
                     | Type::PyStr
                     | Type::Symbol
                     | Type::PropKey
-                    | Type::None
+                    | Type::None(_)
                     | Type::List(_)
                     | Type::Set(_)
                     | Type::Dict(..)
@@ -1303,7 +1303,8 @@ impl<'mir> Analysis<'mir> {
         match builtin {
             BuiltinFn::ConsoleLog { .. }
             | BuiltinFn::ConsoleWrite
-            | BuiltinFn::ConsoleErrorWrite => {}
+            | BuiltinFn::ConsoleErrorWrite
+            | BuiltinFn::PanicThrow => {}
             BuiltinFn::ErasedListWriteBack => {
                 for arg in args {
                     Self::mutate(frame, arg, effect);

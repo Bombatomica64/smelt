@@ -162,7 +162,8 @@ function installGuards(policy) {
 
 /** Stable manifest static type for one materialized JavaScript value. */
 function staticType(value) {
-  if (value === null || value === undefined) return { kind: "null" };
+  if (value === null) return { kind: "null" };
+  if (value === undefined) return { kind: "undefined" };
   if (typeof value === "boolean") return { kind: "bool" };
   if (typeof value === "bigint") return { kind: "int" };
   if (typeof value === "number") {
@@ -259,8 +260,11 @@ class Serializer {
 
   /** Build one graph node payload. */
   payload(value, moduleRecord, qualifiedName) {
-    if (value === null || value === undefined) {
+    if (value === null) {
       return [{ kind: "null" }, { kind: "null" }];
+    }
+    if (value === undefined) {
+      return [{ kind: "undefined" }, { kind: "undefined" }];
     }
     if (typeof value === "boolean") {
       return [{ kind: "bool" }, { kind: "bool", value }];

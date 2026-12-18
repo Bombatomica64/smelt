@@ -64,5 +64,5 @@ fn main (FuncId(2)) -> None
     %10 = json_stringify copy %2.field4
     %11 = call @console_log(copy %2.field1, move %10) -> bb6
   bb6:
-    return none
+    return undefined
 

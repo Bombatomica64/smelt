@@ -107,7 +107,7 @@ async fn read_bodies (FuncId(4)) -> None
   bb2:
     %11 = call @console_log(move %10) -> bb3
   bb3:
-    return none
+    return undefined
 
 async fn main (FuncId(5)) -> None throws
   locals
@@ -128,32 +128,34 @@ async fn main (FuncId(5)) -> None throws
     %14 temp: None
     %15 temp: List<String>
     %16 temp: String
-    %17 temp: Dict<String, Float>
-    %18 temp: Dict<String, Float>
-    %19 temp: Float
-    %20 temp: None
+    %17 temp: Optional<Float>
+    %18 temp: Float
+    %19 temp: Optional<Float>
+    %20 temp: Float
     %21 temp: Float
-    %22 temp: Float
+    %22 temp: None
     %23 temp: Float
     %24 temp: Float
-    %25 temp: None
-    %26 temp: String
-    %27 temp: Order
-    %28 temp: None
-    %29 temp: Float
-    %30 temp: Float
-    %31 temp: None
-    %32 temp: (String, Bool)
-    %33 temp: String
-    %34 temp: Bool
-    %35 temp: None
-    %36 temp: List<Float>
-    %37 temp: Float
-    %38 temp: None
-    %39 temp: Future<None>
+    %25 temp: Float
+    %26 temp: Float
+    %27 temp: None
+    %28 temp: String
+    %29 temp: Order
+    %30 temp: None
+    %31 temp: Float
+    %32 temp: Float
+    %33 temp: None
+    %34 temp: (String, Bool)
+    %35 temp: String
+    %36 temp: Bool
+    %37 temp: None
+    %38 temp: List<Float>
+    %39 temp: Float
     %40 temp: None
     %41 temp: Future<None>
     %42 temp: None
+    %43 temp: Future<None>
+    %44 temp: None
   bb0:
     %5 = "{"id":42,"priority":"high","shapes":[{"kind":"circle","radius":2},{"kind":"square","side":3}]," + ""totals":{"net":10,"tax":2},"range":[1,5],"
     %6 = move %5 + ""tree":{"label":"root","children":[{"label":"a","children":[]},{"label":"b","children":[{"label":"c","children":[]}]}]},"
@@ -171,49 +173,51 @@ async fn main (FuncId(5)) -> None throws
   bb3:
     %15 = dict_keys copy %1.field24
     %16 = string_join move %15, "+"
-    %17 = copy %1.field24
-    %18 = copy %1.field24
-    %19 = copy %17["net"] + copy %18["tax"]
-    %20 = call @console_log(move %16, move %19) -> bb4
+    %17 = copy %1.field24?.["net"]
+    %18 = move %17 ?? NaN
+    %19 = copy %1.field24?.["tax"]
+    %20 = move %19 ?? NaN
+    %21 = move %18 + move %20
+    %22 = call @console_log(move %16, move %21) -> bb4
   bb4:
-    %21 = tuple_index copy %1.field25, 1
-    %22 = tuple_index copy %1.field25, 0
-    %23 = move %21 - move %22
-    %24 = call fn1(copy %1.field12) -> bb5
+    %23 = tuple_index copy %1.field25, 1
+    %24 = tuple_index copy %1.field25, 0
+    %25 = move %23 - move %24
+    %26 = call fn1(copy %1.field12) -> bb5
   bb5:
-    %25 = call @console_log(move %23, move %24) -> bb6
+    %27 = call @console_log(move %25, move %26) -> bb6
   bb6:
-    %26 = string_replace_first move %0, ""id":42", ""id":7,"note":"rush""
-    %27 = call @json_decode(move %26) -> bb7
+    %28 = string_replace_first move %0, ""id":42", ""id":7,"note":"rush""
+    %29 = call @json_decode(move %28) -> bb7
   bb7:
-    %2 = move %27
-    %28 = call @console_log(copy %2.field20, copy %2.field21) -> bb8
+    %2 = move %29
+    %30 = call @console_log(copy %2.field20, copy %2.field21) -> bb8
   bb8:
-    %29 = call @json_decode("21") -> bb9
+    %31 = call @json_decode("21") -> bb9
   bb9:
-    %30 = call fn3(move %29) -> bb10
+    %32 = call fn3(move %31) -> bb10
   bb10:
-    %31 = call @console_log(move %30) -> bb11
+    %33 = call @console_log(move %32) -> bb11
   bb11:
-    %32 = call @json_decode("["left",true]") -> bb12
+    %34 = call @json_decode("["left",true]") -> bb12
   bb12:
-    %3 = move %32
-    %33 = tuple_index copy %3, 0
-    %34 = tuple_index move %3, 1
-    %35 = call @console_log(move %33, move %34) -> bb13
+    %3 = move %34
+    %35 = tuple_index copy %3, 0
+    %36 = tuple_index move %3, 1
+    %37 = call @console_log(move %35, move %36) -> bb13
   bb13:
-    %36 = call @json_decode("[3,1,2]") -> bb14
+    %38 = call @json_decode("[3,1,2]") -> bb14
   bb14:
-    %4 = move %36
-    %37 = len copy %4
-    %38 = call @console_log(move %37, copy %4[0.0]) -> bb15
+    %4 = move %38
+    %39 = len copy %4
+    %40 = call @console_log(move %39, copy %4[0.0]) -> bb15
   bb15:
-    %39 = call fn4() -> bb16
+    %41 = call fn4() -> bb16
   bb16:
-    %40 = await move %39
-    %41 = async_exit_drain()
     %42 = await move %41
-    return none
+    %43 = async_exit_drain()
+    %44 = await move %43
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

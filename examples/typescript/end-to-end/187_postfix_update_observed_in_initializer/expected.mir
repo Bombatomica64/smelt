@@ -280,7 +280,7 @@ fn main (FuncId(9)) -> None
     %28 = primitive_cast_float copy %0
     %25 = call @console_log(move %2, move %28) -> bb17
   bb17:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

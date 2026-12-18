@@ -335,7 +335,7 @@ fn main (FuncId(8)) -> None
   bb15:
     %25 = call @console_log(move %24) -> bb16
   bb16:
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -345,5 +345,5 @@ closure ClosureId(0) -> None
   bb0:
     %1 = list_pop copy %0
     %2 = list_pop copy %0
-    return none
+    return undefined
 

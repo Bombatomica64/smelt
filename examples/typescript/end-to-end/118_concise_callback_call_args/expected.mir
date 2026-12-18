@@ -19,7 +19,7 @@ fn main (FuncId(0)) -> None
     %6 = ["a", "b"]
     %7 = closure ClosureId(3) []
     %8 = closure_call move %1(move %6, move %7)
-    return none
+    return undefined
 
 closure ClosureId(0) -> None
   locals
@@ -63,7 +63,7 @@ closure ClosureId(2) -> None
     %2 = move %2 + 1
     goto bb1
   bb4:
-    return none
+    return undefined
 
 closure ClosureId(3) -> None
   locals

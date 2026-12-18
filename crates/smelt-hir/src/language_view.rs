@@ -134,7 +134,7 @@ fn children(ty: &Type) -> Vec<TypeId> {
         | Type::Unknown
         | Type::Never
         | Type::TypeParam { .. }
-        | Type::None => Vec::new(),
+        | Type::None(_) => Vec::new(),
     }
 }
 
@@ -211,7 +211,7 @@ fn map(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage, depth: us
         | Type::Unknown
         | Type::Never
         | Type::TypeParam { .. }
-        | Type::None) => leaf,
+        | Type::None(_)) => leaf,
     };
     types.intern(mapped)
 }

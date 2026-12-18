@@ -153,7 +153,7 @@ impl ModuleBuilder<'_> {
             })));
         }
         if name == "undefined" {
-            let ty = self.ctx.krate.types.intern(Type::None);
+            let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Undefined),
                 ty,
@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
                 }
             }
             ValueBinding::Enum(enum_binding) => {
-                if let Some(expr) = self.enum_object_value(enum_binding.name(), start, end, body) {
+                if let Some(expr) = self.enum_object_value(&enum_binding, start, end, body) {
                     return Ok(expr);
                 }
             }
@@ -272,31 +272,7 @@ impl ModuleBuilder<'_> {
             if let Some(item) = self.items.get(name).copied()
                 && let Item::Const(const_item) = self.item_ref(item).clone()
             {
-                // An object-valued const item is one object: see `identity_slots`.
-                // A value whose source annotation is itself erased
-                // (`unknown[]`) keeps its per-read rebuild (see the known gap
-                // in `identity_slots`); the item's own type cannot tell, as a
-                // folded literal may lower to an erased record whatever its
-                // annotation (a date-fns `Locale`).
-                let source_erased =
-                    crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
-                        .is_some_and(|text| {
-                            self.ctx
-                                .source_erased_consts
-                                .contains(&(const_item.span.file, text.to_owned()))
-                        });
-                if self.has_reference_identity(const_item.ty) && !source_erased {
-                    let span = self.span(start, end);
-                    return self.identity_slot_read(
-                        IdentitySlotKey::Item(item),
-                        name,
-                        Some(const_item.ty),
-                        span,
-                        body,
-                        |this, init| this.const_item_expression(&const_item, start, end, init),
-                    );
-                }
-                return self.const_item_expression(&const_item, start, end, body);
+                return self.const_item_value_read(name, item, &const_item, start, end, body);
             }
             if let Some(item) = self.items.get(name).copied()
                 && matches!(self.item_ref(item), Item::Function(_))
@@ -400,7 +376,7 @@ impl ModuleBuilder<'_> {
             // the gap is a host surface Smelt should grow.
             // A module namespace used as a value is the struct of its
             // exports (`lowering::namespace_value`).
-            if self.imports.is_namespace(name)
+            if self.names_import_namespace(name)
                 && let Some(expr) = self.namespace_value_expression(name, start, end, body)?
             {
                 return Ok(expr);
@@ -411,7 +387,7 @@ impl ModuleBuilder<'_> {
                     blocker.to_owned(),
                 ));
             }
-            if self.imports.is_value(name) {
+            if self.names_import_value(name) {
                 let ty = self.erase_with(ErasureReason::UntypedPackage, "imported value");
                 return self.module_global_expression(name, ty, start, end, body);
             }
@@ -442,7 +418,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::for_unresolved_name(
                 self.span(start, end),
                 name,
-                format!("unresolved identifier `{name}`"),
+                format!("unresolved identifier `{}`", self.spelled(start, end, name)),
             ));
         };
         if body.local_at(local).is_none() {
@@ -528,6 +504,33 @@ impl ModuleBuilder<'_> {
                     value: local_expr,
                     target: ty,
                 },
+                ty,
+                span: self.span(start, end),
+            }));
+        }
+        // A record lookup whose value is a union, narrowed to fewer arms that
+        // may still be absent (`lowering::record_reads`): the arms are projected
+        // out of the present value.
+        if ty != base_ty
+            && self.holds_record_lookup(body, local)
+            && let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
+            && ty != inner
+        {
+            if !matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
+                return Ok(Self::projected_optional_arm(
+                    local,
+                    inner,
+                    ty,
+                    self.span(start, end),
+                    body,
+                ));
+            }
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = base_ty;
+            }
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: local_expr },
                 ty,
                 span: self.span(start, end),
             }));
@@ -996,7 +999,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let unknown_ty = self.erase_with(ErasureReason::ByName, "timer function value");
         let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let arms = matches!(op, AsyncOp::SetTimeout | AsyncOp::SetInterval);
         let declared: Vec<(&str, smelt_hir::TypeId)> = if arms {
             vec![("callback", unknown_ty), ("delayMs", float_ty)]
@@ -1890,10 +1893,48 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// A value read of the const item `item`, named `name`: its shared slot
+    /// when the value is an object (see `identity_slots`), else the
+    /// initializer.
+    ///
+    /// A value whose source annotation is itself erased (`unknown[]`) keeps its
+    /// per-read rebuild (see the known gap in `identity_slots`); the item's own
+    /// type cannot tell, as a folded literal may lower to an erased record
+    /// whatever its annotation (a date-fns `Locale`).
+    pub(in crate::lowering) fn const_item_value_read(
+        &mut self,
+        name: &str,
+        item: smelt_hir::ItemId,
+        const_item: &ConstItem,
+        start: u32,
+        end: u32,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let source_erased =
+            crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
+                .is_some_and(|text| {
+                    self.ctx
+                        .source_erased_consts
+                        .contains(&(const_item.span.file, text.to_owned()))
+                });
+        if self.has_reference_identity(const_item.ty) && !source_erased {
+            let span = self.span(start, end);
+            return self.identity_slot_read(
+                IdentitySlotKey::Item(item),
+                name,
+                Some(const_item.ty),
+                span,
+                body,
+                |this, init| this.const_item_expression(const_item, start, end, init),
+            );
+        }
+        self.const_item_expression(const_item, start, end, body)
+    }
+
     /// A value read of the object constant `name`: its shared slot when the
     /// constant is a module-level object (see `identity_slots`), else the
     /// recreated literal.
-    fn object_const_value_read(
+    pub(in crate::lowering) fn object_const_value_read(
         &mut self,
         name: &str,
         value: &crate::ObjectConst,
@@ -2146,7 +2187,7 @@ impl ModuleBuilder<'_> {
         }
         let kind = match self.ctx.krate.types.get(ty) {
             Some(Type::Dict(_, _) | Type::JsMap(_, _)) => ExprKind::DictLit(Vec::new()),
-            Some(Type::None | Type::Optional(..)) => ExprKind::Literal(Literal::None),
+            Some(Type::None(_) | Type::Optional(..)) => ExprKind::Literal(Literal::None),
             Some(Type::Bool) => ExprKind::Literal(Literal::Bool(false)),
             Some(Type::Int) => ExprKind::Literal(Literal::Int(0)),
             Some(Type::Float) => ExprKind::Literal(Literal::Float(0.0)),
@@ -2183,7 +2224,7 @@ impl ModuleBuilder<'_> {
             ConstCollectionValue::UnknownNull => {
                 let none = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
-                    ty: self.ctx.krate.types.intern(Type::None),
+                    ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                     span,
                 });
                 body.push_expr(Expr {
@@ -2269,7 +2310,7 @@ impl ModuleBuilder<'_> {
                     }),
                     Err(_) => body.push_expr(Expr {
                         kind: ExprKind::Literal(Literal::None),
-                        ty: self.ctx.krate.types.intern(Type::None),
+                        ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                         span,
                     }),
                 }
@@ -2340,7 +2381,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let kind = match self.ctx.krate.types.get(ty).cloned() {
-            Some(Type::None) => ExprKind::Literal(Literal::None),
+            Some(Type::None(_)) => ExprKind::Literal(Literal::None),
             Some(Type::Bool) => ExprKind::Literal(Literal::Bool(false)),
             Some(Type::Int) => ExprKind::Literal(Literal::Int(0)),
             Some(Type::Float) => ExprKind::Literal(Literal::Float(0.0)),
@@ -2348,7 +2389,7 @@ impl ModuleBuilder<'_> {
             Some(Type::List(_)) => ExprKind::ListLit(Vec::new()),
             Some(Type::Dict(_, _) | Type::JsMap(_, _)) => ExprKind::DictLit(Vec::new()),
             Some(Type::Optional(..)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty: none_ty,
@@ -2403,7 +2444,7 @@ impl ModuleBuilder<'_> {
                 // `return`, so an expression of the declared type is still
                 // needed as the (unreachable) operand. `None` is the smallest
                 // one that type-checks and can never be observed.
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 return Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty: none_ty,
@@ -2416,7 +2457,7 @@ impl ModuleBuilder<'_> {
             // the first arm with a representable default is used, so a
             // `string | number` stub answers `""` rather than blocking.
             Some(Type::Union(arms)) => {
-                let none_ty = self.ctx.krate.types.intern(Type::None);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 if arms.contains(&none_ty) {
                     return Ok(body.push_expr(Expr {
                         kind: ExprKind::Literal(Literal::None),
@@ -2529,7 +2570,7 @@ impl ModuleBuilder<'_> {
     /// Creates a new `console_log` stub item in the HIR on each call.
     pub(in crate::lowering) fn ensure_console_log_item(&mut self, span: Span) -> smelt_hir::ItemId {
         let name = self.ctx.krate.symbols.intern(smelt_hir::CONSOLE_LOG_SYMBOL);
-        let none = self.ctx.krate.types.intern(Type::None);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -2544,6 +2585,19 @@ impl ModuleBuilder<'_> {
             body: None,
             owner: FunctionOwner::Module,
         }))
+    }
+
+    /// The source text from `start` to `end`, which a message quotes rather
+    /// than `name`, the name it was lowered as: a member of a namespace or a
+    /// class expression is lowered by a path no source spells (`L.1.D`).
+    pub(in crate::lowering) fn spelled(&self, start: u32, end: u32, name: &str) -> String {
+        usize::try_from(start)
+            .ok()
+            .zip(usize::try_from(end).ok())
+            .and_then(|(start, end)| self.source.get(start..end))
+            .filter(|text| !text.is_empty())
+            .unwrap_or(name)
+            .to_owned()
     }
 
     /// Create a Span from byte offsets.

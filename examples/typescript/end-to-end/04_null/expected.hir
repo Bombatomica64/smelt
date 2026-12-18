@@ -13,3 +13,4 @@ module examples/typescript/end-to-end/04_null/input.ts (ModuleId(0))
 
 interned types
   t0 = None
+  t1 = None

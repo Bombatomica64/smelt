@@ -272,11 +272,12 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             .collect());
     }
 
-    let mut mir = Mir::new(
-        krate.types.clone(),
-        krate.symbols.clone(),
-        krate.names.clone(),
-    );
+    // From here on a name is what JavaScript reports, no longer a key.
+    let mut names = krate.names.clone();
+    for (class, name) in &krate.class_js_names {
+        names.record(*class, name.as_str());
+    }
+    let mut mir = Mir::new(krate.types.clone(), krate.symbols.clone(), names);
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
@@ -293,7 +294,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .collect();
     let volatile = volatile_locals::VolatileLocals::of(krate);
     let shared_helpers = HelperTypes {
-        none: mir.types.intern(Type::None),
+        none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
         loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
         loop_bool_ty: mir.types.intern(Type::Bool),
@@ -1008,9 +1009,6 @@ fn run_finalization_passes(mir: &mut Mir, facts: &LoweringFacts) -> Result<(), L
     // closure, and the throwing ABI on every local holding a throwing closure
     // (invariants 3-4 in `closures`) -- jointly, at their fixpoint.
     run_throwing_fixpoint(mir)?;
-    // Requires: final local types (widening retypes function-typed locals).
-    // Establishes: an erased record that is mutated is promoted.
-    crate::promote_erased_mutated_records(mir);
     // Requires: final local types. Establishes: operational type
     // normalization the emitter relies on.
     crate::normalize_operational_types(mir);

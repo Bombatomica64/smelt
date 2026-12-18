@@ -9,7 +9,7 @@ fn add (FuncId(0)) -> None
     %2 = copy %0.field7
     %2[copy %1] = true
     %0.field7 = move %2
-    return none
+    return undefined
 
 fn keep (FuncId(1)) -> List<String>
   locals
@@ -82,17 +82,17 @@ fn main (FuncId(4)) -> None
     %12 = "labelled: " + move %11
     %13 = call @console_log(move %12) -> bb7
   bb7:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Bool
   locals
     %0 param key: String
     %1 user this: Index
-    %2 temp: Dict<String, Bool>
+    %2 temp: Optional<Bool>
     %3 temp: Bool
   bb0:
-    %2 = copy %1.field7
-    %3 = copy %2[copy %0] == true
+    %2 = copy %1.field7?.[move %0]
+    %3 = move %2 == true
     return move %3
 
 closure ClosureId(1) -> String
@@ -100,13 +100,13 @@ closure ClosureId(1) -> String
     %0 param key: String
     %1 user suffix: String
     %2 user this: Index
-    %3 temp: Dict<String, Bool>
+    %3 temp: Optional<Bool>
     %4 temp: Bool
     %5 temp: String
     %6 temp: String
   bb0:
-    %3 = copy %2.field7
-    %4 = copy %3[copy %0] == true
+    %3 = copy %2.field7?.[copy %0]
+    %4 = move %3 == true
     switch move %4 ? bb1 : bb2
   bb1:
     %5 = move %0 + copy %1

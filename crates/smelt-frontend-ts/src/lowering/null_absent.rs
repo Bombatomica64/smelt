@@ -142,9 +142,20 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the checker types the expression at `start..end` as admitting
-    /// `null` but not `undefined` (nor `void`).
-    pub(in crate::lowering) fn checker_absent_is_null(&self, start: u32, end: u32) -> bool {
+    /// Whether the absent case of `value`, the expression at `start..end`, is
+    /// `null`: the checker types it as admitting `null` but not `undefined`
+    /// (nor `void`), and it is not a record lookup, whose missing key is an
+    /// `undefined` the checker leaves out (`lowering::record_reads`).
+    pub(in crate::lowering) fn checker_absent_is_null(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+        start: u32,
+        end: u32,
+    ) -> bool {
+        if self.record_read_may_miss(body, value) {
+            return false;
+        }
         let Some(facts) = self.ts_facts else {
             return false;
         };
@@ -335,12 +346,12 @@ impl ModuleBuilder<'_> {
         // A value that is only ever absent is the word for which absent
         // value it is: `String(null)` is `"null"`, `String(undefined)` is
         // `"undefined"`.
-        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::None)) {
+        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::None(_))) {
             let null_literal = matches!(
                 body.expr_at(operand).map(|expr| &expr.kind),
                 Some(ExprKind::Literal(Literal::None))
             );
-            let word = if null_literal || self.checker_absent_is_null(start, end) {
+            let word = if null_literal || self.checker_absent_is_null(body, operand, start, end) {
                 "null"
             } else {
                 "undefined"
@@ -443,7 +454,7 @@ impl ModuleBuilder<'_> {
         if !matches!(
             self.ctx.krate.types.get(operand_ty),
             Some(Type::Optional(..))
-        ) || !self.checker_absent_is_null(start, end)
+        ) || !self.checker_absent_is_null(body, operand, start, end)
         {
             return operand;
         }
@@ -475,7 +486,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let tested = read(body);
         let absent = body.push_expr(Expr {
@@ -532,9 +543,9 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let span = self.span(start, end);
         let string_ty = self.ctx.krate.types.intern(Type::String);
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let absent_word = if self.checker_absent_is_null(start, end) {
+        let absent_word = if self.checker_absent_is_null(body, operand, start, end) {
             "null"
         } else {
             "undefined"
@@ -612,12 +623,12 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
         let operand_ty = Self::expr_ty(body, operand);
-        let absent_only = matches!(self.ctx.krate.types.get(operand_ty), Some(Type::None));
+        let absent_only = matches!(self.ctx.krate.types.get(operand_ty), Some(Type::None(_)));
         let optional = matches!(
             self.ctx.krate.types.get(operand_ty),
             Some(Type::Optional(..))
         );
-        if !(absent_only || optional) || !self.checker_absent_is_null(start, end) {
+        if !(absent_only || optional) || !self.checker_absent_is_null(body, operand, start, end) {
             return None;
         }
         let span = self.span(start, end);
@@ -639,7 +650,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let tested = read(body);
         let absent = body.push_expr(Expr {

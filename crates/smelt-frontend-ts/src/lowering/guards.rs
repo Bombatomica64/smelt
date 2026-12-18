@@ -50,13 +50,32 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = Self::expr_ty(body, value);
+        if let Some(path) = self.namespace_class_path(target) {
+            if !self.instanceof_supported_left_operand(value_ty) {
+                return Err(SmeltError::unsupported(
+                    self.span(value_span.start, value_span.end),
+                    "TypeScript instanceof requires a concrete class-typed left operand",
+                ));
+            }
+            let class = self.resolve_type_reference_symbol(&path);
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::InstanceOf {
+                    value,
+                    class,
+                    rebound: false,
+                },
+                ty,
+                span: self.span(span.start, span.end),
+            }));
+        }
         if let Expression::StaticMemberExpression(member) = target
             && (self
                 .namespace_member_name(member)
-                .is_some_and(|(namespace, _)| self.imports.is_namespace(namespace))
+                .is_some_and(|(namespace, _)| self.names_import_namespace(&namespace))
                 || matches!(
                     &member.object,
-                    Expression::Identifier(object) if self.imports.is_value(object.name.as_str())
+                    Expression::Identifier(object) if self.names_import_value(object.name.as_str())
                 ))
         {
             let ty = self.ctx.krate.types.intern(Type::Bool);
@@ -195,7 +214,7 @@ impl ModuleBuilder<'_> {
             // valid nominal target even though its final HIR item is inserted
             // only after all of its methods have been emitted.
             && !self.classes.is_known(class_text)
-            && !self.imports.is_value(class_text)
+            && !self.names_import_value(class_text)
             // A class named from inside its own members (`input instanceof
             // Some` in a method of a block-local `Some`) is the class being
             // lowered, nominal before its item is inserted; a block-local class
@@ -272,7 +291,7 @@ impl ModuleBuilder<'_> {
             scoped
         } else {
             let aliased = self.classes.alias_target(class_text).to_owned();
-            self.intern_type_name(&aliased)
+            self.resolve_type_reference_symbol(&aliased)
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(body.push_expr(Expr {
@@ -379,7 +398,7 @@ impl ModuleBuilder<'_> {
                 | Type::Int
                 | Type::String
                 | Type::Bool
-                | Type::None
+                | Type::None(_)
                 // A plain object/record value (`transform(obj): Record<…>`)
                 // carries no nominal class identity in Smelt's record model, so
                 // `value instanceof UserClass` resolves through the concrete
@@ -492,17 +511,15 @@ impl ModuleBuilder<'_> {
         // An operand whose absent case is `null` (`lowering::null_absent`):
         // `typeof null` is `"object"`, never `"undefined"`.
         let argument_span = unary.argument.span();
-        let absent_is_null = self.checker_absent_is_null(argument_span.start, argument_span.end);
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
             self.keyed_read_as_lookup(value, body);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-            if absent_is_null
-                && matches!(
-                    self.ctx.krate.types.get(value_ty),
-                    Some(Type::Optional(..) | Type::None)
-                )
+            if matches!(
+                self.ctx.krate.types.get(value_ty),
+                Some(Type::Optional(..) | Type::None(_))
+            ) && self.checker_absent_is_null(body, value, argument_span.start, argument_span.end)
             {
                 let check = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(false)),
@@ -586,10 +603,12 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         // A `null` (or a `T | null` holding it) is an `"object"`: the absent
         // case matches exactly that kind.
-        if absent_is_null && expected == "object" {
+        if expected == "object"
+            && self.checker_absent_is_null(body, value, argument_span.start, argument_span.end)
+        {
             let span = self.span(binary.span.start, binary.span.end);
             let check = match self.ctx.krate.types.get(value_ty).cloned() {
-                Some(Type::None) => Some(body.push_expr(Expr {
+                Some(Type::None(_)) => Some(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(true)),
                     ty: bool_ty,
                     span,
@@ -965,7 +984,7 @@ impl ModuleBuilder<'_> {
             // it is `undefined`, as in the `Optional` arm above.
             // `type_matches_typeof` answers "may be" (`object` or `undefined`),
             // which is not a fold.
-            Some(Type::None) => Some(expected == "undefined"),
+            Some(Type::None(_)) => Some(expected == "undefined"),
             Some(_) => Some(self.type_matches_typeof(resolved_ty, expected)),
             None => None,
         }
@@ -991,7 +1010,7 @@ impl ModuleBuilder<'_> {
             return Some("function");
         }
         match self.ctx.krate.types.get(ty) {
-            Some(Type::None) => Some("undefined"),
+            Some(Type::None(_)) => Some("undefined"),
             Some(Type::Optional(..) | Type::Future(_)) | None => None,
             Some(concrete) => concrete.runtime_kind().map(UnknownKind::typeof_name),
         }
@@ -1047,7 +1066,34 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(Self::expr_ty(body, value)),
                 Some(Type::Optional(..))
             )
-            && self.checker_absent_is_null(value_expr.span().start, value_expr.span().end)
+            && self.checker_absent_is_null(
+                body,
+                value,
+                value_expr.span().start,
+                value_expr.span().end,
+            )
+        {
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Bool(
+                    binary.operator == BinaryOperator::StrictInequality,
+                )),
+                ty: bool_ty,
+                span: self.span(binary.span.start, binary.span.end),
+            })));
+        }
+        // A missing entry of a record whose values are never `null` is
+        // `undefined`, which is never `=== null`; the storage's one absent case
+        // cannot tell the two apart. (A `T | null` value has two.)
+        if is_strict
+            && !is_undefined_comparison
+            && matches!(
+                smelt_hir::type_normalize::peel_optional(
+                    &self.ctx.krate.types,
+                    Self::expr_ty(body, value)
+                ),
+                (_, true, false)
+            )
+            && self.record_read_may_miss(body, value)
         {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(
@@ -1064,7 +1110,7 @@ impl ModuleBuilder<'_> {
                 } else {
                     Literal::None
                 }),
-                ty: self.ctx.krate.types.intern(Type::None),
+                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
                 span: self.span(binary.span.start, binary.span.end),
             });
             let op = match binary.operator {
@@ -1337,7 +1383,8 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
         ) && !self.is_nullishable_type(target)
-            && self.type_is_always_truthy_object_surface(target)
+            && (self.type_is_always_truthy_object_surface(target)
+                || self.record_read_may_miss(body, value))
         {
             let (_, undefined, null) =
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);

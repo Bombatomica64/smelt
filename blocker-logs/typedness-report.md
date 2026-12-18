@@ -158,6 +158,83 @@ one es-toolkit record and the total, in the commit that changed the lowering
   their type is the source's `any`, a real dynamic boundary. The es-toolkit
   SmeltUnknown avoidable count fell (12391 -> 12379). Any other rise still blocks.
 
+### Corrected expectation: an exported constant of erased type is its value (2026-12-18)
+
+`--update-baseline` refused the rise, so this correction was applied by hand to one es-toolkit
+record and the total, in the commit that changed the lowering (#678). The project owner accepted
+the rise on 2026-12-18.
+
+- **Old requirement**: an exported constant whose initializer Smelt types as erased got no module
+  slot, and each importer read a stand-in evaluated in its place.
+- **Source evidence**: es-toolkit's `src/_internal/globalThis.ts` exports a constant declared
+  `typeof globalThis`, built by `||` over the host's global names and an immediately called
+  function. Smelt does not model `typeof globalThis`, so the source's own type for it is erased. The
+  stand-in printed `function` for `typeof Host` where Node prints `object`, and `Host ===
+  globalThis` was `false` (fixture `import-binding/erased-host`, test
+  `an_erased_exported_constant_is_its_real_value`).
+- **New requirement**: the constant is one slot, set where its declaration runs, and every importer
+  reads that value. Its type is the one the source gives it.
+- **Accepted record** (values erased, before -> after): `src/_internal/globalThis.ts` 0 -> 1.
+  The new value is the slot the module body sets (`RefCell<SmeltUnknown>`). The es-toolkit total
+  still fell (6542 -> 6541) with the rest of #678. The SmeltUnknown counts carry the same slot
+  (recorded in `smelt-unknown-report.md`). No other program's record rose in hono, es-toolkit
+  or remeda.
+- **Why the guarantee is preserved**: no value lost a type it had: the stand-in that the importer
+  read before was not the value at all. Any other rise still blocks.
+
+### Corrected expectation: an exported binding is created once (2026-12-18)
+
+`--update-baseline` refused the rise, so this correction was applied by hand to one es-toolkit
+record, one remeda record and the es-toolkit total, in the commit that changed the lowering. The
+project owner accepted both rises on 2026-12-18.
+
+- **Old requirement**: an importer of an exported constant whose initializer runs code
+  (`export const args = toArgs([1, 2, 3])`) evaluated the initializer again in its own place, so
+  the effects ran once per reader and the erased call was counted in each importer.
+- **Source evidence**: an ES module evaluates each declaration once and every importer reads that
+  binding (fixtures `import-binding/exported-once`, `exported-once-any`, `exported-awaited`,
+  `exported-in-changing`, each compared with Node).
+- **New requirement**: the binding is one slot, set where its declaration runs, and every reader
+  reads it. The erased value now belongs to the declaring module.
+- **Accepted records** (erased, before -> after): es-toolkit `src/compat/_internal/args.ts` values
+  0 -> 1 and calls 0 -> 1 (the `toArgs` result, an `arguments` object, in its slot), total values
+  6541 -> 6542; remeda `packages/remeda/test/typesDataProvider.ts` values 3 -> 5 (the locals of
+  `Object.values(TYPES_DATA_PROVIDER)`, counted before in its first reader). In exchange
+  es-toolkit's `isEqualWith.spec.ts` calls 9 -> 5, `isFunction.spec.ts` and `isSymbol.spec.ts`
+  calls 1 -> 0 (total calls 1055 -> 1050), and remeda's `src/isArray.test.ts` values 10 -> 8. No
+  other record rose in hono, es-toolkit or remeda.
+- **Why the guarantee is preserved**: no value lost a type it had. The same erased values moved to
+  the module that makes them, and the copies each importer made are gone. Any other rise still
+  blocks.
+
+### Corrected expectation: `typeof x === "object"` keeps a type-parameter arm (2026-12-18)
+
+`--update-baseline` refused the rise, so this correction was applied by hand to three es-toolkit
+records and the total, in the commit that changed the lowering (#693). Lorenzo, the project owner,
+accepted the three rises on 2026-12-18; typing these functions needs their `T` lifted to a Rust
+generic, a separate project.
+
+- **Old requirement**: a `typeof x === "object"` guard (an `if` or a `switch` arm) narrowed a union
+  to the arms whose static kind is `"object"`, and dropped an arm of a type parameter.
+- **Source evidence**: an unconstrained `T` (or `Partial<T>`) may be an array, a record or a class
+  instance, and TypeScript keeps it in the object branch. Dropping it read
+  `isPlainObject<T>([1, 2, 3])` at its record arm: remeda's `isPlainObject` answered `true` for an
+  array, and `mergeDeep` merged arrays as records (6 remeda tests). It was hidden until #693, because
+  the inverse of `data === null` on a union without a `null` arm re-asserted the whole union and
+  overwrote the `typeof` narrowing. In es-toolkit's compat `dropRightWhile`, `findLastIndex` and
+  `some`, the `case 'object'` arm read a `Partial<T>` predicate at the `[keyof T, unknown]` tuple
+  type. Fixture `typeof_object_generic_arm` (Node parity; planting the old rule fails both its `if`
+  and its `switch` lines).
+- **New requirement**: the object branch keeps every arm that may answer `"object"`, including an
+  erased arm and a type-parameter arm. A union with a type-parameter arm is stored erased, as
+  everywhere else.
+- **Accepted record** (values erased, before -> after): `src/compat/array/dropRightWhile.ts`
+  29 -> 32, `src/compat/array/findLastIndex.ts` 43 -> 45, `src/compat/array/some.ts` 54 -> 56. The
+  es-toolkit total still fell with the rest of #693 (values 6542 on main at #698 -> 6513; remeda
+  6787 -> 6783). No other program's record rose in hono, es-toolkit or remeda.
+- **Why the guarantee is preserved**: no value lost a type it had: the tuple type the predicate
+  was read at was not its type. Any other rise still blocks.
+
 | Baseline | Corpus | CI |
 | --- | --- | --- |
 | `typedness-baseline.json` | `examples/typescript/end-to-end/*/input.ts` | blocking |

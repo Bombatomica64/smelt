@@ -30,7 +30,7 @@ fn add (FuncId(1)) -> None
     %2 = copy %0.field7
     %3 = list_push copy %2, move %1
     %0.field7 = move %2
-    return none
+    return undefined
 
 fn describe (FuncId(2)) -> String throws
   locals
@@ -144,7 +144,7 @@ fn main (FuncId(6)) -> None throws
     %1 = "no throw"
     goto bb14
   bb17:
-    return none
+    return undefined
 
 closure ClosureId(0) -> String
   locals

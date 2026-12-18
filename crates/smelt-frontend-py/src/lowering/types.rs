@@ -158,9 +158,9 @@ impl ModuleBuilder<'_> {
     fn union_like_members(&self, ty: &Type) -> Option<Vec<TypeId>> {
         match ty {
             Type::Union(members) => Some(members.clone()),
-            Type::Optional(inner, _) => {
+            Type::Optional(inner, absence) => {
                 let mut members = vec![*inner];
-                if let Some(none_id) = self.find_interned_type(&Type::None) {
+                if let Some(none_id) = self.find_interned_type(&Type::None(*absence)) {
                     members.push(none_id);
                 }
                 Some(members)
@@ -302,7 +302,7 @@ impl ModuleBuilder<'_> {
                 _ => self.name_annotation(text, name.range),
             }
         } else if let Expr::NoneLiteral(_) = annotation {
-            Ok(self.intern_type(Type::None))
+            Ok(self.intern_type(Type::UNDEFINED))
         } else if let Expr::Attribute(attr) = annotation {
             // A hoisted nested class keeps its qualified name (`Outer.Inner`);
             // any other chain is a module member (`typing.Optional[T]`).
@@ -610,7 +610,7 @@ impl ModuleBuilder<'_> {
             "float" => Ok(self.intern_type(Type::Float)),
             "str" => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
-            "None" | "NoneType" => Ok(self.intern_type(Type::None)),
+            "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
             "object" => {
                 // Top type — no exact HIR equivalent, map to opaque Class.
                 let sym = self.intern_name("object");
@@ -762,7 +762,7 @@ impl ModuleBuilder<'_> {
         mut types: Vec<TypeId>,
         span: Span,
     ) -> Result<TypeId, SmeltError> {
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let has_none = types.iter().any(|&t| t == none_ty);
         types.retain(|&t| t != none_ty);
 

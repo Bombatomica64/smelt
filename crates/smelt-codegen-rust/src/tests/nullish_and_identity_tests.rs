@@ -5,8 +5,8 @@
 //!   array.
 //! * Reading an erased value into a `String` slot is not the JS `String(x)`
 //!   conversion: absence takes the slot's default.
-//! * A container of `Type::None` recovers `undefined` vs `null` from its
-//!   defining literal.
+//! * A container of a bare absent value erases it as its own singleton:
+//!   `null` and `undefined` are distinct MIR types (`Type::None(Absence)`).
 //! * A method reference read off an instance denotes the one prototype method,
 //!   so every read links to one canonical identity.
 //!
@@ -63,8 +63,15 @@ return _smelt_tmp_1;
     );
 }
 
-/// `null` and `undefined` share MIR `Type::None`, so only the defining
-/// `Rvalue::Dict` knows which singleton the entries hold.
+/// A record of `undefined` erases its entries as `SmeltUnknown::Undefined`.
+///
+/// Expectation corrected 2026-12: the frontend no longer erases a property
+/// spelled `undefined` (a spelling special case, `ErasureReason::MissingAnnotation`),
+/// so the record is typed `SmeltRecord<JsString, ()>` and crosses into
+/// `unknown` through its adapter (old: `SmeltRecord<JsString, SmeltUnknown>`
+/// holding `SmeltUnknown::Undefined`). The guarantee is unchanged: each entry
+/// erases to `SmeltUnknown::Undefined`; Node parity in the
+/// `an_object_literal_holding_undefined_erases_as_undefined` runtime tier.
 #[test]
 fn an_object_literal_holding_undefined_erases_as_undefined() {
     let source = source_for(
@@ -78,8 +85,8 @@ export function erase(): unknown {
     assert_eq!(
         rust_fn(&source, "erase"),
         r#"fn erase() -> SmeltUnknown {
-let holder: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("a"), SmeltUnknown::Undefined)]);
-return SmeltUnknown::Object(SmeltObject::from_unknown_record(holder.clone()));
+let holder: SmeltRecord<JsString, ()> = SmeltRecord::from([(JsString::from("a"), ())]);
+return holder.clone().into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Undefined });
 }"#
     );
 }
@@ -92,6 +99,11 @@ return SmeltUnknown::Object(SmeltObject::from_unknown_record(holder.clone()));
 /// guarantee pinned here is unchanged: the held `null` erases to `SmeltUnknown::Null`. The adapter body is the inline
 /// rebuild (same id, same per-element erasure); Node parity in
 /// `typed_container_erasure_adapter`.
+///
+/// Expectation corrected 2026-12 (bare `null` typed apart from `undefined`):
+/// the record is `SmeltRecord<JsString, JsNull>` holding `JsNull` (old:
+/// `SmeltRecord<JsString, ()>` holding `()`, which only the defining literal
+/// could tell apart from `undefined`). The erasure is unchanged.
 #[test]
 fn an_object_literal_holding_null_still_erases_as_null() {
     let source = source_for(
@@ -105,7 +117,7 @@ export function erase(): unknown {
     assert_eq!(
         rust_fn(&source, "erase"),
         r#"fn erase() -> SmeltUnknown {
-let holder: SmeltRecord<JsString, ()> = SmeltRecord::from([(JsString::from("a"), ())]);
+let holder: SmeltRecord<JsString, JsNull> = SmeltRecord::from([(JsString::from("a"), JsNull)]);
 return holder.clone().into_smelt_unknown_with(|smelt_value| { let _ = smelt_value; SmeltUnknown::Null });
 }"#
     );

@@ -42,7 +42,7 @@ impl ModuleBuilder<'_> {
         for (index, extra) in call.arguments.iter().enumerate().skip(1) {
             let lowered = self.argument(extra, body)?;
             if index == 1
-                && !matches!(Self::expr_ty(body, lowered), ty if matches!(self.ctx.krate.types.get(ty), Some(Type::None)))
+                && !matches!(Self::expr_ty(body, lowered), ty if matches!(self.ctx.krate.types.get(ty), Some(Type::None(_))))
             {
                 replacer = Some(lowered);
             }
@@ -65,7 +65,7 @@ impl ModuleBuilder<'_> {
         // `undefined` -- TypeScript's `string` return type does not say so.
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let ty = if self.json_stringify_may_answer_undefined(value_ty, 0)
-            && !self.json_stringify_absent_is_null(value_ty, argument)
+            && !self.json_stringify_absent_is_null(body, value, argument)
         {
             self.ctx
                 .krate
@@ -101,11 +101,13 @@ impl ModuleBuilder<'_> {
     /// admits `null` and not `undefined`/`void`.
     fn json_stringify_absent_is_null(
         &self,
-        ty: smelt_hir::TypeId,
+        body: &Body,
+        value: smelt_hir::ExprId,
         argument: &Argument<'_>,
     ) -> bool {
+        let ty = Self::expr_ty(body, value);
         let present_answers_text = match self.ctx.krate.types.get(ty) {
-            Some(Type::None) => true,
+            Some(Type::None(_)) => true,
             Some(Type::Optional(inner, _)) => !self.json_stringify_may_answer_undefined(*inner, 1),
             _ => false,
         };
@@ -120,7 +122,9 @@ impl ModuleBuilder<'_> {
         );
         let span = argument.span();
         present_answers_text
-            && (literal_null || tagged_null || self.checker_absent_is_null(span.start, span.end))
+            && (literal_null
+                || tagged_null
+                || self.checker_absent_is_null(body, value, span.start, span.end))
     }
 
     /// Whether a value of `ty` may be one whose `JSON.stringify` is
@@ -134,7 +138,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
-                | Type::None
+                | Type::None(_)
                 | Type::Optional(..)
                 | Type::Function(_)
                 | Type::Symbol
@@ -305,7 +309,7 @@ impl ModuleBuilder<'_> {
     fn is_json_decode_hint(&mut self, target: smelt_hir::TypeId) -> bool {
         !matches!(
             self.ctx.krate.types.get(target),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::None | Type::Never) | None
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::None(_) | Type::Never) | None
         ) && self.is_json_serializable_type(target)
     }
 
@@ -515,7 +519,7 @@ impl ModuleBuilder<'_> {
                 seen.pop();
                 serializable
             }
-            Type::None => true,
+            Type::None(_) => true,
             // A FUNCTION-valued member is serializable: `JSON.stringify` drops
             // a function-valued property and writes `null` for one in an array
             // — `{a: () => 1, b: 1}` is `{"b":1}` and `[() => 1]` is `[null]`.

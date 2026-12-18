@@ -896,7 +896,7 @@ impl ModuleBuilder<'_> {
         group_specs.push(("__smelt_gen".to_owned(), gen_cell_ty));
         group_specs.push(("__smelt_id".to_owned(), int_ty));
         group_specs.push(("__smelt_target".to_owned(), key_ty));
-        let none_ty = self.intern_type(Type::None);
+        let none_ty = self.intern_type(Type::UNDEFINED);
         let group_ty = self.intern_type(Type::Generator { is_async: false, yield_ty: item_ty, return_ty: none_ty, next_ty: none_ty });
         let pair_ty = self.intern_type(Type::Tuple(vec![key_ty, group_ty]));
         let group_args = group_specs

@@ -3297,7 +3297,7 @@ fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObje
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
 fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
-fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
+fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
@@ -4701,7 +4701,7 @@ impl IntoSmeltUnknown for JsString {
 
 impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
-        SmeltUnknown::Null
+        SmeltUnknown::Undefined
     }
 }
 
@@ -5391,32 +5391,36 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let memo: Memo;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: SmeltRecord<JsString, SmeltFuture<JsString>>;
-    let _smelt_tmp_6: bool;
-    let _smelt_tmp_7: SmeltRecord<JsString, SmeltFuture<JsString>>;
-    let _smelt_tmp_8: bool;
-    let _smelt_tmp_12: f64;
-    let _smelt_tmp_14: bool;
-    let _smelt_tmp_15: SmeltRecord<JsString, SmeltFuture<JsString>>;
-    let _smelt_tmp_16: Vec<JsString>;
-    let _smelt_tmp_17: f64;
+    let _smelt_tmp_6: Option<SmeltFuture<JsString>>;
+    let _smelt_tmp_7: bool;
+    let _smelt_tmp_8: SmeltRecord<JsString, SmeltFuture<JsString>>;
+    let _smelt_tmp_9: Option<SmeltFuture<JsString>>;
+    let _smelt_tmp_10: bool;
+    let _smelt_tmp_14: f64;
+    let _smelt_tmp_16: bool;
+    let _smelt_tmp_17: SmeltRecord<JsString, SmeltFuture<JsString>>;
+    let _smelt_tmp_18: Vec<JsString>;
+    let _smelt_tmp_19: f64;
     let _smelt_tmp_3 = remember(JsString::from("a"));
     let first: SmeltFuture<JsString> = _smelt_tmp_3;
     _smelt_tmp_4 = first.clone().await?;
     _smelt_tmp_5 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_6 = _smelt_tmp_5.get(&JsString::from("a").clone()).unwrap_or(SmeltFuture::resolved(JsString::new())) == first.clone();
-    _smelt_tmp_7 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_8 = _smelt_tmp_7.get(&JsString::from("a!").clone()).unwrap_or(SmeltFuture::resolved(JsString::new())) == first;
-    let _ = { println!("{} {} {}", _smelt_tmp_4, _smelt_tmp_6, _smelt_tmp_8); };
-    let _smelt_tmp_10: Memo = Memo::new();
-    memo = _smelt_tmp_10;
-    let _smelt_tmp_11 = memo.get(JsString::from("abc"));
-    let one: SmeltFuture<f64> = _smelt_tmp_11;
-    _smelt_tmp_12 = one.clone().await?;
+    _smelt_tmp_6 = _smelt_tmp_5.get(&JsString::from("a"));
+    _smelt_tmp_7 = _smelt_tmp_6 == Some(first.clone());
+    _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_9 = _smelt_tmp_8.get(&JsString::from("a!"));
+    _smelt_tmp_10 = _smelt_tmp_9 == Some(first);
+    let _ = { println!("{} {} {}", _smelt_tmp_4, _smelt_tmp_7, _smelt_tmp_10); };
+    let _smelt_tmp_12: Memo = Memo::new();
+    memo = _smelt_tmp_12;
     let _smelt_tmp_13 = memo.get(JsString::from("abc"));
-    _smelt_tmp_14 = _smelt_tmp_13 == one;
-    _smelt_tmp_15 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_16 = Into::<Vec<_>>::into(_smelt_tmp_15.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_15, smelt_key)).collect::<Vec<_>>());
-    _smelt_tmp_17 = _smelt_tmp_16.len() as f64;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_12), _smelt_tmp_14, smelt_console_number(_smelt_tmp_17)); };
+    let one: SmeltFuture<f64> = _smelt_tmp_13;
+    _smelt_tmp_14 = one.clone().await?;
+    let _smelt_tmp_15 = memo.get(JsString::from("abc"));
+    _smelt_tmp_16 = _smelt_tmp_15 == one;
+    _smelt_tmp_17 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
+    _smelt_tmp_18 = Into::<Vec<_>>::into(_smelt_tmp_17.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_17, smelt_key)).collect::<Vec<_>>());
+    _smelt_tmp_19 = _smelt_tmp_18.len() as f64;
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_14), _smelt_tmp_16, smelt_console_number(_smelt_tmp_19)); };
     return Ok(());
 }

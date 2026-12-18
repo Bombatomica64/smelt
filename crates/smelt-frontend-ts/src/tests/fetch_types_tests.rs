@@ -133,7 +133,7 @@ headers.delete("accept");
             |kind| matches!(kind, ExprKind::HeadersOp { op: found, .. } if *found == op),
         )?;
         ensure!(
-            matches!(ctx.krate.types.get(ty), Some(Type::None)),
+            matches!(ctx.krate.types.get(ty), Some(Type::None(_))),
             "`Headers` mutation {op:?} is void, got {}",
             type_text(&ctx, ty),
         );

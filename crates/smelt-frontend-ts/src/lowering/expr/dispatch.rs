@@ -18,6 +18,20 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.with_early_reads_checked(expression, body, |this, body| {
+            this.initialized_expression_with_hint(expression, body, type_hint)
+        })
+    }
+
+    /// [`Self::expression_with_hint`], the bindings the expression reads taken as
+    /// initialized (`early_reads`).
+    fn initialized_expression_with_hint(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.refuse_computed_base_read(expression)?;
         if let Some(&(_, temp, present_ty)) = self
             .pinned_nodes
             .iter()
@@ -56,7 +70,8 @@ impl ModuleBuilder<'_> {
         // A hand-written iterator in an `Iterator<T>` slot, or an iterable in
         // an `Iterable<T>` one, is converted as the protocol converts it.
         let lowered = self.protocol_value_at_slot(lowered, type_hint, body)?;
-        Ok(self.in_own_language_view(lowered, body))
+        let lowered = self.in_own_language_view(lowered, body);
+        Ok(self.present_at_object_position(lowered, anchor, body))
     }
 
     /// `lowered`, the value spelled at `span`, as the binding's own record
@@ -143,7 +158,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
             Expression::NullLiteral(lit) => {
-                let ty = self.ctx.krate.types.intern(Type::None);
+                let ty = self.ctx.krate.types.intern(Type::NULL);
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::None),
                     ty,
@@ -533,7 +548,7 @@ impl ModuleBuilder<'_> {
                     && matches!(self.ctx.krate.types.get(hint), Some(Type::Future(_)))
                     && matches!(
                         self.ctx.krate.types.get(Self::expr_ty(body, value)),
-                        Some(Type::None | Type::Unknown)
+                        Some(Type::None(_) | Type::Unknown)
                     )
                     && let Some(contextual_expr) = body.expr_at_mut(value)
                 {

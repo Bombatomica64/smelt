@@ -213,11 +213,7 @@ impl ModuleBuilder<'_> {
     fn is_source_object_shape(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Dict(_, _)) => true,
-            Some(Type::Class { name, .. }) => {
-                self.ctx.krate.symbols.get(*name).is_some_and(|name| {
-                    self.classes.contains(name) || self.interfaces.contains(name)
-                })
-            }
+            Some(Type::Class { name, .. }) => self.names_source_class_or_interface(*name),
             _ => false,
         }
     }

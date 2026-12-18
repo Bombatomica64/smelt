@@ -18,11 +18,11 @@ fn read_p (FuncId(1)) -> String
   bb0:
     %2 = global_get #2
     %1 = move %2?.[move %0]
-    %4 = copy %1
+    %4 = present copy %1 else "Cannot read properties of undefined (reading '0')"
     %5 = tuple_index move %4, 0
     %6 = "" + move %5
     %7 = move %6 + ":"
-    %8 = move %1
+    %8 = present move %1 else "Cannot read properties of undefined (reading '1')"
     %9 = tuple_index move %8, 1
     %10 = move %7 + move %9
     return move %10
@@ -35,20 +35,28 @@ fn lookup (FuncId(3)) -> Float
   locals
     %0 param key: String
     %1 temp: Dict<String, Float>
+    %2 temp: Optional<Float>
+    %3 temp: Float
   bb0:
     %1 = global_get #3
-    return copy %1[copy %0]
+    %2 = move %1?.[move %0]
+    %3 = move %2 ?? NaN
+    return move %3
 
 fn snapshot_seed (FuncId(4)) -> Float
   locals
     %0 temp: Dict<String, Float>
-    %1 temp: Float
+    %1 temp: Optional<Float>
     %2 temp: Float
+    %3 temp: Float
+    %4 temp: Float
   bb0:
     %0 = global_get #4
-    %1 = global_get #1
-    %2 = copy %0["seed"] + move %1
-    return move %2
+    %1 = move %0?.["seed"]
+    %2 = move %1 ?? NaN
+    %3 = global_get #1
+    %4 = move %2 + move %3
+    return move %4
 
 fn double__module_main (FuncId(5)) -> Float
   locals
@@ -151,7 +159,7 @@ fn main (FuncId(10)) -> None
   bb8:
     %19 = call @console_log(move %18) -> bb9
   bb9:
-    return none
+    return undefined
 
 closure ClosureId(0) -> Float
   locals

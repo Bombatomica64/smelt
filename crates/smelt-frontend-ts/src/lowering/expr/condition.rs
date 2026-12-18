@@ -241,7 +241,7 @@ impl ModuleBuilder<'_> {
             .non_nullish_type(cond_ty)
             .is_some_and(|inner_ty| self.type_is_always_truthy_object_surface(inner_ty))
         {
-            let none_ty = self.ctx.krate.types.intern(Type::None);
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
             let none = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::None),
                 ty: none_ty,
@@ -301,7 +301,17 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
         let cond_ty = Self::expr_ty(body, cond);
-        if self.is_nullishable_type(cond_ty) || !self.type_is_constantly_truthy(cond_ty) {
+        // A lookup (`lowering::record_reads`) is typed `V | undefined`: the
+        // question is the same for its `V`.
+        let value_ty = match self.ctx.krate.types.get(cond_ty) {
+            Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
+                if self.record_value_type(cond, body) == Some(*inner) =>
+            {
+                *inner
+            }
+            _ => cond_ty,
+        };
+        if self.is_nullishable_type(value_ty) || !self.type_is_constantly_truthy(value_ty) {
             return None;
         }
         let mut read = cond;
@@ -447,7 +457,7 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let none_ty = self.ctx.krate.types.intern(Type::None);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let none = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: none_ty,
@@ -538,7 +548,7 @@ impl ModuleBuilder<'_> {
                             | Type::Float
                             | Type::BigInt
                             | Type::String
-                            | Type::None
+                            | Type::None(_)
                     )
                 ) || self.type_is_truthy_condition_surface(item)
             }),

@@ -9,6 +9,7 @@ mod bigint;
 mod body_arena;
 mod checker_types;
 mod conditional_base;
+mod early_reads;
 mod erasure;
 mod function_names;
 mod function_statics;
@@ -25,6 +26,7 @@ mod peel;
 mod postfix_deferral;
 mod presence_tested_locals;
 mod promise_resolution;
+mod record_reads;
 mod resolve;
 mod scoped_references;
 mod source_facts;
@@ -46,7 +48,6 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
-use crate::lowering::js_text::js_str_text;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -54,6 +55,16 @@ use std::{
 };
 use support::unknown_kind_from_typeof;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph reads them; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use self::{js_text::js_str_text, support::module_export_name};
+
+use crate::context::ModuleKey;
+use crate::module_graph::{self, ModuleRecord};
+use crate::module_references::ModuleReferences;
+use crate::module_shapes::{self, ModuleShapes};
 use crate::{HirCtx, SmeltError};
 use indexmap::IndexMap;
 use oxc::allocator::Allocator;
@@ -64,7 +75,7 @@ use oxc::ast::ast::{
     TSAccessibility,
 };
 use oxc::parser::{ParseOptions, Parser};
-use oxc::span::SourceType;
+use oxc::span::{GetSpan, SourceType};
 use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 use smelt_hir::{
     BinOp, Body, CaptureMode, Class, ClosureCapture, ConstItem, DictProjectionOp, Expr, ExprKind,
@@ -107,17 +118,36 @@ enum TestMatcher {
 
 /// Constant expression exported from another TypeScript module.
 ///
-/// Also used to carry const-folded TypeScript `enum` member values across
-/// modules (see [`HirCtx::enum_members`]): each enum member resolves to one of
-/// these so `EnumName.Member` reads and `case EnumName.Member:` labels inline
-/// the same literal. Public so the sibling [`crate::context`] module can store
-/// the cross-module enum-member map, mirroring `ConstCollection`.
+/// Also the value of a const-folded `enum` member ([`EnumFacts`]).
 #[derive(Debug, Clone)]
 pub struct ConstLiteral {
     /// Literal expression to inline at import use sites.
     literal: Literal,
     /// HIR type of the literal.
     ty: smelt_hir::TypeId,
+}
+
+/// What a TypeScript `enum` declaration folds to (`decls/enums.rs`): everything
+/// a read of the enum needs, in its own module and in one that imports it.
+#[derive(Debug, Clone, Default)]
+pub struct EnumFacts {
+    /// Each folded member's value, by name.
+    members: HashMap<String, ConstLiteral>,
+    /// The `(value, member name)` of each numeric member in declaration order:
+    /// the reverse mapping of the enum object (`Color[0] === "Red"`).
+    reverse_names: Vec<(f64, String)>,
+    /// The own properties of the object TypeScript emits for the enum, in
+    /// JavaScript's own-key order (see [`ModuleBuilder::enum_object_entries`]);
+    /// `None` when a member did not fold.
+    object_entries: Option<Vec<(String, Literal)>>,
+    /// The enum object's assignments in the order the emitted code runs them,
+    /// from which [`Self::object_entries`] is computed: a later declaration of
+    /// the same enum continues them.
+    assignments: Vec<(String, Literal)>,
+    /// Members whose initializer does not fold to a constant (TypeScript's
+    /// computed members, `B = s.length`), so a read of one reports that cause
+    /// instead of an unresolved name.
+    unfolded: Vec<String>,
 }
 
 impl ConstLiteral {
@@ -480,48 +510,82 @@ pub fn to_hir_with_options(
         )));
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let mut parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-
-    if !parsed.diagnostics.is_empty() {
-        return Err(parsed
-            .diagnostics
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    // `import X = A.B` reads `A.B` where its references stand, which is
+    // what JavaScript's copy reads when `A.B` is a namespace object.
+    let key = ModuleKey::of_path(path);
+    let copied_aliases = shapes
+        .imported_aliases
+        .iter()
+        .filter(|(_, dotted)| !ctx.module_graph.names_namespace(&key, dotted))
+        .map(|(span, dotted)| {
+            (
+                *span,
+                format!(
+                    "`import .. = {dotted}` names a member of another module that is no \
+                     namespace: JavaScript copies its value where the statement stands, \
+                     which is not lowered yet"
+                ),
+            )
+        });
+    let refusals = shapes
+        .refusals
+        .iter()
+        .cloned()
+        .chain(copied_aliases)
+        .collect::<Vec<_>>();
+    if !refusals.is_empty() {
+        return Err(refusals
             .into_iter()
-            .map(|error| {
-                SmeltError::parse(
-                    Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
-                    error.to_string(),
-                )
+            .map(|(span, reason)| {
+                SmeltError::unsupported(Span::new(file_id, span.start, span.end), reason)
             })
             .collect());
     }
+    link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
 
-    if let Some((name, span)) = hoisting::duplicate_function_implementation(&parsed.program) {
+    if let Some((name, span)) = hoisting::duplicate_function_implementation(&program) {
         return Err(vec![SmeltError::ill_typed(
             Span::new(file_id, span.start, span.end),
             format!("duplicate function implementation `{name}` (TypeScript rejects it: TS2393)"),
         )]);
     }
-    let specialization = specialization::specialization_for_path(path, options.specialization);
-    let mut builder = ModuleBuilder::new(
-        file_id,
-        path.to_owned(),
-        source.to_owned(),
-        ctx,
-        specialization,
-        options.excluded_modules.to_vec(),
-    );
-    builder.adopt_checker_facts(options.ts_facts, options.trust);
-    builder.read_program_facts(&parsed.program);
-    builder.program(&parsed.program)
+    // `U.y` read before the block declaring `y` ran finds no such property:
+    // `undefined` for a value, a `TypeError` for a call, which no typed
+    // member models yet.
+    if let Some((start, read)) = ctx
+        .early_reads
+        .absent_members
+        .get(&ModuleKey::of_path(path))
+        .and_then(|reads| reads.first_key_value())
+    {
+        let end = start.saturating_add(u32::try_from(read.len()).unwrap_or(0));
+        let message = if ctx
+            .module_graph
+            .names_namespace(&ModuleKey::of_path(path), read)
+        {
+            format!(
+                "`{read}` can be read before its first namespace block runs, when it is \
+                 still `undefined`; reading a namespace before its declaration is not \
+                 lowered yet"
+            )
+        } else {
+            format!(
+                "`{read}` can be read before the namespace block that declares it runs, \
+                 when the namespace has no such member yet; reading a member before its \
+                 declaration is not lowered yet"
+            )
+        };
+        return Err(vec![SmeltError::unsupported(
+            Span::new(file_id, *start, end),
+            message,
+        )]);
+    }
+    let mut builder = module_builder(source, file_id, path, ctx, options);
+    builder.read_program_facts(&program);
+    builder.program(&program)
 }
 
 /// The vitest API the module `source` at `path` reaches as globals, as the
@@ -635,28 +699,10 @@ pub fn predeclare_type_declarations_with_facts(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let mut parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-    if !parsed.diagnostics.is_empty() {
-        return Err(parsed
-            .diagnostics
-            .into_iter()
-            .map(|error| {
-                SmeltError::parse(
-                    Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
-                    error.to_string(),
-                )
-            })
-            .collect());
-    }
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut parsed.program, &allocator, path);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
     // classifies value imports, so it needs no exclusion list.
     let mut builder = ModuleBuilder::new(
@@ -667,58 +713,219 @@ pub fn predeclare_type_declarations_with_facts(
         None,
         Vec::new(),
     );
-    builder.read_program_facts(&parsed.program);
+    builder.read_program_facts(&program);
     builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
     // Import provenance first: every surface below may name an imported
     // ambiguous type, and only provenance lets it ask the rename map for the
     // exporting module's rendering (see `predeclare_import_provenance`).
-    builder.predeclare_import_provenance(&parsed.program);
-    builder.predeclare_class_method_fields(&parsed.program);
-    builder.predeclare_type_alias_items(&parsed.program);
+    builder.predeclare_import_provenance(&program);
+    builder.predeclare_class_method_fields(&program);
+    builder.predeclare_type_alias_items(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
-    builder.predeclare_interface_call_signatures(&parsed.program);
+    builder.predeclare_interface_call_signatures(&program);
     // Class type-parameter DEFAULTS have to be readable crate-wide before any
     // body is lowered: a dependency cycle through a barrel file routinely
     // lowers a consumer before the module that declares the class it
     // references, and a reference that omits defaulted trailing type arguments
     // must still take them. See
     // `ModuleBuilder::collect_class_type_parameter_defaults`.
-    builder.collect_class_type_parameter_defaults(&parsed.program);
-    builder.collect_class_constructor_param_types(&parsed.program);
+    builder.collect_class_type_parameter_defaults(&program);
+    builder.collect_class_constructor_param_types(&program);
+    // The aliases lowered above are bindings an importer ordered before this
+    // module already names.
+    builder.publish_module_bindings(&[]);
     Ok(())
 }
 
-/// Record the module-level unique-symbol consts one TypeScript source declares
-/// (`const K = Symbol()`), crate-wide, before any module body is lowered.
+/// Parse the TypeScript module `source` at `path`, its declarations in one shape
+/// ([`module_shapes`]).
+fn parse_module<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    file_id: FileId,
+    path: &str,
+) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
+    let source_type = if is_typescript_declaration_path(path) {
+        SourceType::d_ts()
+    } else {
+        SourceType::default().with_typescript(true)
+    };
+    let mut parsed = Parser::new(allocator, source, source_type)
+        .with_options(ParseOptions::default())
+        .parse();
+    if parsed.diagnostics.is_empty() {
+        let shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        return Ok((parsed.program, shapes));
+    }
+    Err(parsed
+        .diagnostics
+        .into_iter()
+        .map(|error| {
+            SmeltError::parse(
+                Span::new(file_id, 0, u32::try_from(source.len()).unwrap_or(u32::MAX)),
+                error.to_string(),
+            )
+        })
+        .collect())
+}
+
+/// Declare what the modules lowered before this one import from it, so an
+/// import cycle's first module calls a function that has an item already; see
+/// `lowering::module_init::import_cycles`.
 ///
-/// The transpiler runs this over every source ahead of
-/// [`predeclare_type_declarations_with_path`], so a module an import cycle
-/// lowers early can still resolve `c[K]` and `get [K]()` to the member they
-/// name (see `lowering::symbol_consts`). Parse failures record nothing; the
-/// real lowering pass reports them.
-pub fn predeclare_unique_symbol_consts_with_path(
+/// Does nothing for a module no earlier one imports from
+/// ([`HirCtx::find_early_declarations`]). Runs once every module's types are
+/// predeclared, right before the first module that imports from it lowers.
+///
+/// # Errors
+///
+/// Returns the parse errors of `source`, and the errors of a class of it that
+/// cannot be declared.
+pub fn declare_early_bindings(
     source: &str,
     file_id: FileId,
     path: &str,
     ctx: &mut HirCtx,
+    options: FrontendOptions<'_>,
+) -> Result<(), Vec<SmeltError>> {
+    let Some(early) = ctx
+        .early_declarations
+        .get(&ModuleKey::of_path(path))
+        .cloned()
+    else {
+        return Ok(());
+    };
+    if is_generated_declaration_file(path, source) {
+        return Ok(());
+    }
+    let allocator = Allocator::default();
+    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    link_module(&mut program, shapes, &allocator, path, ctx);
+    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
+    let mut builder = module_builder(source, file_id, path, ctx, options);
+    builder.read_program_facts(&program);
+    builder.declare_early_bindings(&program, &early)
+}
+
+/// The builder that lowers the module at `path`, with what the checker and the
+/// manifest say about it.
+fn module_builder<'ctx>(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &'ctx mut HirCtx,
+    options: FrontendOptions<'ctx>,
+) -> ModuleBuilder<'ctx> {
+    let specialization = specialization::specialization_for_path(path, options.specialization);
+    let mut builder = ModuleBuilder::new(
+        file_id,
+        path.to_owned(),
+        source.to_owned(),
+        ctx,
+        specialization,
+        options.excluded_modules.to_vec(),
+    );
+    builder.adopt_checker_facts(options.ts_facts, options.trust);
+    builder
+}
+
+/// Record the imports and exports of the module at `path` in the module graph,
+/// and write its exports as exports of their declarations
+/// ([`module_graph::export_declarations`]).
+fn link_module<'a>(
+    program: &mut Program<'a>,
+    shapes: ModuleShapes,
+    allocator: &'a Allocator,
+    path: &str,
+    ctx: &mut HirCtx,
 ) {
-    if is_generated_declaration_file(path, source) || is_typescript_declaration_path(path) {
+    let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
+    let key = ModuleKey::of_path(path);
+    if let Some(recorded) = ctx.module_graph.module(&key) {
+        record.adopt_graph_facts(recorded);
+    }
+    module_shapes::name_literal_namespace_keys(program, allocator, |dotted| {
+        ctx.module_graph.names_namespace(&key, dotted)
+    });
+    let reads = ctx.early_reads.reads.get(&key);
+    module_graph::export_declarations(
+        program,
+        &record,
+        // A read in a function of the initializer happens when that function
+        // is called (and is checked there), not where the binding is
+        // initialized; an initializer that calls one runs code, and stays
+        // where it stands for that.
+        |init| {
+            let span = init.span();
+            let functions = module_graph::function_spans(init);
+            reads.is_some_and(|reads| {
+                reads.keys().any(|read| {
+                    (span.start..span.end).contains(read)
+                        && !functions
+                            .iter()
+                            .any(|function| (function.start..function.end).contains(read))
+                })
+            })
+        },
+        allocator,
+    );
+    if let Some(vars) = ctx.early_reads.vars.get(&key) {
+        module_graph::separate_early_vars(program, vars, allocator);
+    }
+    ctx.module_graph.record(key, record);
+}
+
+/// Record what one TypeScript source imports, exports and names statically,
+/// crate-wide, before any module body is lowered.
+///
+/// The transpiler runs this over every source ahead of
+/// [`predeclare_type_declarations_with_path`]: which declaration an import
+/// names ([`ModuleGraph`](crate::ModuleGraph)) and which member a module-level
+/// unique symbol is (`const K = Symbol()`, see `lowering::symbol_consts`) are
+/// fixed by the source text, so a module an import cycle lowers early has the
+/// same answers as one lowered last. Parse failures record nothing; the real
+/// lowering pass reports them.
+pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx: &mut HirCtx) {
+    if is_generated_declaration_file(path, source) {
+        return;
+    }
+    let declaration_file = is_typescript_declaration_path(path);
+    let allocator = Allocator::default();
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
+        return;
+    };
+    ctx.module_graph.record(
+        ModuleKey::of_path(path),
+        ModuleRecord::collect(&program, declaration_file, shapes),
+    );
+    if !declaration_file {
+        symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
+    }
+}
+
+/// Record which bindings the module at `path` reads, for
+/// [`HirCtx::find_early_reads`].
+pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: &mut HirCtx) {
+    if is_typescript_declaration_path(path) || is_generated_declaration_file(path, source) {
         return;
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(
-        &allocator,
-        source,
-        SourceType::default().with_typescript(true),
-    )
-    .with_options(ParseOptions::default())
-    .parse();
-    if !parsed.diagnostics.is_empty() {
+    // A module that does not parse is reported when it lowers.
+    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
         return;
-    }
-    symbol_consts::record_unique_symbol_consts(&parsed.program, file_id, path, ctx);
+    };
+    let namespaces = shapes
+        .namespaces
+        .iter()
+        .filter(|(namespace_path, namespace)| !namespace_path.contains('.') && !namespace.merged)
+        .map(|(namespace_path, _)| namespace_path.clone())
+        .collect();
+    ctx.module_references.insert(
+        ModuleKey::of_path(path),
+        ModuleReferences::collect(&program, namespaces),
+    );
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -868,23 +1075,19 @@ pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
         return names;
     }
     let allocator = Allocator::default();
-    let source_type = if is_typescript_declaration_path(path) {
-        SourceType::d_ts()
-    } else {
-        SourceType::default().with_typescript(true)
-    };
-    let parsed = Parser::new(&allocator, source, source_type)
-        .with_options(ParseOptions::default())
-        .parse();
-    if !parsed.diagnostics.is_empty() {
+    // The spans name no file: only the names are read.
+    let Ok((program, _)) = parse_module(&allocator, source, FileId(0), path) else {
         return names;
-    }
-    for statement in &parsed.program.body {
+    };
+    for statement in &program.body {
         match statement {
             Statement::ExportDeclaration(export) => {
                 if let Some(name) = declared_type_name(&export.declaration) {
                     names.push(name);
                 }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                names.extend(module_graph::default_type_name(&export.declaration));
             }
             statement => {
                 if let Some(declaration) = statement.as_declaration()
@@ -958,6 +1161,19 @@ enum UniformLiteralLowering {
     OwnRecord,
 }
 
+/// What a [`ModuleBuilder`] is lowering, where that changes what it emits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Items, and anything else not named below.
+    Items,
+    /// The module body's own statements, which run once, and not a replay of
+    /// them in a test.
+    ModuleBody,
+    /// A class that is only declared: its members get items with signatures
+    /// and no bodies (`module_init::class_shells`).
+    ClassShell,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -967,7 +1183,10 @@ struct ModuleBuilder<'ctx> {
     /// Source path for module metadata.
     path: String,
     /// This module's key in the crate-wide export tables.
-    module_key: crate::context::ModuleKey,
+    module_key: ModuleKey,
+    /// Where each early read starts that the expression or statement being lowered
+    /// has checked; see `early_reads`.
+    checked_early_reads: HashSet<u32>,
     /// Whether this module is in the test tier (`is_test_tier_program`). Set
     /// before any body is lowered.
     test_tier_module: bool,
@@ -979,25 +1198,22 @@ struct ModuleBuilder<'ctx> {
     /// owned-member probe lowered and kept (see
     /// [`stdlib::call_dispatch::KeptReceiver`]).
     kept_receivers: Vec<Option<stdlib::call_dispatch::KeptReceiver>>,
-    /// Each numeric `enum` declared in this module: its `(value, member name)`
-    /// pairs in declaration order, the entries of the enum object's reverse
-    /// mapping (`Color[0] === "Red"`).
-    enum_reverse_names: HashMap<String, Vec<(f64, String)>>,
-    /// Each `enum` declared in this module whose every member folded: the own
-    /// properties of the object TypeScript emits for it, in JavaScript's
-    /// own-key order (see [`ModuleBuilder::enum_object_entries`]). The enum
-    /// read as a value (`Object.values(Status)`) is this object.
-    enum_objects: HashMap<String, Vec<(String, Literal)>>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable
     /// initializer resolve to those values, as TypeScript's constant enum
     /// expressions do (`decls/enums.rs`).
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
-    /// Members of each `enum` declared in this module whose initializer does
-    /// not fold to a constant (TypeScript's computed members, `B = s.length`),
-    /// so a read of one reports that cause instead of an unresolved name.
-    enum_unfolded_members: HashMap<String, Vec<String>>,
+    /// What the builder is lowering: see [`Stage`].
+    stage: Stage,
+    /// The bindings of this module an early read checks whose marker the
+    /// module body has not set yet (`lowering::early_reads`).
+    unmarked_bindings: std::collections::BTreeSet<String>,
+    /// What each `enum` declared so far folds to, by its symbol: the
+    /// declarations of one enum share it and merge into one object
+    /// (`enum E { A } enum E { B = 1 }`), while an enum of an inner scope that
+    /// reuses the name is a symbol of its own.
+    enums_by_symbol: HashMap<oxc::semantic::SymbolId, std::rc::Rc<EnumFacts>>,
     /// Declarations and reads of this module, from its AST.
     source_facts: source_facts::SourceFacts,
     /// Which unannotated literal bindings of this module may lower to a
@@ -1093,19 +1309,10 @@ struct ModuleBuilder<'ctx> {
     /// source order with the static field initializers
     /// (`ModuleBuilder::touch_class_static_initializers`).
     class_static_blocks: HashMap<smelt_hir::ItemId, Vec<(Span, smelt_hir::ItemId)>>,
-    /// The per-evaluation statics of each class declared in this module that
-    /// needs them, by owner class (`decls::evaluation_statics`).
-    evaluation_statics: HashMap<smelt_hir::Symbol, decls::evaluation_statics::EvaluationStatics>,
-    /// Each statics frame class of this module, to its owner class.
-    evaluation_frames: HashMap<smelt_hir::Symbol, smelt_hir::Symbol>,
     /// The per-evaluation class whose members are being lowered, if any: its
     /// constructor takes the frame, its methods and its frame's methods bind
     /// the class name to it.
     lowering_evaluation_statics: Option<decls::evaluation_statics::EvaluationStatics>,
-    /// The module global holding the statics frame of each module-level
-    /// per-evaluation class (one whose base is a class a function returns),
-    /// with the frame's type, by owner class.
-    module_class_frames: HashMap<smelt_hir::Symbol, (smelt_hir::ItemId, smelt_hir::TypeId)>,
     /// The context of the function body being lowered: async-ness, return
     /// type, generator types, `arguments` arity, statement sink, postfix-update
     /// mode and specialization receiver.
@@ -1203,16 +1410,6 @@ struct ModuleBuilder<'ctx> {
     /// See [`state::import_scope::ImportScope`] for what it does and does not
     /// guarantee about those sets.
     imports: state::import_scope::ImportScope,
-    /// Local name each renamed `export { local as exported }` specifier exports.
-    ///
-    /// Keyed by exported spelling. Re-export specifiers are collected in a
-    /// prepass that runs before statement lowering, so a fact discovered about
-    /// the local *later* (such as "this const binds the ambient global object")
-    /// has to be projected onto the exported spelling once lowering finishes;
-    /// this map is what makes that projection possible. The projection
-    /// (`record_module_exports`) consumes the module's `SignaturesDeclared`
-    /// phase token, so it cannot run before the prepasses or run twice.
-    export_renames: HashMap<String, String>,
     /// Bindings holding one of two classes; see `conditional_base`.
     conditional_bases: HashMap<String, conditional_base::ConditionalBase>,
     /// Classes lowered once per arm of such a binding; see `conditional_base`.
@@ -1256,6 +1453,10 @@ struct ModuleBuilder<'ctx> {
     /// module keeps the erased binding), which is not known until every import
     /// has been seen.
     pending_host_imports: Vec<PendingHostImport>,
+    /// Imports of this module's own bindings (`import m from "./self"`),
+    /// bound once the module has declared them
+    /// (`ModuleBuilder::bind_self_imports`).
+    pending_self_imports: Vec<(crate::context::QualifiedExport, String)>,
     /// The function items holding this module's overload bodies
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.
@@ -1323,7 +1524,11 @@ struct GeneratorYieldAccumulator {
 
 // The lowering builder is split into child modules declared below.
 mod callbacks;
-mod decls;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds the evaluation statics; `pub` here would be an unreachable_pub"
+)]
+pub(crate) mod decls;
 mod expr;
 mod guards;
 mod host_override;
@@ -1331,3 +1536,15 @@ mod module_init;
 mod new_expr;
 mod stmt;
 mod testing;
+
+impl ModuleBuilder<'_> {
+    /// Whether the statements being lowered are the module body's own.
+    fn in_module_body(&self) -> bool {
+        self.stage == Stage::ModuleBody
+    }
+
+    /// Whether the class being lowered is only declared.
+    fn declaring_class(&self) -> bool {
+        self.stage == Stage::ClassShell
+    }
+}
