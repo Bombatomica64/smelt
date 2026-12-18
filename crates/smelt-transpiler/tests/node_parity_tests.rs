@@ -4497,6 +4497,14 @@ fn missing_record_key_unions() -> TestResult {
 /// through the outer label (`break 'smelt_catch_N`, which skips the handler)
 /// fails on the output; dropping the assignment of the caught value fails the
 /// build of the generated crate (E0381).
+///
+/// The `jumpNames*` functions end each `try` body by assigning a local named
+/// `returned`, `breaker`, `continued` or `return_value`, in a function, a
+/// closure, a loop body and an async function. Planted defect (2026-12-18,
+/// restored after): deciding whether the body steps over its handler from the
+/// emitted text (a last line starting with `return`, `break` or `continue`)
+/// runs the handler after a successful body in all four, and the output
+/// differs from Node.
 #[test]
 fn catch_written_once() -> TestResult {
     let name = "catch_written_once";

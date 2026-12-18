@@ -410,6 +410,55 @@ async function singleAwait(fail: string): Promise<string> {
   }
 }
 
+// The last line of each `try` body assigns a local whose name starts with
+// `return`, `break` or `continue`; the body still steps over its handler.
+function guarded(limit: number): number {
+  if (limit > 100) throw new Error("over " + limit);
+  return limit;
+}
+
+function jumpNames(limit: number): string {
+  let returned = 0;
+  let breaker = 0;
+  let continued = 0;
+  let return_value = 0;
+  try { guarded(limit); guarded(limit + 1); returned = 5; } catch (e) { return "caught " + returned; }
+  try { guarded(limit); guarded(limit + 2); breaker = returned + 1; } catch (e) { breaker = -1; }
+  try { guarded(limit); guarded(limit + 3); continued = breaker + 1; } catch (e) { continued = -1; }
+  try { guarded(limit); guarded(limit + 4); return_value = continued + 1; } catch (e) { return_value = -1; }
+  return "ok " + returned + " " + breaker + " " + continued + " " + return_value;
+}
+
+function jumpNamesInClosure(limits: number[]): string[] {
+  return limits.map((limit) => {
+    let breaker = 0;
+    let continued = 0;
+    try { guarded(limit); guarded(limit + 2); breaker = limit + 1; } catch (e) { breaker = -1; }
+    try { guarded(limit); guarded(limit + 3); continued = breaker + 1; } catch (e) { return "caught " + breaker; }
+    return "ok " + breaker + " " + continued;
+  });
+}
+
+function jumpNamesInLoop(limits: number[]): string {
+  let out = "";
+  for (const limit of limits) {
+    let returned = 0;
+    let return_value = 0;
+    try { guarded(limit); guarded(limit + 1); returned = limit; } catch (e) { returned = -1; }
+    try { guarded(limit); guarded(limit + 4); return_value = returned + 1; } catch (e) { out += "caught;"; continue; }
+    out += returned + "/" + return_value + ";";
+  }
+  return out;
+}
+
+async function jumpNamesAsync(limit: number): Promise<string> {
+  let breaker = 0;
+  let continued = 0;
+  try { await later("a", ""); guarded(limit + 2); breaker = limit + 1; } catch (e) { breaker = -1; }
+  try { guarded(limit); await later("b", limit > 50 ? "b" : ""); continued = breaker + 1; } catch (e) { return "caught " + breaker; }
+  return "ok " + breaker + " " + continued;
+}
+
 async function main(): Promise<void> {
   for (const fail of ["", "a", "bb", "ccc"]) {
     console.log("fallsThrough", fallsThrough(fail));
@@ -459,6 +508,14 @@ async function main(): Promise<void> {
   console.log(viaCallback([1, 2, 3], 0), viaCallback([1, 2, 3], 2), viaCallback([1], 99));
   for (const kind of ["one", "two", "three", "four", "five"]) {
     console.log("branches", branches(kind, ""), branches(kind, "two!"), branches(kind, "tail"));
+  }
+  for (const limit of [1, 97, 98, 99, 100]) {
+    console.log("jumpNames", limit, jumpNames(limit));
+  }
+  console.log("jumpNamesInClosure", jumpNamesInClosure([1, 98, 99]).join(" | "));
+  console.log("jumpNamesInLoop", jumpNamesInLoop([1, 97, 99, 100]));
+  for (const limit of [1, 60, 99]) {
+    console.log("jumpNamesAsync", limit, await jumpNamesAsync(limit));
   }
 }
 
