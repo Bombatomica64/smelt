@@ -27,6 +27,17 @@ pub const PANIC_THROW_SYMBOL: &str = "smelt_panic_throw";
 /// name is shared here so both agree on the single store field identifier.
 pub const CLASS_INDEX_STORE_FIELD: &str = "__smelt_index_store";
 
+/// A generic function lowered again at one binding of its type parameters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BindingInstance {
+    /// The generic function.
+    pub generic: ItemId,
+    /// What each of its type parameters is bound to, ordered by symbol.
+    pub binding: Vec<(Symbol, crate::TypeId)>,
+    /// The function lowered at that binding.
+    pub instance: ItemId,
+}
+
 /// A crate containing all HIR data structures.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Crate {
@@ -82,6 +93,11 @@ pub struct Crate {
     /// How each test module's tests run; see [`TestPlan`].
     #[serde(default)]
     pub test_plans: Vec<TestPlan>,
+    /// Generic functions lowered again at a binding of their type parameters
+    /// (`static_calls`): a call the partial evaluator makes to the generic
+    /// function at that binding reaches the instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub binding_instances: Vec<BindingInstance>,
 }
 
 /// How one test module's tests run, in vitest's file model.

@@ -112,7 +112,8 @@ pub use item::{
     TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_WRITE_SYMBOL,
+    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_LOG_SYMBOL,
+    CONSOLE_WRITE_SYMBOL,
     Crate, Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, SourceFile, TestPlan,
     TestScope,
 };

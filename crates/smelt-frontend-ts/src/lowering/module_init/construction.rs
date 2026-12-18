@@ -91,6 +91,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             pending_host_imports: Vec::new(),
             pending_self_imports: Vec::new(),
             overload_body_items: Vec::new(),
+            waiting_instances: Vec::new(),
             excluded_modules,
             ts_facts: None,
             trust: SourceTrust::Unchecked,
