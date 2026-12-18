@@ -1298,3 +1298,45 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
     }
     Ok(())
 }
+
+/// A body that stands above the exported binding it reads (a function, an
+/// exported arrow, a class method, a namespace function, and a self-import
+/// alias of the binding) reads the initialized binding when it is called after
+/// the module evaluated, and throws `ReferenceError` when called before the
+/// declaration ran. Rule (ECMA-262): a function body resolves a module binding
+/// when it runs, wherever it stands and whether or not the binding is exported.
+/// The exported object and array literals read there are each ONE typed slot
+/// (`SmeltRecord<JsString, f64>`, `SmeltList<f64>`), never an empty default
+/// fabricated at the reader.
+#[test]
+fn exported_binding_read_from_a_body_above_it() -> TestResult {
+    verify("exported-read-above", &["build"], |sources| {
+        let lib = sources.text("lib.ts")?;
+        for fabricated in ["SmeltRecord::from([])", "Vec::new()"] {
+            ensure(
+                !lib.contains(fabricated),
+                format!("a read above its declaration fabricated `{fabricated}`"),
+            )?;
+        }
+        Ok(())
+    })?;
+    let text = generated_text("exported-read-above")?;
+    for (slot, ty) in [
+        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
+        (
+            "NS_ONLY",
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
+    ] {
+        let slots = text
+            .lines()
+            .filter(|line| line.contains(&format!("static SMELT_GLOBAL_{slot}_")))
+            .collect::<Vec<_>>();
+        ensure(
+            slots.len() == 1 && slots.iter().all(|line| line.contains(ty)),
+            format!("`{slot}` is one `{ty}` slot: {slots:?}"),
+        )?;
+    }
+    Ok(())
+}

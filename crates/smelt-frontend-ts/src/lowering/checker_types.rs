@@ -1267,7 +1267,11 @@ impl ModuleBuilder<'_> {
     /// The checker's type for the binding at `start..end`, lowered with
     /// plain-data object types as records, when it is fully representable
     /// (see [`Self::checker_literal_binding_type`]).
-    fn checker_record_type(&mut self, start: u32, end: u32) -> Option<TypeId> {
+    pub(in crate::lowering) fn checker_record_type(
+        &mut self,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
         if checker_type_joins_null_and_undefined(facts, id, 0)
