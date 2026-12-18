@@ -53,15 +53,15 @@
 //!   (`Object.keys(obj) as K[]` at `K = number`): the assertion is erased at
 //!   run time, and the instance would convert the strings it holds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::{BindingPattern, Declaration, Program, Statement};
 use smelt_hir::static_calls::WantedInstance;
 use smelt_hir::{
-    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Symbol, Type,
-    TypeId, static_calls,
+    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol,
+    Type, TypeId, static_calls,
 };
 use smelt_ts_model::SpanKey;
 
@@ -149,10 +149,18 @@ impl ModuleBuilder<'_> {
         name_text: &str,
         implementation: &Function,
     ) {
-        if implementation.type_params.is_empty()
-            || self.type_params_inferable_from_arguments(implementation)
-            || !Self::takes_instances(function)
-        {
+        if implementation.type_params.is_empty() || !Self::takes_instances(function) {
+            return;
+        }
+        let spelled = ParameterTypeNames::of(function);
+        let return_only: Vec<Span> = function
+            .type_parameters
+            .iter()
+            .flat_map(|declaration| &declaration.params)
+            .filter(|param| !spelled.contains(param.name.name.as_str()))
+            .map(|param| self.span(param.span.start, param.span.end))
+            .collect();
+        if self.type_params_named_at_each_call(implementation, &return_only) {
             return;
         }
         let Ok(own) = self.overload_signature(function) else {
@@ -720,23 +728,45 @@ impl ModuleBuilder<'_> {
     /// => boolean)[]`), so either body would be the implementation's erased
     /// computation over again (`smelt_codegen_rust::generic_lifting`).
     fn type_params_inferable_from_arguments(&self, function: &Function) -> bool {
+        function
+            .type_params
+            .iter()
+            .all(|type_param| self.type_param_inferable_from_arguments(function, type_param.name))
+    }
+
+    /// Whether each call of the plain generic `function` names every type
+    /// parameter without a per-call port: Rust infers it from the arguments,
+    /// or it is declared where no source parameter annotation spells it
+    /// (`return_only`, by declaration span), so only the return does
+    /// (`emptyOf<T>(): T[]`). That one is lifted and the call spells the
+    /// instance its destination binds in a turbofish (`empty_of::<f64>()`,
+    /// `smelt_codegen_rust::generic_lifting`'s return-only rule), as a hand
+    /// port writes `Vec::<f64>::new()`; a port per call would copy the body
+    /// for what one generic definition already types. The source spelling decides, not the lowered parameter types:
+    /// `partition`'s `S` is spelled by its predicate's `value is S`, which the
+    /// lowered `Fn(&T) -> bool` drops, and that one needs the ports.
+    fn type_params_named_at_each_call(&self, function: &Function, return_only: &[Span]) -> bool {
         function.type_params.iter().all(|type_param| {
-            let name = type_param.name;
-            let mentioned = self.mentions_type_param_named(function.return_ty, name)
-                || function
-                    .params
-                    .iter()
-                    .any(|param| self.mentions_type_param_named(param.ty, name));
-            !mentioned
-                || function.params.iter().any(|param| {
-                    self.type_param_in_value_position(param.ty, name)
-                        || self.type_param_inferable_from_callback(param.ty, name)
-                }) && !function.params.iter().any(|param| {
-                    let is_callback = |part: &Type| matches!(part, Type::Function(_));
-                    !self.ctx.krate.types.get(param.ty).is_some_and(is_callback)
-                        && self.type_param_below(param.ty, name, is_callback)
-                })
+            return_only.contains(&type_param.span)
+                || self.type_param_inferable_from_arguments(function, type_param.name)
         })
+    }
+
+    fn type_param_inferable_from_arguments(&self, function: &Function, name: Symbol) -> bool {
+        let mentioned = self.mentions_type_param_named(function.return_ty, name)
+            || function
+                .params
+                .iter()
+                .any(|param| self.mentions_type_param_named(param.ty, name));
+        !mentioned
+            || function.params.iter().any(|param| {
+                self.type_param_in_value_position(param.ty, name)
+                    || self.type_param_inferable_from_callback(param.ty, name)
+            }) && !function.params.iter().any(|param| {
+                let is_callback = |part: &Type| matches!(part, Type::Function(_));
+                !self.ctx.krate.types.get(param.ty).is_some_and(is_callback)
+                    && self.type_param_below(param.ty, name, is_callback)
+            })
     }
 
     /// Whether a parameter of type `ty` is a callback whose own parameter or
@@ -867,4 +897,34 @@ fn module_function<'p, 'a>(
         .find(|function| {
             function.body.is_some() && function.id.as_ref().is_some_and(|id| id.name == name)
         })
+}
+
+/// The type names a function's source parameter annotations spell, type
+/// predicates included (`predicate: (value: T) => value is S` spells `T` and
+/// `S`). A name an inner generic shadows still counts, which only keeps a
+/// function on the per-call ports.
+#[derive(Default)]
+struct ParameterTypeNames {
+    names: HashSet<String>,
+}
+
+impl ParameterTypeNames {
+    fn of(function: &oxc::ast::ast::Function<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = Self::default();
+        if let Some(this_param) = &function.this_param {
+            collector.visit_ts_this_parameter(this_param);
+        }
+        collector.visit_formal_parameters(&function.params);
+        collector.names
+    }
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for ParameterTypeNames {
+    fn visit_ts_type_reference(&mut self, it: &oxc::ast::ast::TSTypeReference<'a>) {
+        if let oxc::ast::ast::TSTypeName::IdentifierReference(name) = &it.type_name {
+            self.names.insert(name.name.to_string());
+        }
+        oxc::ast_visit::walk::walk_ts_type_reference(self, it);
+    }
 }
