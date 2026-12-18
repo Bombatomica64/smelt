@@ -6,6 +6,7 @@
 //! inferred. Nothing here matches arguments against signatures.
 
 use crate::lowering::ModuleBuilder;
+use crate::lowering::erasure::NotNewErasure;
 use crate::{OverloadSignature, SmeltError};
 use smelt_hir::{Type, TypeId};
 use smelt_ts_model::{OverloadCall, TsTypeId, TsTypeKind};
@@ -54,7 +55,8 @@ impl ModuleBuilder<'_> {
         overload: &OverloadSignature,
         call: &OverloadCall,
     ) -> Option<OverloadSignature> {
-        let mut slots = (0..call.arguments?)
+        let arguments = call.arguments.as_ref()?;
+        let mut slots = (0..arguments.len())
             .map(|index| {
                 Some((
                     self.parameter_at(overload, index)?,
@@ -65,7 +67,23 @@ impl ModuleBuilder<'_> {
         slots.push((overload.return_ty, call.signature.return_type));
         let mut bindings = HashMap::new();
         let mut spelled = Vec::with_capacity(slots.len());
-        for (declared, resolved) in &slots {
+        for (index, (declared, resolved)) in slots.iter_mut().enumerate() {
+            // A parameter declared as an open bound (`{}`, `unknown`, `{
+            // toString(): string }`) takes any value the bound admits, and the
+            // body only uses what the bound promises: it is instantiated at the
+            // argument's own type, as a template is.
+            // `null` and `undefined` are one absence in Rust, where the body
+            // may tell them apart (`typeof null`): such an argument keeps the
+            // bound.
+            if let Some(&argument) = arguments.get(index)
+                && !self.mentions_type_params(*declared, &overload.type_params)
+                && self.checker_type_is_open_bound(*resolved)
+                && !self.checker_type_is_absence(argument)
+            {
+                *resolved = argument;
+                *declared = self.unknown_type(NotNewErasure::ErasedUpstream);
+            }
+            let (declared, resolved) = (&*declared, &*resolved);
             let open = self.mentions_type_params(*declared, &overload.type_params)
                 || self.type_mentions_unknown(*declared);
             let ty = if open {
@@ -143,6 +161,47 @@ impl ModuleBuilder<'_> {
             TsTypeKind::Array { element, .. } => Some(*element),
             TsTypeKind::Tuple { elements, .. } => Some(elements.get(index - last)?.ty),
             _ => None,
+        }
+    }
+
+    /// Whether the checker type `id` is `null`, `undefined` or `void`.
+    fn checker_type_is_absence(&self, id: TsTypeId) -> bool {
+        self.ts_facts
+            .and_then(|facts| facts.types.get(id))
+            .is_some_and(|ty| {
+                matches!(
+                    ty.kind,
+                    TsTypeKind::Null | TsTypeKind::Undefined | TsTypeKind::Void
+                )
+            })
+    }
+
+    /// Whether the checker type `id` is an open bound: `unknown`, `{}`, or an
+    /// object type of methods only (`{ toString(): string }`), which many
+    /// types satisfy and no value is created as.
+    fn checker_type_is_open_bound(&self, id: TsTypeId) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let callable = |member: TsTypeId| {
+            matches!(
+                facts.types.get(member).map(|ty| &ty.kind),
+                Some(TsTypeKind::Object(object))
+                    if !object.call_signatures.is_empty() && object.properties.is_empty()
+            )
+        };
+        match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Unknown) => true,
+            Some(TsTypeKind::Object(object)) => {
+                object.call_signatures.is_empty()
+                    && object.construct_signatures.is_empty()
+                    && object.index_signatures.is_empty()
+                    && object
+                        .properties
+                        .iter()
+                        .all(|property| callable(property.ty))
+            }
+            _ => false,
         }
     }
 

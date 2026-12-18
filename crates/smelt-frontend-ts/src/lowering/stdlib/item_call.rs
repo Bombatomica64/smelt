@@ -93,7 +93,7 @@ impl ModuleBuilder<'_> {
             .filter(|_| overload.is_some())
             .and_then(|facts| facts.overload_call(&self.path, call.span.start, call.span.end));
         if let Some((resolved, passed)) =
-            resolved.and_then(|resolved| Some((resolved, resolved.arguments?)))
+            resolved.and_then(|resolved| Some((resolved, resolved.arguments.as_ref()?.len())))
             && passed < resolved.signature.min_argument_count
             && !self.call_suppresses_type_errors(call)
         {
