@@ -510,6 +510,37 @@ pub fn to_hir_with_options(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    // `import X = A.B` reads `A.B` where its references stand, which is
+    // what JavaScript's copy reads when `A.B` is a namespace object.
+    let key = ModuleKey::of_path(path);
+    let copied_aliases = shapes
+        .imported_aliases
+        .iter()
+        .filter(|(_, dotted)| !ctx.module_graph.names_namespace(&key, dotted))
+        .map(|(span, dotted)| {
+            (
+                *span,
+                format!(
+                    "`import .. = {dotted}` names a member of another module that is no \
+                     namespace: JavaScript copies its value where the statement stands, \
+                     which is not lowered yet"
+                ),
+            )
+        });
+    let refusals = shapes
+        .refusals
+        .iter()
+        .cloned()
+        .chain(copied_aliases)
+        .collect::<Vec<_>>();
+    if !refusals.is_empty() {
+        return Err(refusals
+            .into_iter()
+            .map(|(span, reason)| {
+                SmeltError::unsupported(Span::new(file_id, span.start, span.end), reason)
+            })
+            .collect());
+    }
     link_module(&mut program, shapes, &allocator, path, ctx);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
@@ -518,6 +549,25 @@ pub fn to_hir_with_options(
         return Err(vec![SmeltError::ill_typed(
             Span::new(file_id, span.start, span.end),
             format!("duplicate function implementation `{name}` (TypeScript rejects it: TS2393)"),
+        )]);
+    }
+    // `U.y` read before the block declaring `y` ran finds no such property:
+    // `undefined` for a value, a `TypeError` for a call, which no typed
+    // member models yet.
+    if let Some((start, read)) = ctx
+        .early_reads
+        .absent_members
+        .get(&ModuleKey::of_path(path))
+        .and_then(|reads| reads.first_key_value())
+    {
+        let end = start.saturating_add(u32::try_from(read.len()).unwrap_or(0));
+        return Err(vec![SmeltError::unsupported(
+            Span::new(file_id, *start, end),
+            format!(
+                "`{read}` can be read before the namespace block that declares it runs, \
+                 when the namespace has no such member yet; reading a member before its \
+                 declaration is not lowered yet"
+            ),
         )]);
     }
     let mut builder = module_builder(source, file_id, path, ctx, options);
@@ -783,6 +833,9 @@ fn link_module<'a>(
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
+    module_shapes::name_literal_namespace_keys(program, allocator, |dotted| {
+        ctx.module_graph.names_namespace(&key, dotted)
+    });
     let reads = ctx.early_reads.reads.get(&key);
     module_graph::export_declarations(
         program,

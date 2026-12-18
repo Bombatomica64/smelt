@@ -24,7 +24,7 @@
     reason = "the module graph and lowering read them; `pub` here would be an unreachable_pub"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use indexmap::IndexMap;
 use oxc::allocator::{Allocator, Box as ArenaBox, GetAllocator, Vec as ArenaVec};
@@ -32,13 +32,14 @@ use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty,
     AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, BindingIdentifier,
     BindingPattern, BindingProperty, Class, ClassElement, ClassType, Declaration,
-    ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierReference,
-    MemberExpression, ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
+    ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierName,
+    IdentifierReference, MemberExpression, ObjectProperty, Program, PropertyKey,
+    SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSImportEqualsDeclaration,
     TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType, TSTypeName,
     VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
-use oxc::ast_visit::{VisitMut, walk_mut};
+use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
 use oxc::semantic::{Scoping, SemanticBuilder, SymbolFlags, SymbolId};
 use oxc::syntax::scope::ScopeId;
 
@@ -71,6 +72,16 @@ pub(crate) struct ModuleShapes {
     /// declaration makes, when it is not the name it is declared by here:
     /// `f` for `Util.f`, `Inner` for `const Box = class Inner {}`.
     pub(crate) js_names: IndexMap<String, String>,
+    /// Where the block declaring each member of a namespace starts, by the
+    /// member's path: a function of the block exists from there.
+    pub(crate) member_blocks: HashMap<String, u32>,
+    /// What the module declares that lowering has no correct shape for yet,
+    /// where it stands and why.
+    pub(crate) refusals: Vec<(oxc::span::Span, String)>,
+    /// Each `import X = A.B` whose `A` is an import, where it stands and the
+    /// dotted name it names: its references read `A.B` itself, which is exact
+    /// when `A.B` is a namespace object (lowering checks that it is).
+    pub(crate) imported_aliases: Vec<(oxc::span::Span, String)>,
 }
 
 /// Rewrite the declarations of `program` to one shape; see the module docs.
@@ -85,11 +96,15 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         },
         allocator,
     );
-    if !program.body.iter().any(|statement| {
-        value_namespace(statement).is_some()
-            || bound_class_statement(statement).is_some()
-            || aliased_class_statement(statement).is_some()
-    }) {
+    let shadowed = shadowed_imports(program);
+    if shadowed.is_empty()
+        && !program.body.iter().any(|statement| {
+            value_namespace(statement).is_some()
+                || bound_class_statement(statement).is_some()
+                || aliased_class_statement(statement).is_some()
+                || import_equals(statement).is_some()
+        })
+    {
         return ModuleShapes::default();
     }
     let scoping = SemanticBuilder::new()
@@ -105,9 +120,22 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         aliases: HashSet::new(),
         settled: HashSet::new(),
         blocks: HashMap::new(),
+        kinds: HashMap::new(),
+        mutable: HashSet::new(),
+        copies: HashMap::new(),
+        import_aliases: HashSet::new(),
+        imported_aliases: HashMap::new(),
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);
+    for name in &shadowed {
+        members.rename_shadowing(
+            scoping.root_scope_id(),
+            name,
+            None,
+            SymbolFlags::Class | SymbolFlags::Enum,
+        );
+    }
     let mut rewrite = Rewrite {
         builder: AstBuilder::new(allocator),
         members,
@@ -118,14 +146,74 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         shapes,
         classes,
         aliases,
+        copies,
+        import_aliases,
         ..
     } = rewrite.members;
     let body = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
-    let bindings = Bindings { classes, aliases };
+    let bindings = Bindings {
+        classes,
+        aliases,
+        copies,
+        import_aliases,
+    };
     for statement in body {
         hoist(statement, false, &bindings, &mut program.body, allocator);
     }
     shapes
+}
+
+/// The names the module imports that a class or enum declared in a function or
+/// a block takes too.
+///
+/// Lowering registers such a class or enum for the whole module, where the
+/// import's name reads the import, so [`normalize`] gives it a name of its own.
+fn shadowed_imports(program: &Program<'_>) -> BTreeSet<String> {
+    let imported = program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import) => import.specifiers.as_ref(),
+            _ => None,
+        })
+        .flatten()
+        .map(|specifier| specifier.local().name.as_str())
+        .collect::<HashSet<_>>();
+    if imported.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut nested = NestedDeclarations {
+        imported,
+        shadowed: BTreeSet::new(),
+    };
+    nested.visit_program(program);
+    nested.shadowed
+}
+
+/// What [`shadowed_imports`] looks for.
+struct NestedDeclarations<'s> {
+    /// The local names of the module's imports.
+    imported: HashSet<&'s str>,
+    /// The ones a class or enum takes.
+    shadowed: BTreeSet<String>,
+}
+
+impl<'a> Visit<'a> for NestedDeclarations<'_> {
+    fn visit_class(&mut self, class: &Class<'a>) {
+        if let Some(id) = &class.id
+            && self.imported.contains(id.name.as_str())
+        {
+            self.shadowed.insert(id.name.to_string());
+        }
+        walk::walk_class(self, class);
+    }
+
+    fn visit_ts_enum_declaration(&mut self, enumeration: &TSEnumDeclaration<'a>) {
+        if self.imported.contains(enumeration.id.name.as_str()) {
+            self.shadowed.insert(enumeration.id.name.to_string());
+        }
+        walk::walk_ts_enum_declaration(self, enumeration);
+    }
 }
 
 /// The namespace `statement` declares, when it holds values.
@@ -208,6 +296,17 @@ fn bound_class_statement<'s, 'a>(
 fn aliased_class_statement<'s, 'a>(
     statement: &'s Statement<'a>,
 ) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
+    let (binding, Expression::Identifier(name)) = aliased_statement(statement)? else {
+        return None;
+    };
+    Some((binding, name))
+}
+
+/// The `const alias = Name` or `const alias = NS.Name` a statement declares,
+/// and nothing else: the binding and the expression it copies.
+fn aliased_statement<'s, 'a>(
+    statement: &'s Statement<'a>,
+) -> Option<(&'s BindingIdentifier<'a>, &'s Expression<'a>)> {
     let variable = match statement {
         Statement::VariableDeclaration(variable) => variable,
         Statement::ExportDeclaration(export) => match &export.declaration {
@@ -216,7 +315,16 @@ fn aliased_class_statement<'s, 'a>(
         },
         _ => return None,
     };
-    aliased_name(variable)
+    let (binding, init) = aliased_init(variable)?;
+    match init {
+        Expression::Identifier(_) => Some((binding, init)),
+        Expression::StaticMemberExpression(member)
+            if !member.optional && matches!(member.object, Expression::Identifier(_)) =>
+        {
+            Some((binding, init))
+        }
+        _ => None,
+    }
 }
 
 /// The `const alias = Name` `variable` declares, and nothing else: the binding
@@ -224,6 +332,17 @@ fn aliased_class_statement<'s, 'a>(
 pub(crate) fn aliased_name<'s, 'a>(
     variable: &'s VariableDeclaration<'a>,
 ) -> Option<(&'s BindingIdentifier<'a>, &'s IdentifierReference<'a>)> {
+    let (binding, Expression::Identifier(name)) = aliased_init(variable)? else {
+        return None;
+    };
+    Some((binding, name))
+}
+
+/// The single `const` declarator of `variable` with no type of its own, and
+/// what it is initialized with.
+fn aliased_init<'s, 'a>(
+    variable: &'s VariableDeclaration<'a>,
+) -> Option<(&'s BindingIdentifier<'a>, &'s Expression<'a>)> {
     let ([declarator], VariableDeclarationKind::Const) =
         (variable.declarations.as_slice(), variable.kind)
     else {
@@ -241,10 +360,7 @@ pub(crate) fn aliased_name<'s, 'a>(
     {
         return None;
     }
-    match declarator.init.as_ref()?.without_parentheses() {
-        Expression::Identifier(name) => Some((binding, name)),
-        _ => None,
-    }
+    Some((binding, declarator.init.as_ref()?.without_parentheses()))
 }
 
 /// Whether running `statement` can run code of the program, which could read a
@@ -345,6 +461,19 @@ struct Members<'s> {
     settled: HashSet<SymbolId>,
     /// How many blocks of each namespace, by path, were collected so far.
     blocks: HashMap<String, usize>,
+    /// What each member path declares: a value, a type, or both.
+    kinds: HashMap<String, SymbolFlags>,
+    /// The members declared by `let` or `var`, by path: another value later.
+    mutable: HashSet<String>,
+    /// The `import alias = A.x` of a member in [`Self::mutable`], by symbol,
+    /// with the member's path: JavaScript copies the member where the
+    /// statement stands, so the alias is a binding of its own.
+    copies: HashMap<SymbolId, String>,
+    /// The `import alias = A.B` whose references name the target instead.
+    import_aliases: HashSet<SymbolId>,
+    /// The `import alias = A.B` of an imported `A`, by symbol, with `A.B`:
+    /// their references are rewritten to that dotted name.
+    imported_aliases: HashMap<SymbolId, String>,
     /// The namespaces and aliases found.
     shapes: ModuleShapes,
 }
@@ -355,6 +484,9 @@ impl Members<'_> {
     fn collect(&mut self, body: &[Statement<'_>], outer: Option<&str>) {
         for statement in body {
             let exported = matches!(statement, Statement::ExportDeclaration(_));
+            if let Some(outer) = outer {
+                self.refuse_this_function(statement, outer);
+            }
             if exported
                 && let (Some(outer), Statement::ExportDeclaration(export)) = (outer, statement)
             {
@@ -376,7 +508,15 @@ impl Members<'_> {
                 self.shapes
                     .js_names
                     .insert(name.clone(), self.scoping.symbol_name(inner).to_owned());
-                self.names.insert(inner, name);
+                self.names.insert(inner, name.clone());
+                if let Some(scope) = class.scope_id.get() {
+                    self.rename_shadowing(
+                        scope,
+                        &name,
+                        binding.symbol_id.get(),
+                        SymbolFlags::all(),
+                    );
+                }
             }
             let namespace = if outer.is_some() {
                 declared_namespace(statement).filter(|namespace| !namespace.declare)
@@ -403,8 +543,26 @@ impl Members<'_> {
             };
             if let Some(import) = import
                 && let Some(symbol) = import.id.symbol_id.get()
+                && !exported
+                && outer.is_none()
+                && let TSModuleReference::QualifiedName(name) = &import.module_reference
+                && let Some(left) = self.imported_path(&name.left)
+            {
+                let dotted = format!("{left}.{}", name.right.name);
+                self.import_aliases.insert(symbol);
+                self.imported_aliases.insert(symbol, dotted.clone());
+                self.shapes.imported_aliases.push((import.span, dotted));
+                continue;
+            }
+            if let Some(import) = import
+                && let Some(symbol) = import.id.symbol_id.get()
                 && let Some(target) = self.reference_path(&import.module_reference)
             {
+                if self.mutable.contains(&target) {
+                    self.copies.insert(symbol, target);
+                    continue;
+                }
+                self.import_aliases.insert(symbol);
                 if self.shapes.namespaces.contains_key(&target) {
                     self.paths.insert(symbol, target.clone());
                 }
@@ -426,8 +584,8 @@ impl Members<'_> {
     /// is. It names the class by the class's name, so only a name no other
     /// declaration of the module takes, which no scope can shadow.
     fn collect_alias(&mut self, statement: &Statement<'_>, outer: Option<&str>, exported: bool) {
-        if let Some((binding, class)) = aliased_class_statement(statement)
-            && let (Some(alias), Some(class)) = (binding.symbol_id.get(), self.symbol(class))
+        if let Some((binding, class)) = aliased_statement(statement)
+            && let (Some(alias), Some(class)) = (binding.symbol_id.get(), self.copied(class))
             && self.settled.contains(&class)
         {
             let target = self
@@ -544,6 +702,14 @@ impl Members<'_> {
         });
         if let Some(symbol) = symbol {
             self.paths.insert(symbol, path.to_owned());
+            if !path.contains('.') {
+                self.rename_shadowing(
+                    self.scoping.root_scope_id(),
+                    path,
+                    Some(symbol),
+                    SymbolFlags::all(),
+                );
+            }
         }
         let entry = self.shapes.namespaces.entry(path.to_owned()).or_default();
         entry.merged |= merged;
@@ -563,6 +729,18 @@ impl Members<'_> {
                     &block_path
                 };
                 let name = qualified(Some(owner), source);
+                self.shapes
+                    .member_blocks
+                    .entry(name.clone())
+                    .or_insert(namespace.span.start);
+                let flags = self.scoping.symbol_flags(member);
+                *self
+                    .kinds
+                    .entry(name.clone())
+                    .or_insert(SymbolFlags::empty()) |= flags;
+                if flags.is_variable() && !flags.is_const_variable() {
+                    self.mutable.insert(name.clone());
+                }
                 self.shapes.js_names.insert(name.clone(), source.to_owned());
                 self.names.insert(member, name);
             }
@@ -585,6 +763,33 @@ impl Members<'_> {
         }
     }
 
+    /// Refuse a function of the namespace `path` that declares `this`.
+    ///
+    /// A call through the namespace (`N.get()`) passes the namespace object as
+    /// `this`, and the members of a namespace are declarations of the module
+    /// here, with no such object to pass.
+    fn refuse_this_function(&mut self, statement: &Statement<'_>, path: &str) {
+        let function = match statement {
+            Statement::FunctionDeclaration(function) => function,
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::FunctionDeclaration(function) => function,
+                _ => return,
+            },
+            _ => return,
+        };
+        if let (Some(this), Some(id)) = (&function.this_param, &function.id) {
+            self.shapes.refusals.push((
+                this.span,
+                format!(
+                    "the function `{}` of namespace `{path}` declares `this`: a call through \
+                     the namespace passes the namespace object as `this`, which is not \
+                     lowered yet",
+                    id.name
+                ),
+            ));
+        }
+    }
+
     /// Record the names `declaration` exports from the namespace `path`.
     fn collect_exported_names(&mut self, declaration: &Declaration<'_>, path: &str) {
         let mut exports = Vec::new();
@@ -597,9 +802,11 @@ impl Members<'_> {
                 }
             }
             Declaration::TSImportEqualsDeclaration(import) => {
+                // An alias of a member that changes is a member of its own.
                 exports.push((
                     import.id.name.as_str(),
-                    self.reference_path(&import.module_reference),
+                    self.reference_path(&import.module_reference)
+                        .filter(|target| !self.mutable.contains(target)),
                 ));
             }
             other => {
@@ -615,6 +822,126 @@ impl Members<'_> {
                     target.unwrap_or_else(|| qualified(Some(path), name)),
                 );
             }
+        }
+    }
+
+    /// Give every binding declared in a scope nested in `scope` under the name
+    /// `name` a name no binding of the module has. Code there reads `name` as
+    /// a declaration of the module now (the class a class body reads by its
+    /// binding's name, the members `name.x` of a namespace), which such a
+    /// binding would capture.
+    /// Only the bindings whose flags intersect `kinds` are renamed.
+    fn rename_shadowing(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        own: Option<SymbolId>,
+        kinds: SymbolFlags,
+    ) {
+        let shadowing = self
+            .scoping
+            .symbol_ids()
+            .filter(|symbol| Some(*symbol) != own && self.scoping.symbol_name(*symbol) == name)
+            .filter(|symbol| self.scoping.symbol_flags(*symbol).intersects(kinds))
+            // Renamed already, by what it is (a class expression's own name).
+            .filter(|symbol| !self.names.contains_key(symbol))
+            .filter(|symbol| {
+                let declared = self.scoping.symbol_scope_id(*symbol);
+                declared != scope && self.scoping.scope_is_descendant_of(declared, scope)
+            })
+            .collect::<Vec<_>>();
+        for symbol in shadowing {
+            let taken = |candidate: &str| {
+                self.scoping
+                    .symbol_names()
+                    .any(|declared| declared == candidate)
+                    || self.names.values().any(|renamed| renamed == candidate)
+            };
+            let mut ordinal = 1_u32;
+            let fresh = loop {
+                let candidate = format!("{name}_{ordinal}");
+                if !taken(&candidate) {
+                    break candidate;
+                }
+                ordinal += 1;
+            };
+            if self
+                .scoping
+                .symbol_flags(symbol)
+                .intersects(SymbolFlags::Class | SymbolFlags::Function)
+            {
+                self.shapes.js_names.insert(fresh.clone(), name.to_owned());
+            }
+            self.names.insert(symbol, fresh);
+        }
+    }
+
+    /// Whether the member `path` is something `reference` can name: a type in
+    /// a type position, a value anywhere else. Types and values are two name
+    /// spaces, and a namespace may declare a type named like an outer value.
+    fn fits(&self, path: &str, reference: &IdentifierReference<'_>) -> bool {
+        let Some(kind) = self.kinds.get(path) else {
+            return true;
+        };
+        let in_type = reference
+            .reference_id
+            .get()
+            .is_some_and(|id| self.scoping.get_reference(id).flags().is_type_only());
+        if in_type {
+            kind.intersects(SymbolFlags::Type | SymbolFlags::Namespace | SymbolFlags::Import)
+        } else {
+            kind.is_value()
+        }
+    }
+
+    /// The declaration `copied` names: what a name resolves to, or the member
+    /// `NS.Name` of a value namespace, whichever way it is spelled.
+    fn copied(&self, copied: &Expression<'_>) -> Option<SymbolId> {
+        match copied {
+            Expression::Identifier(name) => self.symbol(name),
+            Expression::StaticMemberExpression(member) => {
+                let Expression::Identifier(object) = &member.object else {
+                    return None;
+                };
+                let path = self
+                    .shapes
+                    .namespaces
+                    .get(self.paths.get(&self.symbol(object)?)?)?
+                    .members
+                    .get(member.property.name.as_str())?;
+                #[expect(
+                    clippy::iter_over_hash_type,
+                    reason = "one symbol is declared under a member's path"
+                )]
+                for (symbol, name) in &self.names {
+                    if name == path {
+                        return Some(*symbol);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The dotted name `name` spells, when it starts at an import of the
+    /// module.
+    fn imported_path(&self, name: &TSTypeName<'_>) -> Option<String> {
+        match name {
+            TSTypeName::IdentifierReference(root) => self
+                .symbol(root)
+                .filter(|symbol| {
+                    self.scoping
+                        .symbol_flags(*symbol)
+                        .contains(SymbolFlags::Import)
+                })
+                .map(|_| root.name.to_string()),
+            TSTypeName::QualifiedName(name) => Some(format!(
+                "{}.{}",
+                self.imported_path(&name.left)?,
+                name.right.name
+            )),
+            TSTypeName::ThisExpression(_) => None,
         }
     }
 
@@ -697,6 +1024,7 @@ impl<'a> Rewrite<'a, '_> {
                     .namespaces
                     .get(path)
                     .and_then(|namespace| namespace.members.get(name))
+                && self.members.fits(member, reference)
             {
                 return Some(member.clone());
             }
@@ -780,6 +1108,29 @@ impl<'a> VisitMut<'a> for Rewrite<'a, '_> {
 
     fn visit_expression(&mut self, expression: &mut Expression<'a>) {
         walk_mut::walk_expression(self, expression);
+        if let Expression::Identifier(name) = expression
+            && let Some(dotted) = self
+                .members
+                .symbol(name)
+                .and_then(|symbol| self.members.imported_aliases.get(&symbol))
+        {
+            let span = name.span;
+            let mut segments = dotted.split('.');
+            let root = segments.next().unwrap_or_default();
+            let mut chain = Expression::new_identifier(span, self.name(root), &self.builder);
+            for segment in segments {
+                let property = IdentifierName::new(span, self.name(segment), &self.builder);
+                chain = Expression::new_static_member_expression(
+                    span,
+                    chain,
+                    property,
+                    false,
+                    &self.builder,
+                );
+            }
+            *expression = chain;
+            return;
+        }
         if let Some(member) = expression.as_member_expression()
             && let Some(path) = self.expression_path(member)
         {
@@ -816,6 +1167,27 @@ impl<'a> VisitMut<'a> for Rewrite<'a, '_> {
 
     fn visit_ts_type_name(&mut self, name: &mut TSTypeName<'a>) {
         walk_mut::walk_ts_type_name(self, name);
+        if let TSTypeName::IdentifierReference(alias) = name
+            && let Some(dotted) = self
+                .members
+                .symbol(alias)
+                .and_then(|symbol| self.members.imported_aliases.get(&symbol))
+        {
+            let span = alias.span;
+            let mut segments = dotted.split('.');
+            let root = segments.next().unwrap_or_default();
+            let mut chain = TSTypeName::IdentifierReference(IdentifierReference::boxed(
+                span,
+                self.name(root),
+                &self.builder,
+            ));
+            for segment in segments {
+                let right = IdentifierName::new(span, self.name(segment), &self.builder);
+                chain = TSTypeName::new_qualified_name(span, chain, right, &self.builder);
+            }
+            *name = chain;
+            return;
+        }
         if let TSTypeName::QualifiedName(qualified) = name
             && let TSTypeName::IdentifierReference(left) = &qualified.left
             && let Some(path) = self.member_path(left, qualified.right.name.as_str())
@@ -830,11 +1202,12 @@ impl<'a> VisitMut<'a> for Rewrite<'a, '_> {
 
     fn visit_object_property(&mut self, property: &mut ObjectProperty<'a>) {
         walk_mut::walk_object_property(self, property);
-        if property.shorthand
-            && let (PropertyKey::StaticIdentifier(key), Expression::Identifier(value)) =
-                (&property.key, &property.value)
-        {
-            property.shorthand = key.name == value.name;
+        if property.shorthand {
+            property.shorthand = matches!(
+                (&property.key, &property.value),
+                (PropertyKey::StaticIdentifier(key), Expression::Identifier(value))
+                    if key.name == value.name
+            );
         }
     }
 
@@ -897,6 +1270,10 @@ struct Bindings {
     classes: HashSet<SymbolId>,
     /// See [`Members::aliases`].
     aliases: HashSet<SymbolId>,
+    /// See [`Members::copies`].
+    copies: HashMap<SymbolId, String>,
+    /// See [`Members::import_aliases`].
+    import_aliases: HashSet<SymbolId>,
 }
 
 /// Push `statement`, which stands in a namespace or at the top level of the
@@ -927,10 +1304,23 @@ fn hoist<'a>(
         hoist_body(namespace.unbox().body, bindings, into, allocator);
         return;
     }
-    let aliases_class = aliased_class_statement(&statement)
+    let aliases_class = aliased_statement(&statement)
         .and_then(|(binding, _)| binding.symbol_id.get())
         .is_some_and(|symbol| bindings.aliases.contains(&symbol));
-    if is_alias(&statement) || aliases_class {
+    if let Some(import) = import_equals(&statement)
+        && let Some(target) = import
+            .id
+            .symbol_id
+            .get()
+            .and_then(|symbol| bindings.copies.get(&symbol))
+    {
+        into.push(copy_member(statement, target, allocator));
+        return;
+    }
+    let aliases_import = import_equals(&statement)
+        .and_then(|import| import.id.symbol_id.get())
+        .is_some_and(|symbol| bindings.import_aliases.contains(&symbol));
+    if aliases_import || aliases_class {
         return;
     }
     let declares_class = bound_class_statement(&statement)
@@ -962,18 +1352,73 @@ fn hoist_body<'a>(
     }
 }
 
-/// Whether `statement` is an `import alias = Path` whose references name the path
-/// already: its own name is the path too.
-fn is_alias(statement: &Statement<'_>) -> bool {
-    let import = match statement {
-        Statement::TSImportEqualsDeclaration(import) => import,
+/// The `import alias = Path` `statement` is, exported or not.
+fn import_equals<'s, 'a>(
+    statement: &'s Statement<'a>,
+) -> Option<&'s TSImportEqualsDeclaration<'a>> {
+    match statement {
+        Statement::TSImportEqualsDeclaration(import) => Some(import),
         Statement::ExportDeclaration(export) => match &export.declaration {
-            Declaration::TSImportEqualsDeclaration(import) => import,
-            _ => return false,
+            Declaration::TSImportEqualsDeclaration(import) => Some(import),
+            _ => None,
         },
-        _ => return false,
+        _ => None,
+    }
+}
+
+/// `const alias = <target>` for the `import alias = A.x` `statement`,
+/// exported as it is: the member's value where the statement stands, which no
+/// code can assign (an import alias is read-only). JavaScript declares it a
+/// `var`, which a read before the statement finds `undefined`; here such a
+/// read throws, as for any `const`.
+fn copy_member<'a>(
+    statement: Statement<'a>,
+    target: &str,
+    allocator: &'a Allocator,
+) -> Statement<'a> {
+    let builder = AstBuilder::new(allocator);
+    let (import, exported) = match statement {
+        Statement::TSImportEqualsDeclaration(import) => (import, None),
+        Statement::ExportDeclaration(export) => {
+            let export = export.unbox();
+            match export.declaration {
+                Declaration::TSImportEqualsDeclaration(import) => (import, Some(export.span)),
+                other => return Statement::from(other),
+            }
+        }
+        other => return other,
     };
-    import.id.name.contains('.')
+    let import = import.unbox();
+    let span = import.span;
+    let init = Expression::new_identifier(
+        oxc::span::GetSpan::span(&import.module_reference),
+        oxc::ast::ast::Str::from_str_in(target, &allocator),
+        &builder,
+    );
+    let declarator = VariableDeclarator::new(
+        span,
+        BindingPattern::BindingIdentifier(ArenaBox::new_in(import.id, &allocator)),
+        None,
+        Some(init),
+        false,
+        &builder,
+    );
+    let mut declarators = ArenaVec::new_in(&allocator);
+    declarators.push(declarator);
+    let declaration = Declaration::VariableDeclaration(ArenaBox::new_in(
+        VariableDeclaration::new(
+            span,
+            VariableDeclarationKind::Const,
+            declarators,
+            false,
+            &builder,
+        ),
+        &allocator,
+    ));
+    match exported {
+        Some(export_span) => export(declaration, export_span, allocator),
+        None => Statement::from(declaration),
+    }
 }
 
 /// The class declaration a [`bound_class_statement`] makes.
@@ -1098,5 +1543,128 @@ pub(crate) fn split_declarations<'a>(
                 Statement::VariableDeclaration(single)
             });
         }
+    }
+}
+
+/// Spell each `ns["name"]` of `program` as `ns.name` where `ns` is a dotted name
+/// that `names_namespace` says names a namespace object (`M["x"]` through
+/// `import * as M`, `A.B["w"]` of an imported `namespace A.B`), and `"name"`
+/// is an identifier name.
+///
+/// A string key reads and writes the property `.name` does, whatever the
+/// object; on a namespace the dotted spelling is the one every path from a
+/// namespace to its member (a read, a call, an assignment) resolves.
+pub(crate) fn name_literal_namespace_keys<'a>(
+    program: &mut Program<'a>,
+    allocator: &'a Allocator,
+    names_namespace: impl Fn(&str) -> bool,
+) {
+    let mut keys = LiteralNamespaceKeys {
+        builder: AstBuilder::new(allocator),
+        names_namespace,
+    };
+    keys.visit_program(program);
+}
+
+/// What [`name_literal_namespace_keys`] rewrites with.
+struct LiteralNamespaceKeys<'a, F> {
+    /// Builds the new nodes.
+    builder: AstBuilder<'a>,
+    /// Whether a dotted name names a namespace object.
+    names_namespace: F,
+}
+
+impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, F> {
+    /// The property `member` reads as a static member, when it is a string key
+    /// off a namespace.
+    fn property(
+        &self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'a>,
+    ) -> Option<IdentifierName<'a>> {
+        let Expression::StringLiteral(key) = &member.expression else {
+            return None;
+        };
+        let text = js_str_text(key.value);
+        (!member.optional
+            && oxc::syntax::identifier::is_identifier_name(&text)
+            && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path)))
+        .then(|| {
+            IdentifierName::new(
+                key.span,
+                oxc::ast::ast::Str::from_str_in(&text, &self.builder.allocator()),
+                &self.builder,
+            )
+        })
+    }
+
+    /// Take the object out of `member`, leaving a placeholder.
+    fn object(&self, member: &mut oxc::ast::ast::ComputedMemberExpression<'a>) -> Expression<'a> {
+        std::mem::replace(
+            &mut member.object,
+            Expression::new_null_literal(member.span, &self.builder),
+        )
+    }
+}
+
+impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, F> {
+    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
+        walk_mut::walk_expression(self, expression);
+        if let Expression::ComputedMemberExpression(member) = expression
+            && let Some(property) = self.property(member)
+        {
+            let (span, object) = (member.span, self.object(member));
+            *expression = Expression::new_static_member_expression(
+                span,
+                object,
+                property,
+                false,
+                &self.builder,
+            );
+        }
+    }
+
+    fn visit_simple_assignment_target(&mut self, target: &mut SimpleAssignmentTarget<'a>) {
+        walk_mut::walk_simple_assignment_target(self, target);
+        if let SimpleAssignmentTarget::ComputedMemberExpression(member) = target
+            && let Some(property) = self.property(member)
+        {
+            let (span, object) = (member.span, self.object(member));
+            *target = SimpleAssignmentTarget::new_static_member_expression(
+                span,
+                object,
+                property,
+                false,
+                &self.builder,
+            );
+        }
+    }
+
+    fn visit_assignment_target(&mut self, target: &mut AssignmentTarget<'a>) {
+        walk_mut::walk_assignment_target(self, target);
+        if let AssignmentTarget::ComputedMemberExpression(member) = target
+            && let Some(property) = self.property(member)
+        {
+            let (span, object) = (member.span, self.object(member));
+            *target = AssignmentTarget::new_static_member_expression(
+                span,
+                object,
+                property,
+                false,
+                &self.builder,
+            );
+        }
+    }
+}
+
+/// The name a chain of static reads off an identifier spells (`a.b.c`).
+fn dotted(expression: &Expression<'_>) -> Option<String> {
+    match expression {
+        Expression::Identifier(name) => Some(name.name.to_string()),
+        Expression::StaticMemberExpression(member) if !member.optional => Some(format!(
+            "{}.{}",
+            dotted(&member.object)?,
+            member.property.name
+        )),
+        _ => None,
     }
 }

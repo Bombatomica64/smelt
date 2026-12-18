@@ -199,6 +199,11 @@ pub(crate) struct EarlyReads {
     pub(crate) bindings: HashMap<ModuleKey, BTreeSet<String>>,
     /// Each `var` of a module that some early read reads, which finds `undefined`.
     pub(crate) vars: HashMap<ModuleKey, BTreeSet<String>>,
+    /// The reads of a namespace member that can run once the namespace
+    /// exists but before the member is declared, by module and where the read
+    /// starts, with the path read: the namespace object has no such property
+    /// yet.
+    pub(crate) absent_members: HashMap<ModuleKey, BTreeMap<u32, String>>,
 }
 
 /// Whether resolving an export goes on from a constant that is a second name
@@ -736,6 +741,19 @@ impl ModuleGraph {
                                 && self.modules.get(&reader).is_some_and(|record| {
                                     record.inside_class(&declared.name, read.start)
                                 }));
+                        if !is_later
+                            && declared.module == *module
+                            && self.modules.get(module).is_some_and(|record| {
+                                record.member_declared_after(&declared.name, origin)
+                                    && !record.inside_class(&declared.name, read.start)
+                            })
+                        {
+                            found
+                                .absent_members
+                                .entry(reader.clone())
+                                .or_default()
+                                .insert(read.start, read.path.clone());
+                        }
                         if is_later && self.is_var(&declared) {
                             // Reading a member off it throws a TypeError until
                             // its declaration runs, which the marker tells.
@@ -843,6 +861,15 @@ impl ModuleGraph {
             ExportTarget::Binding(copied) => Some(copied),
             ExportTarget::Namespace(_) => None,
         }
+    }
+
+    /// Whether the dotted name `path` that `module` spells names a namespace
+    /// object: a module namespace or a value namespace.
+    pub(crate) fn names_namespace(&self, module: &ModuleKey, path: &str) -> bool {
+        matches!(
+            self.read_target(module, path),
+            Some(ReadTarget::Namespace(_))
+        )
     }
 
     /// What the dotted name `path` names in `module`.
@@ -1251,6 +1278,22 @@ impl ModuleRecord {
     fn initializes_after(&self, name: &str, at: u32) -> bool {
         let first = name.split('.').next().unwrap_or(name);
         self.initialized_at.get(first).is_some_and(|end| at < *end)
+    }
+
+    /// Whether `name` is a member of a namespace of the module that exists at
+    /// the place `at` of its source while `name` does not yet: a value is a
+    /// property of the namespace once its declaration ran, a function once the
+    /// block declaring it started.
+    fn member_declared_after(&self, name: &str, at: u32) -> bool {
+        let Some(block) = self.shapes.member_blocks.get(name) else {
+            return false;
+        };
+        let start = if self.functions.contains(name) {
+            Some(*block)
+        } else {
+            self.initialized_at.get(name).copied()
+        };
+        start.is_some_and(|start| at < start)
     }
 
     /// Whether the top-level declaration that initializes the module's

@@ -636,9 +636,31 @@ impl ModuleBuilder<'_> {
                     .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
                 lowered
             }
+            // A value namespace of the module is resolved already
+            // (`module_shapes`): what is left names a declaration of another
+            // module.
+            Statement::TSImportEqualsDeclaration(import) => Err(SmeltError::unsupported(
+                self.statement_span(statement),
+                match &import.module_reference {
+                    oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
+                        "`import {} = require(..)` is not lowered yet: use an `import` declaration",
+                        import.id.name
+                    ),
+                    _ => format!(
+                        "`import {} = ...` of a namespace another module declares is not lowered yet",
+                        import.id.name
+                    ),
+                },
+            )),
             _ => Err(SmeltError::unsupported(
                 self.statement_span(statement),
-                format!("statement kind is not lowered yet: {statement:?}"),
+                format!(
+                    "statement kind `{}` is not lowered yet",
+                    format!("{statement:?}")
+                        .split(['(', ' ', '{'])
+                        .next()
+                        .unwrap_or_default()
+                ),
             )),
         }
     }

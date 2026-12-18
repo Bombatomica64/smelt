@@ -190,19 +190,21 @@ impl ModuleBuilder<'_> {
     }
 
     /// The item a crate module's namespace binding exports under the member's
-    /// name (`P.map` for `import * as P from './patterns'`), when the receiver
-    /// is such a binding and not shadowed by a local one.
+    /// name (`P.map` for `import * as P from './patterns'`, `A.B.get` for a
+    /// namespace `B` nested in an imported `A`), when the receiver is such a
+    /// binding and not shadowed by a local one.
     pub(in crate::lowering) fn crate_namespace_member_item(
         &self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
     ) -> Option<smelt_hir::ItemId> {
-        let Expression::Identifier(object) = &member.object else {
-            return None;
-        };
-        if self.scope.is_bound(object.name.as_str()) {
+        let namespace = Self::dotted_name(&member.object)?;
+        let namespace = namespace.as_str();
+        let root = namespace
+            .split_once('.')
+            .map_or(namespace, |(root, _)| root);
+        if self.scope.is_bound(root) {
             return None;
         }
-        let namespace = object.name.as_str();
         let name = member.property.name.as_str();
         if self.imports.is_namespace(namespace) || self.names_merged_member(namespace, name) {
             return self.items.get(&format!("{namespace}.{name}")).copied();
@@ -212,12 +214,19 @@ impl ModuleBuilder<'_> {
 
     /// The namespace and member a static member expression reads, when its
     /// object is a module namespace (`ns.f`, or `ns.inner.f` through
-    /// `export * as inner`) or an object of functions.
+    /// `export * as inner`) or an object of functions that no parameter or
+    /// variable of the body shadows.
     pub(in crate::lowering) fn namespace_member_name<'a>(
         &self,
         member: &'a oxc::ast::ast::StaticMemberExpression<'_>,
     ) -> Option<(String, &'a str)> {
         let namespace = Self::dotted_name(&member.object)?;
+        let root = namespace
+            .split_once('.')
+            .map_or(namespace.as_str(), |(root, _)| root);
+        if self.scope.is_bound(root) {
+            return None;
+        }
         (self.imports.is_namespace(&namespace)
             || self.object_namespaces.contains_key(&namespace)
             || self.names_merged_member(&namespace, member.property.name.as_str()))

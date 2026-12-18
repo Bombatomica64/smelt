@@ -801,11 +801,14 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(member.span.start, member.span.end);
         let qualified = format!("{namespace}.{member_name}");
-        // A class or an enum is the value its own name reads.
-        if matches!(
-            self.resolve_value(&qualified),
-            ValueBinding::Class | ValueBinding::Enum(_)
-        ) {
+        // A class or an enum is the value its own name reads, and so is a
+        // namespace nested in this one (`M.Shown`), as an import of it is.
+        if self.imports.is_namespace(&qualified)
+            || matches!(
+                self.resolve_value(&qualified),
+                ValueBinding::Class | ValueBinding::Enum(_)
+            )
+        {
             return self
                 .identifier_expression(&qualified, member.span.start, member.span.end, body)
                 .map(Some);

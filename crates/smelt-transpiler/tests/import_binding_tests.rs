@@ -46,8 +46,15 @@ fn project(case: &str, order: ImportOrder) -> TestResult<TempProject> {
         for file in fs::read_dir(root.join("src"))? {
             let path = file?.path();
             let text = fs::read_to_string(&path)?;
-            let (mut lines, rest): (Vec<_>, Vec<_>) =
-                text.lines().partition(|line| line.starts_with("import "));
+            // `import z = A.x` is a statement that runs where it stands, not
+            // an import declaration.
+            let (mut lines, rest): (Vec<_>, Vec<_>) = text.lines().partition(|line| {
+                line.strip_prefix("import ").is_some_and(|rest| {
+                    !rest
+                        .split_once(' ')
+                        .is_some_and(|(_, after)| after.starts_with("= "))
+                })
+            });
             lines.reverse();
             lines.extend(rest);
             fs::write(&path, lines.join("\n"))?;
@@ -771,9 +778,6 @@ fn builds_are_identical() -> TestResult {
     Ok(())
 }
 
-/// An import of a name its module does not export, or that two stars make
-/// ambiguous, is refused by name. It does not bind a same-named declaration of
-/// another module, and neither does Node.
 /// The generated Rust of `case`, built in the written import order, as one
 /// text.
 fn generated_text(case: &str) -> TestResult<String> {
@@ -878,6 +882,9 @@ fn exported_copies_of_imported_bindings() -> TestResult {
     Ok(())
 }
 
+/// An import of a name its module does not export, or that two stars make
+/// ambiguous, is refused by name. It does not bind a same-named declaration of
+/// another module, and neither does Node.
 #[test]
 fn unresolved_imports_are_refused() -> TestResult {
     for (import, message) in [
@@ -904,6 +911,121 @@ fn unresolved_imports_are_refused() -> TestResult {
         ensure(
             error.to_string().contains(message),
             format!("`{import}`: {error}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A binding named like a value namespace is that binding where it is in
+/// scope (a parameter, a variable, a catch or loop binding, a destructured
+/// name, an inner function or class), for a namespace of the module and for an
+/// imported one; and the name a class expression gives itself is the class in
+/// its own body, even beside a parameter named like the binding.
+#[test]
+fn namespace_names_are_shadowed_by_local_bindings() -> TestResult {
+    verify("namespace-shadowing", &["build"], |_| Ok(()))
+}
+
+/// Inside a namespace a type name and a value name resolve apart: a member
+/// constant does not capture an outer type of its name, and a member
+/// interface does not capture an outer constant. The parameter keeps its
+/// declared type.
+#[test]
+fn namespace_references_resolve_types_and_values_apart() -> TestResult {
+    verify("namespace-names", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-names")?;
+    ensure(
+        text.contains("fn labels_show(v: JsString) -> JsString"),
+        "`show(v: label): label` keeps `string` for the type `label`",
+    )
+}
+
+/// `import y = A.x` of a member that changes copies it where the statement
+/// stands, in a namespace and at the top level, as one slot of the member's
+/// type; an alias of a namespace (`import S = Shapes`, and `import X = A.B`
+/// of an imported one, read in values and types) names it, and a class read
+/// through its namespace in a later block is the class.
+#[test]
+fn namespace_aliases_copy_changing_members_and_name_the_rest() -> TestResult {
+    verify("namespace-aliases", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-aliases")?;
+    for slot in ["COPIES_Y", "Z"] {
+        ensure(
+            text.lines().any(|line| {
+                line.contains(&format!("static SMELT_GLOBAL_{slot}_"))
+                    && line.contains("::std::cell::Cell<f64>")
+            }),
+            format!("the copy is one `f64` slot: no `{slot}` slot"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A string key off a namespace (`A.B["w"] = 7`, `Cfg["level"]`) is the
+/// member it names, read and written from an importer; a namespace reached
+/// through a namespace import (`M.Shown`) is the namespace object.
+#[test]
+fn namespace_members_by_string_key() -> TestResult {
+    verify("namespace-keys", &["build"], |_| Ok(()))?;
+    let text = generated_text("namespace-keys")?;
+    ensure(
+        text.lines().any(|line| {
+            line.contains("static SMELT_GLOBAL_A_B_W_") && line.contains("::std::cell::Cell<f64>")
+        }),
+        "`A.B.w`, written by its importer, is one `f64` slot",
+    )
+}
+
+/// The namespace shapes with no correct lowering yet are refused by what they
+/// are, never lowered to a wrong value: a member read before the block that
+/// declares it ran (`undefined` in JavaScript, a `TypeError` for a call), a
+/// namespace function declaring `this` (a call through the namespace passes
+/// the namespace object), and `import z = A.x` of an imported member that is
+/// no namespace (JavaScript copies it).
+#[test]
+fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
+    let cases = [
+        (
+            "namespace U { export const x = 1; export function getY(): number { return U.y; } }\n\
+             console.log(String(U.getY()));\n\
+             namespace U { export const y = 2; }\n",
+            "",
+            "`U.y` can be read before the namespace block that declares it runs",
+        ),
+        (
+            "namespace U { export function first(): string { return \"a\"; } }\n\
+             let r = \"\";\n\
+             try { r = U.second(); } catch (e) { r = \"threw\"; }\n\
+             console.log(r, U.first());\n\
+             namespace U { export function second(): string { return \"b\"; } }\n",
+            "",
+            "`U.second` can be read before the namespace block that declares it runs",
+        ),
+        (
+            "namespace N { export const v = 1; export function get(this: { v: number }): number { return this.v; } }\n\
+             console.log(N.get());\n",
+            "",
+            "the function `get` of namespace `N` declares `this`",
+        ),
+        (
+            "import { A } from \"./m.ts\";\nimport z = A.x;\nA.set(5);\nconsole.log(A.x, z);\n",
+            "export namespace A { export let x = 1; export function set(v: number): void { x = v; } }\n",
+            "`import .. = A.x` names a member of another module that is no namespace",
+        ),
+    ];
+    for (main, imported, message) in cases {
+        let project = project("namespace-early", ImportOrder::Written)?;
+        let root = project.path();
+        fs::write(root.join("src/main.ts"), main)?;
+        if !imported.is_empty() {
+            fs::write(root.join("src/m.ts"), imported)?;
+        }
+        let Err(error) = smelt_in(root, &["build"]) else {
+            return Err(format!("accepted:\n{main}").into());
+        };
+        ensure(
+            error.to_string().contains(message),
+            format!("{main}: {error}"),
         )?;
     }
     Ok(())
