@@ -122,6 +122,30 @@ impl SmeltError {
         }
     }
 
+    /// Create the refusal of a read that can find a binding `undefined` where
+    /// the read's type does not admit `undefined`: a hoisted `var` read
+    /// before its declaration runs, a `let x: T;` read before it is assigned.
+    ///
+    /// JavaScript hands such a read `undefined`. Rust has no value of `ty` to
+    /// stand for it, and any value Smelt put there would be invented, so the
+    /// program is refused (`docs/null-and-undefined.md`).
+    pub(crate) fn absent_read(span: Span, name: &str, (line, column): (usize, usize)) -> Self {
+        Self {
+            code: "smelt::absent-read",
+            category: DiagnosticCategory::TypeConstraint,
+            span,
+            message: format!(
+                "`{name}` (declared at line {line}, column {column}) can be read here before \
+                 it is assigned: the read finds `undefined`, which the type it is read at does \
+                 not admit"
+            ),
+            note: Some(format!(
+                "Assign `{name}` before anything that reads it can run, or give it a type that \
+                 admits `undefined` (`T | undefined`)."
+            )),
+        }
+    }
+
     /// Create a parse error.
     pub(crate) fn parse(span: Span, message: impl Into<String>) -> Self {
         Self {

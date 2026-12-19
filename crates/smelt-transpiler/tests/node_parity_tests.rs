@@ -5050,3 +5050,60 @@ fn function_length_residuals() -> TestResult {
     }
     Ok(())
 }
+
+/// Reads of a module binding that is `undefined` for a while and that Smelt
+/// does not refuse (`SmeltError::absent_read`): a `let` assigned before any
+/// read runs, a function called only after the assignment, and early reads at
+/// a type admitting `undefined` (`number | undefined`, `console.log`,
+/// `typeof`, `=== undefined`), which print `undefined` as Node does.
+#[test]
+fn absent_read_near_misses() -> TestResult {
+    verify_node_parity("absent_read_near_misses")
+}
+
+/// A module `let` declared without an initializer and written in a way the
+/// definitely-absent rule does not order after the read (`absent_reads`):
+/// inside a function called first, in both branches of an `if`, in a `try`,
+/// as a destructuring target, in a loop, lazily by the reader itself. Each
+/// read finds the written value; none is refused, and each prints what Node
+/// prints.
+#[test]
+fn absent_read_written_in_a_function() -> TestResult {
+    verify_node_parity("absent_read_written_in_a_function")
+}
+
+#[test]
+fn absent_read_written_in_both_branches() -> TestResult {
+    verify_node_parity("absent_read_written_in_both_branches")
+}
+
+#[test]
+fn absent_read_written_by_try_destructuring_loop() -> TestResult {
+    verify_node_parity("absent_read_written_by_try_destructuring_loop")
+}
+
+#[test]
+fn absent_read_written_lazily() -> TestResult {
+    verify_node_parity("absent_read_written_lazily")
+}
+
+/// A reader stored before the `var` it reads is declared and called after: not
+/// a direct call, so not refused; it reads the assigned value.
+#[test]
+fn absent_read_stored_reader() -> TestResult {
+    verify_node_parity("absent_read_stored_reader")
+}
+
+/// A module `let` written only by an exported setter that another module calls
+/// before it calls the reader.
+#[test]
+fn absent_read_exported_setter() -> TestResult {
+    verify_node_parity_with("absent_read_exported_setter", &["state.ts"])
+}
+
+/// An exported reader called only from another module, after the declaring
+/// module assigned the binding.
+#[test]
+fn absent_read_exported_reader() -> TestResult {
+    verify_node_parity_with("absent_read_exported_reader", &["state.ts"])
+}

@@ -3,6 +3,7 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::absent_reads::{POSSIBLY_ABSENT_READ, PossiblyAbsentRead};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_text, static_name_text};
@@ -1096,17 +1097,23 @@ impl ModuleBuilder<'_> {
     /// slot's type is fixed by its own declaration.) Panicking, or inventing
     /// `0`/`""`, matches no use at all. Any other value, or slot, is
     /// returned unchanged.
+    ///
+    /// A definitely absent read (`absent_reads`: it finds `undefined` whenever
+    /// it runs) is refused instead (`SmeltError::absent_read`): no value of the
+    /// slot's type stands for `undefined`. A possibly absent one takes the
+    /// behaviour `absent_reads::POSSIBLY_ABSENT_READ` chooses, which is the
+    /// conversion above until the owner decides.
     pub(in crate::lowering) fn absent_static_at_slot(
         &self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
-    ) -> smelt_hir::ExprId {
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(slot) = slot else {
-            return value;
+            return Ok(value);
         };
         if !self.reads_absent_value(body, value) {
-            return value;
+            return Ok(value);
         }
         let Some(Type::Optional(present, _)) = self
             .ctx
@@ -1115,13 +1122,13 @@ impl ModuleBuilder<'_> {
             .get(Self::expr_ty(body, value))
             .cloned()
         else {
-            return value;
+            return Ok(value);
         };
         // A slot of another type (a generic parameter, a wider union) takes the
         // present value through its ordinary conversion, which has no place for
         // a missing record entry either.
         if present != slot && !self.record_read_may_miss(body, value) {
-            return value;
+            return Ok(value);
         }
         if self.is_nullishable_type(slot)
             || matches!(
@@ -1131,7 +1138,14 @@ impl ModuleBuilder<'_> {
         {
             // A slot that can hold an absent value keeps it: a `T | null` as
             // its absent case, an erased value or `T` as `undefined`.
-            return value;
+            return Ok(value);
+        }
+        if let Some(error) = self.absent_read_at_slot(body, value) {
+            return Err(error);
+        }
+        // A possibly absent read: the one place its behaviour is chosen.
+        match POSSIBLY_ABSENT_READ {
+            PossiblyAbsentRead::Convert => {}
         }
         let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
@@ -1139,11 +1153,11 @@ impl ModuleBuilder<'_> {
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
             // No use of an absent object does anything but throw.
             _ => {
-                return self.present_value(
+                return Ok(self.present_value(
                     value,
                     "Cannot read properties of undefined".to_owned(),
                     body,
-                );
+                ));
             }
         };
         let span = body
@@ -1154,14 +1168,44 @@ impl ModuleBuilder<'_> {
             ty: present,
             span,
         });
-        body.push_expr(smelt_hir::Expr {
+        Ok(body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::OptionalCoalesce {
                 optional: value,
                 fallback,
             },
             ty: present,
             span,
-        })
+        }))
+    }
+
+    /// The refusal of `value`, put in a slot that cannot hold `undefined`, when
+    /// it is a definitely absent read of a module binding
+    /// (`absent_reads::definitely_absent_reads`).
+    fn absent_read_at_slot(&self, body: &Body, value: smelt_hir::ExprId) -> Option<SmeltError> {
+        let expr = body.expr_at(value)?;
+        let smelt_hir::ExprKind::GlobalGet { item } = expr.kind else {
+            return None;
+        };
+        if !self.definitely_absent_reads.contains(&expr.span.start) {
+            return None;
+        }
+        let smelt_hir::Item::MutableGlobal(global) = usize::try_from(item.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get(index))?
+        else {
+            return None;
+        };
+        let name = self
+            .ctx
+            .krate
+            .symbols
+            .get(global.name)
+            .unwrap_or("<binding>");
+        Some(SmeltError::absent_read(
+            expr.span,
+            name,
+            self.line_column(global.span.start),
+        ))
     }
 
     /// Whether `value` may be `undefined` although its source type hides it: a

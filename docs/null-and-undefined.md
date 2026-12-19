@@ -49,6 +49,69 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 
+## Reading an absent value at a type without `undefined`
+
+Status: decided by the project owner on 2026-12-18; the second class below is pending.
+
+A top-level `var` is `undefined` until something writes it, and a top-level `let x: T;` without an initializer is
+`undefined` from its declaration until something writes it. TypeScript types a read of either as `T` all the same.
+Where such a read goes to a parameter, a return value or an assignment whose type has no `undefined`, Rust has no
+value to put there. Smelt never invents one (`NaN`, `0`, `""`, `{}`, `[]`). A read falls in one of three classes
+(`crates/smelt-frontend-ts/src/lowering/absent_reads.rs`):
+
+1. **Definitely absent: refused** (`smelt::absent-read`). All three hold:
+   - no function, arrow, method or class body anywhere in the module writes the binding, in any form (plain,
+     compound or logical assignment, a destructuring target, a `for … in/of` head, `++`/`--`);
+   - the read stands in a top-level statement `S`, or in a function `S` reaches by direct calls (`f()` of a
+     top-level, non-async, non-generator `function`). A function that is only stored, passed or exported is not
+     followed;
+   - no top-level statement that starts at or before `S` writes the binding at any depth (a `var`'s initializer
+     counts), and for a `let`, `S` comes after the declaration.
+
+   Requirement: a refused program has a read that finds `undefined` whenever it runs as part of `S`; no program
+   whose reads cannot find `undefined` is refused. A direct call under a condition (`if (c) f();`) is in this class:
+   whenever the read runs there, it finds `undefined`.
+2. **Possibly absent: pending.** A read the early-read analysis flags that the first class does not prove (reached
+   through a stored or passed function, or a binding written somewhere the rule does not order). It keeps main's
+   behaviour for now: JavaScript's conversion of `undefined` for a primitive (`NaN`, `"undefined"`, `false`), a
+   `TypeError` for an object. `POSSIBLY_ABSENT_READ` in `absent_reads.rs` is the one place that chooses it.
+3. **Never absent: untouched.**
+
+The error points at the read and names the binding and where it is declared:
+
+```ts
+function f(): number { return x; }
+console.log(f());      // Node: undefined; Smelt used to print NaN
+var x = 5;
+```
+
+```text
+error[smelt::absent-read]: `x` (declared at line 3, column 5) can be read here before it is assigned: the read finds
+`undefined`, which the type it is read at does not admit
+```
+
+```ts
+let total: number;
+function report(): number { return total; }
+console.log(report()); // Node: undefined; Smelt used to print NaN
+total = 3;
+```
+
+Not refused, and compiled to what Node prints: a `let` written inside a function called first, in both branches of
+an `if`, in a `try`, as a destructuring target or in a loop, or by an exported setter another module calls; a reader
+stored before the `var` and called after it; reads at a type that admits `undefined` (`number | undefined`,
+`console.log(x)`, `typeof x`, `x === undefined`). `absent_reads.rs` and
+`crates/smelt-frontend-ts/src/tests/absent_read_tests.rs` test the classes; the `absent_read_*` Node-parity fixtures
+compare the programs that are not refused with Node.
+
+Also undecided or not covered:
+
+- What a possibly absent read does (class 2): `[1].map(reader)` before `var x = 5` prints `[ NaN ]`, Node
+  `[ undefined ]`.
+- A class `static n: number;` with no initializer, read at `number` before anything assigns it, prints `NaN`.
+- Reads past the end of an array or a string (see **Open**).
+- `record[key]` that is not proven present is `V | undefined` ([#677](https://github.com/Bombatomica64/smelt/pull/677)).
+
 ## Why not something else
 
 - **One `Option<T>` for both** gives wrong results without an error. A cache that stores `null` for "looked up, not

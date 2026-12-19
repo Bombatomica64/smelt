@@ -108,6 +108,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             uniform_literal_lowering: super::super::UniformLiteralLowering::Dictionary,
             union_arm_literal: None,
             checked_early_reads: HashSet::new(),
+            definitely_absent_reads: HashSet::new(),
             literal_adoptions: HashMap::new(),
             asserted_call_return: None,
             erasure_anchor: Span::new(file_id, 0, 0),

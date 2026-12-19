@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Columns count UTF-8 characters rather than bytes so the location lines
     /// up with what an editor shows for non-ASCII spec sources.
-    fn line_column(&self, offset: u32) -> (usize, usize) {
+    pub(in crate::lowering) fn line_column(&self, offset: u32) -> (usize, usize) {
         let offset = usize::try_from(offset).unwrap_or(usize::MAX);
         let Some(prefix) = self.source.get(..offset) else {
             return (0, 0);

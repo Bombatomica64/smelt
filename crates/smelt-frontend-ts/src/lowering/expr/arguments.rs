@@ -223,7 +223,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
         let value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
-        let value = self.absent_static_at_slot(value, type_hint, body);
+        let value = self.absent_static_at_slot(value, type_hint, body)?;
         // A hand-written iterator for an `Iterator<T>` parameter, or an
         // iterable for an `Iterable<T>` one, as `expression_with_hint`.
         let value = self.protocol_value_at_slot(value, type_hint, body)?;

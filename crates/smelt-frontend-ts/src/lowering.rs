@@ -1,5 +1,6 @@
 //! TypeScript AST lowering into Smelt HIR.
 
+mod absent_reads;
 mod ambient_globals;
 mod any_written_locals;
 mod arguments_forwarding;
@@ -1192,6 +1193,9 @@ struct ModuleBuilder<'ctx> {
     /// Where each early read starts that the expression or statement being lowered
     /// has checked; see `early_reads`.
     checked_early_reads: HashSet<u32>,
+    /// Where each read of a module binding starts that finds it `undefined`
+    /// whenever it runs (`absent_reads::definitely_absent_reads`).
+    definitely_absent_reads: HashSet<u32>,
     /// Whether this module is in the test tier (`is_test_tier_program`). Set
     /// before any body is lowered.
     test_tier_module: bool,
