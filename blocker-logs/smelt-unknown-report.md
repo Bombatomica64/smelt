@@ -262,12 +262,15 @@ binds it; one reached through an alias (`wrapper(): Wrap`) is the declaration's 
 to leak into each call's type as a `T` nothing bound, and a function adapter between two spellings
 of one Rust type is no longer built. es-toolkit's avoidable erasure fell from 12,555 to 12,466.
 Remeda's generated Rust holds 26 fewer `SmeltUnknown` (63,704 -> 63,678), and no file holds more,
-but its avoidable count rose from 12,448 to 12,477 (legitimate fell from 48,929 to 48,874): the
-test lines calling `identity()` (`times(identity())` is 20 of them) where its value is bound to a name (`const id = identity()`) or
-meets its erased rest (`...rest: any`) leave its hoisted `T` unbound, and now carry the
-`unfilled-generic` record that erasure always was. Before, the leaked `T` rendered the same
-`SmeltUnknown` with no record, so those occurrences were counted as legitimate. The raised
-baseline is that reattribution. `identity` itself stays erased: its body returns
+but its avoidable count rose from 12,448 to 12,477 (legitimate fell from 48,929 to 48,874). That rise
+is a reattribution with no new erasure, and it is textual (`unknown_report/classify.rs`). Skipping an
+adapter whose source and target render identically removed no-op `SmeltFromUnknown` and
+`smelt_into_shared_unknown` conversions. Those conversions were the boundary markers that made 30
+unchanged `SmeltUnknown` tokens on their lines count as legitimate: `times_test.rs` +15,
+`pullObject_test.rs` +12 and `map_test.rs` +3, while `identity_test.rs` loses one token that is
+really gone. An earlier version of this entry put the rise on `unfilled-generic` records at
+`identity()` calls ("`times(identity())` is 20 of them"); that was wrong. The raised baseline is
+that reattribution. `identity` itself stays erased: its body returns
 `identityImplementation`, a constant typed by the generic alias, as a value.
 Only a parameter no SOURCE parameter names binds from the checker's result: `invert<K, V>(obj:
 Record<K, V>): Record<V, K>` stores its keys as property keys, and the `K` TypeScript binds from
@@ -282,6 +285,29 @@ avoidable count falls by 3 (9,113 -> 9,110): two `unfilled-generic` records and 
 `erased-generic` record at the `getRouterName(app)` test call sites close. Typedness: es-toolkit
 erased values 6,494 -> 6,492 (generic +2); remeda erased values 6,625 -> 6,624 and 50 values and
 24 calls move from generic to concrete. Hono, the examples and Python are unchanged.
+
+An unannotated empty object literal (`const plain = {}`) whose uses keep it typed is its own
+record with no field, where it was a `SmeltRecord<JsString, SmeltUnknown>`; `holder = { inner: {} }`
+holds it in a field. A literal passed where the callee returns that argument intersected with
+another type (`Object.assign(t, s): T & U`, es-toolkit's `merge`, `mergeWith` and `toMerged`:
+`(target: T, source: S): T & S`) now keeps the dictionary: the result may be the argument itself
+with keys added (`merge` writes `source`'s keys into `target`), which no struct holds, and the
+signature cannot say which callees copy first. That raises es-toolkit's avoidable count from
+12,466 to 12,534 (re-measured on main after #690). The `merge`, `mergeWith` and `toMerged` specs,
+whose literal targets and sources were structs, account for +69, and shapes shared across files whose
+recorded example lies elsewhere for +7. Empty literals that are now the no-field record
+(`flattenObject`, `findKey` and `omitBy` specs) account for -8. Legitimate falls from 30,093 to
+29,583, because those specs no longer decode structs from `SmeltUnknown`, so the total falls by 442
+(45,229 -> 44,787). The raised baseline is that correction, accepted by Lorenzo on 2026-12-19; typing the grown
+dictionary (an open record) is the follow-up that brings it back down. Remeda's avoidable count
+falls from 12,477 to 12,473 (legitimate +1, total 63,678 -> 63,675).
+Merged with main after #728-#731, legitimate counts rise by es-toolkit +48 (29,583 -> 29,631), remeda
++30 (48,875 -> 48,905) and hono +114 (33,755 -> 33,869): main alone measures the same +48, +30
+and +114 against its own baselines (function values keeping their length through every handle
+(#728/#731) register it in more statements), which main's re-snapshots did not record. Avoidable
+counts are unchanged by the merge. `Object.assign` onto a
+dictionary of another value type now writes into the target, where it merged into a copy and
+dropped every added key.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.

@@ -1179,6 +1179,17 @@ enum Stage {
     ClassShell,
 }
 
+/// How an empty object type literal (`{}`) lowers (see
+/// `ModuleBuilder::empty_literal_lowering`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmptyLiteralLowering {
+    /// The open type every non-nullish value satisfies, as the source means it.
+    OpenType,
+    /// The zero-field record struct: the checker's type of an empty object
+    /// literal, one JavaScript object of known, empty, layout.
+    NoFieldRecord,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -1230,6 +1241,13 @@ struct ModuleBuilder<'ctx> {
     /// record because it lands in slots of other record types it shares with
     /// (`checker_literal_binding_type`).
     uniform_literal_lowering: UniformLiteralLowering,
+    /// How an empty object type literal (`{}`) lowers. `NoFieldRecord` only
+    /// while an unannotated literal binding is retyped from the checker
+    /// (`checker_record_type`), whose respelling writes `{}` solely for an
+    /// empty object literal spelled in place (the binding itself or a
+    /// property value of it). Everywhere else `{}` is the open type every
+    /// non-nullish value satisfies.
+    empty_literal_lowering: EmptyLiteralLowering,
     /// The span start of the object type literal being lowered as a direct
     /// arm of a union annotation (`{ kind: "b"; msg: string } | ...`), if
     /// any, when that union is discriminated (every object-literal arm has a
