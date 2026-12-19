@@ -368,9 +368,9 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.34% |
+| Functions | 82.33% |
 | Lines | 84.79% |
-| Regions | 78.59% |
+| Regions | 78.58% |
 | Branches | 73.60% |
 
 ### Per Crate
@@ -385,12 +385,13 @@ label.
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
 | `smelt-runtime` | 37.23% | 44.90% | 44.95% |
-| `smelt-specialize` | 71.73% | 79.88% | 62.68% |
+| `smelt-specialize` | 71.31% | 79.71% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 84.91% | 83.79% | 73.29% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
 | `smelt-ts-types` | 88.31% | 91.89% | 86.73% |
 <!-- COVERAGE:END -->
+
 
 
 
