@@ -309,6 +309,20 @@ counts are unchanged by the merge. `Object.assign` onto a
 dictionary of another value type now writes into the target, where it merged into a copy and
 dropped every added key.
 
+The grown dictionary is now typed (the follow-up). A record is an open object at run time: its
+struct holds the declared keys, and its open shape (`SmeltOpenShape::extras`) holds any key a callee
+adds, of any value type. So a literal passed where the callee returns it intersected with more keeps
+its struct again. `Object.assign` onto a record struct now writes through the record's erased view,
+where it wrote the declared fields only and dropped every added key. A literal whose values share
+one type stays a dictionary only when every type the call merges it with lowers to that same
+dictionary, or adds no keys (`{}`). Otherwise it becomes its own record struct, because the
+dictionary's one value type could not hold the added values: `Object.assign({ k: 1 }, { label:
+"two" })` stored `NaN`. es-toolkit's avoidable count falls from 12,534 to 12,460, below #691's
+starting 12,466 (−74, mostly the `merge`, `mergeWith` and `toMerged` specs). Legitimate rises from
+29,631 to 30,619 (+988), the `IntoSmeltUnknown`/`SmeltFromUnknown`/`smelt_field_set` boundary code of
+the 33 record structs those literals mint again. Total: 44,835 -> 45,749. Remeda and hono are
+unchanged.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

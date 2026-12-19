@@ -311,6 +311,27 @@ result is now the target, typed as the source declares it, where the target used
 the source's record type, which built a copy.
 Remeda's two `funnel.lodash-debounce` tests gain one value each from an empty literal.
 
+The follow-up types the grown dictionary as an open record: such a literal keeps its struct, whose
+open shape holds the keys the callee adds, and `Object.assign` onto a struct writes through its
+erased view. A literal whose values share one type stays a dictionary when what it is merged with
+lowers to that dictionary. Erased counts in es-toolkit:
+
+- `merge.spec.ts`: 87 -> 76 values (pre-#691: 80).
+- `mergeWith.spec.ts`: 84 -> 77 values (pre-#691: 77).
+- `toMerged.spec.ts`: 93 -> 89 values and 16 -> 11 reads (pre-#691: 81 values, 11 reads).
+
+Total: 6,513 -> 6,491 erased values and 940 -> 935 erased reads.
+
+Two programs stay above their pre-#691 counts:
+
+- `toMerged.spec.ts` (89 values, not 81). Three of its targets are rightly records: one is merged with
+  a source holding `undefined`, and two with nested objects of another shape, values a dictionary of
+  their one value type cannot hold. The test harness compares a record struct by `toEqual`
+  through `SmeltUnknown` on both sides (`deep_equality_operands`, because a record's `PartialEq`
+  is identity), so each assertion on one of them erases two values.
+- Remeda's `hasProp.test.ts` (24, not 22). `Object.assign` onto a `Record<string, unknown>` converts
+  the `{ a: 1 }` source to that dictionary before extending the target, which #691 made correct.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that

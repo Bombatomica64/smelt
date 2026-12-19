@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14635,
+      "concrete": 14670,
       "generic": 471,
-      "erased": 6513
+      "erased": 6491
     },
     "reads": {
-      "concrete": 394,
+      "concrete": 399,
       "generic": 58,
-      "erased": 940
+      "erased": 935
     },
     "calls": {
       "concrete": 2328,
@@ -10339,9 +10339,9 @@
     },
     "src/object/merge.spec.ts": {
       "values": {
-        "concrete": 111,
+        "concrete": 122,
         "generic": 0,
-        "erased": 87
+        "erased": 76
       },
       "reads": {
         "concrete": 0,
@@ -10373,9 +10373,9 @@
     },
     "src/object/mergeWith.spec.ts": {
       "values": {
-        "concrete": 96,
+        "concrete": 103,
         "generic": 0,
-        "erased": 84
+        "erased": 77
       },
       "reads": {
         "concrete": 0,
@@ -10611,14 +10611,14 @@
     },
     "src/object/toMerged.spec.ts": {
       "values": {
-        "concrete": 154,
+        "concrete": 171,
         "generic": 0,
-        "erased": 93
+        "erased": 89
       },
       "reads": {
-        "concrete": 13,
+        "concrete": 18,
         "generic": 0,
-        "erased": 16
+        "erased": 11
       },
       "calls": {
         "concrete": 0,

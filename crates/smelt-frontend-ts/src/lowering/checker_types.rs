@@ -543,9 +543,15 @@ impl ModuleBuilder<'_> {
                     // object (`smelt-codegen-rust/src/structural_views.rs`),
                     // where the dictionary was adopted by the first record
                     // and copied for the next.
+                    //
+                    // So is one a callee grows (`Object.assign(target, ..)`,
+                    // `merge<T, S>(target: T, source: S): T & S`) with values
+                    // of another type, which the dictionary's one value type
+                    // cannot hold, where a record is an open object whose
+                    // open shape holds them (`SmeltOpenShape::extras`).
                     if chosen == own
                         && matches!(self.ctx.krate.types.get(own), Some(Type::Dict(..)))
-                        && !targets.is_empty()
+                        && (!targets.is_empty() || self.literal_slots_grown(&slots, own))
                         && let Some(record) = self.checker_own_record_type(start, end)
                     {
                         chosen = record;
@@ -637,13 +643,6 @@ impl ModuleBuilder<'_> {
             let declined = |disqualifier| (disqualifier, *slot);
             match *slot {
                 SlotUse::Argument(argument) => {
-                    // A callee that returns its argument merged with more
-                    // (`assign<T, U>(target: T, source: U): T & U`) writes the
-                    // keys it adds into the caller's object, which a record
-                    // struct, or a view of one, has no room for.
-                    if self.checker_callee_extends_argument(&argument) {
-                        return Err(declined(Disqualifier::Keys));
-                    }
                     if self.checker_argument_shares(&argument) {
                         continue;
                     }
@@ -990,6 +989,62 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether a callee grows the dictionary `dict` (the literal's default
+    /// lowering) past what it can hold at one of `slots`: it is an argument
+    /// whose callee returns it merged with more
+    /// ([`Self::checker_callee_extends_argument`]), so the callee may add keys
+    /// to the caller's object, and some type it is merged with at that call
+    /// (a member of the intersection the checker types the call, other than
+    /// the argument's own type) adds keys and does not lower to `dict`
+    /// itself: one of its values is of another type
+    /// (`Object.assign(counts, { label: "two" })` onto `{ k: 1 }`), which the
+    /// dictionary's one value type cannot hold. A merged type that lowers to
+    /// `dict`, or has no properties (`{}`), adds only values the dictionary
+    /// holds as it is.
+    fn literal_slots_grown(&mut self, slots: &[SlotUse], dict: TypeId) -> bool {
+        slots.iter().any(|slot| {
+            let SlotUse::Argument(argument) = slot else {
+                return false;
+            };
+            self.checker_callee_extends_argument(argument)
+                && self.checker_merged_types_exceed(argument, dict)
+        })
+    }
+
+    /// Whether a type the call at `argument` merges its argument with does
+    /// not fit the dictionary `dict` (see [`Self::literal_slots_grown`]).
+    /// `true` when the checker has no type for the call or the argument.
+    fn checker_merged_types_exceed(&mut self, argument: &ArgumentUse, dict: TypeId) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return true;
+        };
+        let (Some(call), Some(own)) = (
+            facts.type_id_at(&self.path, argument.call_start, argument.call_end),
+            facts.type_id_at(&self.path, argument.value_start, argument.value_end),
+        ) else {
+            return true;
+        };
+        let members = match facts.types.get(call).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Intersection(members)) => members.clone(),
+            _ => vec![call],
+        };
+        members
+            .into_iter()
+            .filter(|member| *member != own)
+            .any(|member| {
+                let adds_nothing = matches!(facts.types.get(member).map(|ty| &ty.kind),
+                Some(TsTypeKind::Object(object)) if object.properties.is_empty()
+                    && object.index_signatures.is_empty());
+                !adds_nothing
+                    && self.checker_record_type_of(
+                        facts,
+                        member,
+                        argument.call_start,
+                        argument.call_end,
+                    ) != Some(dict)
+            })
+    }
+
     /// Whether some signature of the callee at `argument` returns that
     /// argument's own type intersected with another
     /// ([`signature_extends_parameter`]).
@@ -1301,6 +1356,18 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
+        self.checker_record_type_of(facts, id, start, end)
+    }
+
+    /// [`Self::checker_record_type`] of the checker type `id`, spelled at
+    /// `start..end`.
+    fn checker_record_type_of(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
         if checker_type_joins_null_and_undefined(facts, id, 0)
             || checker_type_has_present_undefined_property(facts, id, 0)
         {
