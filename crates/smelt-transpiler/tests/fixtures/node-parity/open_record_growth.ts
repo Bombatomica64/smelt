@@ -48,6 +48,11 @@ function run(): void {
   const scores = { a: 1, b: 2 };
   const tagged = deepMerge(scores, { tag: "t", b: 5 });
   console.log(tagged === scores, scores, tagged.tag.toUpperCase(), scores.a + scores.b);
+  // A declared key merged with a value of another type keeps the
+  // dictionary: no field of the struct holds it.
+  const slot = { a: null };
+  const filled = deepMerge(slot, { a: [1, 2, 3] });
+  console.log(filled, JSON.stringify(filled));
   const outer = { inner: { x: 1 }, n: 2 };
   deepMerge(outer, { inner: { y: 2 }, extra: "e" });
   console.log(outer, outer.inner, outer.inner.x + 1, JSON.stringify(outer));

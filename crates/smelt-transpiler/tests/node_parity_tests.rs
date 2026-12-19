@@ -5125,25 +5125,25 @@ fn function_length_residuals() -> TestResult {
 /// one value type, then of another) and into a nested object; a later write to
 /// a declared field seen through the grown object.
 ///
-/// Type preservation, on the same source: `counts`, `point`, `scores` and
-/// `outer` are record structs (never `SmeltRecord<JsString, _>` or
-/// `SmeltUnknown`), `grown` is `counts`' own struct, and `bag` and `target`
-/// (grown only with numbers, which its dictionary holds) keep their
-/// dictionaries.
+/// Type preservation, on the same source: `counts`, `point` and `scores` are
+/// record structs (never `SmeltRecord<JsString, _>` or `SmeltUnknown`),
+/// `grown` is `counts`' own struct; `bag`, `target` (grown only with numbers,
+/// which its dictionary holds), `slot` and `outer` (a declared key merged with
+/// a value of another type, which no field holds) keep their dictionaries.
 #[test]
 fn open_record_growth() -> TestResult {
     let program = verified_program("open_record_growth", &[])?;
     let declared = |name: &str| -> Option<String> {
         let prefix = format!("let {name}: ");
         program.lines().find_map(|line| {
-            let line = line.trim_start();
-            let rest = line
+            let trimmed = line.trim_start();
+            let rest = trimmed
                 .strip_prefix(&prefix)
-                .or_else(|| line.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
+                .or_else(|| trimmed.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
             Some(rest.split([';', ' ']).next()?.to_owned())
         })
     };
-    for record in ["counts", "point", "scores", "outer"] {
+    for record in ["counts", "point", "scores"] {
         let ty = declared(record).ok_or_else(|| format!("missing `{record}`"))?;
         ensure(
             ty.starts_with("SmeltRecord") && !ty.contains('<'),
@@ -5154,7 +5154,7 @@ fn open_record_growth() -> TestResult {
         declared("grown") == declared("counts"),
         "`grown` is not `counts`' record",
     )?;
-    for dictionary in ["bag", "target"] {
+    for dictionary in ["bag", "target", "slot", "outer"] {
         ensure(
             declared(dictionary).is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
             format!("`{dictionary}` does not keep the dictionary"),

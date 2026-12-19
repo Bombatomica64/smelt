@@ -551,7 +551,7 @@ impl ModuleBuilder<'_> {
                     // open shape holds them (`SmeltOpenShape::extras`).
                     if chosen == own
                         && matches!(self.ctx.krate.types.get(own), Some(Type::Dict(..)))
-                        && (!targets.is_empty() || self.literal_slots_grown(&slots, own))
+                        && (!targets.is_empty() || self.literal_slots_grown(&slots))
                         && let Some(record) = self.checker_own_record_type(start, end)
                     {
                         chosen = record;
@@ -643,6 +643,19 @@ impl ModuleBuilder<'_> {
             let declined = |disqualifier| (disqualifier, *slot);
             match *slot {
                 SlotUse::Argument(argument) => {
+                    // A callee that returns its argument merged with more
+                    // (`assign<T, U>(target: T, source: U): T & U`) writes
+                    // the keys it adds into the caller's object. A record
+                    // holds a new key in its open shape, whatever its value,
+                    // but no declared field holds a value of another type
+                    // (`merge({ a: null }, { a: [1] })`), and neither does
+                    // the dictionary: it keeps the dictionary, as when the
+                    // merged types are not known.
+                    if self.checker_callee_extends_argument(&argument)
+                        && self.checker_merged_keys(&argument) == MergedKeys::Overwrite
+                    {
+                        return Err(declined(Disqualifier::Keys));
+                    }
                     if self.checker_argument_shares(&argument) {
                         continue;
                     }
@@ -989,60 +1002,70 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
-    /// Whether a callee grows the dictionary `dict` (the literal's default
-    /// lowering) past what it can hold at one of `slots`: it is an argument
-    /// whose callee returns it merged with more
-    /// ([`Self::checker_callee_extends_argument`]), so the callee may add keys
-    /// to the caller's object, and some type it is merged with at that call
-    /// (a member of the intersection the checker types the call, other than
-    /// the argument's own type) adds keys and does not lower to `dict`
-    /// itself: one of its values is of another type
-    /// (`Object.assign(counts, { label: "two" })` onto `{ k: 1 }`), which the
-    /// dictionary's one value type cannot hold. A merged type that lowers to
-    /// `dict`, or has no properties (`{}`), adds only values the dictionary
-    /// holds as it is.
-    fn literal_slots_grown(&mut self, slots: &[SlotUse], dict: TypeId) -> bool {
+    /// Whether a callee adds keys of another value type to the literal at
+    /// one of `slots`, which its dictionary's one value type cannot hold:
+    /// [`Self::checker_merged_keys`] answers [`MergedKeys::AddOther`]
+    /// (`Object.assign(counts, { label: "two" })` onto `{ k: 1 }`).
+    fn literal_slots_grown(&self, slots: &[SlotUse]) -> bool {
         slots.iter().any(|slot| {
-            let SlotUse::Argument(argument) = slot else {
-                return false;
-            };
-            self.checker_callee_extends_argument(argument)
-                && self.checker_merged_types_exceed(argument, dict)
+            matches!(slot, SlotUse::Argument(argument)
+                if self.checker_callee_extends_argument(argument)
+                    && self.checker_merged_keys(argument) == MergedKeys::AddOther)
         })
     }
 
-    /// Whether a type the call at `argument` merges its argument with does
-    /// not fit the dictionary `dict` (see [`Self::literal_slots_grown`]).
-    /// `true` when the checker has no type for the call or the argument.
-    fn checker_merged_types_exceed(&mut self, argument: &ArgumentUse, dict: TypeId) -> bool {
+    /// What the call at `argument`, whose callee returns that argument
+    /// intersected with more ([`Self::checker_callee_extends_argument`]),
+    /// may write into it: the properties of each other member of the
+    /// intersection the checker types the call (`T & S` instantiated:
+    /// `merge(target, source)` writes `source`'s keys into `target`),
+    /// compared with the argument's own properties by checker type.
+    fn checker_merged_keys(&self, argument: &ArgumentUse) -> MergedKeys {
         let Some(facts) = self.ts_facts else {
-            return true;
+            return MergedKeys::Overwrite;
         };
         let (Some(call), Some(own)) = (
             facts.type_id_at(&self.path, argument.call_start, argument.call_end),
             facts.type_id_at(&self.path, argument.value_start, argument.value_end),
         ) else {
-            return true;
+            return MergedKeys::Overwrite;
+        };
+        let Some(TsTypeKind::Object(own_object)) = facts.types.get(own).map(|ty| &ty.kind) else {
+            return MergedKeys::Overwrite;
         };
         let members = match facts.types.get(call).map(|ty| &ty.kind) {
-            Some(TsTypeKind::Intersection(members)) => members.clone(),
-            _ => vec![call],
+            Some(TsTypeKind::Intersection(members)) => members.as_slice(),
+            _ => std::slice::from_ref(&call),
         };
-        members
-            .into_iter()
-            .filter(|member| *member != own)
-            .any(|member| {
-                let adds_nothing = matches!(facts.types.get(member).map(|ty| &ty.kind),
-                Some(TsTypeKind::Object(object)) if object.properties.is_empty()
-                    && object.index_signatures.is_empty());
-                !adds_nothing
-                    && self.checker_record_type_of(
-                        facts,
-                        member,
-                        argument.call_start,
-                        argument.call_end,
-                    ) != Some(dict)
-            })
+        let mut merged = MergedKeys::Fit;
+        for member in members.iter().filter(|member| **member != own) {
+            let Some(TsTypeKind::Object(object)) = facts.types.get(*member).map(|ty| &ty.kind)
+            else {
+                return MergedKeys::Overwrite;
+            };
+            if !object.index_signatures.is_empty() {
+                return MergedKeys::Overwrite;
+            }
+            for property in &object.properties {
+                match own_object
+                    .properties
+                    .iter()
+                    .find(|declared| declared.name == property.name)
+                {
+                    Some(declared) if declared.ty != property.ty => return MergedKeys::Overwrite,
+                    Some(_) => {}
+                    None if own_object
+                        .properties
+                        .iter()
+                        .all(|declared| declared.ty != property.ty) =>
+                    {
+                        merged = MergedKeys::AddOther;
+                    }
+                    None => {}
+                }
+            }
+        }
+        merged
     }
 
     /// Whether some signature of the callee at `argument` returns that
@@ -1356,18 +1379,6 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
-        self.checker_record_type_of(facts, id, start, end)
-    }
-
-    /// [`Self::checker_record_type`] of the checker type `id`, spelled at
-    /// `start..end`.
-    fn checker_record_type_of(
-        &mut self,
-        facts: &TsTypeFacts,
-        id: TsTypeId,
-        start: u32,
-        end: u32,
-    ) -> Option<TypeId> {
         if checker_type_joins_null_and_undefined(facts, id, 0)
             || checker_type_has_present_undefined_property(facts, id, 0)
         {
@@ -2587,4 +2598,17 @@ fn signature_extends_parameter(
         facts.types.get(signature.return_type).map(|ty| &ty.kind),
         Some(TsTypeKind::Intersection(members)) if members.len() > 1 && members.contains(&parameter)
     )
+}
+
+/// What a callee returning its argument merged with more may write into it
+/// ([`ModuleBuilder::checker_merged_keys`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MergedKeys {
+    /// Only keys the argument declares, at their declared types, and new keys
+    /// whose values are of a type some declared key holds.
+    Fit,
+    /// Also new keys whose values are of a type no declared key holds.
+    AddOther,
+    /// A declared key at another type, or keys the checker does not list.
+    Overwrite,
 }
