@@ -1299,6 +1299,7 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
             if function.is_generator
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
+                || callback_param_reads_function_length(function, *param)
             {
                 owned.insert((function.id, *param));
             }
@@ -1403,6 +1404,37 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
                 statement,
                 Statement::Assign { value: Rvalue::Binary { op, lhs, rhs }, .. }
                     if op.is_equality() && (lhs.reads_local(local) || rhs.reads_local(local))
+            )
+        })
+}
+
+/// Whether the callback parameter `local` has its `length` read.
+///
+/// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
+/// function object is created): `f.length` is a property of the function
+/// VALUE, the number of parameters before the first default or rest one;
+/// passing the value through a parameter of any static type never changes it.
+/// A borrowed `&dyn Fn` parameter is whatever adapter the call site built for
+/// the callee's signature, a stack closure with no allocation that could carry
+/// the recorded arity, so a read through it could only answer the static
+/// signature's count (`(...args: never) => unknown` answered `0` for every
+/// function, and a remeda-style `args.length === fn.length` dispatcher threw).
+/// Owning the parameter makes every caller pass an owned handle built from its
+/// own value: an `SmeltErasedFunction` whose `length` field, or an `Rc` whose
+/// linked identity, carries the source function's arity.
+///
+/// Type preservation: the parameter keeps its signature; only the borrowed
+/// handle becomes the owned one of the same callable type.
+fn callback_param_reads_function_length(function: &MirFunction, local: LocalId) -> bool {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(
+                statement,
+                Statement::Assign { value: Rvalue::Len { operand }, .. }
+                    if operand.reads_local(local)
             )
         })
 }

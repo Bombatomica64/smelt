@@ -965,7 +965,9 @@ fn namespace_members_written_anywhere() -> TestResult {
 /// written through by importers and read by the declaring module. A module's
 /// import of its own exports (`import self from "./boxes.ts"`, a function
 /// declared below its reader, a class, a `let`, an anonymous default
-/// function) reads the declaration itself. Each value keeps its own type.
+/// function, an object or array constant, a class instance, a default and a
+/// named import of one binding together, the entry module's own export)
+/// reads the declaration itself. Each value keeps its own type.
 #[test]
 fn exported_bindings_are_initialized_once() -> TestResult {
     verify("exported-once", &["build"], |_| Ok(()))?;
@@ -989,6 +991,8 @@ fn exported_bindings_are_initialized_once() -> TestResult {
             "::std::cell::RefCell<SmeltRecord<JsString, SmeltList<f64>>>",
         ),
         ("N_A", "::std::cell::RefCell<SmeltList<f64>>"),
+        ("LEVEL", "::std::cell::Cell<f64>"),
+        ("MADE", "::std::cell::RefCell<Made>"),
     ] {
         ensure(
             text.lines().any(|line| {
@@ -997,7 +1001,59 @@ fn exported_bindings_are_initialized_once() -> TestResult {
             format!("the exported value is one `{ty}` slot: no `{slot}` slot"),
         )?;
     }
+    self_imports_share_their_declaration_slot(&text)
+}
+
+/// A self-import of a binding whose initializer runs code (`selfobj.ts`, and
+/// the entry module's own `stamp`) is that binding: the alias and the
+/// declaration's name read ONE typed slot, whichever name created it, and an
+/// alias of a `let` or a class instance has no slot of its own.
+fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
+    for (names, ty) in [
+        (
+            ["OBJ", "O2"],
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
+        (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
+        (
+            ["STAMP", "STAMPED"],
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
+    ] {
+        let slots = text
+            .lines()
+            .filter(|line| {
+                names.iter().any(|name| {
+                    line.contains(&format!("static SMELT_GLOBAL_SMELT_IDENTITY__{name}_"))
+                })
+            })
+            .collect::<Vec<_>>();
+        ensure(
+            slots.len() == 1 && slots.iter().all(|line| line.contains(ty)),
+            format!("`{names:?}` share one `{ty}` slot: {slots:?}"),
+        )?;
+    }
+    for alias in ["LV2", "M2"] {
+        ensure(
+            !text.contains(&format!("static SMELT_GLOBAL_{alias}_")),
+            format!("the self-import `{alias}` has a slot of its own"),
+        )?;
+    }
     Ok(())
+}
+
+/// An import of the module's own binding read before the declaration runs is
+/// in the binding's temporal dead zone, as its own name is: Node throws a
+/// `ReferenceError`, in the entry module and in an imported one. After the
+/// declaration it is the binding (`v2 === val`), never an unmodeled import.
+#[test]
+fn self_import_read_before_its_declaration() -> TestResult {
+    verify("self-import-early", &["build"], |_| Ok(()))?;
+    let text = generated_text("self-import-early")?;
+    ensure(
+        !text.contains("= smelt_unmodeled_import();"),
+        "a self-import reads the declaration, not an unmodeled import",
+    )
 }
 
 /// An exported binding whose initializer waits is evaluated once, by the
@@ -1238,6 +1294,48 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
         ensure(
             error.to_string().contains(message),
             format!("{main}: {error}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A body that stands above the exported binding it reads (a function, an
+/// exported arrow, a class method, a namespace function, and a self-import
+/// alias of the binding) reads the initialized binding when it is called after
+/// the module evaluated, and throws `ReferenceError` when called before the
+/// declaration ran. Rule (ECMA-262): a function body resolves a module binding
+/// when it runs, wherever it stands and whether or not the binding is exported.
+/// The exported object and array literals read there are each ONE typed slot
+/// (`SmeltRecord<JsString, f64>`, `SmeltList<f64>`), never an empty default
+/// fabricated at the reader.
+#[test]
+fn exported_binding_read_from_a_body_above_it() -> TestResult {
+    verify("exported-read-above", &["build"], |sources| {
+        let lib = sources.text("lib.ts")?;
+        for fabricated in ["SmeltRecord::from([])", "Vec::new()"] {
+            ensure(
+                !lib.contains(fabricated),
+                format!("a read above its declaration fabricated `{fabricated}`"),
+            )?;
+        }
+        Ok(())
+    })?;
+    let text = generated_text("exported-read-above")?;
+    for (slot, ty) in [
+        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
+        (
+            "NS_ONLY",
+            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+        ),
+    ] {
+        let slots = text
+            .lines()
+            .filter(|line| line.contains(&format!("static SMELT_GLOBAL_{slot}_")))
+            .collect::<Vec<_>>();
+        ensure(
+            slots.len() == 1 && slots.iter().all(|line| line.contains(ty)),
+            format!("`{slot}` is one `{ty}` slot: {slots:?}"),
         )?;
     }
     Ok(())

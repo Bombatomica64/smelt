@@ -280,6 +280,7 @@ impl ModuleBuilder<'_> {
             Ok(items) => module.items.extend(items),
             Err(error) => errors.push(error),
         }
+        self.bind_declared_self_imports();
     }
 
     /// Check whether a private arrow constant can resolve arrow values it reads.

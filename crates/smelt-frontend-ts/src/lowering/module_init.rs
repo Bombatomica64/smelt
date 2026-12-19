@@ -103,8 +103,8 @@ impl ModuleBuilder<'_> {
         let bindings = self.collect_module_bindings(program, &mut module, &mut errors, types);
         let class_scope = self.declare_class_scope(program, bindings);
         let (signatures, facts) = self.declare_signatures(program, &mut errors, class_scope);
-        // Every binding of the module has its item now, its own imports of
-        // them included.
+        // Every binding a signature pass declared has its item now; its own
+        // imports of them are bound (the rest as their statements declare them).
         self.bind_self_imports();
         let ModuleFacts {
             implemented_functions,
@@ -413,6 +413,7 @@ impl ModuleBuilder<'_> {
                         Err(error) => errors.push(error),
                     }
                     self.alias_exported_function_consts(variable);
+                    self.bind_declared_self_imports();
                 }
             } else if let Statement::ExportFromDeclaration(export) = statement {
                 self.reexport_from_declaration(export, &mut module);
@@ -421,6 +422,9 @@ impl ModuleBuilder<'_> {
             }
         }
 
+        // A self-import whose declaration no item loop statement declared is
+        // a binding only the module body holds.
+        self.erase_unbound_self_imports();
         self.lower_waiting_instances(program);
 
         // A top-level binding a closure reads before its declaration completes

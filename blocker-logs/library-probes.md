@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-18 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-19 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -22,7 +22,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/schemas/looseTuple/looseTupleAsync.ts` | 9 | unsupported-lowering 20, missing-stdlib 4 |
 | [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 4 | unsupported-lowering 4 |
 | [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 6 | unresolved-reference 63, unsupported-lowering 7 |
-| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 14 | unresolved-reference 170, missing-stdlib 116, unsupported-lowering 22 |
+| [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 15 | unresolved-reference 170, missing-stdlib 116, unsupported-lowering 23 |
 | [date-fns](https://github.com/date-fns/date-fns) | TS | **yes** | 330 / 0 | — | — | — |
 | [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 18 | unsupported-lowering 204, type-constraint 6 |
 | [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 10 | unsupported-lowering 16, type-constraint 4 |
@@ -115,7 +115,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 - Source: `ReactiveX/rxjs` @ `c15b37f81ba5`
 - Transpile: **no** — `smelt build` aborts at `packages/observable/src/observable.ts`
 - Tests passing: **n/a** (no Rust crate emitted)
-- Source files: 376 · with blockers: 281
+- Source files: 376 · with blockers: 282
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
@@ -126,13 +126,15 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 3 | 3 | unsupported-lowering | assignment target must be a local, field, or index expression |
 | 3 | 3 | unsupported-lowering | statement kind `X` is not lowered yet |
 | 2 | 1 | unsupported-lowering | local `X` is not callable (…) |
+| 1 | 1 | unsupported-lowering | `X` check key must match the record or map key type |
 | 1 | 1 | unsupported-lowering | `X` is not lowered yet: use an `X` declaration |
 | 1 | 1 | missing-stdlib | `X` is not modeled |
 | 1 | 1 | unsupported-lowering | a spread argument to a computed callee is not lowered yet |
 | 1 | 1 | unsupported-lowering | a value of this type where an `X` is expected is not lowered yet (…) |
 | 1 | 1 | unsupported-lowering | condition expression must be boolean or optional (…) |
 | 1 | 1 | unsupported-lowering | dynamic computed and this-parameter interface methods are not lowered yet |
-| 1 | 1 | unsupported-lowering | property names must be static identifiers or string literals |
+
+1 less frequent classes are not listed.
 
 ## date-fns
 
