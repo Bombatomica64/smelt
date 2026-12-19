@@ -304,7 +304,8 @@ dictionary instead of a struct, because the result may be the argument with keys
 (81 -> 93 values, 11 -> 16 reads) became less typed. Re-measured on main after #690, the total went
 from 6,492 to 6,513 erased values and from 935 to 940 erased reads. `findKey.spec.ts` (11 -> 10),
 `omitBy.spec.ts` and `pickBy.spec.ts` (11 -> 9 values, 1 -> 0 calls) gained, from their empty
-literals. The struct was unsound for a later read of the target. Remeda's `hasProp.test.ts`
+literals. The struct was unsound for a later read of the target. Lorenzo accepted these rises on
+2026-12-19; typing the grown dictionary (an open record) is the follow-up that brings them back down. Remeda's `hasProp.test.ts`
 (22 -> 24) is `Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 })`: the
 result is now the target, typed as the source declares it, where the target used to be cast to
 the source's record type, which built a copy.
