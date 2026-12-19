@@ -1052,14 +1052,12 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .find(|declared| declared.name == property.name)
                 {
-                    Some(declared) if !checker_types_agree(facts, declared.ty, property.ty) => {
-                        return MergedKeys::Overwrite;
-                    }
+                    Some(declared) if declared.ty != property.ty => return MergedKeys::Overwrite,
                     Some(_) => {}
                     None if own_object
                         .properties
                         .iter()
-                        .all(|declared| !checker_types_agree(facts, declared.ty, property.ty)) =>
+                        .all(|declared| declared.ty != property.ty) =>
                     {
                         merged = MergedKeys::AddOther;
                     }
@@ -2600,27 +2598,6 @@ fn signature_extends_parameter(
         facts.types.get(signature.return_type).map(|ty| &ty.kind),
         Some(TsTypeKind::Intersection(members)) if members.len() > 1 && members.contains(&parameter)
     )
-}
-
-/// Whether checker types `a` and `b` hold the same values once a literal
-/// type is widened to its primitive (`4` and `number`): a merged source's
-/// property may be inferred at its literal type where the literal it merges
-/// into declares the primitive.
-fn checker_types_agree(facts: &TsTypeFacts, a: TsTypeId, b: TsTypeId) -> bool {
-    fn widened(kind: &TsTypeKind) -> Option<u8> {
-        match kind {
-            TsTypeKind::Number | TsTypeKind::NumberLiteral(_) => Some(0),
-            TsTypeKind::String | TsTypeKind::StringLiteral(_) => Some(1),
-            TsTypeKind::Boolean | TsTypeKind::BooleanLiteral(_) => Some(2),
-            TsTypeKind::BigInt | TsTypeKind::BigIntLiteral(_) => Some(3),
-            _ => None,
-        }
-    }
-    a == b
-        || matches!(
-            (facts.types.get(a).map(|ty| widened(&ty.kind)), facts.types.get(b).map(|ty| widened(&ty.kind))),
-            (Some(Some(left)), Some(Some(right))) if left == right
-        )
 }
 
 /// What a callee returning its argument merged with more may write into it

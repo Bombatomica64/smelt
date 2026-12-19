@@ -5133,9 +5133,18 @@ fn function_length_residuals() -> TestResult {
 #[test]
 fn open_record_growth() -> TestResult {
     let program = verified_program("open_record_growth", &[])?;
+    // The bindings are `run`'s locals; the runtime modules declare locals of
+    // the same names, and `dist/src` is read in directory order.
+    let start = program
+        .find("fn run()")
+        .ok_or("missing the emitted `run`")?;
+    let run = program.get(start..).unwrap_or_default();
+    let body = run
+        .get(..run.find("\n}\n").unwrap_or(run.len()))
+        .unwrap_or_default();
     let declared = |name: &str| -> Option<String> {
         let prefix = format!("let {name}: ");
-        program.lines().find_map(|line| {
+        body.lines().find_map(|line| {
             let trimmed = line.trim_start();
             let rest = trimmed
                 .strip_prefix(&prefix)
@@ -5155,9 +5164,11 @@ fn open_record_growth() -> TestResult {
         "`grown` is not `counts`' record",
     )?;
     for dictionary in ["bag", "target", "slot", "outer"] {
+        let ty = declared(dictionary);
         ensure(
-            declared(dictionary).is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
-            format!("`{dictionary}` does not keep the dictionary"),
+            ty.as_ref()
+                .is_some_and(|spelled| spelled.starts_with("SmeltRecord<JsString")),
+            format!("`{dictionary}` does not keep the dictionary: `{ty:?}`"),
         )?;
     }
     Ok(())
