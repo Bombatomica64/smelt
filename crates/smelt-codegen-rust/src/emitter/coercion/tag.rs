@@ -137,7 +137,7 @@ impl FunctionEmitter<'_> {
         if let Some(copy) = self.lifted_param_copy(value)? {
             return self.tag_check_raw(&copy, kind);
         }
-        if let Some(check) = self.concrete_union_tag_check(&text, value_ty, kind) {
+        if let Some(check) = self.concrete_union_tag_check(&text, value_ty, kind)? {
             return Ok(check);
         }
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty) {
@@ -197,7 +197,7 @@ impl FunctionEmitter<'_> {
         let payload = RustExpr::path("smelt_value");
         let check = if let Some(&Type::Optional(nested, _)) = self.mir.types.get(inner) {
             self.optional_tag_check(&payload, nested, self.optional_absence(inner), kind)?
-        } else if let Some(check) = self.concrete_union_tag_check(&payload, inner, kind) {
+        } else if let Some(check) = self.concrete_union_tag_check(&payload, inner, kind)? {
             // A concrete-union payload is a tagged enum, so the present value
             // is narrowed against its `SmeltUnion…` variants rather than
             // erased `SmeltUnknown` tags.
@@ -272,10 +272,22 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
+                    // An arm whose type does not fix its spelling (a type
+                    // parameter `T`, a property key) asks the value it holds,
+                    // through the `IntoSmeltUnknown` bound every generated
+                    // enum's parameter carries.
+                    if self.arm_typeof_is_dynamic(*member) {
+                        return Ok(self.carrier_format(
+                            self.carrier()?,
+                            format_args!(
+                                "{name}::M{index}(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"
+                            ),
+                        ));
+                    }
                     let kind = self.typeof_static_type_text(*member);
-                    format!("{name}::M{index}(_) => {kind:?}")
+                    Ok(format!("{name}::M{index}(_) => {kind:?}"))
                 })
-                .collect::<Vec<_>>()
+                .collect::<Result<Vec<_>, EmitError>>()?
                 .join(", ");
             return Ok(RustExpr::atom(format!(
                 "match {reference} {{ {arms} }}",
@@ -333,6 +345,16 @@ impl FunctionEmitter<'_> {
             | Type::Tuple(_) => Some("object"),
             _ => None,
         }
+    }
+
+    /// Whether a concrete union arm's `typeof` depends on the value it holds:
+    /// a type parameter (any kind at run time) or a property key (a string or
+    /// a symbol).
+    fn arm_typeof_is_dynamic(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::TypeParam { .. } | Type::PropKey)
+        )
     }
 
     /// Return the JavaScript `typeof` spelling for one concrete union member.
@@ -541,7 +563,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emits a runtime tag check for already-rendered `SmeltUnknown` text.
-    fn tag_check_raw(
+    pub(in crate::emitter) fn tag_check_raw(
         &self,
         text: &RustExpr,
         kind: smelt_hir::UnknownKind,
