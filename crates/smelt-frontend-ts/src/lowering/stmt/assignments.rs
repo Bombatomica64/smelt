@@ -114,14 +114,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::TypeId), SmeltError> {
         Ok(match target {
-            StaticWriteTarget::Global { item, ty } => (
-                body.push_expr(Expr {
-                    kind: ExprKind::GlobalGet { item },
-                    ty,
-                    span,
-                }),
-                ty,
-            ),
+            StaticWriteTarget::Global { item, ty } => {
+                (self.module_global_read(item, ty, span, body), ty)
+            }
             StaticWriteTarget::Receiver { class, field, ty } => (
                 Self::static_dispatch_expr(
                     class,
@@ -286,8 +281,7 @@ impl ModuleBuilder<'_> {
         let build_set =
             |this: &mut Self, target_body: &mut Body| -> Result<smelt_hir::ExprId, SmeltError> {
                 let (current, _) = this.static_target_load(target, span, target_body)?;
-                let current =
-                    Self::optional_number_operand_in(&this.ctx.krate.types, current, target_body);
+                let current = this.number_operand_of_read(current, target_body);
                 let one = target_body.push_expr(Expr {
                     kind: ExprKind::Literal(step.clone()),
                     ty,
@@ -312,7 +306,7 @@ impl ModuleBuilder<'_> {
         // temporary, emit the store as a side statement, then evaluate to the
         // captured old value.
         let (old, _) = self.static_target_load(target, span, body)?;
-        let old = Self::optional_number_operand_in(&self.ctx.krate.types, old, body);
+        let old = self.number_operand_of_read(old, body);
         let temp_local = body.push_local(LocalDecl {
             name: Some(
                 self.ctx
@@ -387,16 +381,26 @@ impl ModuleBuilder<'_> {
         };
         let right = self.expression_with_hint(&assign.right, body, right_ty_hint)?;
         let value = match assign.operator {
-            AssignmentOperator::Assign => self.absent_static_at_slot(right, Some(store_ty), body),
-            AssignmentOperator::LogicalNullish => body.push_expr(Expr {
-                kind: ExprKind::OptionalCoalesce {
-                    optional: target,
-                    fallback: right,
-                },
-                ty: self.non_nullish_type(target_ty).unwrap_or(target_ty),
-                span: self.span(assign.span.start, assign.span.end),
-            }),
+            AssignmentOperator::Assign => {
+                self.absent_static_at_slot(right, Some(store_ty), body)?
+            }
+            // `x ??= v` and `x ||= v` test `x` as JavaScript does, `undefined`
+            // included: an unproven module read there is not pending.
+            AssignmentOperator::LogicalNullish => {
+                self.take_unproven_read(body, target);
+                body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce {
+                        optional: target,
+                        fallback: right,
+                    },
+                    ty: self.non_nullish_type(target_ty).unwrap_or(target_ty),
+                    span: self.span(assign.span.start, assign.span.end),
+                })
+            }
             AssignmentOperator::LogicalOr | AssignmentOperator::LogicalAnd => {
+                if assign.operator == AssignmentOperator::LogicalOr {
+                    self.take_unproven_read(body, target);
+                }
                 let span = self.span(assign.span.start, assign.span.end);
                 let cond = self.lowered_condition_expression(target, span, body)?;
                 let (then_expr, else_expr) = if assign.operator == AssignmentOperator::LogicalOr {
@@ -462,8 +466,8 @@ impl ModuleBuilder<'_> {
                 let target = self.record_current_value(target, body);
                 let (target, right) = if self.binary_operands_are_numeric(op, target, right, body) {
                     (
-                        self.optional_number_operand(target, body),
-                        self.optional_number_operand(right, body),
+                        self.number_operand_of_read(target, body),
+                        self.number_operand_of_read(right, body),
                     )
                 } else {
                     (target, right)

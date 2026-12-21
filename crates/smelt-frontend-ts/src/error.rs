@@ -122,6 +122,25 @@ impl SmeltError {
         }
     }
 
+    /// Create the refusal of a read of a module `var` or uninitialized `let`
+    /// at a type without `undefined` whose assignment Smelt cannot prove where
+    /// the read runs (`lowering::absent_reads`): JavaScript would hand it
+    /// `undefined` on some path, and Rust has no value of the type for that.
+    pub(crate) fn absent_read(span: Span, name: &str, declared: &str, reason: &str) -> Self {
+        Self {
+            code: "smelt::absent-read",
+            category: DiagnosticCategory::TypeConstraint,
+            span,
+            message: format!(
+                "cannot prove `{name}` ({declared}) is assigned whenever this read runs: {reason}"
+            ),
+            note: Some(format!(
+                "Assign `{name}` where it is declared, or give it a type that admits `undefined` \
+                 (`T | undefined`) and handle that case."
+            )),
+        }
+    }
+
     /// Create a parse error.
     pub(crate) fn parse(span: Span, message: impl Into<String>) -> Self {
         Self {

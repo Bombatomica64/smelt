@@ -49,6 +49,160 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 
+## Reading an absent value at a type without `undefined`
+
+Status: decided by the project owner on 2026-12-21 ("compile time but maybe we can do some heuristics to make it more certain").
+
+A top-level `var` is `undefined` until something writes it, and a top-level `let x: T;` without an initializer is
+`undefined` from its declaration until something writes it. TypeScript types a read of either as `T` all the same.
+Where such a read goes to a parameter, a return value or an assignment whose type has no `undefined`, Rust has no
+value to put there, and Smelt never invents one (`NaN`, `0`, `""`, `false`, `{}`, `[]`).
+
+**The rule.** A read of such a binding compiles in one of three ways, decided where it is read
+(`ModuleBuilder::module_global_read`):
+
+- **Proven** assigned whenever it runs (the proofs below): the read is the value. A run-time check stays behind
+  it and throws `` `x` was read before it was assigned `` rather than inventing a value, so a hole in a proof fails
+  loudly instead of computing with a made-up number.
+- **Not proven, in a context JavaScript defines on `undefined`** where Smelt's lowering matches Node: kept as
+  `undefined`. These contexts are the operand of `typeof`, `!` or an equality (`===`, `!==`, `==`, `!=`); a template
+  literal's value; the argument of `String(…)` or of `console.…(…)`; a tested condition (`if`, `while`, `for`, `?:`);
+  the left side of `??`, `||`, `??=`, `||=`; a `number` under an operator that applies `ToNumber` (`+ - * / %`,
+  relational, bitwise, `++`, `+=`: `NaN`, as in Node); either side of a `+` whose other side is a present string
+  (`"undefined…"`); a slot whose own type admits `undefined` (`T | undefined`, `unknown`, `any`); and a use as an
+  object (`x.a`, `x[k]`, `x.m()`, a spread, a `for…of` source), which throws Node's `TypeError`.
+- **Not proven, anywhere else: refused** with `smelt::absent-read`. The message says what Smelt could not prove, and
+  the note gives the two ways out: assign the binding where it is declared, or type it `T | undefined` and handle that
+  case. Refusal is the default: a read is pending until a context above handles it, and the module is refused for
+  every read left, so an object or array element, a local, a builtin's or a method's argument, `x && y`, `-x`,
+  `x ** 2`, `s + 1` with `s: string` are refused without a rule of their own.
+
+**Soundness requirement:** a program that compiles has no read of a module binding that finds `undefined` at a slot
+without `undefined`. Completeness is best effort: a valid program can be refused. The proof
+(`crates/smelt-frontend-ts/src/lowering/absent_reads.rs`) walks the whole program, not one module: from each entry
+and each test file (one run each), the module bodies in the order Node evaluates them (a module's imports first, in
+source order, each module once; in an import cycle the module already being evaluated is skipped and finishes
+later). It tracks one set of bindings assigned on every path for the whole program (definite assignment, as in
+TypeScript), resolving every name to its binding through the module's scopes and the module graph (named imports,
+namespace imports, re-export chains), never by spelling. What it does not model credits no assignment, so it can lose
+a proof, never gain one; a read the walk never reaches is not proven. A read is proven only when every run that
+reaches it finds it assigned; a refusal from one of several runs names the entry it starts from. Sources no entry or
+test file reaches run together, as entries of their own. A module lowered without that walk (a source handed directly
+to the frontend) is walked alone.
+
+1. **Definite assignment at top level.** Both arms of an `if`/`else`, a `try` and its `catch` (or a `finally`),
+   every arm of a `switch` with a `default`. A loop body does not count: it may run zero times.
+
+   ```ts
+   let mode: string;
+   if (flag) { mode = "a"; } else { mode = "b"; }
+   function readMode(): string { return mode; } // proven
+   ```
+2. **Initializer functions.** A direct call of a top-level function declaration is followed into its body,
+   transitively, also into another module (`setLevel(3)` through a named import, `state.setLevel(3)` through a namespace
+   import, through re-exports); what it assigns on every path that returns counts after the call.
+
+   ```ts
+   let x: number;
+   function init(): void { x = 5; }
+   function get(): number { return x; }
+   init();
+   console.log(get()); // proven
+   ```
+3. **Flow inside the reading function.** Guards (`if (x === undefined) { throw … }`, `typeof x === "undefined"`, a
+   truthiness test), `x ??= v`, and an early `return`/`throw`. A literal argument of a followed call selects the arm,
+   but only for a parameter nothing writes: a parameter written anywhere in the callee (`flag = !flag`, `n -= 1`,
+   nested closures included) no longer holds the literal, and both arms are walked.
+
+   ```ts
+   function f(early: boolean): number { if (early) { return 0; } return x; }
+   console.log(f(true)); // proven: f(true) returns before the read
+   var x = 5;
+   ```
+4. **When a function can run.** A function that is stored, passed, registered or otherwise named other than as a
+   directly called callee, in its own module or through an import, can run any time from the first place it is named,
+   with what is assigned there.
+
+   ```ts
+   let x: number;
+   function get(): number { return x; }
+   x = 2;
+   const readers = [get]; // proven: named after the assignment
+   ```
+5. **Functions the program does not call.** An exported function runs where the program calls or names it (2 and 4),
+   whichever module does. A function an entry exports can also be called by code outside the program once every module
+   has run, and one nothing in the program calls or names runs, if ever, then too: both are walked with what is
+   assigned at the end of the run.
+
+   ```ts
+   // state.ts
+   let level: number;
+   export function setLevel(n: number): void { level = n; }
+   export function getLevel(): number { return level; }
+   // main.ts
+   import { setLevel, getLevel } from "./state.ts";
+   setLevel(3);
+   console.log(getLevel()); // proven: the walk follows setLevel(3) into state.ts
+   ```
+
+A read of an imported binding (`import { level }`, `ns.level`) is checked against the same set, so it is refused
+only where the program can run it before the assignment: `console.log(getLevel()); setLevel(3);` is refused (Node
+prints `undefined`), and so is an import cycle whose module runs a reader before its own assignment.
+
+**The run-time backstop.** A proven read still carries the run-time check above: if a proof had a hole, the program
+throws `` `x` was read before it was assigned `` instead of computing with an invented value. A written parameter
+holds no literal (proof 3), so `setZ(true)` with `flag = !flag` in `setZ` proves nothing.
+
+`ModuleGraph::early_reads` is a second, coarser walk across modules with a different job: it finds the reads that can
+find a binding not yet *initialized* (a `const`, a class, the temporal dead zone of a `let`) and makes them throw
+Node's `ReferenceError`/`TypeError` at run time. It treats naming as reaching, which is right for a run-time check
+but too coarse to prove anything assigned, so the two stay separate.
+
+The error points at the read:
+
+```ts
+function f(): number { return x; }
+console.log(f());      // Node: undefined
+var x = 5;
+```
+
+```text
+src/main.ts:1:31: error[smelt::absent-read]: cannot prove `x` (declared at line 3, column 5) is assigned whenever
+this read runs: the statement at line 2 runs it on a path that has not assigned it yet
+```
+
+The diagnostic's note gives the way out: "Assign `x` where it is declared, or give it a type that admits `undefined`
+(`T | undefined`) and handle that case."
+
+**Valid programs that are now refused**, and how to rewrite them:
+
+- *A callback stored before the assignment and called after it.* `const handlers = [onTick]; var w = 9;` refuses the
+  read of `w` in `onTick`. Move the declaration with its value above the place the callback is stored, or type the
+  binding `number | undefined`.
+- *A setter called only from a function the program does not call.* Code outside the program (an entry's export)
+  can call the reader first. Initialize the binding at its declaration, or type it `number | undefined`.
+- *An assignment only in a loop body.* `for (const s of items) { label = s; }` proves nothing (the loop may run zero
+  times). Initialize before the loop.
+- *A call the walk does not follow* (a method, a callback, an `async` function, a call through a variable) assigns
+  nothing as far as the proof is concerned. Call a top-level function declaration directly, or initialize at the
+  declaration.
+
+Tests: `absent_reads.rs` (one test per proof, each with its refused counterpart, and the written parameter),
+`crates/smelt-frontend-ts/src/tests/absent_read_tests.rs` (refusal text and location, every refused context, and the
+accepted ones),
+`reads_another_module_can_run_unassigned_are_refused` in `crates/smelt-transpiler/tests/import_binding_tests.rs`
+(the getter called before the setter, and the import cycle whose module runs the reader first), the
+`namespace-cycles` and `early-evaluation` import-binding fixtures (reads after a cross-module call, in a cycle), and the
+`absent_read_*` Node-parity fixtures (the proven programs, `absent_read_setter_in_another_module` for the call
+followed across modules, and `absent_read_defined_on_undefined` for every accepted context, compared with Node).
+
+Still open, outside this rule:
+
+- A class `static n: number;` with no initializer, read at `number` before anything assigns it, prints `NaN` (Node:
+  `undefined`). It is the one module-level read that still reaches the `NaN`/`"undefined"`/`false` conversion in
+  `absent_static_at_slot`; the other is a record entry that may be missing ([#677](https://github.com/Bombatomica64/smelt/pull/677)).
+- Reads past the end of an array or a string (see **Open**).
+
 ## Why not something else
 
 - **One `Option<T>` for both** gives wrong results without an error. A cache that stores `null` for "looked up, not

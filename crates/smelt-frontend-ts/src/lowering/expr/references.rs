@@ -259,11 +259,8 @@ impl ModuleBuilder<'_> {
             // const-inline path. This also resolves imported mutated bindings,
             // which appear in `items` as the same `MutableGlobal` item.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::GlobalGet { item },
-                    ty,
-                    span: self.span(start, end),
-                }));
+                let span = self.span(start, end);
+                return Ok(self.module_global_read(item, ty, span, body));
             }
             if let Some(regexp) = self.consts.regexp(name).cloned() {
                 let span = self.span(start, end);
@@ -435,11 +432,8 @@ impl ModuleBuilder<'_> {
             // A stale local entry from another body must not hide a lifted
             // mutable global: the read still resolves through `GlobalGet`.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::GlobalGet { item },
-                    ty,
-                    span: self.span(start, end),
-                }));
+                let span = self.span(start, end);
+                return Ok(self.module_global_read(item, ty, span, body));
             }
             if let Some(value) = self.consts.object(name).cloned() {
                 return self.object_const_value_read(name, &value, start, end, body);

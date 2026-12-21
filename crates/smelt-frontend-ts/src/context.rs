@@ -392,6 +392,12 @@ pub struct HirCtx {
     /// holds before the first assignment is still `undefined` when printed,
     /// compared or used in arithmetic.
     pub absent_static_storage: HashSet<ItemId>,
+    /// The module slots of a `var` or an uninitialized `let`, which hold
+    /// `undefined` until assigned (`lowering::absent_reads`).
+    pub unassigned_module_slots: HashSet<ItemId>,
+    /// Which reads of those slots each module makes are proven to find them
+    /// assigned, by the walk over the whole program (`find_assignment_proofs`).
+    pub(crate) assignment_proofs: HashMap<ModuleKey, crate::lowering::AssignmentProofs>,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -735,6 +741,8 @@ impl HirCtx {
             unchecked_generic_returns: HashSet::new(),
             deferred_returns: HashMap::new(),
             absent_static_storage: HashSet::new(),
+            unassigned_module_slots: HashSet::new(),
+            assignment_proofs: HashMap::new(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
@@ -911,6 +919,7 @@ impl HirCtx {
         self.unchecked_generic_returns.retain(|item| kept(item));
         self.deferred_returns.retain(|item, _| kept(item));
         self.absent_static_storage.retain(|item| kept(item));
+        self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
