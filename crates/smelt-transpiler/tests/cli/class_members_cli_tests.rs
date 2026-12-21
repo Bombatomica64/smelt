@@ -1175,7 +1175,7 @@ fn a_class_splitting_an_outer_mutable_binding_is_refused() -> TestResult {
         let temp = TempProject::new()?;
         let root = temp.path();
         write_project(root, "main.ts", &[("main.ts", text.as_str())])?;
-        let Err(error) = common::smelt_in(root, &["build"]) else {
+        let Err(error) = smelt_in(root, &["build"]) else {
             return Err(format!("{label}: the split capture was accepted").into());
         };
         ensure(
