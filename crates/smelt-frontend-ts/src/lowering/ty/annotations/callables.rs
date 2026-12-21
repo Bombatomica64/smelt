@@ -371,6 +371,16 @@ impl ModuleBuilder<'_> {
     /// (`(a: T, b?: U) => V`, aliases, callable fields) preserve the exact
     /// under-application semantics that assignability and call lowering depend
     /// on instead of falling back to `params.len()`.
+    pub(in crate::lowering) fn formal_parameters_required_count(
+        params: &oxc::ast::ast::FormalParameters<'_>,
+    ) -> usize {
+        params
+            .items
+            .iter()
+            .position(|param| param.optional || Self::formal_parameter_has_default(param))
+            .unwrap_or(params.items.len())
+    }
+
     /// JavaScript `Function.prototype.length` of a function defined with
     /// these formal parameters.
     ///
@@ -390,16 +400,6 @@ impl ModuleBuilder<'_> {
             .items
             .iter()
             .position(Self::formal_parameter_has_default)
-            .unwrap_or(params.items.len())
-    }
-
-    pub(in crate::lowering) fn formal_parameters_required_count(
-        params: &oxc::ast::ast::FormalParameters<'_>,
-    ) -> usize {
-        params
-            .items
-            .iter()
-            .position(|param| param.optional || Self::formal_parameter_has_default(param))
             .unwrap_or(params.items.len())
     }
 }

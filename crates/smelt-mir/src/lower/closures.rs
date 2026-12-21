@@ -67,16 +67,6 @@ impl LoweringCtx<'_> {
     /// The `Function.prototype.name` a function item reports when used as a
     /// value: its declared name, a method's property name, a constructor's
     /// class name.
-    /// The JavaScript `Function.length` a function item records
-    /// (`smelt_hir::Function::length`), when it records one.
-    fn function_item_length(&self, item: smelt_hir::ItemId) -> Option<usize> {
-        let index = usize::try_from(item.0).ok()?;
-        let smelt_hir::Item::Function(function) = self.krate.items.get(index)? else {
-            return None;
-        };
-        function.length
-    }
-
     fn function_item_name(&self, item: smelt_hir::ItemId) -> Option<smelt_hir::Symbol> {
         if let Some((_, name)) = self
             .krate
@@ -96,6 +86,16 @@ impl LoweringCtx<'_> {
             | smelt_hir::FunctionOwner::ClassStaticMethod { method, .. } => method,
             smelt_hir::FunctionOwner::Constructor { class } => class,
         })
+    }
+
+    /// The JavaScript `Function.length` a function item records
+    /// (`smelt_hir::Function::length`), when it records one.
+    fn function_item_length(&self, item: smelt_hir::ItemId) -> Option<usize> {
+        let index = usize::try_from(item.0).ok()?;
+        let smelt_hir::Item::Function(function) = self.krate.items.get(index)? else {
+            return None;
+        };
+        function.length
     }
 
     /// Lower an `ExprKind::Closure` into a MIR closure entry and `Rvalue::Closure`.

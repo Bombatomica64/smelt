@@ -233,6 +233,24 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         let closure = self.mir_closure(id)?;
+        // Only a `'static` handle keys the registry: an escaping closure owns
+        // every capture (`compute_owned_callback_params`), and one capturing
+        // no parameter of the enclosing function holds no borrow. A local
+        // closure over a parameter may borrow it (`compare: &dyn Fn`); like
+        // a constructor mark, its length is recorded where it is erased
+        // (`coercion::erase`).
+        let captures_parameter = closure.captures.iter().try_fold(false, |found, capture| {
+            Ok::<_, EmitError>(
+                found
+                    || matches!(
+                        self.local_decl(capture.source_local)?.kind,
+                        LocalKind::Param { .. }
+                    ),
+            )
+        })?;
+        if !closure.escapes && captures_parameter {
+            return Ok(value);
+        }
         let length = function_name::closure_length(closure);
         // A trailing parameter typed `Option<T>` may be optional in another
         // signature of the same Rust type (`(a, b) => ..` stored in a
