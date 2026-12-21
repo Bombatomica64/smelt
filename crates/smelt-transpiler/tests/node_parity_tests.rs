@@ -5479,6 +5479,14 @@ fn combinator_input_rejections() -> TestResult {
     for spelling in [
         "fns: SmeltList<::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>>",
         "let listed: SmeltList<SmeltFuture<f64>>;",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
 /// A class declared or created in a loop body is evaluated once per iteration
 /// at any level, the module's own loops included (`class_reevaluated`,
 /// `SourceFacts::repeats`): each iteration gets a fresh statics frame whose
