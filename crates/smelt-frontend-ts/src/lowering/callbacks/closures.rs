@@ -498,6 +498,7 @@ impl ModuleBuilder<'_> {
             let mut params = Vec::new();
             let mut param_names = HashSet::new();
             let mut errors = Vec::new();
+            let mut defaulted_params = Vec::new();
             // A `function` expression that reads its own `arguments` is variadic: the
             // object is the ACTUAL argument list, which a declared-arity signature
             // cannot carry (see `lowering::arguments_forwarding`). Replace the parameter
@@ -525,18 +526,23 @@ impl ModuleBuilder<'_> {
                 .take(if arguments_forwarding.is_some() { 0 } else { usize::MAX })
             {
                 let result = (|| {
-                    let ty = if let Some(annotation) = &param.type_annotation {
-                        let annotated = this.ts_type_to_hir(&annotation.type_annotation)?;
-                        this.presence_widened_param_type(param, annotated)
-                    } else if let Some((_, function_ty)) = &hint_function {
-                        function_ty.params.get(index).copied().ok_or_else(|| {
-                            SmeltError::unsupported(
-                                this.span(param.span.start, param.span.end),
-                                "function expression has more parameters than its type hint",
-                            )
-                        })?
+                    // The parameter ABI and its default follow
+                    // `function_expression_param_abi`; see there.
+                    let contextual = hint_function
+                        .as_ref()
+                        .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
+                    let (ty, default_initializer) = if let Some(abi) =
+                        this.function_expression_param_abi(param, contextual)?
+                    {
+                        abi
+                    } else if hint_function.is_some() {
+                        return Err(SmeltError::unsupported(
+                            this.span(param.span.start, param.span.end),
+                            "function expression has more parameters than its type hint",
+                        ));
                     } else {
-                        this.erase_with(ErasureReason::MissingAnnotation, "function expression param")
+                        let erased = this.erase_with(ErasureReason::MissingAnnotation, "function expression param");
+                        (erased, None)
                     };
                     let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
                         return Err(SmeltError::unsupported(
@@ -554,11 +560,22 @@ impl ModuleBuilder<'_> {
                     body.params.push(local);
                     this.scope.bind(binding.name.to_string(), local);
                     param_names.insert(binding.name.to_string());
+                    let param_span = this.span(binding.span.start, binding.span.end);
+                    if let Some(initializer) = default_initializer {
+                        defaulted_params.push((
+                            local,
+                            ty,
+                            initializer,
+                            param_name,
+                            binding.name.to_string(),
+                            param_span,
+                        ));
+                    }
                     params.push(Param {
                         name: param_name,
                         local,
                         ty,
-                        span: this.span(binding.span.start, binding.span.end),
+                        span: param_span,
                     });
                     Ok(())
                 })();
@@ -651,6 +668,11 @@ impl ModuleBuilder<'_> {
                 for statement in &function_body.statements {
                     this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
                 }
+                // A default initializer runs in the callee, so what it reads
+                // from the enclosing scope is captured like a body read.
+                for (_, _, initializer, _, _, _) in &defaulted_params {
+                    this.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
+                }
                 this.scope.restore_bindings(function_locals);
                 capture_names.sort();
                 capture_names.dedup();
@@ -741,6 +763,9 @@ impl ModuleBuilder<'_> {
                 } else {
                     function.params.items.len()
                 });
+            if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                errors.push(error);
+            }
             for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {
                 if let Err(error) = this.statement(statement, &mut body) {
                     errors.push(error);

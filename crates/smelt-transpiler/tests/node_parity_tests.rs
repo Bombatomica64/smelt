@@ -5418,3 +5418,38 @@ fn absent_read_exported_reader() -> TestResult {
 fn absent_read_setter_in_another_module() -> TestResult {
     verify_node_parity_with("absent_read_setter_in_another_module", &["state.ts"])
 }
+
+/// A `function` expression's parameter list means what it means on a function
+/// declaration (`function_expression_param_abi`): `a?: T` admits `undefined`,
+/// and a defaulted `c = d` is optional for callers and runs `d` in the callee
+/// whenever the argument is `undefined`. Main ignored both on a function
+/// expression, so `opt()` read `NaN` (`a ?? 0` folded away, `c` erased with no
+/// default) and a named recursive one with a default was refused. Behaviour,
+/// against Node: a function expression called directly and through a stored
+/// handle, the same list on arrows, methods, static methods, a bound method
+/// and a constructor, object-table entries, a contextual signature (also a
+/// zero default and a list element), a default reading a capture or an
+/// earlier parameter, `string`/`T | null` defaults, async and generator
+/// function expressions, a callback whose slot always passes the argument,
+/// and an explicit `undefined` argument. Type preservation: the parameters
+/// stay `Option<f64>` (`Option<Option<f64>>` for `number | null = 4`) and
+/// the default's type is not erased.
+#[test]
+fn function_expression_param_defaults() -> TestResult {
+    let program = verified_program("function_expression_param_defaults", &[])?;
+    for signature in [
+        "|closure_arg_0: Option<f64>, closure_arg_1: Option<f64>, closure_arg_2: Option<f64>, closure_arg_3: Option<f64>|",
+        "|closure_arg_0: Option<JsString>, closure_arg_1: Option<f64>|",
+        "|closure_arg_0: Option<Option<f64>>|",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("closure_arg_2: &SmeltUnknown"),
+        "a defaulted function-expression parameter was erased",
+    )?;
+    Ok(())
+}
