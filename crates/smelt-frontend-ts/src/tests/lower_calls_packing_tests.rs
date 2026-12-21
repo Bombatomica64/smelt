@@ -2639,9 +2639,17 @@ function items<T>(value: Readonly<T[]>): T[] { return [...value]; }
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "partial", "partial<T>(value: Mapped<T>) -> Mapped<T>")?;
-    ensure_signature(&ctx, "required", "required<T>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(
+        &ctx,
+        "required",
+        "required<T>(value: Mapped<T>) -> Mapped<T>",
+    )?;
     ensure_signature(&ctx, "frozen", "frozen<T>(value: Mapped<T>) -> Mapped<T>")?;
-    ensure_signature(&ctx, "picked", "picked<T, K>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(
+        &ctx,
+        "picked",
+        "picked<T, K>(value: Mapped<T>) -> Mapped<T>",
+    )?;
     ensure_signature(&ctx, "items", "items<T>(value: List<T>) -> List<T>")?;
     Ok(())
 }
