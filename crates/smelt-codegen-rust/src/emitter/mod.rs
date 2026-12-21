@@ -745,6 +745,7 @@ impl EmitContext {
         if self.carrier_boundaries.get() == 0 {
             self.carrier_touched.set(true);
             if self.carrier_first_touch.get().is_none() {
+                if std::env::var_os("SMELT_TMP_BT").is_some() { eprintln!("TMPBT {}", std::backtrace::Backtrace::force_capture()); }
                 self.carrier_first_touch
                     .set(Some(std::panic::Location::caller()));
             }

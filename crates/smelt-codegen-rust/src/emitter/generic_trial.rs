@@ -170,6 +170,68 @@ impl<'mir> FunctionEmitter<'mir> {
         }
     }
 
+    /// In a generic trial, the carrier boundary of one MIR statement whose
+    /// locals all have types that mention none of the type parameters in
+    /// scope ([`Self::trial_boundary_over`]).
+    pub(super) fn trial_boundary_for_statement(
+        &self,
+        statement: &Statement,
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        if self.trial_generic_function().is_none() {
+            return Ok(None);
+        }
+        let mut locals: Vec<LocalId> = statement.defs().into_iter().collect();
+        statement.read_locals(|local| locals.push(local));
+        self.trial_boundary_over(&locals)
+    }
+
+    /// [`Self::trial_boundary_for_statement`] for a call terminator: its
+    /// callee, arguments and destination.
+    pub(super) fn trial_boundary_for_call(
+        &self,
+        terminator: &Terminator,
+        dest: LocalId,
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        if self.trial_generic_function().is_none() {
+            return Ok(None);
+        }
+        let mut locals = vec![dest];
+        terminator.read_locals(|local| locals.push(local));
+        self.trial_boundary_over(&locals)
+    }
+
+    /// Opens a carrier boundary for MIR that touches only `locals`, when no
+    /// local's type mentions a type parameter in scope.
+    ///
+    /// Behavioral requirement: none, the rule only decides whether a function
+    /// keeps its generics. Type preservation: such MIR renders the same text
+    /// whether the function is generic or erased (no rendered type spells a
+    /// `T`), so a carrier use inside it (`Boolean(x)` of a source `unknown`
+    /// `x`, the result of a callback typed `=> unknown`) is a genuine dynamic
+    /// value the erased function holds too, never why the generic rendering
+    /// fails. [`Self::carrier_type_concerns_trial`] states the same rule for a
+    /// rendered type. Every conversion between such a value and a `T` reads or
+    /// defines a local that mentions `T`, so it still records its carrier use.
+    fn trial_boundary_over(
+        &self,
+        locals: &[LocalId],
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        let scope = self.current_function_type_params();
+        if scope.is_empty() {
+            return Ok(None);
+        }
+        for local in locals {
+            let ty = self.local_decl(*local)?.ty;
+            if scope
+                .iter()
+                .any(|name| crate::generic_bindings::type_param_occurs(self.mir, ty, *name))
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.context.carrier_boundary()))
+    }
+
     /// Whether a call to the free function `id` renders against its generic
     /// signature: the crate-wide decision, or the function currently on trial
     /// (see [`Self::trial_generic_function`]).
