@@ -5229,6 +5229,11 @@ fn async_method_value() -> TestResult {
         ensure(
             program.contains(signature),
             format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Each evaluation of a class declaration creates a new class with fresh
 /// statics (ECMA-262 `ClassDefinitionEvaluation`): a class declared in a
 /// function body with any static field or static block keeps its statics in a
