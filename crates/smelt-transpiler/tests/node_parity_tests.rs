@@ -4999,8 +4999,8 @@ fn purry_folding() -> TestResult {
 ///
 /// Type preservation, on the same source: `plain` and its alias are the one
 /// empty record struct, `holder` is a struct whose `inner` field is that
-/// record, and the literals `Object.assign` grows keep the dictionary (a
-/// callee returning `T & U` adds keys no struct holds).
+/// record, the literals `Object.assign` grows are record structs too (open
+/// records, `open_record_growth`), and the spread keeps the dictionary.
 #[test]
 fn empty_object_literal() -> TestResult {
     let program = verified_program("empty_object_literal", &[])?;
@@ -5031,12 +5031,21 @@ fn empty_object_literal() -> TestResult {
             || program.contains(&format!("struct {holder}Inner {{\n    inner: {empty},")),
         format!("`{holder}` does not hold `inner: {empty}`"),
     )?;
-    for map in ["spread", "grown", "g"] {
-        ensure(
-            declared(map).is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
-            format!("`{map}` does not keep the dictionary"),
-        )?;
-    }
+    ensure(
+        declared("spread").is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
+        "`spread` does not keep the dictionary",
+    )?;
+    // The literals `Object.assign` grows are open records: their own structs,
+    // whose open shape holds the added keys.
+    ensure(
+        declared("grown").as_deref() == Some(empty.as_str()),
+        "`grown` is not the empty record",
+    )?;
+    let g = declared("g").ok_or("missing `g`")?;
+    ensure(
+        g.starts_with("SmeltRecord") && !g.contains('<') && g != empty,
+        format!("`g` is no record struct of its own: `{g}`"),
+    )?;
     Ok(())
 }
 
@@ -5099,6 +5108,67 @@ fn function_length_residuals() -> TestResult {
         ensure(
             program.contains(signature),
             format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A record literal a callee grows is an open record: its own struct, typed for
+/// the keys it declares, whose open shape (`SmeltOpenShape::extras`) holds the
+/// keys the callee adds, whatever their value type.
+///
+/// Behaviour, against Node: `Object.assign` onto a literal whose values share
+/// one type and onto a mixed one, each gaining keys of other value types
+/// (printing, `Object.keys`, JSON, typed reads of the declared keys, the call's
+/// value being the target); a literal kept as a dictionary by `in` gaining a
+/// key; a generic `T & S` callee writing keys into its target (of the target's
+/// one value type, then of another) and into a nested object; a later write to
+/// a declared field seen through the grown object.
+///
+/// Type preservation, on the same source: `counts`, `point` and `scores` are
+/// record structs (never `SmeltRecord<JsString, _>` or `SmeltUnknown`),
+/// `grown` is `counts`' own struct; `bag`, `target` (grown only with numbers,
+/// which its dictionary holds), `slot` and `outer` (a declared key merged with
+/// a value of another type, which no field holds) keep their dictionaries.
+#[test]
+fn open_record_growth() -> TestResult {
+    let program = verified_program("open_record_growth", &[])?;
+    // The bindings are `run`'s locals; the runtime modules declare locals of
+    // the same names, and `dist/src` is read in directory order.
+    let start = program
+        .find("fn run()")
+        .ok_or("missing the emitted `run`")?;
+    let run = program.get(start..).unwrap_or_default();
+    let body = run
+        .get(..run.find("\n}\n").unwrap_or(run.len()))
+        .unwrap_or_default();
+    let declared = |name: &str| -> Option<String> {
+        let prefix = format!("let {name}: ");
+        body.lines().find_map(|line| {
+            let trimmed = line.trim_start();
+            let rest = trimmed
+                .strip_prefix(&prefix)
+                .or_else(|| trimmed.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
+            Some(rest.split([';', ' ']).next()?.to_owned())
+        })
+    };
+    for record in ["counts", "point", "scores"] {
+        let ty = declared(record).ok_or_else(|| format!("missing `{record}`"))?;
+        ensure(
+            ty.starts_with("SmeltRecord") && !ty.contains('<'),
+            format!("`{record}` is no record struct: `{ty}`"),
+        )?;
+    }
+    ensure(
+        declared("grown") == declared("counts"),
+        "`grown` is not `counts`' record",
+    )?;
+    for dictionary in ["bag", "target", "slot", "outer"] {
+        let ty = declared(dictionary);
+        ensure(
+            ty.as_ref()
+                .is_some_and(|spelled| spelled.starts_with("SmeltRecord<JsString")),
+            format!("`{dictionary}` does not keep the dictionary: `{ty:?}`"),
         )?;
     }
     Ok(())

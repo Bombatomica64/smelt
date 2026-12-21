@@ -309,6 +309,23 @@ counts are unchanged by the merge. `Object.assign` onto a
 dictionary of another value type now writes into the target, where it merged into a copy and
 dropped every added key.
 
+The grown dictionary is now typed where a record can hold what the callee writes. A record is an
+open object at run time: its struct holds the declared keys, and its open shape
+(`SmeltOpenShape::extras`) holds any NEW key a callee adds, of any value type. The checker's
+instantiated `T & S` at the call says what the callee may write. If every merged member lists its
+properties and none gives a declared key another type, the literal keeps its struct again;
+otherwise it keeps the dictionary, as after #691. A struct field cannot hold a value of another
+type: `merge({ a: null }, { a: [1] })` failed three `merge.spec` tests at run time when the
+declined literals were structs. A literal whose values share one type becomes its own record
+struct when the callee adds keys of another value type, which its dictionary could not hold:
+`Object.assign({ k: 1 }, { label: "two" })` stored `NaN`. `Object.assign` onto a record struct now
+writes through the record's erased view, where it wrote the declared fields only and dropped
+every added key. es-toolkit's avoidable count falls from 12,534 to 12,530 and legitimate rises from
+29,631 to 29,633 (`merge.spec`). Total: 44,835 -> 44,833. Remeda and hono are unchanged. Most of
+#691's rise remains: those specs merge declared keys with values of other types (`{ a: null }`
+with `{ a: [1, 2, 3] }`, nested objects of other shapes, `undefined`). Typing them needs the
+field widened to the merged value types.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 744,
-  "total": 44835,
+  "total": 44833,
   "category_totals": {
-    "avoidable-erasure": 12534,
-    "legitimate-boundary": 29631,
+    "avoidable-erasure": 12530,
+    "legitimate-boundary": 29633,
     "runtime-prelude": 2670
   },
   "shapes": [
@@ -19575,6 +19575,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(IntoSmeltUnknown::into_smelt_unknown(target), source.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }) }));",
+      "occurrences": 2,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:223"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(target.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }), source.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }));",
       "occurrences": 2,
       "files": 1,
@@ -22655,20 +22662,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(SmeltUnknown::Object(SmeltObject::from_unknown_record(target.clone())), source.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }) }));",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:223"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(SmeltUnknown::Object(SmeltObject::from_unknown_record(target.clone())), source.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown()));",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:254"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(target.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }), SmeltUnknown::Object(SmeltObject::from_unknown_record(source.clone())));",
       "occurrences": 2,
       "files": 1,
@@ -24157,13 +24150,6 @@
       "occurrences": 2,
       "files": 2,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/partialRight_1.rs:61"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let target: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);",
-      "occurrences": 2,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:221"
     },
     {
       "category": "avoidable-erasure",
@@ -32644,10 +32630,10 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(SmeltUnknown::Object(SmeltObject::from_unknown_record(target.clone())), source.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }) }));",
+      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(IntoSmeltUnknown::into_smelt_unknown(target), source.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown()));",
       "occurrences": 1,
       "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:223"
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:254"
     },
     {
       "category": "legitimate-boundary",
@@ -36911,6 +36897,20 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/main.rs:23409"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(IntoSmeltUnknown::into_smelt_unknown(target), source.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); smelt_value.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::Number(smelt_value as fN) }) }));",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:223"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let _smelt_tmp_N: SmeltUnknown = merge_N(IntoSmeltUnknown::into_smelt_unknown(target), source.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown()));",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/merge_spec.rs:254"
     },
     {
       "category": "avoidable-erasure",
@@ -42052,8 +42052,8 @@
     }
   ],
   "erasure": {
-    "records": 4116,
-    "avoidable": 3440,
+    "records": 4114,
+    "avoidable": 3438,
     "by_reason": [
       {
         "reason": "explicit-any",
@@ -42088,7 +42088,7 @@
       {
         "reason": "missing-annotation",
         "class": "avoidable",
-        "count": 223
+        "count": 221
       },
       {
         "reason": "open-layout",
@@ -42146,7 +42146,7 @@
         "count": 7
       }
     ],
-    "avoidable_lines_total": 2688,
+    "avoidable_lines_total": 2686,
     "avoidable_lines": [
       {
         "file": "src/array/xorBy.ts",
@@ -43758,10 +43758,10 @@
         {
           "files": "test",
           "source_files": 185,
-          "avoidable_occurrences": 6582,
-          "records": 1265,
-          "avoidable": 1039,
-          "avoidable_except_explicit_any": 913,
+          "avoidable_occurrences": 6578,
+          "records": 1263,
+          "avoidable": 1037,
+          "avoidable_except_explicit_any": 911,
           "by_reason": [
             {
               "reason": "erased-generic",
@@ -43779,14 +43779,14 @@
               "count": 126
             },
             {
-              "reason": "missing-annotation",
-              "class": "avoidable",
-              "count": 123
-            },
-            {
               "reason": "test-harness",
               "class": "legitimate",
               "count": 123
+            },
+            {
+              "reason": "missing-annotation",
+              "class": "avoidable",
+              "count": 121
             },
             {
               "reason": "dynamic-operator",
@@ -43867,10 +43867,10 @@
         {
           "files": "test: ungrouped",
           "source_files": 185,
-          "avoidable_occurrences": 6582,
-          "records": 1265,
-          "avoidable": 1039,
-          "avoidable_except_explicit_any": 913,
+          "avoidable_occurrences": 6578,
+          "records": 1263,
+          "avoidable": 1037,
+          "avoidable_except_explicit_any": 911,
           "by_reason": [
             {
               "reason": "erased-generic",
@@ -43888,14 +43888,14 @@
               "count": 126
             },
             {
-              "reason": "missing-annotation",
-              "class": "avoidable",
-              "count": 123
-            },
-            {
               "reason": "test-harness",
               "class": "legitimate",
               "count": 123
+            },
+            {
+              "reason": "missing-annotation",
+              "class": "avoidable",
+              "count": 121
             },
             {
               "reason": "dynamic-operator",

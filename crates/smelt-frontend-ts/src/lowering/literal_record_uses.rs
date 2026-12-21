@@ -198,6 +198,11 @@ pub(in crate::lowering) struct ArgumentUse {
     pub(in crate::lowering) value_start: u32,
     /// End of the argument expression.
     pub(in crate::lowering) value_end: u32,
+    /// Start of the whole call (or `new`) expression, whose type is what the
+    /// callee returns for these arguments.
+    pub(in crate::lowering) call_start: u32,
+    /// End of the whole call expression.
+    pub(in crate::lowering) call_end: u32,
 }
 
 /// A slot of a declared type the value lands in, whose type the checker
@@ -842,7 +847,7 @@ impl<'ast> Analysis<'_, 'ast> {
                     .iter()
                     .position(|argument| argument.span() == span)
                     .ok_or(Disqualifier::Call)?;
-                self.passed(new.callee.span(), index, true, span);
+                self.passed(new.callee.span(), new.span, index, true, span);
                 Ok(())
             }
             AstKind::BinaryExpression(binary) => {
@@ -1017,8 +1022,9 @@ impl<'ast> Analysis<'_, 'ast> {
     }
 
     /// Record that the flow being classified, spelled at `value`, is argument
-    /// `index` of the call (or `new`) whose callee spans `callee`.
-    fn passed(&self, callee: Span, index: usize, construct: bool, value: Span) {
+    /// `index` of the call (or `new`) spanning `whole` whose callee spans
+    /// `callee`.
+    fn passed(&self, callee: Span, whole: Span, index: usize, construct: bool, value: Span) {
         self.slot(
             SlotUse::Argument(ArgumentUse {
                 callee_start: callee.start,
@@ -1027,6 +1033,8 @@ impl<'ast> Analysis<'_, 'ast> {
                 construct,
                 value_start: value.start,
                 value_end: value.end,
+                call_start: whole.start,
+                call_end: whole.end,
             }),
             value,
         );
@@ -1112,7 +1120,7 @@ impl<'ast> Analysis<'_, 'ast> {
             .iter()
             .position(|argument| argument.span() == span)
             .ok_or(Disqualifier::Call)?;
-        self.passed(call.callee.span(), index, false, span);
+        self.passed(call.callee.span(), call.span, index, false, span);
         Ok(())
     }
 }
@@ -1218,6 +1226,8 @@ mod tests {
                 construct: false,
                 value_start: plain_start.saturating_add(5),
                 value_end: plain_start.saturating_add(6),
+                call_start: plain_start,
+                call_end: plain_start.saturating_add(7),
             }]
         );
         let constructed = "const x = { a: 1, s: 'v' }; new Box(x);";
