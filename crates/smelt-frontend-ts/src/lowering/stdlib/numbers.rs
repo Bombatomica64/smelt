@@ -101,6 +101,7 @@ impl ModuleBuilder<'_> {
                     Some(
                         Type::Unknown
                             | Type::TypeParam { .. }
+                            | Type::Mapped(_)
                             | Type::Class { .. }
                             | Type::Optional(..)
                             | Type::Union(_)
@@ -267,7 +268,7 @@ impl ModuleBuilder<'_> {
             {
                 operand
             }
-            Some(Type::Unknown | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let string_ty = self.ctx.krate.types.intern(Type::String);
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: operand },
@@ -294,7 +295,7 @@ impl ModuleBuilder<'_> {
         let radix_expr = self.argument(radix, body)?;
         let radix_expr = match self.ctx.krate.types.get(Self::expr_ty(body, radix_expr)) {
             Some(Type::Int | Type::Float) => radix_expr,
-            Some(Type::Unknown | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let float_ty = self.ctx.krate.types.intern(Type::Float);
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: radix_expr },
@@ -380,6 +381,7 @@ impl ModuleBuilder<'_> {
                     | Type::String
                     | Type::Unknown
                     | Type::TypeParam { .. }
+                    | Type::Mapped(_)
                     | Type::Class { .. }
             )
         ) || (call.arguments.is_empty()

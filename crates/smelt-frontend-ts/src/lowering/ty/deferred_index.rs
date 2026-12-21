@@ -180,7 +180,7 @@ impl ModuleBuilder<'_> {
         if self.indexed_access_mode == IndexedAccessMode::Erase
             || !matches!(
                 self.ctx.krate.types.get(object),
-                Some(Type::TypeParam { .. } | Type::IndexedAccess { .. })
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::IndexedAccess { .. })
             )
         {
             return Ok(None);
@@ -201,7 +201,7 @@ impl ModuleBuilder<'_> {
                 let lowered = self.ts_type_to_hir(index)?;
                 if !matches!(
                     self.ctx.krate.types.get(lowered),
-                    Some(Type::TypeParam { .. } | Type::String | Type::PropKey)
+                    Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::String | Type::PropKey)
                 ) {
                     return Ok(None);
                 }
@@ -490,6 +490,7 @@ impl ModuleBuilder<'_> {
                                     | Type::Union(_)
                                     | Type::Unknown
                                     | Type::TypeParam { .. }
+                                    | Type::Mapped(_)
                             )
                         )
                 })

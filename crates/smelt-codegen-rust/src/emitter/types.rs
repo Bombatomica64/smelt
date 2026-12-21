@@ -150,15 +150,6 @@ impl FunctionEmitter<'_> {
         self.rust_type(ty, allow_impl_trait, &TypeSubstitution::lexical(&scope))
     }
 
-    /// `ty` with every mapped-type layer taken off ([`Type::Mapped`]): the
-    /// type a value of it is stored and rendered as.
-    pub(super) fn stored_type(&self, mut ty: TypeId) -> TypeId {
-        while let Some(&Type::Mapped(base)) = self.mir.types.get(ty) {
-            ty = base;
-        }
-        ty
-    }
-
     /// Converts a type ID to its Rust text in a nested or value position.
     pub(super) fn rendered_type(&self, ty: TypeId) -> Result<RustType, EmitError> {
         let rendered = self.lexical_rust_type(ty, false)?;

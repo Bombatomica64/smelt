@@ -368,6 +368,21 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
+        // A mapped type's values are stored as its base's (`Type::Mapped`).
+        // A union keeps a mapped arm apart from its base, so the union
+        // adapters see the mapped side first; every other conversion is the
+        // base's.
+        let stored_source = self.mir.types.stored(source);
+        let stored_target = self.mir.types.stored(target);
+        if (stored_source, stored_target) != (source, target) {
+            if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
+                return Ok(injected);
+            }
+            if let Some(projected) = self.project_union_value(value_text, source, target)? {
+                return Ok(projected);
+            }
+            return self.rendered_at_type(value_text, stored_source, stored_target, scope);
+        }
         if let Some(key) = self.prop_key_conversion(value_text, source, target)? {
             return Ok(key);
         }
@@ -880,6 +895,8 @@ impl FunctionEmitter<'_> {
         let smelt_owned_text = text.cloned_value();
         match self.mir.types.get(target) {
             Some(Type::Unknown) => Ok(text.to_owned()),
+            // A mapped type's values are stored as its base's.
+            Some(&Type::Mapped(base)) => self.extract_rendered(text, base, scope),
             // An erased `Date` keeps the marker record; the concrete `SmeltDate`
             // recovers through its own adapter (the runtime-class arm below).
             Some(Type::Class { name, .. })

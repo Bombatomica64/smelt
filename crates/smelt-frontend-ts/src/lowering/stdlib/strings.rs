@@ -141,7 +141,9 @@ impl ModuleBuilder<'_> {
     /// Return whether an erased receiver can be treated as a string method target.
     pub(in crate::lowering) fn string_method_erased_receiver(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => true,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
+                true
+            }
             // `string | undefined` surfaces (e.g. `const [first] = words`)
             // come from tsc-checked positions where the payload is a string;
             // treat the optional wrapper as an erased string surface too.
@@ -154,7 +156,11 @@ impl ModuleBuilder<'_> {
                 matches!(
                     self.ctx.krate.types.get(item),
                     Some(
-                        Type::String | Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }
+                        Type::String
+                            | Type::Unknown
+                            | Type::TypeParam { .. }
+                            | Type::Mapped(_)
+                            | Type::Class { .. }
                     )
                 )
             }),
@@ -1024,7 +1030,7 @@ impl ModuleBuilder<'_> {
         let items_ty = self.type_param_constraint_or_self(Self::expr_ty(body, items));
         let items_ty = match self.ctx.krate.types.get(items_ty) {
             Some(Type::List(_)) => items_ty,
-            Some(Type::Unknown | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 // An already-erased receiver was recorded where it was decided.
                 let item_ty = if self.ctx.krate.types.get(items_ty) == Some(&Type::Unknown) {
                     self.unknown_type(NotNewErasure::ErasedUpstream)
@@ -1043,7 +1049,12 @@ impl ModuleBuilder<'_> {
                 if members.iter().any(|union_member| {
                     matches!(
                         self.ctx.krate.types.get(*union_member),
-                        Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. })
+                        Some(
+                            Type::List(_)
+                                | Type::Unknown
+                                | Type::TypeParam { .. }
+                                | Type::Mapped(_)
+                        )
                     )
                 }) =>
             {
@@ -1295,7 +1306,8 @@ impl ModuleBuilder<'_> {
                 | Type::Int
                 | Type::Float
                 | Type::Unknown
-                | Type::TypeParam { .. },
+                | Type::TypeParam { .. }
+                | Type::Mapped(_),
             ) => true,
             Some(Type::Optional(item, _)) => self.array_join_item_type_supported(*item),
             // A `symbol` arm of a union (`PropertyKey[]`) joins like the
@@ -1572,7 +1584,13 @@ impl ModuleBuilder<'_> {
                 operand
             } else if matches!(
                 self.ctx.krate.types.get(operand_ty),
-                Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::List(_))
+                Some(
+                    Type::Unknown
+                        | Type::Union(_)
+                        | Type::TypeParam { .. }
+                        | Type::Mapped(_)
+                        | Type::List(_)
+                )
             ) {
                 body.push_expr(Expr {
                     kind: ExprKind::UnknownCast {
@@ -1751,7 +1769,7 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::String | Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::String | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
             Some(Type::Class { name, .. }) => {
                 self.stdlib_class_of_symbol(*name) == Some(smelt_stdlib::StdlibClass::RegExp)
             }
@@ -1776,7 +1794,12 @@ impl ModuleBuilder<'_> {
             .get(self.type_param_constraint_or_self(ty))
         {
             Some(
-                Type::Int | Type::Float | Type::None(_) | Type::Unknown | Type::TypeParam { .. },
+                Type::Int
+                | Type::Float
+                | Type::None(_)
+                | Type::Unknown
+                | Type::TypeParam { .. }
+                | Type::Mapped(_),
             ) => true,
             Some(Type::Optional(item, _)) => self.string_split_limit_type_is_supported(*item),
             Some(Type::Union(items)) => items

@@ -48,7 +48,7 @@ impl ModuleBuilder<'_> {
         let expected_inner_is_erased = expected_inner.is_some_and(|inner| {
             matches!(
                 self.ctx.krate.types.get(inner),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             )
         });
         let item_matches = |item_ty: smelt_hir::TypeId| {
@@ -89,7 +89,7 @@ impl ModuleBuilder<'_> {
                 let inner_ty = *inner;
                 return self.optional_contains_expr(actual, inner_ty, expected, span, body);
             }
-            Some(Type::Unknown | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 return Ok(self.erased_contains_expr(actual, expected, span, body));
             }
             _ => {

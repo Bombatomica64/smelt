@@ -758,7 +758,7 @@ impl ModuleBuilder<'_> {
         if trapless
             || matches!(
                 self.ctx.krate.types.get(*value_ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
             )
         {
             return Ok(());

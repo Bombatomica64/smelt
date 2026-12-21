@@ -746,6 +746,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Class { .. }
                 | Type::String
                 | Type::Bool,

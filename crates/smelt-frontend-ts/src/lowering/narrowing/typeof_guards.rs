@@ -83,7 +83,7 @@ impl ModuleBuilder<'_> {
         let resolved_ty = self.type_param_constraint_or_self(ty);
         matches!(
             self.ctx.krate.types.get(resolved_ty),
-            Some(Type::Unknown | Type::TypeParam { .. })
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
         )
     }
 

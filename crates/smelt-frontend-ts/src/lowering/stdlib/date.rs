@@ -370,6 +370,7 @@ impl ModuleBuilder<'_> {
                 | Type::String
                 | Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Class { .. },
             ) => true,
             Some(Type::Optional(item, _)) => self.is_date_constructor_arg_type(*item),
@@ -615,7 +616,13 @@ impl ModuleBuilder<'_> {
             let value_ty = Self::expr_ty(body, value);
             let value_is_numeric = matches!(
                 self.ctx.krate.types.get(value_ty),
-                Some(Type::Int | Type::Float | Type::Unknown | Type::TypeParam { .. })
+                Some(
+                    Type::Int
+                        | Type::Float
+                        | Type::Unknown
+                        | Type::TypeParam { .. }
+                        | Type::Mapped(_)
+                )
             );
             let narrowed_numeric = self
                 .non_nullish_type(value_ty)

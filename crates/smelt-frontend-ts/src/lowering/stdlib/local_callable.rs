@@ -129,7 +129,7 @@ impl ModuleBuilder<'_> {
             }
             _ if matches!(
                 self.ctx.krate.types.get(callee_ty),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             ) || self.is_callable_object_erased_class(callee_ty) =>
             {
                 let ty = if self.is_callable_object_erased_class(callee_ty) {
@@ -450,7 +450,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn type_is_dynamic_call_surface(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         ) || self.is_callable_object_erased_class(ty)
     }
 
@@ -493,7 +493,7 @@ impl ModuleBuilder<'_> {
         };
         matches!(
             self.ctx.krate.types.get(inner),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         ) || self.class_type_erases_to_unknown(inner)
     }
 

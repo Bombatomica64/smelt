@@ -321,7 +321,8 @@ impl FunctionEmitter<'_> {
         // is an `f64` arm a guard can exclude); only a parameter still free
         // after them may be any kind.
         self.call_arm_erased_ty(member).or_else(|| {
-            let held = self.call_bound_member(member);
+            // A mapped arm (`Partial<T>`) holds `T`'s values.
+            let held = self.mir.types.stored(self.call_bound_member(member));
             matches!(self.mir.types.get(held), Some(Type::TypeParam { .. })).then_some(held)
         })
     }

@@ -148,7 +148,7 @@ impl ModuleBuilder<'_> {
                     .unwrap_or_else(|| self.erase(ErasureReason::DynamicOperator));
                 Ok(self.optional_chain_result_type(value_ty))
             }
-            Some(Type::TypeParam { .. } | Type::Class { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 Ok(self.erase(ErasureReason::DynamicOperator))
             }
             Some(Type::Tuple(items)) => {
@@ -198,9 +198,13 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::String | Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => {
-                true
-            }
+            Some(
+                Type::String
+                | Type::Unknown
+                | Type::TypeParam { .. }
+                | Type::Mapped(_)
+                | Type::Class { .. },
+            ) => true,
             Some(Type::Optional(item, _)) => self.is_string_compatible_type(*item),
             Some(Type::Union(items)) => items
                 .iter()
@@ -412,7 +416,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .types
                 .get(self.type_param_constraint_or_self(ty)),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         )
     }
 

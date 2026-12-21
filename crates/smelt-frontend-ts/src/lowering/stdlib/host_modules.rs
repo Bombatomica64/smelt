@@ -431,14 +431,16 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::String) => Ok(value),
             Some(Type::Optional(inner, _)) if *inner == string_ty => Ok(value),
-            Some(Type::Unknown | Type::TypeParam { .. }) => Ok(body.push_expr(Expr {
-                kind: ExprKind::UnknownCast {
-                    value,
-                    target: string_ty,
-                },
-                ty: string_ty,
-                span,
-            })),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
+                Ok(body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast {
+                        value,
+                        target: string_ty,
+                    },
+                    ty: string_ty,
+                    span,
+                }))
+            }
             _ => Err(SmeltError::unsupported(
                 span,
                 "this host-module argument must be a string",

@@ -12,11 +12,15 @@ impl FunctionEmitter<'_> {
     }
 
     /// Converts an rvalue to Rust text using the destination type when it affects emission.
+    ///
+    /// A destination of a mapped type (`Partial<T>`, a function's declared
+    /// return type) is written as the base it is stored as.
     pub(super) fn rvalue_expr_for_dest(
         &self,
         value: &Rvalue,
-        dest_ty: TypeId,
+        declared_dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let dest_ty = self.mir.types.stored(declared_dest_ty);
         let mut text = self.rvalue_expr_for_dest_inner(value, dest_ty)?;
         if rvalue_answers_host_text(value) {
             text = self.host_text_at_type(text, dest_ty);
@@ -47,7 +51,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         Ok(self
-            .rvalue_expr_for_dest_inner(value, dest_ty)?
+            .rvalue_expr_for_dest_inner(value, self.mir.types.stored(dest_ty))?
             .into_vec_elements())
     }
 

@@ -5,10 +5,12 @@ use super::*;
 use crate::rust::RustType;
 
 impl FunctionEmitter<'_> {
-    /// Converts a blocking HTTP GET operation to Rust text.
     /// Gets the type of a place.
+    ///
+    /// A mapped type (`Partial<T>` in a record field or a list element) reads
+    /// at the base it is stored as, as a MIR local of one is declared.
     pub(super) fn place_ty(&self, place: &Place) -> Result<TypeId, EmitError> {
-        match place {
+        let ty = match place {
             Place::Local(local) => Ok(self.local_decl(*local)?.ty),
             // `Place::Global` is only ever an assignment target, and the
             // assignment path reads the global's declared type directly rather
@@ -24,7 +26,8 @@ impl FunctionEmitter<'_> {
                 negative,
                 ..
             } => self.index_place_ty(*base, index, *negative),
-        }
+        }?;
+        Ok(self.mir.types.stored(ty))
     }
 
     /// Find the interned stdlib `RegExp` class type, if the program uses it.

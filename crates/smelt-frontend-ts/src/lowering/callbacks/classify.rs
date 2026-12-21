@@ -349,7 +349,9 @@ impl ModuleBuilder<'_> {
             .get(self.type_param_constraint_or_self(ty))
             .cloned()
         {
-            Some(Type::Function(_) | Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Function(_) | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => {
+                true
+            }
             // An optional callable (`compareKeys?: (a, b) => number` used as
             // `keys.sort(compareKeys)`) is a callable surface too; the wrapper
             // closure observes the nullish payload at runtime.

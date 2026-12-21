@@ -158,7 +158,7 @@ impl ModuleBuilder<'_> {
         }
         let next = depth.saturating_add(1);
         match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown | Type::TypeParam { .. }) => false,
+            None | Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => false,
             Some(
                 Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
             ) => self.type_is_closed(*item, next),

@@ -435,7 +435,7 @@ impl ModuleBuilder<'_> {
         let mentions =
             |inner: smelt_hir::TypeId| self.type_mentions_type_param_where(inner, selected);
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => selected(ty),
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => selected(ty),
             Some(
                 Type::List(inner)
                 | Type::Set(inner)

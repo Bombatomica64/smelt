@@ -215,7 +215,9 @@ impl LoweringCtx<'_> {
             required_params: closure.required_params,
             locals: function.locals,
             captures: mir_captures,
-            return_ty: closure.return_ty,
+            // Returned as its base when mapped, like a function's
+            // (`LoweringCtx::new_closure`).
+            return_ty: shared.krate.types.stored(closure.return_ty),
             blocks: function.blocks,
             entry: function.entry,
             escapes: false,

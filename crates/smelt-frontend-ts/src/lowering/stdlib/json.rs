@@ -138,6 +138,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::None(_)
                 | Type::Optional(..)
                 | Type::Function(_)
@@ -309,7 +310,13 @@ impl ModuleBuilder<'_> {
     fn is_json_decode_hint(&mut self, target: smelt_hir::TypeId) -> bool {
         !matches!(
             self.ctx.krate.types.get(target),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::None(_) | Type::Never) | None
+            Some(
+                Type::Unknown
+                    | Type::TypeParam { .. }
+                    | Type::Mapped(_)
+                    | Type::None(_)
+                    | Type::Never
+            ) | None
         ) && self.is_json_serializable_type(target)
     }
 

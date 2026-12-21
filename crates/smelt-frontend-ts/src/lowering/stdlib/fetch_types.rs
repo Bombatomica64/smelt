@@ -1431,11 +1431,13 @@ impl ModuleBuilder<'_> {
     /// concrete type being invented.
     fn resolve_init_key_constraint(&mut self, ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => self.type_param_constraint_or_self(ty),
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => {
+                self.type_param_constraint_or_self(ty)
+            }
             Some(&Type::Optional(inner, absence))
                 if matches!(
                     self.ctx.krate.types.get(inner),
-                    Some(Type::TypeParam { .. })
+                    Some(Type::TypeParam { .. } | Type::Mapped(_))
                 ) =>
             {
                 let resolved = self.type_param_constraint_or_self(inner);
