@@ -8,7 +8,8 @@ use crate::lowering::{ModuleBuilder, SmeltError};
 use oxc::ast::ast::{Argument, CallExpression, Expression, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, Stmt, Type,
+    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, Span, Stmt,
+    Type,
 };
 
 /// Static properties and runtime-spread record sources produced when lowering
@@ -299,11 +300,20 @@ impl ModuleBuilder<'_> {
         let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(target_ty).cloned() else {
             return Ok(None);
         };
+        let span = self.span(call.span.start, call.span.end);
+        if self.find_interface(name).is_some() {
+            return self.object_assign_open_record(
+                target_expression,
+                target,
+                source_args,
+                span,
+                body,
+            );
+        }
         let fields = self.object_assign_class_fields(name, target_ty);
         if fields.is_empty() {
             return Ok(None);
         }
-        let span = self.span(call.span.start, call.span.end);
         // Each source is read key by key at run time (`Object.assign` copies
         // whatever own properties the value has), so it is carried erased.
         let unknown_ty = self.erase_with(ErasureReason::ByName, "Object.assign source");
@@ -409,6 +419,49 @@ impl ModuleBuilder<'_> {
                 );
             }
         }
+        Ok(Some(self.expression(target_expression, body)?))
+    }
+
+    /// Lower `Object.assign(record, ...sources)` onto a record struct (an
+    /// interface or an object literal's record type).
+    ///
+    /// A record is an open object: a key its type does not declare lives in the
+    /// record's open shape (`SmeltOpenShape::extras`), which its own printing,
+    /// key enumeration, `in` and JSON read. `Object.assign` copies every own
+    /// key of each source onto the target, so the copy goes through the
+    /// record's erased view, which is the record itself (a live view): a
+    /// declared key writes its field, converted to the field's type, and any
+    /// other key joins the open shape. Writing only the declared fields, as the
+    /// class path does, dropped the rest (`const g = { x: 1 };
+    /// Object.assign(g, { a: 1 })` left `g` without `a`). The call's value is
+    /// the target, still typed.
+    fn object_assign_open_record(
+        &mut self,
+        target_expression: &Expression<'_>,
+        target: smelt_hir::ExprId,
+        source_args: &[Argument<'_>],
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let unknown_ty = self.erase_with(ErasureReason::ByName, "Object.assign target");
+        let erased_target = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: target },
+            ty: unknown_ty,
+            span,
+        });
+        let mut sources = Vec::with_capacity(source_args.len());
+        for source_arg in source_args {
+            sources.push(self.argument(source_arg, body)?);
+        }
+        let assign = body.push_expr(Expr {
+            kind: ExprKind::DictAssign {
+                target: erased_target,
+                sources,
+            },
+            ty: unknown_ty,
+            span,
+        });
+        self.push_current_stmt(body, Stmt::Expr(assign));
         Ok(Some(self.expression(target_expression, body)?))
     }
 

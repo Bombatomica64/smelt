@@ -311,6 +311,12 @@ result is now the target, typed as the source declares it, where the target used
 the source's record type, which built a copy.
 Remeda's two `funnel.lodash-debounce` tests gain one value each from an empty literal.
 
+The follow-up types the grown dictionary as an open record wherever a record holds what the callee
+writes: new keys go to its open shape, and no declared key changes type. `merge.spec.ts` goes from
+87 to 85 erased values (total 6,513 -> 6,511). Other literals in the `merge`, `mergeWith` and
+`toMerged` specs keep the dictionary: their merged sources give a declared key another type, which
+no struct field holds. Typing them needs the field widened to the merged value types.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that
