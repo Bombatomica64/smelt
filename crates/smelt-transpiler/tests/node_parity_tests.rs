@@ -5453,3 +5453,37 @@ fn function_expression_param_defaults() -> TestResult {
     )?;
     Ok(())
 }
+
+/// `Promise.all` and `Promise.allSettled` react to every input when they are
+/// called (`SmeltFuture::from_combinator`, `smelt_observed`), so an input
+/// that rejects before the combinator's body reaches it is handled, never an
+/// unhandled rejection. Main awaited the inputs one at a time from a lazily
+/// started body, so `Promise.allSettled([ok(1), bad(2)])` aborted the program
+/// with `Uncaught Error: boom2` (the call through a typed element or a `map`
+/// callback was not involved). A bound async method (`api.fail.bind(api)`)
+/// also crosses its promise as a promise, where main cast the method's
+/// `SmeltFuture` to the payload type (rustc E0605). Behaviour, against Node:
+/// `allSettled` over a mapped list of typed handles (two of them bound async
+/// methods) with each `reason`, over a tuple with two rejections and over a
+/// list variable; `Promise.all` rejecting into `.then(_, onRejected)`,
+/// `.catch` and `try`; a fulfilled `Promise.all` over bound methods;
+/// `Promise.race` and `Promise.any` (also all-rejected); a reaction queued
+/// before the combinator still runs after the synchronous code; an input
+/// still pending on a timer ahead of one that rejects at once (the case the
+/// observation alone covers). Type
+/// preservation: the handles stay `Rc<dyn Fn(f64) -> SmeltFuture<f64>>` and
+/// the input list `SmeltList<SmeltFuture<f64>>`.
+#[test]
+fn combinator_input_rejections() -> TestResult {
+    let program = verified_program("combinator_input_rejections", &[])?;
+    for spelling in [
+        "fns: SmeltList<::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>>",
+        "let listed: SmeltList<SmeltFuture<f64>>;",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

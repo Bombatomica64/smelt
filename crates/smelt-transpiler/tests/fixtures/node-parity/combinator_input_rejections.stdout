@@ -1,0 +1,14 @@
+4 x:boom4 104 x:api104
+fulfilled rejected rejected
+caught boom5 -1,-2,5
+2,102
+all rejected boom7
+-9
+12
+any 2
+sync then1
+boom20 21 boom22
+0,0,6
+fulfilled rejected
+6,0
+fulfilled rejected
