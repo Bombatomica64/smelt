@@ -136,11 +136,11 @@ export function useStamp(value: Date | number | string): number {
         panic!("MIR lowering failed");
     };
     smelt_mir::opt::optimize(&mut mir);
-    let Ok(root) = crate::crate_builder::emit_root(
+    let Ok(root) = crate_builder::emit_root(
         &mir,
         GeneratedAllocator::System,
         Vec::new(),
-        |_function, _context| crate::crate_builder::FreeFunctionHome::Root,
+        |_function, _context| crate_builder::FreeFunctionHome::Root,
     ) else {
         panic!("emission failed");
     };
