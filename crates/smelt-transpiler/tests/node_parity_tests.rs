@@ -5524,3 +5524,41 @@ fn module_loop_class_evaluation() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A `var` at any block depth of a module is one module binding, and an
+/// unannotated non-literal `let`/`var` takes the type TypeScript gives it
+/// (`lowering::module_vars`, `register_class_value_global_decl`). Main
+/// reported `unresolved identifier` for a function reading a top-level `var
+/// x = 5`, a `let pick = cond ? 5 : 6`, or a `var` declared in an `if`, a
+/// loop head or body, `try`, `switch` or a labeled block. Behaviour, against
+/// Node: each of those read from a function and from a class method, a nested
+/// `var` re-declaring a top-level one, several declarators and an annotated
+/// array, a function writing the binding; near misses that keep working: a
+/// block `var` read by the module body and an arrow, and a function's own
+/// block `var`. The assignment proofs (`absent_reads`) count a nested
+/// module `var` as the module binding it is, and credit a `for` head's
+/// initializer after the loop, so these reads are proven; a `var` assigned
+/// on one branch only is refused as a `let` is. Type preservation: each slot is its checker type
+/// (`Option<f64>`, `Option<JsString>`, `Option<SmeltList<f64>>` for a slot
+/// declared without a value), never `SmeltUnknown`.
+#[test]
+fn module_var_hoisting() -> TestResult {
+    let program = verified_program("module_var_hoisting", &[])?;
+    for spelling in [
+        "static SMELT_GLOBAL_FROM_IF_0: ::std::cell::RefCell<Option<f64>>",
+        "static SMELT_GLOBAL_TRIED_3: ::std::cell::RefCell<Option<JsString>>",
+        "static SMELT_GLOBAL_LIST_8: ::std::cell::RefCell<Option<SmeltList<f64>>>",
+        "static SMELT_GLOBAL_PICK_12: ::std::cell::Cell<f64>",
+        "static SMELT_GLOBAL_PICK_VAR_13: ::std::cell::RefCell<JsString>",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("SMELT_GLOBAL_FROM_ELSE") && !program.contains("SMELT_GLOBAL_CAUGHT"),
+        format!("a nested `var` no item reads keeps its module-body local:\n{program}"),
+    )?;
+    Ok(())
+}

@@ -152,6 +152,7 @@ impl ModuleBuilder<'_> {
                 decl.kind,
                 oxc::ast::ast::VariableDeclarationKind::Const
                     | oxc::ast::ast::VariableDeclarationKind::Let
+                    | oxc::ast::ast::VariableDeclarationKind::Var
             ) && let Some(init) = &declarator.init
                 && let Expression::RegExpLiteral(literal) = init
             {
@@ -177,6 +178,7 @@ impl ModuleBuilder<'_> {
                 decl.kind,
                 oxc::ast::ast::VariableDeclarationKind::Const
                     | oxc::ast::ast::VariableDeclarationKind::Let
+                    | oxc::ast::ast::VariableDeclarationKind::Var
             ) && let Some(init) = &declarator.init
                 && let Ok(value) = self.literal_const_expression(init)
             {

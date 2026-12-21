@@ -60,9 +60,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use oxc::ast::ast::{
     ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator,
     AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern, CallExpression, Class,
-    ClassElement, Declaration, Expression, Function, FunctionBody, IdentifierReference,
-    LogicalOperator, ObjectPropertyKind, Program, PropertyKey, SimpleAssignmentTarget, Statement,
-    StaticMemberExpression, UnaryOperator, VariableDeclarationKind,
+    ClassElement, Declaration, Expression, ForStatementInit, Function, FunctionBody,
+    IdentifierReference, LogicalOperator, ObjectPropertyKind, Program, PropertyKey,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator,
+    VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder, SymbolId};
@@ -563,6 +564,20 @@ impl<'a, 's> Walker<'a, 's> {
                     self.declare_class(class, exported);
                 }
                 _ => {}
+            }
+        }
+        // A `var` at any block depth of the module body (`if (c) { var y = 1 }`,
+        // `for (var i = 0; …)`) declares the same module binding a top-level
+        // `var` does: JavaScript hoists it to the module, and the semantic
+        // scoping binds it in the root scope. It is `undefined` until written
+        // wherever it is spelled, so it is a candidate too.
+        let root = self.scoping.root_scope_id();
+        for symbol in self.scoping.iter_bindings_in(root) {
+            let flags = self.scoping.symbol_flags(symbol);
+            if flags.is_function_scoped_declaration() && !flags.is_ambient() {
+                self.candidates
+                    .entry((module, symbol))
+                    .or_insert_with(|| self.scoping.symbol_name(symbol).to_owned());
             }
         }
         let named: Vec<(SymbolId, String)> = self
@@ -1070,6 +1085,39 @@ impl<'a, 's> Walker<'a, 's> {
                 Flow {
                     normal,
                     returns,
+                    breaks: None,
+                }
+            }
+            // A `for` head's initializer runs exactly once, before the first
+            // test, so what it assigns holds after the loop and inside it; the
+            // rest of the loop credits nothing, as below.
+            Statement::ForStatement(for_statement) => {
+                let entry = match &for_statement.init {
+                    Some(ForStatementInit::VariableDeclaration(variable)) => {
+                        self.declaration(variable, assigned)
+                    }
+                    Some(init) => match init.as_expression() {
+                        Some(expression) => self.expression(expression, assigned),
+                        None => assigned,
+                    },
+                    None => assigned,
+                };
+                let set = entry.clone();
+                let returns = self.scan(
+                    |visitor| {
+                        if let Some(test) = &for_statement.test {
+                            visitor.visit_expression(test);
+                        }
+                        if let Some(update) = &for_statement.update {
+                            visitor.visit_expression(update);
+                        }
+                        visitor.visit_statement(&for_statement.body);
+                    },
+                    &set,
+                );
+                Flow {
+                    normal: Some(entry.clone()),
+                    returns: returns.then_some(entry),
                     breaks: None,
                 }
             }

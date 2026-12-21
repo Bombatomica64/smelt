@@ -165,7 +165,7 @@ impl ModuleBuilder<'_> {
     /// the file's tests share, never a per-test copy. `test_module` adds the
     /// top-level expression statements (`test(..)`, `describe(..)`, hooks) to
     /// the seed.
-    pub(super) fn collect_item_context_reads(
+    pub(in crate::lowering) fn collect_item_context_reads(
         program: &Program<'_>,
         test_module: bool,
     ) -> HashSet<String> {
