@@ -1103,6 +1103,23 @@ impl ModuleBuilder<'_> {
         lowered.unwrap_or_else(|| self.intern_type_name(name))
     }
 
+    /// JavaScript `Function.prototype.length` of the class `name` as a value:
+    /// its constructor's own length (ECMA-262 `ClassDefinitionEvaluation` makes
+    /// the constructor function the class object), `0` for a class declaring
+    /// none. `None` when the class is not lowered here or its constructor item
+    /// records no source length.
+    fn class_value_length(&self, name: &str) -> Option<usize> {
+        let Item::Class(class) = self.item_ref(self.classes.item(name)?) else {
+            return None;
+        };
+        class
+            .constructor
+            .map_or(Some(0), |constructor| match self.item_ref(constructor) {
+                Item::Function(function) => function.length,
+                _ => None,
+            })
+    }
+
     /// A class name in value position: the runtime constructor object.
     ///
     /// `SmeltUnknown` is the honest carrier: a slot can hold any class, and a read
@@ -1305,7 +1322,7 @@ impl ModuleBuilder<'_> {
                 captures: Vec::new(),
                 body: body_id,
                 name: None,
-                length: None,
+                length: self.class_value_length(name),
                 function_item: None,
                 this_binding: smelt_hir::ClosureThis::Own,
                 span,

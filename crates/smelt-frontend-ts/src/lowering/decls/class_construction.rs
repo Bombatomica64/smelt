@@ -247,6 +247,7 @@ impl ModuleBuilder<'_> {
             params,
             rest: None,
             required_params,
+            length: None,
             return_ty: class_ty,
             is_async: false,
             is_test: false,

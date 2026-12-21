@@ -330,9 +330,7 @@ impl FunctionEmitter<'_> {
         }
 
         Ok(match self.mir.types.get(self.operand_ty(operand)?) {
-            Some(Type::Function(function)) => function
-                .required_params
-                .unwrap_or_else(|| function.rest.unwrap_or(function.params.len())),
+            Some(Type::Function(function)) => function_name::signature_length(function),
             _ => 1,
         })
     }

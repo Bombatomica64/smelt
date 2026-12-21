@@ -276,7 +276,9 @@ pub struct MirClosure {
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this closure came from `...args`.
     pub rest: Option<usize>,
-    /// Number of leading parameters counted by JavaScript `Function.length`.
+    /// Number of leading parameters a call may not omit (those before the
+    /// first optional, defaulted or rest one). Not `Function.length`, which an
+    /// optional `b?` does not stop: see the value's own `length`.
     pub required_params: Option<usize>,
     /// All local variables in the closure body.
     pub locals: Vec<LocalDecl>,
@@ -317,8 +319,8 @@ pub struct MirClosure {
     /// closure's name, or its function item's name for an item wrapper. `None`
     /// is the empty name.
     pub name: Option<Symbol>,
-    /// JavaScript `Function.prototype.length` when it is not the parameter
-    /// count (the HIR closure's `length`, a builtin's specified length).
+    /// JavaScript `Function.prototype.length` when the source recorded one
+    /// (the HIR closure's `length`, else its function item's `length`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<usize>,
     /// Where this closure's `this` comes from (carried over from
@@ -547,11 +549,17 @@ pub struct MirFunction {
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this function came from `...args`.
     pub rest: Option<usize>,
-    /// Number of leading parameters counted by JavaScript `Function.length`
-    /// (ECMA-262 `FunctionLength`: those before the first default or rest
-    /// parameter), from HIR. `None` when the source did not say.
+    /// Number of leading parameters a call may not omit (those before the
+    /// first optional, defaulted or rest one), from HIR. `None` when the
+    /// source did not say. `Function.length` falls back to it when
+    /// [`Self::length`] is `None`.
     #[serde(default)]
     pub required_params: Option<usize>,
+    /// JavaScript `Function.prototype.length` when it differs from
+    /// [`Self::required_params`] (HIR `Function::length`: an optional `b?`
+    /// parameter counts toward the length but may be omitted by a call).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<usize>,
     /// Return type of the function.
     pub return_ty: TypeId,
     /// All local variables in the function.
@@ -599,6 +607,7 @@ impl MirFunction {
             params: Vec::new(),
             rest: None,
             required_params: None,
+            length: None,
             return_ty,
             locals: Vec::new(),
             blocks: vec![BasicBlock {

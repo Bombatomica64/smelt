@@ -202,8 +202,65 @@ impl FunctionEmitter<'_> {
         id: smelt_mir::ClosureId,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let value = self.closure_value_unnamed_expr(id, dest_ty)?;
-        self.register_typed_function_name(id, dest_ty, value)
+        let unnamed = self.closure_value_unnamed_expr(id, dest_ty)?;
+        let measured = self.register_typed_function_length(id, dest_ty, unnamed)?;
+        self.register_typed_function_name(id, dest_ty, measured)
+    }
+
+    /// A closure created as a typed `Rc<dyn Fn>` whose `Function.prototype.length`
+    /// differs from the one its static signature implies, in a program that
+    /// reads function lengths: its allocation records its own length.
+    ///
+    /// Rule (ECMA-262 `FunctionLength`, fixed when the function object is
+    /// created): `(a, b?) => ..` has length 2, but a signature only knows how
+    /// many arguments a call may omit (`b?` may be), so a read through a handle
+    /// the emitter cannot trace to this closure (a record element, a list
+    /// element, a parameter) fell back to the signature's `1`. Requirement:
+    /// every handle to the value reads the closure's own length; a closure
+    /// whose length the signature already implies records nothing.
+    fn register_typed_function_length(
+        &self,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+        value: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        if !self.context.demand().has(Need::FunctionLengths)
+            || !self.context.demand().has(Need::Unknown)
+        {
+            return Ok(value);
+        }
+        let Some(Type::Function(signature)) = self.mir.types.get(dest_ty) else {
+            return Ok(value);
+        };
+        let closure = self.mir_closure(id)?;
+        let length = function_name::closure_length(closure);
+        // A trailing parameter typed `Option<T>` may be optional in another
+        // signature of the same Rust type (`(a, b) => ..` stored in a
+        // `(a: number, b?: number) => number` slot, no adapter between them),
+        // whose implied length then differs from this closure's.
+        let fixed = closure
+            .params
+            .get(..closure.rest.unwrap_or(closure.params.len()));
+        let optional_tail = fixed.and_then(<[_]>::last).is_some_and(|param| {
+            closure
+                .locals
+                .get(
+                    id_index(param.0, "closure parameter does not fit usize").unwrap_or(usize::MAX),
+                )
+                .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))))
+        });
+        if length == function_name::signature_length(signature) && !optional_tail {
+            return Ok(value);
+        }
+        let rendered = self.rendered_type(dest_ty)?.to_string();
+        if !rendered.starts_with("::std::rc::Rc<") || rendered.contains('\'') {
+            return Ok(value);
+        }
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_function_value = {value}; {register}(&smelt_function_value, {length}.0); smelt_function_value }}",
+            value = value.delimited(),
+            register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
+        )))
     }
 
     /// A named closure created as a typed `Rc<dyn Fn>` in a program that

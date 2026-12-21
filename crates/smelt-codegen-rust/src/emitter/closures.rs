@@ -320,9 +320,7 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string()
                 };
-                let length = source_closure
-                    .required_params
-                    .unwrap_or_else(|| source_closure.rest.unwrap_or(source_closure.params.len()));
+                let length = function_name::closure_length(source_closure);
                 // A closure on a possible cycle is registered with the cycle
                 // collector, adapter included (`cycle_capture`).
                 let callback = if binds_captures && !cycle_edges.is_empty() {
@@ -599,6 +597,7 @@ impl FunctionEmitter<'_> {
                 params: closure.params.clone(),
                 rest: closure.rest,
                 required_params: closure.required_params,
+                length: closure.length,
                 return_ty: closure_return_ty,
                 locals: closure_locals,
                 blocks: closure.blocks.clone(),
