@@ -610,6 +610,7 @@ impl ModuleBuilder<'_> {
             params,
             rest: rest.map(|rest| rest.index),
             required_params: Some(required_params),
+            length: Some(Self::formal_parameters_function_length(&function.params)),
             return_ty,
             is_async: function.r#async,
             is_test: false,

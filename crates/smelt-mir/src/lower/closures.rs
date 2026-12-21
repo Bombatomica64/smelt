@@ -88,6 +88,16 @@ impl LoweringCtx<'_> {
         })
     }
 
+    /// The JavaScript `Function.length` a function item records
+    /// (`smelt_hir::Function::length`), when it records one.
+    fn function_item_length(&self, item: smelt_hir::ItemId) -> Option<usize> {
+        let index = usize::try_from(item.0).ok()?;
+        let smelt_hir::Item::Function(function) = self.krate.items.get(index)? else {
+            return None;
+        };
+        function.length
+    }
+
     /// Lower an `ExprKind::Closure` into a MIR closure entry and `Rvalue::Closure`.
     ///
     /// This recursively lowers the closure body in a nested [`LoweringCtx`],
@@ -216,7 +226,12 @@ impl LoweringCtx<'_> {
                 Some(Type::Function(function_ty)) if function_ty.is_async
             ),
             function_item_key,
-            length: closure.length,
+            // A function item's value wrapper reports the item's own length.
+            length: closure.length.or_else(|| {
+                closure
+                    .function_item
+                    .and_then(|item| self.function_item_length(item))
+            }),
             name: closure.name.or_else(|| {
                 closure
                     .function_item

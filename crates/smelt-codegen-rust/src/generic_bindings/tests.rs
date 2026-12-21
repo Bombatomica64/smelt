@@ -45,6 +45,7 @@ fn function_with_params(
             .collect(),
         rest: None,
         required_params: None,
+        length: None,
         return_ty,
         locals: param_types
             .iter()

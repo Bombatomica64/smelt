@@ -1059,7 +1059,7 @@ fn match_type_slices(
 /// its return are evidence for the slot's (`acc => acc + 'x'` for
 /// `(value: T, i: number) => T` pins `T = string`).
 ///
-/// `required_params` (the JavaScript `Function.length` a closure reports) is
+/// `required_params` (how many arguments a call may not omit) is
 /// not compared: it is runtime metadata, not part of either Rust signature,
 /// so `(date: Date, value: V) => boolean` and a method value of the same
 /// parameter types still bind `V` positionally.

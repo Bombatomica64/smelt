@@ -103,8 +103,16 @@ pub struct Function {
     pub params: Vec<Param>,
     /// Index of the rest parameter, if this function declares one.
     pub rest: Option<usize>,
-    /// Number of leading parameters counted by JavaScript `Function.length`.
+    /// Number of leading parameters a call may not omit: those before the
+    /// first optional (`b?`), defaulted or rest parameter.
     pub required_params: Option<usize>,
+    /// JavaScript `Function.prototype.length` of this function's value
+    /// (ECMA-262 `FunctionLength`): the formal parameters before the first one
+    /// with an initializer or the rest parameter. An optional parameter without
+    /// a default (`b?`) does NOT stop the count, so it can exceed
+    /// [`Self::required_params`]. `None` falls back to `required_params`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<usize>,
     /// Return type of the function.
     pub return_ty: TypeId,
     /// Whether this function is async.

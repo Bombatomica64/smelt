@@ -407,6 +407,7 @@ impl ModuleBuilder<'_> {
             params,
             rest: None,
             required_params,
+            length: None,
 return_ty,
             is_async: func.is_async,
             is_test: self.is_pytest_test_function(func),

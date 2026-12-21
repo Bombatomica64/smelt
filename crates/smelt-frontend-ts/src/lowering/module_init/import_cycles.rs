@@ -544,6 +544,7 @@ impl ModuleBuilder<'_> {
             params,
             rest: rest_index,
             required_params: Some(Self::arrow_required_params(arrow)),
+            length: None,
             return_ty,
             is_async: arrow.r#async,
             is_test: false,

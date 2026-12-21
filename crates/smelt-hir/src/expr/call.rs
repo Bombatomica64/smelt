@@ -27,7 +27,9 @@ pub struct ClosureExpr {
     pub params: Vec<Param>,
     /// Index of the rest parameter, if this closure declares one.
     pub rest: Option<usize>,
-    /// Number of leading parameters counted by JavaScript `Function.length`.
+    /// Number of leading parameters a call may not omit (those before the
+    /// first optional, defaulted or rest one). Not `Function.length`, which an
+    /// optional `b?` does not stop: see the value's own `length`.
     pub required_params: Option<usize>,
     /// Return type produced by the closure body.
     pub return_ty: TypeId,
@@ -53,11 +55,14 @@ pub struct ClosureExpr {
     /// name, except that a function-item wrapper (`function_item`) reports its
     /// item's name, which MIR lowering fills in.
     pub name: Option<Symbol>,
-    /// JavaScript `Function.prototype.length` this closure value reports when
-    /// it is not the parameter count: a builtin function's value (`parseInt`
-    /// built as a one-parameter adapter) reports its specified length (`2`,
-    /// see `smelt_stdlib::builtin_functions`). `None` reads the length off
-    /// the parameters (`required_params`, else the rest index or arity).
+    /// JavaScript `Function.prototype.length` this closure value reports: a
+    /// source function's `FunctionLength` (its parameters before the first
+    /// initializer or rest; an optional `b?` counts, unlike in
+    /// `required_params`), the class's constructor length for a class value,
+    /// or a builtin function's specified length (`parseInt` built as a
+    /// one-parameter adapter reports `2`, see
+    /// `smelt_stdlib::builtin_functions`). `None` reads the length off the
+    /// parameters (`required_params`, else the rest index or arity).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<usize>,
     /// Where this closure's `this` comes from (see [`ClosureThis`]).
