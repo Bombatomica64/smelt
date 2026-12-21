@@ -275,7 +275,7 @@ impl ModuleBuilder<'_> {
     ///
     /// `None` when the rest slot gives no element type (an unbound argument
     /// list).
-    fn contextual_param_type_at(
+    pub(in crate::lowering) fn contextual_param_type_at(
         &self,
         function: &FunctionType,
         index: usize,
