@@ -215,6 +215,10 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
                 may_throw: function.may_throw,
             }))
         }
+        Type::Mapped(base) => {
+            let base = normalize_type(types, base, options);
+            types.intern(Type::Mapped(base))
+        }
         Type::Future(item) => {
             let item = normalize_type(types, item, options);
             types.intern(Type::Future(item))

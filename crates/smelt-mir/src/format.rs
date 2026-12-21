@@ -624,6 +624,7 @@ fn type_ref(mir: &Mir, ty: TypeId) -> String {
         Type::None(_) => "None".to_owned(),
         Type::List(item) => format!("List<{}>", type_ref(mir, *item)),
         Type::Set(item) => format!("Set<{}>", type_ref(mir, *item)),
+        Type::Mapped(base) => format!("Mapped<{}>", type_ref(mir, *base)),
         Type::Dict(key, value) => {
             format!("Dict<{}, {}>", type_ref(mir, *key), type_ref(mir, *value))
         }

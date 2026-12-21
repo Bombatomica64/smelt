@@ -163,6 +163,8 @@ impl FunctionEmitter<'_> {
     /// non-recursive parts.
     fn json_decodable(&self, ty: TypeId, visiting: &mut Vec<TypeId>) -> bool {
         match self.mir.types.get(ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => self.json_decodable(*base, visiting),
             Some(
                 Type::Bool
                 | Type::Int

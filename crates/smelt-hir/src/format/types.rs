@@ -259,6 +259,7 @@ pub(super) fn type_text(krate: &Crate, ty: &Type) -> String {
                 type_ref(krate, function.return_ty)
             )
         }
+        Type::Mapped(base) => format!("Mapped<{}>", type_ref(krate, *base)),
         Type::Future(item) => format!("Future<{}>", type_ref(krate, *item)),
         Type::Generator {
             is_async,

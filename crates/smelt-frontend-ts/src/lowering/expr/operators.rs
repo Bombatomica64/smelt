@@ -1147,7 +1147,9 @@ impl ModuleBuilder<'_> {
                 kinds.symbol = true;
             }
             Some(Type::None(_) | Type::Never) => {}
-            Some(Type::Optional(inner, _)) => self.collect_value_kinds(*inner, kinds, depth + 1),
+            Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
+                self.collect_value_kinds(*inner, kinds, depth + 1);
+            }
             Some(Type::Union(members)) => {
                 for member in members {
                     self.collect_value_kinds(*member, kinds, depth + 1);

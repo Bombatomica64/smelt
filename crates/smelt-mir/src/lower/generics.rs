@@ -215,6 +215,10 @@ pub(super) fn substitute_type_id(
             let substituted_item = substitute_type_id(mir, item, substitutions);
             mir.types.intern(Type::Future(substituted_item))
         }
+        Some(Type::Mapped(base)) => {
+            let substituted_base = substitute_type_id(mir, base, substitutions);
+            mir.types.intern(Type::Mapped(substituted_base))
+        }
         Some(Type::Generator {
             is_async,
             yield_ty,

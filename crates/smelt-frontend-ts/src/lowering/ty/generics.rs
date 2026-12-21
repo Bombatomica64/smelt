@@ -1140,6 +1140,10 @@ impl ModuleBuilder<'_> {
                 let value = self.substitute_type_params(value, substitutions);
                 self.ctx.krate.types.intern(Type::JsMap(key, value))
             }
+            Type::Mapped(base) => {
+                let base = self.substitute_type_params(base, substitutions);
+                self.ctx.krate.types.intern(Type::Mapped(base))
+            }
             Type::Tuple(items) => {
                 let items = items
                     .into_iter()

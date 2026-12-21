@@ -372,6 +372,8 @@ impl FunctionEmitter<'_> {
     /// Determine whether a union member can be stored without runtime erasure.
     fn union_member_is_concrete(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => self.union_member_is_concrete(*base),
             Some(Type::Unknown | Type::IndexedAccess { .. } | Type::Never) | None => false,
             // A type parameter of a function that lifts it to a Rust generic
             // is an arm like any other: the union is a generic enum over it
