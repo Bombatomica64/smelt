@@ -5512,6 +5512,25 @@ fn module_loop_class_evaluation() -> TestResult {
         "struct Tag__smelt_statics",
         "__smelt_capture_k: f64",
         "__smelt_capture_key: JsString",
+/// A fixed-parameter arrow held at a rest signature (`const plain: AnyFn =
+/// (a) => a`, `type AnyFn = (...args: number[]) => number`) is, as a value,
+/// one function of that signature (`item_value_at_rest_signature`): every
+/// slot of the declared type, optional, a union arm, a record field, a `Map`
+/// or array element, holds the same `Rc`, so `===` holds and a call binds the
+/// arguments by position. And a function value is assignable to a rest
+/// signature by position (`type_assignable_to`), which `new Map<K, V>([..])`
+/// checks its entries against. Main failed rustc E0308 at `maybe = cond ?
+/// plain : undefined`, at the optional field, and refused the `Map`. Type
+/// preservation: every slot is `Rc<dyn Fn(SmeltList<f64>) -> f64>`, and no
+/// module slot takes an adapter (identity holds without the erased runtime's
+/// registry); a function's own arrow local is adapted into its `Map`.
+#[test]
+fn rest_signature_slots() -> TestResult {
+    let program = verified_program("rest_signature_slots", &[])?;
+    for spelling in [
+        "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
+        "let opt: SmeltRecord<JsString, Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>>;",
+        "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
     ] {
         ensure(
             program.contains(spelling),
@@ -5559,6 +5578,11 @@ fn module_var_hoisting() -> TestResult {
     ensure(
         !program.contains("SMELT_GLOBAL_FROM_ELSE") && !program.contains("SMELT_GLOBAL_CAUGHT"),
         format!("a nested `var` no item reads keeps its module-body local:\n{program}"),
+    // The module's slots hold the value as it is; the one adapter left is
+    // `localTable`'s, whose arrow is a local of its own signature.
+    ensure(
+        program.matches("_smelt_adapted_callback = ").count() == 1,
+        format!("a slot of the declared signature holds the value as it is:\n{program}"),
     )?;
     Ok(())
 }
