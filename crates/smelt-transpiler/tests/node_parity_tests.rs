@@ -5329,3 +5329,92 @@ fn mapped_type_params() -> TestResult {
     )?;
     Ok(())
 }
+
+/// Reads of a module binding that is `undefined` for a while and that Smelt
+/// does not refuse (`SmeltError::absent_read`): a `let` assigned before any
+/// read runs, a function called only after the assignment, and early reads at
+/// a type admitting `undefined` (`number | undefined`, `console.log`,
+/// `typeof`, `=== undefined`), which print `undefined` as Node does.
+#[test]
+fn absent_read_near_misses() -> TestResult {
+    verify_node_parity("absent_read_near_misses")
+}
+
+/// Unproven reads in every context JavaScript defines on `undefined` that Smelt
+/// lowers as Node does (`AssignmentProofs::defined_on_undefined`, the numeric
+/// and string conversions of `+`, `-`, `*`, `/`, `%`, the relational and
+/// bitwise operators, `++` and `+=`): none is refused, and a read used as an
+/// object throws Node's `TypeError`.
+#[test]
+fn absent_read_defined_on_undefined() -> TestResult {
+    verify_node_parity("absent_read_defined_on_undefined")
+}
+
+/// A module `let` declared without an initializer and read through a function
+/// called before the declaration's line has assigned it, where Smelt proves the
+/// assignment (`absent_reads`): written by an initializer function called
+/// first, in both branches of an `if` and every arm of a `switch` with a
+/// `default`, in a `try` and its `catch`, in a `finally`, as a destructuring
+/// target, lazily by the reader itself, or by a setter called first in the same
+/// module. Each prints what Node prints.
+#[test]
+fn absent_read_written_in_a_function() -> TestResult {
+    verify_node_parity("absent_read_written_in_a_function")
+}
+
+#[test]
+fn absent_read_written_in_both_branches() -> TestResult {
+    verify_node_parity("absent_read_written_in_both_branches")
+}
+
+#[test]
+fn absent_read_written_by_try_and_destructuring() -> TestResult {
+    verify_node_parity("absent_read_written_by_try_and_destructuring")
+}
+
+#[test]
+fn absent_read_written_lazily() -> TestResult {
+    verify_node_parity("absent_read_written_lazily")
+}
+
+#[test]
+fn absent_read_same_module_setter() -> TestResult {
+    verify_node_parity("absent_read_same_module_setter")
+}
+
+/// Reads proven by the flow of the reading function: an early `return` on the
+/// path that runs before the assignment, `??=`, and a guard that throws or
+/// returns when the binding is `undefined`.
+#[test]
+fn absent_read_proven_by_flow() -> TestResult {
+    verify_node_parity("absent_read_proven_by_flow")
+}
+
+/// A reader stored only after the assignment: it can run from where it is
+/// named, and the binding is assigned there.
+#[test]
+fn absent_read_named_after_assignment() -> TestResult {
+    verify_node_parity("absent_read_named_after_assignment")
+}
+
+/// A parameter named like a module function is not that function: calling it
+/// does not run the function's read.
+#[test]
+fn absent_read_resolved_by_binding() -> TestResult {
+    verify_node_parity("absent_read_resolved_by_binding")
+}
+
+/// An exported reader called only from another module, after the declaring
+/// module assigned the binding.
+#[test]
+fn absent_read_exported_reader() -> TestResult {
+    verify_node_parity_with("absent_read_exported_reader", &["state.ts"])
+}
+
+/// A module `let` only an exported setter assigns, read after another module
+/// calls the setter: the walk follows the call across modules, through a named
+/// and a namespace import.
+#[test]
+fn absent_read_setter_in_another_module() -> TestResult {
+    verify_node_parity_with("absent_read_setter_in_another_module", &["state.ts"])
+}

@@ -1340,3 +1340,61 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     }
     Ok(())
 }
+
+/// A read of a module `let` in another module is refused where the program
+/// really runs it before the assignment (`SmeltError::absent_read`): the walk
+/// follows calls across modules in evaluation order. An importer calls the
+/// reader before the setter; a module of an import cycle runs, before its own
+/// assignment, a function of its importer that calls the reader. Node prints
+/// `undefined` for both. The setter called first compiles
+/// (`node_parity_tests::absent_read_setter_in_another_module`).
+#[test]
+fn reads_another_module_can_run_unassigned_are_refused() -> TestResult {
+    let getter_first = (
+        "import { setLevel, getLevel } from \"./state.ts\";\nconsole.log(getLevel());\nsetLevel(3);\n",
+        "let level: number;\n\
+         export function setLevel(n: number): void { level = n; }\n\
+         export function getLevel(): number { return level; }\n",
+        [
+            "state.ts:3:45: error[smelt::absent-read]: cannot prove `level` (declared at line 1, \
+             column 5) is assigned whenever this read runs: the statement at line 2 of `",
+            "main.ts` runs it on a path that has not assigned it yet",
+        ],
+    );
+    let cycle = (
+        "import { getLevel } from \"./state.ts\";\n\
+         export function show(): number { return getLevel(); }\nconsole.log(show());\n",
+        "import { show } from \"./main.ts\";\nlet level: number;\n\
+         export function getLevel(): number { return level; }\nconsole.log(show());\nlevel = 3;\n",
+        [
+            "state.ts:3:45: error[smelt::absent-read]: cannot prove `level` (declared at line 2, \
+             column 5) is assigned whenever this read runs: the statement at line 4 runs it on a \
+             path that has not assigned it yet",
+            "",
+        ],
+    );
+    for (main, state, refusal) in [getter_first, cycle] {
+        let project = TempProject::new()?;
+        let root = project.path();
+        fs::create_dir_all(root.join("src"))?;
+        fs::write(root.join("src/main.ts"), main)?;
+        fs::write(root.join("src/state.ts"), state)?;
+        fs::write(
+            root.join("Smelt.toml"),
+            "[project]\nname = \"absent-read\"\nversion = \"0.1.0\"\n\n[sources]\n\
+             entries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\n\
+             crate-name = \"absent_read\"\nbuild = false\n",
+        )?;
+        let Err(error) = smelt_in(root, &["build"]) else {
+            return Err(format!("accepted:\n{main}\n{state}").into());
+        };
+        let message = error.to_string();
+        for part in refusal {
+            ensure(
+                message.contains(part),
+                format!("expected `{part}`, got: {message}"),
+            )?;
+        }
+    }
+    Ok(())
+}

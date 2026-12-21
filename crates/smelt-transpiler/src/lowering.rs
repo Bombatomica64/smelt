@@ -9,6 +9,7 @@
 //! `src/main.ts` is.
 
 use std::{
+    borrow::Borrow,
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
@@ -765,19 +766,19 @@ fn canonical_path(path: &Path) -> PathBuf {
 }
 
 /// Each source's position in `sources`, by canonical path.
-fn source_index(sources: &[ManifestSource]) -> HashMap<PathBuf, usize> {
+fn source_index<S: Borrow<ManifestSource>>(sources: &[S]) -> HashMap<PathBuf, usize> {
     sources
         .iter()
         .enumerate()
-        .map(|(position, source)| (canonical_path(&source.path), position))
+        .map(|(position, source)| (canonical_path(&source.borrow().path), position))
         .collect()
 }
 
 /// The positions of the modules evaluating `roots` evaluates, in the order
 /// they run: depth-first, each module once, a module's imports (in source
 /// order) before its own body.
-fn evaluation_order(
-    sources: &[ManifestSource],
+fn evaluation_order<S: Borrow<ManifestSource>>(
+    sources: &[S],
     index: &HashMap<PathBuf, usize>,
     roots: impl Iterator<Item = usize>,
 ) -> Vec<usize> {
@@ -802,7 +803,7 @@ fn evaluation_order(
                 continue;
             };
             // Pushed in reverse so the first import runs first.
-            for dependency in source.dependencies.iter().rev() {
+            for dependency in source.borrow().dependencies.iter().rev() {
                 if let Some(&target) = index.get(&canonical_path(dependency))
                     && !entered.get(target).copied().unwrap_or(true)
                 {
@@ -812,6 +813,34 @@ fn evaluation_order(
         }
     }
     order
+}
+
+/// The ways the program `sources` runs (`smelt_frontend_ts::ProgramRun`), by
+/// position: each entry and each test file on its own, with the modules
+/// evaluating it evaluates, in order. The sources no such run reaches run
+/// together, as entries of their own.
+fn program_runs(sources: &[&ManifestSource]) -> Vec<(Vec<usize>, Vec<usize>)> {
+    let index = source_index(sources);
+    let mut runs: Vec<(Vec<usize>, Vec<usize>)> = sources
+        .iter()
+        .enumerate()
+        .filter(|(_, source)| source.is_entry || source.is_test)
+        .map(|(root, _)| {
+            (
+                vec![root],
+                evaluation_order(sources, &index, std::iter::once(root)),
+            )
+        })
+        .collect();
+    let reached: HashSet<usize> = runs.iter().flat_map(|(_, order)| order.clone()).collect();
+    let rest: Vec<usize> = (0..sources.len())
+        .filter(|position| !reached.contains(position))
+        .collect();
+    if !rest.is_empty() {
+        let order = evaluation_order(sources, &index, rest.iter().copied());
+        runs.push((rest, order));
+    }
+    runs
 }
 
 /// Gives each test plan the bodies of the modules its file imports, in the

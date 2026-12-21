@@ -189,6 +189,34 @@ impl SeededLowering {
         self.ts
             .find_early_reads(typescript_paths.iter().map(|(path, _)| path.as_str()));
         self.ts.find_changing_bindings();
+        // Which reads of a module `var` or uninitialized `let` find it
+        // assigned: one walk of the program per entry and test file, in the
+        // order its modules evaluate.
+        let paths: Vec<String> = sources
+            .iter()
+            .map(|source| source.path.display().to_string())
+            .collect();
+        let named = |positions: &[usize]| -> Vec<&str> {
+            positions
+                .iter()
+                .filter_map(|position| paths.get(*position).map(String::as_str))
+                .collect()
+        };
+        let runs: Vec<_> = super::program_runs(sources)
+            .iter()
+            .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
+                roots: named(roots),
+                order: named(order),
+            })
+            .collect();
+        let typescript_sources: Vec<(&str, &str, FileId)> = sources
+            .iter()
+            .zip(file_ids)
+            .zip(&paths)
+            .filter(|((source, _), _)| source.lang.is_typescript())
+            .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
+            .collect();
+        smelt_frontend_ts::find_assignment_proofs(&typescript_sources, &runs, &mut self.ts);
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();

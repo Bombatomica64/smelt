@@ -109,6 +109,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
             union_arm_literal: None,
             checked_early_reads: HashSet::new(),
+            assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
+            unproven_reads: HashMap::new(),
             literal_adoptions: HashMap::new(),
             asserted_call_return: None,
             erasure_anchor: Span::new(file_id, 0, 0),

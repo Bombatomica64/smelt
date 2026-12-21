@@ -190,6 +190,14 @@ impl ModuleBuilder<'_> {
         item_reads.extend(self.specifier_exported_names(program));
         // So does a module an import cycle lowered before this one.
         item_reads.extend(self.reserved_names());
+        // The walk over the whole program (`find_assignment_proofs`), or, for a
+        // module lowered without one, over the module alone.
+        self.assignment_proofs = self
+            .ctx
+            .assignment_proofs
+            .get(&self.module_key)
+            .cloned()
+            .unwrap_or_else(|| crate::lowering::absent_reads::module_proofs(program, &self.source));
         self.collect_declared_slots(program, &item_reads, module);
         self.collect_mutable_globals(program, &item_reads, module, errors);
         self.forget_lifted_const_collections();

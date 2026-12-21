@@ -185,6 +185,7 @@ impl ModuleBuilder<'_> {
         );
         if ty != declared {
             self.ctx.absent_static_storage.insert(item);
+            self.ctx.unassigned_module_slots.insert(item);
         }
         self.module_globals.insert(name.to_owned(), ty);
         item
