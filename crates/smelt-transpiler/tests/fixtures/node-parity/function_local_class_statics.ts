@@ -79,3 +79,19 @@ function noStatic(n: number): number {
   return P.twice(new P(n).v);
 }
 console.log(noStatic(2), noStatic(5));
+
+// A base class a call returns is made per call, with statics of its own: the
+// subclass reads the evaluation it extends.
+function countedBase() {
+  class Counted {
+    static made = 0;
+    static make(): number {
+      Counted.made += 1;
+      return Counted.made;
+    }
+  }
+  return Counted;
+}
+class Tree extends countedBase() {}
+Tree.make();
+console.log(Tree.make(), Tree.made, countedBase().made);

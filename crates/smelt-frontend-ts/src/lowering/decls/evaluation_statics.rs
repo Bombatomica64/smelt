@@ -183,6 +183,12 @@ impl ModuleBuilder<'_> {
     /// read nothing per evaluation). Requirement: `make(3); make(2)` with a
     /// `static count = 0` bumped by `n` answers `3 2`, as Node does, and a
     /// module-level class keeps its global statics unchanged.
+    ///
+    /// Not yet for a class lowered once per arm of a conditional base
+    /// (`class Pet extends (loud ? Dog : Cat)`, see `conditional_base`): the
+    /// arms would each need a frame built only on the arm taken, so such a
+    /// class keeps program-wide statics unless its members capture locals,
+    /// as before.
     pub(in crate::lowering) fn begin_evaluation_statics(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
@@ -197,10 +203,13 @@ impl ModuleBuilder<'_> {
         } else {
             Vec::new()
         };
-        if base.is_none()
-            && (!self.classes.in_body()
-                || (!Self::declares_static_state(class) && capture_uses.is_empty()))
-        {
+        let specialised_per_base = class
+            .id
+            .as_ref()
+            .is_some_and(|id| self.classes.is_aliased(id.name.as_str()));
+        let per_evaluation = !capture_uses.is_empty()
+            || (Self::declares_static_state(class) && !specialised_per_base);
+        if base.is_none() && (!self.classes.in_body() || !per_evaluation) {
             return None;
         }
         // Named after the owner's own (scope-qualified) symbol, not its source
@@ -1825,6 +1834,20 @@ impl ModuleBuilder<'_> {
                 crate::lowering::resolve::ValueBinding::Module
                     | crate::lowering::resolve::ValueBinding::Class
             )
+        {
+            return Ok(None);
+        }
+        // A class name holds a frame only once that class is lowered with
+        // per-evaluation statics (its value is then the frame global,
+        // `Self::module_class_frame`); any other class, lowered or still being
+        // declared, is not read as a value here. That leaves a class
+        // expression's own name inside its body (`const Box = class Inner {
+        // .. new Inner() }`, before `Box` exists) to the paths that know it.
+        if self.classes.is_known(name)
+            && !self.classes.item(name).is_some_and(|item| {
+                matches!(self.item_ref(item), Item::Class(owner)
+                    if self.ctx.evaluation_statics.contains_key(&owner.name))
+            })
         {
             return Ok(None);
         }

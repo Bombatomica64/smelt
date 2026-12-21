@@ -1442,7 +1442,7 @@ impl ModuleBuilder<'_> {
             Expression::CallExpression(_) => {
                 return Err(SmeltError::unsupported(
                     self.span(super_class.span().start, super_class.span().end),
-                    "a class whose base class is computed by a call is not supported yet, unless the statics of the returned class read the variables of the called function",
+                    "a class whose base class is computed by a call is not supported yet, unless the returned class is made per call (it declares statics, or its members read the variables of the called function)",
                 ));
             }
             _ => {
