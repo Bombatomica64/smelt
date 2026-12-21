@@ -5301,6 +5301,15 @@ fn rest_signature_callables() -> TestResult {
         "fn more__module_main(a: f64, rest: SmeltList<f64>) -> f64",
         "fn tup__module_main(s: JsString, n: f64) -> JsString",
         "let decls: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A `function` expression's parameter list means what it means on a function
 /// declaration (`function_expression_param_abi`): `a?: T` admits `undefined`,
 /// and a defaulted `c = d` is optional for callers and runs `d` in the callee
