@@ -723,14 +723,14 @@ impl FunctionEmitter<'_> {
                 // A move is the last use, and a constant owns no handle.
                 Operand::Move(_) | Operand::Const(_) => self.await_operand_expr(arg)?,
             };
-            let rendered = if observe {
+            let input = if observe {
                 RustExpr::atom(format!("{}.smelt_observed()", rendered.tight()))
             } else {
                 rendered
             };
             prelude.push_str(&format!(
-                "let smelt_awaited_{index} = {rendered}; ",
-                rendered = rendered.delimited()
+                "let smelt_awaited_{index} = {input}; ",
+                input = input.delimited()
             ));
             locals.push(RustExpr::path(format!("smelt_awaited_{index}")));
         }
