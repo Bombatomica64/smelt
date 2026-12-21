@@ -5201,6 +5201,15 @@ fn function_length_optional_params() -> TestResult {
         "fn g(a: f64, b: Option<f64>, c: Option<f64>) -> f64",
         "fn apply(fn_: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>) -> f64",
         "let obj: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// An `async` method read as a value (`api.load.bind(api)`, `{ run:
 /// api.load.bind(api) }`, `api.load.length`, an async arrow field stored in a
 /// record) crosses its erased adapter as a promise of what the method settles
