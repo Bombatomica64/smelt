@@ -175,8 +175,9 @@ impl ModuleBuilder<'_> {
     /// Rule (ECMA-262 `ClassDefinitionEvaluation`, run each time control
     /// reaches the declaration): every evaluation creates a new class whose
     /// static fields are initialized afresh and whose static blocks run again.
-    /// So a class declared in a function or closure body that declares any
-    /// static state ([`Self::declares_static_state`]) gets a frame per
+    /// So a class declared in a function or closure body, or in a loop body
+    /// at any level (the module's own loops too, `Self::class_reevaluated`),
+    /// that declares any static state ([`Self::declares_static_state`]) gets a frame per
     /// evaluation, as does one whose members capture bindings of that body.
     /// One program-wide storage is right only for a class evaluated once (at
     /// module level) or one with no static state at all (its static methods
@@ -198,7 +199,8 @@ impl ModuleBuilder<'_> {
         type_params: &[smelt_hir::TypeParamDef],
         base: Option<EvaluationStatics>,
     ) -> Option<EvaluationStatics> {
-        let capture_uses = if self.classes.in_body() {
+        let reevaluated = self.class_reevaluated(class);
+        let capture_uses = if reevaluated {
             self.member_capture_uses(class)
         } else {
             Vec::new()
@@ -209,7 +211,7 @@ impl ModuleBuilder<'_> {
             .is_some_and(|id| self.classes.is_aliased(id.name.as_str()));
         let per_evaluation = !capture_uses.is_empty()
             || (Self::declares_static_state(class) && !specialised_per_base);
-        if base.is_none() && (!self.classes.in_body() || !per_evaluation) {
+        if base.is_none() && (!reevaluated || !per_evaluation) {
             return None;
         }
         // Named after the owner's own (scope-qualified) symbol, not its source
@@ -282,6 +284,14 @@ impl ModuleBuilder<'_> {
             .insert(class_name, evaluation.clone());
         self.ctx.evaluation_frames.insert(frame, class_name);
         Some(evaluation)
+    }
+
+    /// Whether control may reach `class` more than once: it is declared in a
+    /// function or closure body, or in a loop part that runs once per
+    /// iteration (`SourceFacts::repeats`), the module's own loops included.
+    /// A class at module level outside every loop is evaluated exactly once.
+    pub(in crate::lowering) fn class_reevaluated(&self, class: &oxc::ast::ast::Class<'_>) -> bool {
+        self.classes.in_body() || self.source_facts.repeats(class.span)
     }
 
     /// The per-evaluation class an `extends` clause that is not a class name
@@ -1601,6 +1611,20 @@ impl ModuleBuilder<'_> {
         // enclosing body reads and writes the field, so it and the class's
         // members share one variable.
         for capture in &evaluation.captures {
+            // The frame holds the binding only for the rest of the class's
+            // own block; a binding declared further out and reassigned would
+            // keep a second, stale copy there (`SourceFacts::splits_capture`).
+            // Such a binding needs one cell shared by every evaluation, which
+            // the frame cannot be.
+            if self.source_facts.splits_capture(&capture.name, class.span) {
+                return Err(SmeltError::unsupported(
+                    self.span(class.span.start, class.span.end),
+                    format!(
+                        "a member of this class reads `{}`, which is declared outside the block the class is evaluated in and reassigned; a per-evaluation class cannot share that binding yet",
+                        capture.name
+                    ),
+                ));
+            }
             let value =
                 self.identifier_expression(&capture.name, class.span.start, class.span.end, body)?;
             let receiver = body.push_expr(Expr {

@@ -5487,3 +5487,40 @@ fn combinator_input_rejections() -> TestResult {
     }
     Ok(())
 }
+/// A class declared or created in a loop body is evaluated once per iteration
+/// at any level, the module's own loops included (`class_reevaluated`,
+/// `SourceFacts::repeats`): each iteration gets a fresh statics frame whose
+/// initializers read that iteration's bindings. Main treated a class in a
+/// module-level loop as evaluated once, so its static initializer could not
+/// see the loop variable ("unresolved identifier `i`"). Behaviour, against
+/// Node: a class expression in `for…of`, class declarations in `for`,
+/// `while`, `do…while` and `for…in`, instance methods reading the iteration's
+/// binding (also through a closure called after the loop), static state kept
+/// per iteration across later calls, a class without statics whose method
+/// reads the loop binding, and a top-level class outside every loop mutated
+/// from a loop (its single storage unchanged). Also covers a static
+/// initializer reading a captured binding of its own frame, which panicked
+/// "already borrowed" (the store into a reference-class field now finishes
+/// its value first). Type preservation: each class gets its own typed frame
+/// struct and the captured bindings keep their types (`f64`, `JsString`).
+#[test]
+fn module_loop_class_evaluation() -> TestResult {
+    let program = verified_program("module_loop_class_evaluation", &[])?;
+    for spelling in [
+        "struct K__smelt_statics",
+        "struct Counter__smelt_statics",
+        "struct Tag__smelt_statics",
+        "__smelt_capture_k: f64",
+        "__smelt_capture_key: JsString",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("struct Once__smelt_statics"),
+        "a top-level class outside every loop got a per-evaluation frame",
+    )?;
+    Ok(())
+}

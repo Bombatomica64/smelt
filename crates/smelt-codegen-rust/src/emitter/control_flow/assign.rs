@@ -112,8 +112,19 @@ impl FunctionEmitter<'_> {
             // Only a field store reaches this tail among the projected
             // targets (an index or global store is emitted above); it stores
             // into the container rather than replacing the local the value
-            // borrows, so only its guarded cell matters, checked below.
-            Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => false,
+            // borrows, so only its guarded cell matters, checked below. A
+            // reference class's field is the exception: the store takes the
+            // base's `borrow_mut()`, which a value reading the same base
+            // (`frame.0.borrow().k`, a statics frame's initializer reading
+            // its captured binding) must have released first, or the store
+            // panics "already borrowed".
+            Place::Field { base, .. } => {
+                let base_ty = self.local_decl(*base)?.ty;
+                let mut reads = false;
+                value.reads(|operand| reads |= operand.reads_local(*base));
+                reads && self.is_reference_class_type(base_ty)
+            }
+            Place::Index { .. } | Place::Global { .. } => false,
         };
         if reads_target
             || target
