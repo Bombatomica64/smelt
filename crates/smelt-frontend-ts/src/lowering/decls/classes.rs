@@ -1332,9 +1332,10 @@ impl ModuleBuilder<'_> {
             return Ok(item);
         }
         self.validate_implements(item)?;
-        // A per-evaluation class declared at module level (it extends a
-        // class a function returns) keeps its frame in a module global.
-        if !self.classes.in_body() {
+        // A per-evaluation class evaluated once (at module level, outside
+        // every loop, extending a class a function returns) keeps its frame
+        // in a module global.
+        if !self.class_reevaluated(class) {
             self.module_class_frame(item, class, &class_source_name)?;
         }
         for (field, value) in static_initializers {
