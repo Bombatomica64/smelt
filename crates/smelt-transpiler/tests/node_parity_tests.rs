@@ -5242,6 +5242,10 @@ fn merged_record_widening() -> TestResult {
                 format!("`target1` is not typed for both: {fields}"),
             )?;
         }
+    }
+    Ok(())
+}
+
 /// `Function.length` (ECMA-262 `FunctionLength`) counts the formal parameters
 /// before the first initializer or rest parameter; an optional `b?` counts
 /// (Smelt stopped at it, reusing the call's required arity: `1 1 1`). Behaviour,
