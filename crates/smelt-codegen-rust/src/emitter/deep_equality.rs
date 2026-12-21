@@ -204,10 +204,14 @@ impl FunctionEmitter<'_> {
                     field = crate::json_extras::EXTRAS_FIELD
                 ));
             }
-            let equal = if parts.is_empty() {
-                "true".to_owned()
-            } else {
-                parts.join(" && ")
+            // Parenthesized: the conjunction is the impl's tail expression,
+            // where a first operand that is a `match` (an optional field's
+            // comparison) would be read as a statement and the `&&` after it
+            // as a reference.
+            let equal = match parts.as_slice() {
+                [] => "true".to_owned(),
+                [part] => part.clone(),
+                _ => format!("({})", parts.join(" && ")),
             };
             if reference {
                 // The pair is left once compared, whatever the answer.

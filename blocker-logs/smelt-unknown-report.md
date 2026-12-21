@@ -333,6 +333,31 @@ generated enum, `dropRightWhile`'s `string | number | symbol | T` temporary, now
 `T` arm. Remeda and hono are unchanged. The `erased-union` record of that temporary leaves
 `smelt-erasure.json`; radash's `zipToObject` lifts `K` (four `erased-generic` records fewer).
 
+A declared key a callee merges with a value of another type is now typed for both: the literal's
+record struct is built from the call's instantiated `T & S`, each field widened to its own and its
+merged types together (`merge({ a: null }, { a: [1, 2, 3] })` gives `a: number[] | null`, a nested
+object of another shape gives a nested record of both shapes' keys, and `undefined` makes the field
+optional). Only keys the checker does not list keep the dictionary. A record held in a field of a
+record seen through an erased view is now a reference record, so `merge` writing `target.a.b`
+through the view writes the caller's record and not a copy. A field-less record arm of a union
+decoded from `SmeltUnknown` now adopts the object through the record's own adapter, where it built
+an empty record and dropped the keys. `toEqual` on two values of one object-literal record type
+compares them typed (`SmeltDeepEq`, or through their live views) and no longer erases both
+operands; nominal classes still erase. `Object.assign` onto a dictionary converts each entry as it
+copies it, with no copy of the whole source at the target's type in between. es-toolkit's
+avoidable count falls from 12,530 to 12,428 (-102: the `merge`, `mergeWith` and `toMerged` specs'
+targets, sources and results are typed records again). Legitimate rises from 29,674 to 30,916
+(+1,242): the generated boundary code of the newly typed records (their erased views'
+`smelt_field_set` setters and `from_smelt_unknown` / `into_smelt_unknown` adapters, one set per
+widened record type), and the records now held as references, whose entries are read through
+`.borrow()`. Total: 44,874 -> 46,014. Remeda's avoidable count falls from 12,473 to 12,436 (-37,
+`evolve`, `setPath`, `mergeDeep`, `swapProps` tests) and legitimate from 48,905 to 48,592 (-313).
+Hono's avoidable count is unchanged at 9,110; legitimate rises from 33,869 to 33,891 (+22): the
+records held by a viewed record's fields are now references, which re-shapes their generated
+erased views. Remeda's `hasProp.test.ts` keeps one erased value more than before #691 (23, not 22):
+the `Object.assign` result is the `Record<string, unknown>` target itself; the 22 came from a cast
+of the target to the source's record type, a copy that broke the result's identity.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

@@ -1168,6 +1168,18 @@ impl FunctionEmitter<'_> {
                     "<{target_text} as SmeltFromUnknown>::smelt_from_unknown(({text}).into_smelt_unknown())", text = text.delimited()
                 ))))
             }
+            // A live record with no field to read out (an empty object
+            // literal's record) is still the object the erased value is: its
+            // own `SmeltFromUnknown` hands back the record it is a view of,
+            // or adopts the object with every key it holds
+            // (`crate::reference_origin`). A default dropped them: es-toolkit's
+            // `merge` writes an array's indices into such a record and
+            // assigns it back through `{} | number[]`.
+            Some(Type::Class { name, .. })
+                if live_view::is_live_record(self.mir, self.context, *name) =>
+            {
+                self.generated_record_from_unknown_expr(text, target)
+            }
             Some(Type::Class { .. }) => {
                 Ok(RustExpr::atom("Default::default()"))
             }

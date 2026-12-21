@@ -1,6 +1,5 @@
 //! `Object.assign` onto records, classes and callable values.
 
-use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{LONE_SURROGATE_NAME, has_lone_surrogate, js_str_text};
 use crate::lowering::support::source_spelling;
@@ -163,27 +162,13 @@ impl ModuleBuilder<'_> {
         // target to the sources' record type built a copy, merged into that,
         // and dropped every added key (`const out = {}; Object.assign(out,
         // { a: 1 })` left `out` empty). The sources are what convert: each is
-        // read, never kept.
+        // read, never kept, so the merge converts each entry as it copies it
+        // (`dict_assign_expr` in `smelt-codegen-rust`), with no copy of the
+        // whole source at the target's type in between.
         let target_ty = Self::expr_ty(body, target);
         if target_ty != record_ty
             && matches!(self.ctx.krate.types.get(target_ty), Some(Type::Dict(_, _)))
         {
-            for source in &mut sources {
-                if Self::expr_ty(body, *source) != target_ty {
-                    let span = body.expr_at(*source).map_or_else(
-                        || self.span(call.span.start, call.span.end),
-                        |expr| expr.span,
-                    );
-                    *source = body.push_expr(Expr {
-                        kind: ExprKind::UnknownCast {
-                            value: *source,
-                            target: target_ty,
-                        },
-                        ty: target_ty,
-                        span,
-                    });
-                }
-            }
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::DictAssign { target, sources },
                 ty: target_ty,

@@ -46,3 +46,42 @@ describe('record deep equality', () => {
     expect(list).toEqual([{ name: 'a', age: 2 }, { name: 'b', age: 5 }])
   })
 })
+
+// Two records of one object-literal type compare property by property at
+// their type, keys a callee added through an erased view included.
+function tag<T extends object>(target: T): T & { extra: number } {
+  return Object.assign(target, { extra: 1 })
+}
+function grow<T extends Record<PropertyKey, any>, S extends Record<PropertyKey, any>>(target: T, source: S): T & S {
+  for (const key of Object.keys(source)) { (target as any)[key] = (source as any)[key] }
+  return target as T & S
+}
+
+describe('record literal deep equality', () => {
+  test('T_lit_same', () => { const p = { name: 'a', age: 1 }; expect(p).toEqual({ name: 'a', age: 1 }) })
+  test('F_lit_field', () => { const p = { name: 'a', age: 1 }; expect(p).toEqual({ name: 'a', age: 2 }) })
+  test('F_lit_added_key', () => { const p = { name: 'a', age: 1 }; tag(p); expect(p).toEqual({ name: 'a', age: 1 }) })
+  test('T_lit_both_added', () => {
+    const p = { name: 'a', age: 1 }
+    const q = { name: 'a', age: 1 }
+    tag(p); tag(q)
+    expect(p).toEqual(q)
+  })
+  test('F_lit_one_added', () => {
+    const p = { name: 'a', age: 1 }
+    const q = { name: 'a', age: 1 }
+    tag(p)
+    expect(p).toEqual(q)
+  })
+  test('T_lit_widened', () => { const p = { a: null, n: 1 }; grow(p, { a: [1, 2] }); expect(p).toEqual({ a: [1, 2], n: 1 }) })
+  test('F_lit_widened', () => { const p = { a: null, n: 1 }; grow(p, { a: [1, 2] }); expect(p).toEqual({ a: null, n: 1 }) })
+})
+
+// A record whose first fields are optional compares each through its
+// presence, at the record's own type.
+interface Partial3 { a?: number; b?: string; n: number }
+describe('optional-first record deep equality', () => {
+  test('T_opt_first', () => { const p: Partial3 = { a: 1, n: 2 }; expect(p).toEqual({ a: 1, n: 2 }) })
+  test('F_opt_first', () => { const p: Partial3 = { a: 1, n: 2 }; expect(p).toEqual({ a: 1, b: 'x', n: 2 }) })
+  test('F_opt_first_value', () => { const p: Partial3 = { a: 1, b: 'x', n: 2 }; expect(p).toEqual({ a: 1, b: 'y', n: 2 }) })
+})
