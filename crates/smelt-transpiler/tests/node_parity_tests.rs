@@ -5233,3 +5233,47 @@ fn async_method_value() -> TestResult {
     }
     Ok(())
 }
+
+/// Each evaluation of a class declaration creates a new class with fresh
+/// statics (ECMA-262 `ClassDefinitionEvaluation`): a class declared in a
+/// function body with any static field or static block keeps its statics in a
+/// frame built where the declaration runs, not in one program-wide global
+/// (`make(3), make(2)` printed `3 5`; two `tagger()` closures shared `T.seen`).
+/// Behaviour, against Node: the issue's two programs, a static block run per
+/// evaluation reading the function's parameter, a static initialized from an
+/// enclosing local, `instanceof` and a static counter across two
+/// evaluations, a class expression and a class declaration in a loop body, a
+/// module-level class (one set of statics) and a local class with no static
+/// state. Type preservation, on the same source: each local class with
+/// statics has its typed frame (`Counter__smelt_statics`, ...), the
+/// module-level `Top` has none, and the functions keep typed signatures.
+#[test]
+fn function_local_class_statics() -> TestResult {
+    let program = verified_program("function_local_class_statics", &[])?;
+    for expected in [
+        "Counter__smelt_statics",
+        "T__smelt_statics",
+        "B__smelt_statics",
+        "Base__smelt_statics",
+        "C__smelt_statics",
+        "D__smelt_statics",
+        "fn make(n: f64) -> f64",
+        "fn tagger() -> ::std::rc::Rc<dyn Fn() -> f64>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    for absent in [
+        "Top__smelt_statics",
+        "P__smelt_statics",
+        "SmeltUnknown = smelt_unmodeled_import()",
+    ] {
+        ensure(
+            !program.contains(absent),
+            format!("unexpected `{absent}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
