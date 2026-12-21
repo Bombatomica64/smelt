@@ -5451,6 +5451,9 @@ fn function_expression_param_defaults() -> TestResult {
         !program.contains("closure_arg_2: &SmeltUnknown"),
         "a defaulted function-expression parameter was erased",
     )?;
+    Ok(())
+}
+
 /// `Promise.all` and `Promise.allSettled` react to every input when they are
 /// called (`SmeltFuture::from_combinator`, `smelt_observed`), so an input
 /// that rejects before the combinator's body reaches it is handled, never an
