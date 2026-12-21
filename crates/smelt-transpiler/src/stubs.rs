@@ -705,6 +705,8 @@ fn ts_return_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
 /// Render a HIR type as TypeScript.
 fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
+        // A mapped type is stored as its base, which is what a stub declares.
+        Some(Type::Mapped(base)) => ts_type(krate, *base),
         Some(Type::Bool) => "boolean".to_owned(),
         Some(Type::Int | Type::PyInt | Type::FixedInt(_) | Type::Float) => "number".to_owned(),
         Some(Type::BigInt) => "bigint".to_owned(),
@@ -797,6 +799,8 @@ fn ts_union_member_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
 /// Render a HIR type as Python.
 fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
+        // A mapped type is stored as its base, which is what a stub declares.
+        Some(Type::Mapped(base)) => py_type(krate, *base),
         Some(Type::Bool) => "bool".to_owned(),
         // Python's `int` is already arbitrary-precision.
         Some(Type::Int | Type::PyInt | Type::FixedInt(_) | Type::BigInt) => "int".to_owned(),

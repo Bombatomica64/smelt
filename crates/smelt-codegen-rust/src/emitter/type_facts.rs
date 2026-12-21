@@ -526,6 +526,8 @@ impl FunctionEmitter<'_> {
 /// therefore use the generated linear `SmeltJsMap` runtime container.
 pub(crate) fn dict_key_uses_js_key_map(mir: &Mir, key_ty: TypeId) -> bool {
     match mir.types.get(key_ty) {
+        // A mapped type is stored and rendered as its base.
+        Some(Type::Mapped(base)) => dict_key_uses_js_key_map(mir, *base),
         // A bigint key hashes by value, which is SameValueZero for bigints.
         Some(
             Type::Bool

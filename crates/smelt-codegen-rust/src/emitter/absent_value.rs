@@ -110,9 +110,9 @@ impl FunctionEmitter<'_> {
             return true;
         }
         match self.mir.types.get(ty) {
-            Some(Type::Optional(item, _) | Type::List(item) | Type::Set(item)) => {
-                self.holds_null_absent_in(*item, depth.saturating_add(1))
-            }
+            Some(
+                Type::Optional(item, _) | Type::List(item) | Type::Set(item) | Type::Mapped(item),
+            ) => self.holds_null_absent_in(*item, depth.saturating_add(1)),
             Some(Type::JsMap(key, value) | Type::Dict(key, value)) => {
                 self.holds_null_absent_in(*key, depth.saturating_add(1))
                     || self.holds_null_absent_in(*value, depth.saturating_add(1))
@@ -216,6 +216,8 @@ impl FunctionEmitter<'_> {
         }
         let own = || "SmeltInspect::smelt_inspect".to_owned();
         let body = match self.mir.types.get(ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(&Type::Mapped(base)) => return self.console_inspector(base),
             Some(&Type::Optional(inner, absence)) => {
                 // Each layer draws its own absent value.
                 let absent = absence.js_text();

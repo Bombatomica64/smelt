@@ -892,6 +892,8 @@ pub(crate) fn record_field_unknown_expr(
     ty: TypeId,
 ) -> Result<RustExpr, EmitError> {
     Ok(match mir.types.get(ty) {
+        // A mapped type is stored and rendered as its base.
+        Some(Type::Mapped(base)) => record_field_unknown_expr(mir, value_text, *base)?,
         Some(
             Type::Unknown | Type::IndexedAccess { .. } | Type::Union(_) | Type::TypeParam { .. },
         ) => RustExpr::atom(format!(

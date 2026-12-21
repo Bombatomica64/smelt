@@ -17,7 +17,11 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Never) => true,
             Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
+                Type::List(item)
+                | Type::Set(item)
+                | Type::Optional(item, _)
+                | Type::Future(item)
+                | Type::Mapped(item),
             ) => self.concrete_type_requires_never_value(*item),
             Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
                 self.concrete_type_requires_never_value(*key)

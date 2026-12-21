@@ -440,7 +440,11 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(constraint) {
             Some(Type::TypeParam { .. }) => true,
             Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
+                Type::List(item)
+                | Type::Set(item)
+                | Type::Optional(item, _)
+                | Type::Future(item)
+                | Type::Mapped(item),
             ) => self.overload_constraint_contains_unresolved_type_param(*item),
             Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
                 self.overload_constraint_contains_unresolved_type_param(*key)

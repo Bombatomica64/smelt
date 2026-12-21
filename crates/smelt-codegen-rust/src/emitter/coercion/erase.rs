@@ -348,6 +348,10 @@ impl FunctionEmitter<'_> {
         let smelt_owned_value = value_text.cloned_value();
         match self.mir.types.get(ty) {
             Some(Type::Unknown | Type::IndexedAccess { .. }) => Ok(value_text.to_owned()),
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => {
+                self.erase_value(&RenderedValue::new(value_text.to_owned(), *base))
+            }
             // Unconditional, and correct for both spellings of a type
             // parameter: a monomorphized `T` converts through the
             // `IntoSmeltUnknown` bound its signature declares, and an erased one

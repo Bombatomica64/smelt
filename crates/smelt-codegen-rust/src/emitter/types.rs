@@ -150,6 +150,15 @@ impl FunctionEmitter<'_> {
         self.rust_type(ty, allow_impl_trait, &TypeSubstitution::lexical(&scope))
     }
 
+    /// `ty` with every mapped-type layer taken off ([`Type::Mapped`]): the
+    /// type a value of it is stored and rendered as.
+    pub(super) fn stored_type(&self, mut ty: TypeId) -> TypeId {
+        while let Some(&Type::Mapped(base)) = self.mir.types.get(ty) {
+            ty = base;
+        }
+        ty
+    }
+
     /// Converts a type ID to its Rust text in a nested or value position.
     pub(super) fn rendered_type(&self, ty: TypeId) -> Result<RustType, EmitError> {
         let rendered = self.lexical_rust_type(ty, false)?;
@@ -369,6 +378,8 @@ impl FunctionEmitter<'_> {
             .get(ty)
             .ok_or_else(|| EmitError::new("MIR references an unknown type"))?;
         match resolved_ty {
+            // A mapped type is stored and rendered as its base.
+            Type::Mapped(base) => self.rust_type(*base, allow_impl_trait, substitution),
             Type::Bool => Ok(RustType::raw("bool")),
             Type::Int => Ok(RustType::raw("i64")),
             Type::PyInt => Ok(RustType::raw(crate::py_int::PY_INT_TYPE)),

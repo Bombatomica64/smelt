@@ -366,9 +366,11 @@ impl ThisChannelPlan {
             | Type::Generator { .. }
             | Type::IndexedAccess { .. } => true,
             Type::TypeParam { name } => !in_fields && !self.inert_type_params.contains(name),
-            Type::List(inner) | Type::Set(inner) | Type::Optional(inner, _) => {
-                self.walk_type(mir, *inner, in_fields, seen)
-            }
+            // A mapped type holds what its base holds, reshaped key by key.
+            Type::List(inner)
+            | Type::Set(inner)
+            | Type::Optional(inner, _)
+            | Type::Mapped(inner) => self.walk_type(mir, *inner, in_fields, seen),
             Type::Dict(key, value) | Type::JsMap(key, value) => {
                 self.walk_type(mir, *key, in_fields, seen)
                     || self.walk_type(mir, *value, in_fields, seen)

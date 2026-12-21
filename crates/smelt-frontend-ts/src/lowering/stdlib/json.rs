@@ -442,6 +442,8 @@ impl ModuleBuilder<'_> {
             Type::List(item) | Type::Set(item) | Type::Optional(item, _) => {
                 self.is_json_serializable_type_inner(item, seen, true, bigint_ok)
             }
+            // A mapped type serializes as its base does, key by key.
+            Type::Mapped(base) => self.is_json_serializable_type_inner(base, seen, nested, bigint_ok),
             Type::Tuple(items) => items
                 .iter()
                 .all(|item| self.is_json_serializable_type_inner(*item, seen, true, bigint_ok)),
