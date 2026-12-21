@@ -5417,6 +5417,8 @@ fn absent_read_exported_reader() -> TestResult {
 #[test]
 fn absent_read_setter_in_another_module() -> TestResult {
     verify_node_parity_with("absent_read_setter_in_another_module", &["state.ts"])
+}
+
 /// A `var` at any block depth of a module is one module binding, and an
 /// unannotated non-literal `let`/`var` takes the type TypeScript gives it
 /// (`lowering::module_vars`, `register_class_value_global_decl`). Main
