@@ -5225,6 +5225,29 @@ fn async_method_value() -> TestResult {
     for signature in [
         "let failing: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<f64>>",
         "let smelt_fn: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>",
+/// Callables at a rest signature (`type AnyFn = (...args: number[]) => number`).
+/// (a) An unannotated arrow parameter takes the signature's rest ELEMENT at its
+/// position, as TypeScript assigns it (`(a) => a + 1` bound `a` to the whole
+/// list: E0369 "cannot add `{float}` to `SmeltList<f64>`"); an unannotated
+/// rest parameter takes the checker's type (it was rejected), and the adapter
+/// to the rest signature hands it the list's tail. (b) A possibly-missing
+/// element of a `Record<string, AnyFn>` or `Map.get` compares with a function
+/// by reference (E0369 on `Option<..> == Option<..>`). Behaviour, against
+/// Node: `(a)`, `(a, b)`, `(a, ...rest)`, a tuple rest `(s, n)`, called
+/// directly and through a record and a list; `===`/`!==` against a function,
+/// `undefined` and another possibly-missing element, for record, list and map
+/// elements, arrows and rest-parameter declarations. Type preservation, on the
+/// same source: the arrows keep their element-typed parameters and the
+/// containers their typed callables, never `SmeltUnknown`.
+#[test]
+fn rest_signature_callables() -> TestResult {
+    let program = verified_program("rest_signature_callables", &[])?;
+    for signature in [
+        "fn other__module_main(a: f64) -> f64",
+        "fn two__module_main(a: f64, b: f64) -> f64",
+        "fn more__module_main(a: f64, rest: SmeltList<f64>) -> f64",
+        "fn tup__module_main(s: JsString, n: f64) -> JsString",
+        "let decls: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
     ] {
         ensure(
             program.contains(signature),

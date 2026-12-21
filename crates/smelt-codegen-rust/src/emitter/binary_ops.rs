@@ -1095,6 +1095,92 @@ impl FunctionEmitter<'_> {
         })))
     }
 
+    /// `===` between a possibly-absent function (`Option<F>`: a record or map
+    /// element that may be missing, `boxes.p`, `byName.get(k)`) and a function
+    /// or another possibly-absent one.
+    ///
+    /// Rule: JavaScript compares functions by reference and `undefined` only
+    /// equals `undefined`, so each side's identity key is read as an
+    /// `Option<usize>` (`None` for an absent value) and the two options are
+    /// compared: two present functions are equal when they are the same
+    /// function (through adapters too, via the identity registry when the
+    /// program has one), two absent values are equal, and a present one never
+    /// equals an absent one. Requirement: `boxes.p === plain` answers as Node
+    /// does wherever `box.f === plain` does for a declared field; no operand is
+    /// erased to be compared. `None` when neither side is an optional function.
+    fn optional_function_identity_equality(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !matches!(
+            op,
+            smelt_hir::BinOp::StrictEq
+                | smelt_hir::BinOp::JsStrictEq
+                | smelt_hir::BinOp::StrictNotEq
+                | smelt_hir::BinOp::JsStrictNotEq
+        ) {
+            return Ok(None);
+        }
+        let negate = matches!(
+            op,
+            smelt_hir::BinOp::StrictNotEq | smelt_hir::BinOp::JsStrictNotEq
+        );
+        let slot = |operand: &Operand| -> Result<Option<(TypeId, bool)>, EmitError> {
+            let ty = self.operand_ty(operand)?;
+            Ok(match self.mir.types.get(ty) {
+                Some(Type::Function(_)) => Some((ty, false)),
+                Some(Type::Optional(inner, _))
+                    if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
+                {
+                    Some((*inner, true))
+                }
+                _ => None,
+            })
+        };
+        let (Some(left), Some(right)) = (slot(lhs)?, slot(rhs)?) else {
+            return Ok(None);
+        };
+        if !left.1 && !right.1 {
+            return Ok(None);
+        }
+        let with_runtime = self.context.demand().has(Need::Unknown);
+        let key_of = |operand: &Operand, (function_ty, optional): (TypeId, bool)| {
+            let key = if optional {
+                let erased = self
+                    .rendered_type(function_ty)?
+                    .to_string()
+                    .starts_with("SmeltErasedFunction");
+                let pointer = if erased {
+                    "::std::rc::Rc::as_ptr(&smelt_fn.callback)"
+                } else {
+                    "::std::rc::Rc::as_ptr(smelt_fn)"
+                };
+                format!(
+                    "{text}.as_ref().map(|smelt_fn| {pointer} as *const () as usize)",
+                    text = self.operand_expr(operand)?.tight()
+                )
+            } else {
+                format!(
+                    "Some({})",
+                    self.function_identity_key_text(operand, FunctionKeyForm::Key)?
+                )
+            };
+            Ok::<_, EmitError>(if with_runtime {
+                format!("{key}.map(smelt_function_identity_of)")
+            } else {
+                key
+            })
+        };
+        let (left_key, right_key) = (key_of(lhs, left)?, key_of(rhs, right)?);
+        Ok(Some(RustExpr::loose(if negate {
+            format!("{left_key} != {right_key}")
+        } else {
+            format!("{left_key} == {right_key}")
+        })))
+    }
+
     /// The identity key of the function value `operand` (`usize`), or, for
     /// [`FunctionKeyForm::Token`], the `SmeltFunctionToken` a record built from
     /// it carries ([`crate::function_identity`]).
@@ -2403,6 +2489,9 @@ impl FunctionEmitter<'_> {
             return Ok(text);
         }
         if let Some(text) = self.element_presence_comparison_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.optional_function_identity_equality(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.optional_binary_expr(op, lhs, rhs, dest_ty)? {
