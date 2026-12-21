@@ -5429,7 +5429,10 @@ fn absent_read_setter_in_another_module() -> TestResult {
 /// `var` re-declaring a top-level one, several declarators and an annotated
 /// array, a function writing the binding; near misses that keep working: a
 /// block `var` read by the module body and an arrow, and a function's own
-/// block `var`. Type preservation: each slot is its checker type
+/// block `var`. The assignment proofs (`absent_reads`) count a nested
+/// module `var` as the module binding it is, and credit a `for` head's
+/// initializer after the loop, so these reads are proven; a `var` assigned
+/// on one branch only is refused as a `let` is. Type preservation: each slot is its checker type
 /// (`Option<f64>`, `Option<JsString>`, `Option<SmeltList<f64>>` for a slot
 /// declared without a value), never `SmeltUnknown`.
 #[test]

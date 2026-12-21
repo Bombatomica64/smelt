@@ -7,7 +7,7 @@ console.log(readTop());
 
 // A `var` nested in blocks is one module binding.
 const ready = Date.now() > 0;
-if (ready) { var fromIf = 1; } else { var fromElse = "never"; }
+if (ready) { var fromIf = 1; } else { var fromIf = 2; var fromElse = "never"; }
 function readIf(): number { return fromIf; }
 console.log(readIf());
 

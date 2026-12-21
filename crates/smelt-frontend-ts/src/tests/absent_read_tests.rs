@@ -85,6 +85,39 @@ fn a_hoisted_var_read_before_its_declaration_runs_is_refused() -> Result<(), Str
     Ok(())
 }
 
+/// A `var` written in a block is the module binding a top-level `var` is
+/// (`lowering::module_vars`): a function reading it before the block runs is
+/// refused, once both branches have run it is proven.
+#[test]
+fn a_block_var_read_before_its_block_runs_is_refused() -> Result<(), String> {
+    ensure_eq!(
+        refusal(ts!(
+            "function f(): number { return y; }\nconsole.log(f());\n\
+             if (Date.now() > 0) { var y = 1; } else { var y = 2; }\nconsole.log(f());\n"
+        ))?,
+        (
+            (1, 31),
+            message(
+                "y",
+                (3, 27),
+                "the statement at line 2 runs it on a path that has not assigned it yet"
+            )
+        )
+    );
+    accepted(ts!(
+        "if (Date.now() > 0) { var y = 1; } else { var y = 2; }\nfunction f(): number { return y; }\nconsole.log(f());\n"
+    ))
+}
+
+/// A `for` head's `var` initializer runs once, before the loop's first test:
+/// a function called after the loop reads the binding assigned.
+#[test]
+fn a_for_head_var_read_after_the_loop_is_proven() -> Result<(), String> {
+    accepted(ts!(
+        "for (var i = 0; i < 3; i++) { }\nfunction f(): number { return i; }\nconsole.log(f());\n"
+    ))
+}
+
 #[test]
 fn a_let_read_before_its_first_assignment_is_refused() -> Result<(), String> {
     ensure_eq!(
