@@ -2428,6 +2428,21 @@ fn callback_occurrences_are_liftable(
             // `type_param_preserved_in_emitted_type`.
             continue;
         }
+        // A callback that is one arm of a union parameter (`test: ((item: T)
+        // => boolean) | T`) is stored as that arm of the generic enum,
+        // `SmeltUnionN<T>::Mk(Rc<dyn Fn(&T) -> bool>)`, never as an `&F{n}`
+        // bound. A call site builds the enum at the instance another
+        // argument pins (`items: T[]`): `type_param_preserved_in_emitted_type`
+        // never counts a union as that source, so the lift still needs one.
+        if let Some(Type::Union(arms)) = mir.types.get(local.ty) {
+            if arms
+                .iter()
+                .all(|arm| union_arm_callback_is_liftable(mir, *arm, name))
+            {
+                continue;
+            }
+            return false;
+        }
         // There IS a callback occurrence here, so this parameter must be the one
         // eligible shape. The shape half of the rule lives in
         // `callback_param_shape_is_liftable` so the Increment-2 renderer asks
@@ -2459,6 +2474,29 @@ fn callback_occurrences_are_liftable(
         }
     }
     true
+}
+
+/// Whether one arm of a union parameter carries `name` in a callback the
+/// generic enum can store: no callback at all (a value arm such as `T` or
+/// `T[]`), or a function arm that has `name` at its own top level, as a
+/// direct callback parameter must (no function type nested in its
+/// parameters mentions it, and its result is liftable).
+///
+/// Behavioral requirement: none, the rule chooses a signature. Type
+/// preservation: the arm renders `Rc<dyn Fn(&T, ..) -> R>` in the enum the
+/// call site instantiates at the bound `T`, so the argument closure is
+/// adapted to exactly that slot, as an owned generic callback is.
+fn union_arm_callback_is_liftable(mir: &Mir, arm: TypeId, name: Symbol) -> bool {
+    match mir.types.get(arm) {
+        Some(Type::Function(callback)) => {
+            !callback
+                .params
+                .iter()
+                .any(|nested| type_param_in_callback(mir, *nested, name))
+                && returned_callable_is_liftable(mir, callback.return_ty, name)
+        }
+        _ => !type_param_in_callback(mir, arm, name),
+    }
 }
 
 /// Whether a callback's return type `ty` carries `name` only where the call

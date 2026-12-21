@@ -326,6 +326,13 @@ every added key. es-toolkit's avoidable count falls from 12,534 to 12,530 and le
 with `{ a: [1, 2, 3] }`, nested objects of other shapes, `undefined`). Typing them needs the
 field widened to the merged value types.
 
+A callback stored as one arm of a union parameter (`test: ((item: T) => boolean) | [number]`) no
+longer keeps `T` from lifting (#734). es-toolkit's avoidable count stays at 12,530; legitimate rises
+from 29,633 to 29,674 (+41): the `IntoSmeltUnknown` / `from_smelt_unknown` adapters of one new
+generated enum, `dropRightWhile`'s `string | number | symbol | T` temporary, now typed except for its
+`T` arm. Remeda and hono are unchanged. The `erased-union` record of that temporary leaves
+`smelt-erasure.json`; radash's `zipToObject` lifts `K` (four `erased-generic` records fewer).
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

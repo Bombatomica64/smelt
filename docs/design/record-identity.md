@@ -176,6 +176,19 @@ the object, never the view: the trait's erasure method hands out the concrete re
      the `T` arm meets the destination arm for the bound type.
    * Measured against main: no erased count rises in any of the six corpora. es-toolkit falls by 8 values and
      1 read, and its avoidable SmeltUnknown falls.
+   * A callback that is one arm of a union parameter (`test: ((item: T) => boolean) | [number]`) no longer keeps
+     `T` from lifting (`generic_lifting::union_arm_callback_is_liftable`): the arm is stored in the generic enum as
+     `Rc<dyn Fn(&T, ..)>`, never as an `&F{n}` bound, so the lift still needs another argument that pins `T`
+     (`items: T[]`), and a `T` nested in the callback's own parameters still demotes. This is step 1 of lifting
+     es-toolkit's compat `dropRightWhile`, `findLastIndex` and `some`; their records move only once their bodies
+     pass the trial (steps 2-4).
+   * A `T` arm may hold a value of any kind at run time, so it answers from its value: `typeof` and a kind test
+     (`Array.isArray`) ask `smelt_arm.into_smelt_unknown()`, and a guard that narrows the union past the arm reads
+     its value at the narrowed type instead of `unreachable!` (`arm_read_by_value`). A value already of the target
+     union is never wrapped again into its own erased `T` arm. Where every arm that converts is such a free `T`, or
+     the target is the carrier, the whole union is erased once instead, as before. Fixture
+     `union_callback_arm_lift` (Node parity; each of the three run-time rules planted back fails a line) and
+     `union_callback_arm_lift_tests` (the lift and the no-double-wrap rule).
 
 Each step ships as its own PR with a Node-parity fixture, its stated requirements and a planted defect the
 fixture detects.

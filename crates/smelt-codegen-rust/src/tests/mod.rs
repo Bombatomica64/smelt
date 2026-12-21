@@ -349,6 +349,7 @@ mod template_hygiene_tests;
 mod thrown_tests;
 mod trial_rollback_tests;
 mod truthiness_lowering_tests;
+mod union_callback_arm_lift_tests;
 mod union_element_read_tests;
 mod union_type_param_scope_tests;
 mod weak_receiver_tests;

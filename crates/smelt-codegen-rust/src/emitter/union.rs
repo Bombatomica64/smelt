@@ -309,6 +309,23 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The type a union arm's value is read back from when a guard narrows
+    /// the union past it: the erased type of an arm at a call's `Erased`
+    /// binding ([`Self::call_arm_erased_ty`]), or a bare type-parameter arm
+    /// itself. A `T` may hold a value of any kind, so a kind guard
+    /// (`Array.isArray`, `typeof`) never rules it out statically; its run-time
+    /// value is converted to the narrowed type instead (`T & any[]` read at the
+    /// `[keyof T, unknown]` arm). `None` for an arm a guard can exclude.
+    fn arm_read_by_value(&self, member: TypeId) -> Option<TypeId> {
+        // A call's bindings decide what the arm holds (`T` bound to `f64`
+        // is an `f64` arm a guard can exclude); only a parameter still free
+        // after them may be any kind.
+        self.call_arm_erased_ty(member).or_else(|| {
+            let held = self.call_bound_member(member);
+            matches!(self.mir.types.get(held), Some(Type::TypeParam { .. })).then_some(held)
+        })
+    }
+
     /// The value of an arm holding `arm_ty` (an arm that mentions an erased
     /// type parameter, [`Self::call_arm_erased_ty`]) at `target`: a bare
     /// erased value is recovered at `target` directly, any other one crosses
@@ -626,8 +643,12 @@ impl FunctionEmitter<'_> {
         // type-parameter arm this position renders as the erased carrier (an
         // erased-ABI callee's `T | (..) => T` parameter, `SmeltUnionN<
         // SmeltUnknown>`): the value is that `T`, erased into its arm, exactly
-        // as it was erased whole when the union itself rendered erased.
-        if let Some(index) = members.iter().position(|member| {
+        // as it was erased whole when the union itself rendered erased. A
+        // value already of this very union is no such value: it is at the
+        // target, and wrapping it again would nest the union in its own `T`
+        // arm (`SmeltUnionN::M0(<SmeltUnionN value>.into_smelt_unknown())`).
+        if source != target
+            && let Some(index) = members.iter().position(|member| {
             matches!(self.mir.types.get(*member), Some(Type::TypeParam { name }) if !scope.spells(*name))
         }) {
             let erased = self.erase_rendered(value_text, source)?;
@@ -821,6 +842,9 @@ impl FunctionEmitter<'_> {
         if let Some(target_members) = self.concrete_union_members(target) {
             let target_name = union_name(target);
             let mut arms = Vec::new();
+            // Arms only a free type parameter's run-time value converts, by
+            // their place in `arms`: rendered once some other arm converts.
+            let mut free_param_reads = Vec::new();
             for (source_index, declared_member) in source_members.iter().enumerate() {
                 let member = &self.call_bound_member(*declared_member);
                 if let Some(target_index) = target_members
@@ -832,9 +856,15 @@ impl FunctionEmitter<'_> {
                     ));
                     continue;
                 }
-                // An arm mentioning a type parameter the call binds `Erased`:
-                // its run-time value picks the target arm.
-                if let Some(arm_ty) = self.call_arm_erased_ty(*declared_member) {
+                // An arm mentioning a type parameter the call binds `Erased`,
+                // or a bare type-parameter arm (`T` may be any kind, so no
+                // guard excludes it): its run-time value picks the target arm.
+                if let Some(arm_ty) = self.arm_read_by_value(*declared_member) {
+                    if self.call_arm_erased_ty(*declared_member).is_none() {
+                        free_param_reads.push((arms.len(), source_index, arm_ty));
+                        arms.push(String::new());
+                        continue;
+                    }
                     let converted = self.erased_arm_at(arm_ty, target)?;
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {converted}",
@@ -880,8 +910,22 @@ impl FunctionEmitter<'_> {
                     ));
                 }
             }
-            if arms.is_empty() {
+            // When every converted arm is a free type parameter read by its
+            // value, the whole union erased once and recovered at the target
+            // is the same conversion: the caller does that. Decided before
+            // those arms render, so a conversion never spelled records no
+            // erasure.
+            if arms.len() == free_param_reads.len() {
                 return Ok(None);
+            }
+            for (slot, source_index, arm_ty) in free_param_reads {
+                let converted = self.erased_arm_at(arm_ty, target)?;
+                if let Some(arm) = arms.get_mut(slot) {
+                    *arm = format!(
+                        "{source_name}::M{source_index}(value) => {converted}",
+                        converted = converted.delimited()
+                    );
+                }
             }
             let fallback = if arms.len() == source_members.len() {
                 String::new()
@@ -903,25 +947,44 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.call_bound_member(**member) == target)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        // Arms holding the erased carrier (`Self::call_arm_erased_ty`) read
-        // the target back from their run-time value.
+        // No arm is the target, and none holds the erased carrier
+        // (`Self::call_arm_erased_ty`): the only arms that could convert are
+        // free type parameters read by their value, so the caller erases the
+        // whole union and recovers the target once, the same conversion.
+        // Decided before the target is rendered: rendering an erased target
+        // records its erasure at this caller, for a conversion that never
+        // spells it.
+        if matching.is_empty()
+            && source_members
+                .iter()
+                .all(|member| self.call_arm_erased_ty(*member).is_none())
+        {
+            return Ok(None);
+        }
+        // Arms holding the erased carrier read the target back from their
+        // run-time value, and so does a free type-parameter arm a guard
+        // narrowed past. At an erased target the caller erases the whole
+        // union instead (`into_smelt_unknown`), which every arm reaches the
+        // same way.
+        let target_erased = self.renders_erased(target)?;
         let call_erased = source_members
             .iter()
             .enumerate()
             .filter(|(index, member)| {
-                !matching.contains(index) && self.call_arm_erased_ty(**member).is_some()
+                !matching.contains(index)
+                    && if target_erased {
+                        self.call_arm_erased_ty(**member).is_some()
+                    } else {
+                        self.arm_read_by_value(**member).is_some()
+                    }
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        if matching.is_empty() && call_erased.is_empty() {
-            // No arm is the target: the caller erases the whole union.
-            return Ok(None);
-        }
         // Once some arm is taken, at an erased target (`pick<T>(..): T |
         // string` called with an `any`, so TypeScript types the result `any`
         // or `string | any`, which renders as the carrier) every other arm
         // erases into it too: none is one the program narrowed away.
-        let erased = if self.renders_erased(target)? {
+        let erased = if target_erased {
             (0..source_members.len())
                 .filter(|index| !matching.contains(index))
                 .collect::<Vec<_>>()
@@ -930,7 +993,7 @@ impl FunctionEmitter<'_> {
         };
         let recovered = |index: usize| -> Result<String, EmitError> {
             let member = source_members.get(index).copied().unwrap_or(target);
-            let arm_ty = match self.call_arm_erased_ty(member) {
+            let arm_ty = match self.arm_read_by_value(member) {
                 Some(arm_ty) => arm_ty,
                 None => self.call_bound_member(member),
             };
@@ -992,8 +1055,10 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         union_ty: TypeId,
         kind: smelt_hir::UnknownKind,
-    ) -> Option<String> {
-        let members = self.concrete_union_members(union_ty)?;
+    ) -> Result<Option<String>, EmitError> {
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
         let union_enum_name = union_name(union_ty);
         let patterns = members
             .iter()
@@ -1001,7 +1066,31 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.union_member_matches_kind(**member, kind))
             .map(|(index, _)| format!("{union_enum_name}::M{index}(_)"))
             .collect::<Vec<_>>();
-        Some(if patterns.is_empty() {
+        // A type-parameter arm (`T` of `T | [string, unknown]`) may hold a
+        // value of any kind, so its value answers: `Array.isArray(p)` is true
+        // for a `T` that is an array, as in JavaScript, not only for the
+        // tuple arm.
+        let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
+        let mut dynamic = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
+                let check = self.tag_check_raw(&erased_arm, kind)?;
+                dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
+            }
+        }
+        if !dynamic.is_empty() {
+            let fixed = if patterns.is_empty() {
+                String::new()
+            } else {
+                format!("{} => true, ", patterns.join(" | "))
+            };
+            return Ok(Some(format!(
+                "match &{value_text} {{ {fixed}{}, _ => false }}",
+                dynamic.join(", "),
+                value_text = value_text.delimited()
+            )));
+        }
+        Ok(Some(if patterns.is_empty() {
             "false".to_owned()
         } else {
             format!(
@@ -1009,7 +1098,7 @@ impl FunctionEmitter<'_> {
                 patterns.join(" | "),
                 value_text = value_text.delimited()
             )
-        })
+        }))
     }
 
     /// Renders [`Rvalue::UnionArmTest`]: whether a concrete union value holds

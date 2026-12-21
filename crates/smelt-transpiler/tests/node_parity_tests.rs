@@ -222,6 +222,14 @@ fn typeof_object_generic_arm() -> TestResult {
     verify_node_parity("typeof_object_generic_arm")
 }
 
+/// A callback stored as one arm of a union parameter lifts its `T` when
+/// another argument pins it; a `T` arm answers `typeof`, `Array.isArray` and a
+/// narrowing guard from its run-time value.
+#[test]
+fn union_callback_arm_lift() -> TestResult {
+    verify_node_parity("union_callback_arm_lift")
+}
+
 /// A user function runs as written whatever its name: no library helper's
 /// spelling is rewritten.
 #[test]
