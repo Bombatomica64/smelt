@@ -247,12 +247,15 @@ fn callback_parameter(mir: &Mir, ty: TypeId) -> Option<&FunctionType> {
 /// recorded on that identity, where every handle to the value reads it.
 pub(crate) fn method_length(function: &MirFunction) -> usize {
     // The receiver is parameter 0 of the emitted method, never a formal one.
-    function.required_params.unwrap_or_else(|| {
-        function
-            .rest
-            .unwrap_or(function.params.len())
-            .saturating_sub(1)
-    })
+    function
+        .length
+        .or(function.required_params)
+        .unwrap_or_else(|| {
+            function
+                .rest
+                .unwrap_or(function.params.len())
+                .saturating_sub(1)
+        })
 }
 
 /// The prelude expression yielding the canonical identity of one class method.

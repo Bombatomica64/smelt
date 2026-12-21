@@ -131,11 +131,17 @@ impl ModuleBuilder<'_> {
                             return Err(error);
                         }
                     };
+                    // An unannotated parameter takes the contextual signature's
+                    // parameter at its position; one at or past the signature's
+                    // rest takes the rest's element (TypeScript assigns rest
+                    // elements to the arrow's parameters positionally:
+                    // `(a) => a + 1` at `(...args: number[]) => number` has
+                    // `a: number`, not `number[]`).
                     let mut ty = param_annotation_ty
                         .or_else(|| {
                             function_hint
                                 .as_ref()
-                                .and_then(|function| function.params.get(params.len()).copied())
+                                .and_then(|function| this.contextual_param_type_at(function, params.len()))
                         })
                         .unwrap_or_else(|| {
                             let param_span = this.span(param.span.start, param.span.end);
@@ -224,17 +230,21 @@ impl ModuleBuilder<'_> {
                             "destructured rest arrow function parameters need rest binding lowering",
                         ));
                     };
-                    let Some(annotation) = &rest.type_annotation else {
-                        return Err(SmeltError::unsupported(
-                            this.span(rest.span.start, rest.span.end),
-                            "rest arrow function parameters must have explicit array type annotations",
-                        ));
-                    };
-                    let ty = match this.ts_type_to_hir(&annotation.type_annotation) {
-                        Ok(ty) => ty,
-                        Err(error) => {
-                        return Err(error);
-                        }
+                    // An unannotated rest parameter is contextually typed: it
+                    // takes the type the checker gave it, the rest of the
+                    // contextual argument list (`(a, ...more) =>` at
+                    // `(...args: number[]) => number` binds `more: number[]`).
+                    let annotation = rest.type_annotation.as_deref();
+                    let ty = match annotation {
+                        Some(annotation) => this.ts_type_to_hir(&annotation.type_annotation)?,
+                        None => this
+                            .checker_binding_type(binding.span.start, binding.span.end)
+                            .ok_or_else(|| {
+                                SmeltError::unsupported(
+                                    this.span(rest.span.start, rest.span.end),
+                                    "rest arrow function parameters must have explicit array type annotations",
+                                )
+                            })?,
                     };
                     // A fixed-width tuple rest is fixed parameters plus a tuple binding
                     // of them (`lowering::tuple_rest`).
@@ -245,7 +255,7 @@ impl ModuleBuilder<'_> {
                                 binding.name.as_str(),
                                 ty,
                                 &elements,
-                                crate::lowering::tuple_rest::tuple_rest_required(Some(annotation)),
+                                crate::lowering::tuple_rest::tuple_rest_required(annotation),
                                 span,
                                 &mut body,
                             )
@@ -401,6 +411,7 @@ impl ModuleBuilder<'_> {
             params,
             rest: rest.map(|rest| rest.index),
             required_params: Some(required_params),
+            length: Some(Self::formal_parameters_function_length(&arrow.params)),
             return_ty,
             is_async: arrow.r#async,
             is_test: false,
@@ -512,6 +523,7 @@ impl ModuleBuilder<'_> {
                 params: params.to_vec(),
                 rest: rest.map(|rest| rest.index),
                 required_params: Some(required_params),
+                length: Some(Self::formal_parameters_function_length(&arrow.params)),
                 return_ty,
                 is_async: arrow.r#async,
                 is_test: false,

@@ -404,7 +404,7 @@ fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
         ),
         (
             "src/main.ts",
-            "function mk() { class B { static size = 4; } return B; }\nclass Tree extends mk() {}\nconsole.log(Tree.size);\n",
+            "function mk() { class B { size(): number { return 4; } } return B; }\nclass Tree extends mk() {}\nconsole.log(new Tree().size());\n",
             "a class whose base class is computed by a call is not supported yet",
         ),
     ] {

@@ -511,7 +511,9 @@ pub struct FunctionType {
     /// The rest parameter's type still appears in `params`; this flag records
     /// source call semantics so array parameters are not confused with `...args`.
     pub rest: Option<usize>,
-    /// Number of leading parameters counted by JavaScript `Function.length`.
+    /// Number of leading parameters a call may not omit (those before the
+    /// first optional, defaulted or rest one). Not `Function.length`, which an
+    /// optional `b?` does not stop: see the value's own `length`.
     ///
     /// This differs from `params.len()` when later parameters have defaults or
     /// when a rest parameter is present. `None` means the frontend does not know

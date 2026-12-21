@@ -12,10 +12,12 @@
 //! const A = make(1), B = make(10); // two classes, two `size` fields
 //! ```
 //!
-//! A class evaluated once (top level), or whose statics are the same for every
-//! evaluation, keeps the single-global fast path: one module global per static
-//! field (`StaticField::storage`). A class whose static initializers read the
-//! enclosing function's locals cannot share one storage between evaluations, so
+//! A class evaluated once (top level), or one declaring no static state (no
+//! static field, no static block), keeps the single-global fast path: one
+//! module global per static field (`StaticField::storage`). A class declared
+//! in a function or closure body with static state cannot share one storage
+//! between evaluations (each evaluation initializes its statics afresh, runs
+//! its static blocks again and mutates its own copy), so
 //! its statics live in a **statics frame** instead:
 //!
 //! - The frame is a synthesized class `F` (`Class::statics_of = Some(owner)`)
@@ -170,14 +172,27 @@ impl ModuleBuilder<'_> {
     /// Decide whether the class being declared needs per-evaluation statics,
     /// and if so mint its frame class.
     ///
-    /// It does when the declaration sits in a function or closure body and a
-    /// static field initializer reads a binding of that body (a parameter or
-    /// local in scope where the class is declared). Such an initializer gives
-    /// each evaluation a different value, so one program-wide storage would be
-    /// wrong for every evaluation but the first.
+    /// Rule (ECMA-262 `ClassDefinitionEvaluation`, run each time control
+    /// reaches the declaration): every evaluation creates a new class whose
+    /// static fields are initialized afresh and whose static blocks run again.
+    /// So a class declared in a function or closure body that declares any
+    /// static state ([`Self::declares_static_state`]) gets a frame per
+    /// evaluation, as does one whose members capture bindings of that body.
+    /// One program-wide storage is right only for a class evaluated once (at
+    /// module level) or one with no static state at all (its static methods
+    /// read nothing per evaluation). Requirement: `make(3); make(2)` with a
+    /// `static count = 0` bumped by `n` answers `3 2`, as Node does, and a
+    /// module-level class keeps its global statics unchanged.
+    ///
+    /// Not yet for a class lowered once per arm of a conditional base
+    /// (`class Pet extends (loud ? Dog : Cat)`, see `conditional_base`): the
+    /// arms would each need a frame built only on the arm taken, so such a
+    /// class keeps program-wide statics unless its members capture locals,
+    /// as before.
     pub(in crate::lowering) fn begin_evaluation_statics(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
+        const_binding: Option<&str>,
         class_text: &str,
         class_name: smelt_hir::Symbol,
         type_params: &[smelt_hir::TypeParamDef],
@@ -188,11 +203,13 @@ impl ModuleBuilder<'_> {
         } else {
             Vec::new()
         };
-        if base.is_none()
-            && (!self.classes.in_body()
-                || (!self.static_initializers_read_enclosing_locals(class)
-                    && capture_uses.is_empty()))
-        {
+        let specialised_per_base = class
+            .id
+            .as_ref()
+            .is_some_and(|id| self.classes.is_aliased(id.name.as_str()));
+        let per_evaluation = !capture_uses.is_empty()
+            || (Self::declares_static_state(class) && !specialised_per_base);
+        if base.is_none() && (!self.classes.in_body() || !per_evaluation) {
             return None;
         }
         // Named after the owner's own (scope-qualified) symbol, not its source
@@ -237,7 +254,16 @@ impl ModuleBuilder<'_> {
         }
         let evaluation = EvaluationStatics {
             owner: class_name,
-            binding: class.id.as_ref().map(|id| id.name.to_string()),
+            // The class's own name, else the `const` an anonymous class
+            // expression initializes (`const C = class { .. C.n .. }`): a
+            // `const` holds this evaluation's class for good, so in the
+            // members it names the frame as the class's own name would.
+            binding: class
+                .id
+                .as_ref()
+                .map(|id| id.name.as_str())
+                .or(const_binding)
+                .map(str::to_owned),
             frame,
             frame_text,
             frame_ty,
@@ -347,29 +373,15 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
-    /// Whether a static field initializer of `class` reads a binding of the
-    /// body the class is declared in.
-    ///
-    /// Every identifier reference in a static initializer is checked against
-    /// the bindings in scope at the declaration. One that a nested function
-    /// of the initializer itself binds only makes the answer conservative
-    /// (per-evaluation storage is correct for any class; only the fast path
-    /// needs the proof).
-    fn static_initializers_read_enclosing_locals(&self, class: &oxc::ast::ast::Class<'_>) -> bool {
-        let mut names = HashSet::new();
-        let mut collector = IdentifierCollector { names: &mut names };
-        for element in &class.body.body {
-            let ClassElement::PropertyDefinition(property) = element else {
-                continue;
-            };
-            if !property.r#static {
-                continue;
-            }
-            if let Some(value) = &property.value {
-                oxc::ast_visit::Visit::visit_expression(&mut collector, value);
-            }
-        }
-        names.iter().any(|name| self.scope.is_bound(name))
+    /// Whether a class declares static state that each evaluation creates
+    /// afresh: a static field (accessor fields included) or a static block.
+    fn declares_static_state(class: &oxc::ast::ast::Class<'_>) -> bool {
+        class.body.body.iter().any(|element| match element {
+            ClassElement::PropertyDefinition(property) => property.r#static,
+            ClassElement::AccessorProperty(property) => property.r#static,
+            ClassElement::StaticBlock(_) => true,
+            _ => false,
+        })
     }
 
     /// The frame field a static property of a per-evaluation class declares:
@@ -1003,6 +1015,7 @@ impl ModuleBuilder<'_> {
                     }],
                     rest: None,
                     required_params: None,
+                    length: None,
                     return_ty: inherited.ty,
                     is_async: false,
                     is_test: false,
@@ -1125,6 +1138,7 @@ impl ModuleBuilder<'_> {
                     ],
                     rest: None,
                     required_params: None,
+                    length: None,
                     return_ty: none_ty,
                     is_async: false,
                     is_test: false,
@@ -1238,6 +1252,7 @@ impl ModuleBuilder<'_> {
                         }],
                         rest: None,
                         required_params: None,
+                        length: None,
                         return_ty: frame_ty,
                         is_async: false,
                         is_test: false,
@@ -1402,6 +1417,7 @@ impl ModuleBuilder<'_> {
                         span,
                         type_params: Vec::new(),
                         required_params: Some(params.len()),
+                        length: None,
                         params,
                         rest: None,
                         return_ty: level_ty,
@@ -1624,6 +1640,19 @@ impl ModuleBuilder<'_> {
         let previous_this = self.scope.bind("this".to_owned(), frame_local);
         let lowered = (|| {
             for element in &class.body.body {
+                // A static block runs here, in source order among the static
+                // initializers, with `this` the frame, once per evaluation
+                // (ECMA-262 `ClassStaticBlockDefinitionEvaluation`); its
+                // declarations are its own.
+                if let ClassElement::StaticBlock(block) = element {
+                    let saved = self.scope.snapshot_bindings();
+                    for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
+                        self.statement(statement, body)?;
+                    }
+                    self.scope
+                        .close_lexical_block(&saved, &Self::lexically_declared_names(&block.body));
+                    continue;
+                }
                 let ClassElement::PropertyDefinition(property) = element else {
                     continue;
                 };
@@ -1805,6 +1834,20 @@ impl ModuleBuilder<'_> {
                 crate::lowering::resolve::ValueBinding::Module
                     | crate::lowering::resolve::ValueBinding::Class
             )
+        {
+            return Ok(None);
+        }
+        // A class name holds a frame only once that class is lowered with
+        // per-evaluation statics (its value is then the frame global,
+        // `Self::module_class_frame`); any other class, lowered or still being
+        // declared, is not read as a value here. That leaves a class
+        // expression's own name inside its body (`const Box = class Inner {
+        // .. new Inner() }`, before `Box` exists) to the paths that know it.
+        if self.classes.is_known(name)
+            && !self.classes.item(name).is_some_and(|item| {
+                matches!(self.item_ref(item), Item::Class(owner)
+                    if self.ctx.evaluation_statics.contains_key(&owner.name))
+            })
         {
             return Ok(None);
         }

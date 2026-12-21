@@ -5199,5 +5199,130 @@ fn mapped_type_params() -> TestResult {
             .any(|line| line.trim_start().starts_with("let picked: SmeltRecord")),
         format!("`picked` is not a record:\n{program}"),
     )?;
+/// `Function.length` (ECMA-262 `FunctionLength`) counts the formal parameters
+/// before the first initializer or rest parameter; an optional `b?` counts
+/// (Smelt stopped at it, reusing the call's required arity: `1 1 1`). Behaviour,
+/// against Node: function declarations, defaults, rest, arrows, function
+/// expressions, methods, constructors (`C.length`), a class without one,
+/// overloads (the implementation's parameters), `bind`, and every handle — an
+/// erased-rest parameter, a typed parameter, a record, a list, a map — including
+/// a closure declaring `(a, b)` held where the signature says `(a, b?)`; calls
+/// still omit the optional arguments. Type preservation, on the same source:
+/// the optional parameters stay `Option<f64>` and the typed handles stay
+/// typed `Rc<dyn Fn>`, never `SmeltUnknown`.
+#[test]
+fn function_length_optional_params() -> TestResult {
+    let program = verified_program("function_length_optional_params", &[])?;
+    for signature in [
+        "fn f(a: f64, b: Option<f64>) -> f64",
+        "fn g(a: f64, b: Option<f64>, c: Option<f64>) -> f64",
+        "fn apply(fn_: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>) -> f64",
+        "let obj: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// An `async` method read as a value (`api.load.bind(api)`, `{ run:
+/// api.load.bind(api) }`, `api.load.length`, an async arrow field stored in a
+/// record) crosses its erased adapter as a promise of what the method settles
+/// with: the adapter erased the method's `SmeltFuture<f64>` at the awaited
+/// `f64` (rustc E0605). Behaviour, against Node: the values settle, a static
+/// async method maps as a callback, a rejecting method value rejects, and
+/// synchronous method values (throwing and not) are unchanged. Type
+/// preservation, on the same source: the bound handles stay typed
+/// `Rc<dyn Fn(..) -> SmeltFuture<f64>>`, never `SmeltUnknown`.
+#[test]
+fn async_method_value() -> TestResult {
+    let program = verified_program("async_method_value", &[])?;
+    for signature in [
+        "let failing: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<f64>>",
+        "let smelt_fn: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Each evaluation of a class declaration creates a new class with fresh
+/// statics (ECMA-262 `ClassDefinitionEvaluation`): a class declared in a
+/// function body with any static field or static block keeps its statics in a
+/// frame built where the declaration runs, not in one program-wide global
+/// (`make(3), make(2)` printed `3 5`; two `tagger()` closures shared `T.seen`).
+/// Behaviour, against Node: the issue's two programs, a static block run per
+/// evaluation reading the function's parameter, a static initialized from an
+/// enclosing local, `instanceof` and a static counter across two
+/// evaluations, a class expression and a class declaration in a loop body, a
+/// module-level class (one set of statics) and a local class with no static
+/// state. Type preservation, on the same source: each local class with
+/// statics has its typed frame (`Counter__smelt_statics`, ...), the
+/// module-level `Top` has none, and the functions keep typed signatures.
+#[test]
+fn function_local_class_statics() -> TestResult {
+    let program = verified_program("function_local_class_statics", &[])?;
+    for expected in [
+        "Counter__smelt_statics",
+        "T__smelt_statics",
+        "B__smelt_statics",
+        "Base__smelt_statics",
+        "C__smelt_statics",
+        "D__smelt_statics",
+        "fn make(n: f64) -> f64",
+        "fn tagger() -> ::std::rc::Rc<dyn Fn() -> f64>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    for absent in [
+        "Top__smelt_statics",
+        "P__smelt_statics",
+        "SmeltUnknown = smelt_unmodeled_import()",
+    ] {
+        ensure(
+            !program.contains(absent),
+            format!("unexpected `{absent}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Callables at a rest signature (`type AnyFn = (...args: number[]) => number`).
+/// (a) An unannotated arrow parameter takes the signature's rest ELEMENT at its
+/// position, as TypeScript assigns it (`(a) => a + 1` bound `a` to the whole
+/// list: E0369 "cannot add `{float}` to `SmeltList<f64>`"); an unannotated
+/// rest parameter takes the checker's type (it was rejected), and the adapter
+/// to the rest signature hands it the list's tail. (b) A possibly-missing
+/// element of a `Record<string, AnyFn>` or `Map.get` compares with a function
+/// by reference (E0369 on `Option<..> == Option<..>`). Behaviour, against
+/// Node: `(a)`, `(a, b)`, `(a, ...rest)`, a tuple rest `(s, n)`, called
+/// directly and through a record and a list; `===`/`!==` against a function,
+/// `undefined` and another possibly-missing element, for record, list and map
+/// elements, arrows and rest-parameter declarations. Type preservation, on the
+/// same source: the arrows keep their element-typed parameters and the
+/// containers their typed callables, never `SmeltUnknown`.
+#[test]
+fn rest_signature_callables() -> TestResult {
+    let program = verified_program("rest_signature_callables", &[])?;
+    for signature in [
+        "fn other__module_main(a: f64) -> f64",
+        "fn two__module_main(a: f64, b: f64) -> f64",
+        "fn more__module_main(a: f64, rest: SmeltList<f64>) -> f64",
+        "fn tup__module_main(s: JsString, n: f64) -> JsString",
+        "let decls: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
     Ok(())
 }

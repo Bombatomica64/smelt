@@ -302,6 +302,7 @@ impl<'hir> LoweringCtx<'hir> {
             function.is_test = hir_function.is_test;
             function.rest = hir_function.rest;
             function.required_params = hir_function.required_params;
+            function.length = hir_function.length;
             // Propagate a generic free function's declared type parameters so
             // codegen can emit real Rust generics rather than erasing `T` to
             // `SmeltUnknown`.
