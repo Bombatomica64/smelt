@@ -111,3 +111,58 @@ fn narrowing_to_a_smaller_union_maps_the_type_parameter_arm() {
         "the narrowed union maps arm by arm, not wrapped whole into its `T` arm: {assignment}"
     );
 }
+
+/// A concrete union passed to a callee whose own union keeps its type
+/// parameter erased (`D` has no inference source outside the union) is erased
+/// whole at the call, as before the free-`T`-arm rules. That conversion never
+/// spells the callee's union in the caller, so the caller records no erasure
+/// of it: the one `erased-union` record is the callee's own parameter.
+/// Rendering the target before deciding on the whole-union conversion used to
+/// add a phantom avoidable record per call site (date-fns' `toDate(date)`
+/// callers, 61 of them).
+#[test]
+fn erasing_the_whole_union_at_a_call_records_no_erasure_at_the_caller() {
+    const ERASED_CALLEE: &str = r"
+export function stamp<D extends Date>(argument: D | number | string): number {
+  return typeof argument === 'number' ? argument : 0;
+}
+export function useStamp(value: Date | number | string): number {
+  return stamp(value);
+}
+";
+    let mut ctx = HirCtx::new();
+    assert!(to_hir(ERASED_CALLEE, FileId(0), &mut ctx).is_ok(), "HIR");
+    let Ok(mut mir) = smelt_mir::lower_hir(&ctx.krate) else {
+        panic!("MIR lowering failed");
+    };
+    smelt_mir::opt::optimize(&mut mir);
+    let Ok(root) = crate::crate_builder::emit_root(
+        &mir,
+        GeneratedAllocator::System,
+        Vec::new(),
+        |_function, _context| crate::crate_builder::FreeFunctionHome::Root,
+    ) else {
+        panic!("emission failed");
+    };
+    let source = root.source();
+    assert!(
+        rust_items(&source, &["sig stamp"]).contains("argument: SmeltUnknown"),
+        "the callee's union stays erased:\n{source}"
+    );
+    let caller_start = ERASED_CALLEE
+        .find("export function useStamp")
+        .and_then(|offset| u32::try_from(offset).ok())
+        .unwrap_or(u32::MAX);
+    let at_caller: Vec<_> = root
+        .erasures
+        .iter()
+        .filter(|record| {
+            record.reason == smelt_hir::ErasureReason::ErasedUnion
+                && record.span.start >= caller_start
+        })
+        .collect();
+    assert!(
+        at_caller.is_empty(),
+        "the caller records an erasure for a conversion it never spells: {at_caller:?}"
+    );
+}

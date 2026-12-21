@@ -842,8 +842,9 @@ impl FunctionEmitter<'_> {
         if let Some(target_members) = self.concrete_union_members(target) {
             let target_name = union_name(target);
             let mut arms = Vec::new();
-            // Arms only a free type parameter's run-time value converts.
-            let mut free_param_reads = 0_usize;
+            // Arms only a free type parameter's run-time value converts, by
+            // their place in `arms`: rendered once some other arm converts.
+            let mut free_param_reads = Vec::new();
             for (source_index, declared_member) in source_members.iter().enumerate() {
                 let member = &self.call_bound_member(*declared_member);
                 if let Some(target_index) = target_members
@@ -860,7 +861,9 @@ impl FunctionEmitter<'_> {
                 // guard excludes it): its run-time value picks the target arm.
                 if let Some(arm_ty) = self.arm_read_by_value(*declared_member) {
                     if self.call_arm_erased_ty(*declared_member).is_none() {
-                        free_param_reads = free_param_reads.saturating_add(1);
+                        free_param_reads.push((arms.len(), source_index, arm_ty));
+                        arms.push(String::new());
+                        continue;
                     }
                     let converted = self.erased_arm_at(arm_ty, target)?;
                     arms.push(format!(
@@ -909,9 +912,20 @@ impl FunctionEmitter<'_> {
             }
             // When every converted arm is a free type parameter read by its
             // value, the whole union erased once and recovered at the target
-            // is the same conversion: the caller does that.
-            if arms.len() == free_param_reads {
+            // is the same conversion: the caller does that. Decided before
+            // those arms render, so a conversion never spelled records no
+            // erasure.
+            if arms.len() == free_param_reads.len() {
                 return Ok(None);
+            }
+            for (slot, source_index, arm_ty) in free_param_reads {
+                let converted = self.erased_arm_at(arm_ty, target)?;
+                if let Some(arm) = arms.get_mut(slot) {
+                    *arm = format!(
+                        "{source_name}::M{source_index}(value) => {converted}",
+                        converted = converted.delimited()
+                    );
+                }
             }
             let fallback = if arms.len() == source_members.len() {
                 String::new()
@@ -933,11 +947,25 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.call_bound_member(**member) == target)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        // Arms holding the erased carrier (`Self::call_arm_erased_ty`) read
-        // the target back from their run-time value, and so does a free
-        // type-parameter arm a guard narrowed past. At an erased target the
-        // caller erases the whole union instead (`into_smelt_unknown`), which
-        // every arm reaches the same way.
+        // No arm is the target, and none holds the erased carrier
+        // (`Self::call_arm_erased_ty`): the only arms that could convert are
+        // free type parameters read by their value, so the caller erases the
+        // whole union and recovers the target once, the same conversion.
+        // Decided before the target is rendered: rendering an erased target
+        // records its erasure at this caller, for a conversion that never
+        // spells it.
+        if matching.is_empty()
+            && source_members
+                .iter()
+                .all(|member| self.call_arm_erased_ty(*member).is_none())
+        {
+            return Ok(None);
+        }
+        // Arms holding the erased carrier read the target back from their
+        // run-time value, and so does a free type-parameter arm a guard
+        // narrowed past. At an erased target the caller erases the whole
+        // union instead (`into_smelt_unknown`), which every arm reaches the
+        // same way.
         let target_erased = self.renders_erased(target)?;
         let call_erased = source_members
             .iter()
@@ -952,18 +980,6 @@ impl FunctionEmitter<'_> {
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        // No arm is the target, or the only arms that convert are free type
-        // parameters read by their value: the caller erases the whole union
-        // and recovers the target once, the same conversion.
-        if matching.is_empty()
-            && call_erased.iter().all(|index| {
-                source_members
-                    .get(*index)
-                    .is_some_and(|member| self.call_arm_erased_ty(*member).is_none())
-            })
-        {
-            return Ok(None);
-        }
         // Once some arm is taken, at an erased target (`pick<T>(..): T |
         // string` called with an `any`, so TypeScript types the result `any`
         // or `string | any`, which renders as the carrier) every other arm
