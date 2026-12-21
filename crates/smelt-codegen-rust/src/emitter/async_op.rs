@@ -553,16 +553,16 @@ impl FunctionEmitter<'_> {
             let item_is_erased = self.is_erased_future_type(item_ty);
             if item_is_erased {
                 return Ok(RustExpr::atom(format!(
-                    "SmeltFuture::from_future(Box::pin(async move {{ let mut __smelt_pending = Vec::new(); for __smelt_future in {list} {{ __smelt_pending.push(__smelt_future.await?); }} let mut __smelt_values = Vec::with_capacity(__smelt_pending.len()); for __smelt_value in __smelt_pending {{ __smelt_values.push(smelt_await_flatten(__smelt_value).await?); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(__smelt_values)) }}))",
+                    "{{ let __smelt_inputs: Vec<_> = IntoIterator::into_iter({list}).map(SmeltFuture::smelt_observed).collect(); SmeltFuture::from_combinator(Box::pin(async move {{ let mut __smelt_pending = Vec::new(); for __smelt_future in __smelt_inputs {{ __smelt_pending.push(__smelt_future.await?); }} let mut __smelt_values = Vec::with_capacity(__smelt_pending.len()); for __smelt_value in __smelt_pending {{ __smelt_values.push(smelt_await_flatten(__smelt_value).await?); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(__smelt_values)) }})) }}",
                     list = list.delimited()
                 )));
             }
             return Ok(RustExpr::atom(format!(
-                "SmeltFuture::from_future(Box::pin(async move {{ let mut __smelt_values = Vec::new(); for __smelt_future in {list} {{ __smelt_values.push(__smelt_future.await?); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(__smelt_values)) }}))",
+                "{{ let __smelt_inputs: Vec<_> = IntoIterator::into_iter({list}).map(SmeltFuture::smelt_observed).collect(); SmeltFuture::from_combinator(Box::pin(async move {{ let mut __smelt_values = Vec::new(); for __smelt_future in __smelt_inputs {{ __smelt_values.push(__smelt_future.await?); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(__smelt_values)) }})) }}",
                 list = list.delimited()
             )));
         }
-        let (hoisted, rendered_args) = self.hoisted_awaited_operands(args)?;
+        let (hoisted, rendered_args) = self.hoisted_awaited_operands(args, true)?;
         // Per-element: an awaited erased value may settle to a nested
         // `SmeltUnknown::Promise` (an `async` fn returning a `Promise`),
         // so flatten those. `tokio::join!` still polls every future first,
@@ -608,7 +608,7 @@ impl FunctionEmitter<'_> {
             }
         };
         Ok(RustExpr::atom(format!(
-            "{{ {hoisted}SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>({body}) }})) }}"
+            "{{ {hoisted}SmeltFuture::from_combinator(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>({body}) }})) }}"
         )))
     }
 
@@ -661,13 +661,13 @@ impl FunctionEmitter<'_> {
                 };
                 let value = entry(&RustExpr::path("smelt_future"), *item_ty, *entry_ty)?;
                 Ok(RustExpr::atom(format!(
-                    "SmeltFuture::from_future(Box::pin(async move {{ let mut smelt_entries = Vec::new(); for smelt_future in {list} {{ smelt_entries.push({value}); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(smelt_entries)) }}))",
+                    "{{ let smelt_inputs: Vec<_> = IntoIterator::into_iter({list}).map(SmeltFuture::smelt_observed).collect(); SmeltFuture::from_combinator(Box::pin(async move {{ let mut smelt_entries = Vec::new(); for smelt_future in smelt_inputs {{ smelt_entries.push({value}); }} Ok::<_, {ERROR_BOX}>(SmeltList::from(smelt_entries)) }})) }}",
                     list = self.await_operand_expr(list)?.delimited(),
                     value = value.delimited(),
                 )))
             }
             Some(Type::Tuple(entry_tys)) => {
-                let (hoisted, awaited) = self.hoisted_awaited_operands(args)?;
+                let (hoisted, awaited) = self.hoisted_awaited_operands(args, true)?;
                 let values = args
                     .iter()
                     .zip(&awaited)
@@ -687,7 +687,7 @@ impl FunctionEmitter<'_> {
                     _ => format!("({})", values.join(", ")),
                 };
                 Ok(RustExpr::atom(format!(
-                    "{{ {hoisted}SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>({tuple}) }})) }}"
+                    "{{ {hoisted}SmeltFuture::from_combinator(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>({tuple}) }})) }}"
                 )))
             }
             _ => Err(EmitError::new(
@@ -705,9 +705,15 @@ impl FunctionEmitter<'_> {
     /// the block would come too late, since `async move` has already captured,
     /// and so moved, the variable it clones. The last use moves it. Returns the
     /// bindings and the local each operand is then read through.
+    ///
+    /// `observe` marks each input handled from the call on
+    /// (`SmeltFuture::smelt_observed`), as `Promise.all`/`allSettled` react
+    /// to every input when called; the race helpers register their own
+    /// reactions.
     fn hoisted_awaited_operands(
         &self,
         args: &[Operand],
+        observe: bool,
     ) -> Result<(String, Vec<RustExpr>), EmitError> {
         let mut prelude = String::new();
         let mut locals = Vec::new();
@@ -716,6 +722,11 @@ impl FunctionEmitter<'_> {
                 Operand::Copy(_) => self.await_operand_expr(arg)?.cloned_value(),
                 // A move is the last use, and a constant owns no handle.
                 Operand::Move(_) | Operand::Const(_) => self.await_operand_expr(arg)?,
+            };
+            let rendered = if observe {
+                RustExpr::atom(format!("{}.smelt_observed()", rendered.tight()))
+            } else {
+                rendered
             };
             prelude.push_str(&format!(
                 "let smelt_awaited_{index} = {rendered}; ",
@@ -745,7 +756,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(item)) => Some(*item),
             _ => None,
         };
-        let (hoisted, awaited) = self.hoisted_awaited_operands(args)?;
+        let (hoisted, awaited) = self.hoisted_awaited_operands(args, false)?;
         let rendered_args = args
             .iter()
             .zip(awaited)
