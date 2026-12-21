@@ -23,8 +23,10 @@ impl ModuleBuilder<'_> {
     /// callers, with `d` applied in the callee when the argument is
     /// `undefined`, so `f()`, `f(1)` and a call through a stored handle all
     /// see the default. A contextual parameter (`const f: (c?: number) =>
-    /// number = function (c = 1) {..}`) keeps the slot's own type, as an
-    /// arrow does; its default runs whenever that type admits `undefined`
+    /// number = function (c = 1) {..}`) keeps the slot's own type, or the
+    /// annotation as written (the call site adapts it to the slot, as for
+    /// `function (target?: unknown)` at `(target?: V) => ..`); its default
+    /// runs whenever that type admits `undefined`
     /// (also a default equal to the type's zero value, which an `undefined`
     /// argument would otherwise lose). Behavior: every omitted or `undefined`
     /// argument reads the default, a passed value (`null` included) does not.
@@ -59,11 +61,6 @@ impl ModuleBuilder<'_> {
                 self.presence_widened_param_type(param, annotated)
             }
             None => contextual,
-        };
-        let ty = if param.optional {
-            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
-        } else {
-            ty
         };
         let (_, admits_undefined, _) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
@@ -212,7 +209,7 @@ impl ModuleBuilder<'_> {
                         });
                         body.params.push(local);
                         this.scope.bind(binding.name.to_string(), local);
-                        let span = this.span(binding.span.start, binding.span.end);
+                        let param_span = this.span(binding.span.start, binding.span.end);
                         if let Some(initializer) = default_initializer {
                             defaulted_params.push((
                                 local,
@@ -220,14 +217,14 @@ impl ModuleBuilder<'_> {
                                 initializer,
                                 param_name,
                                 binding.name.to_string(),
-                                span,
+                                param_span,
                             ));
                         }
                         params.push(Param {
                             name: param_name,
                             local,
                             ty,
-                            span,
+                            span: param_span,
                         });
                         debug_assert_eq!(
                             usize::try_from(local.0).unwrap_or(usize::MAX),

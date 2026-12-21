@@ -560,7 +560,7 @@ impl ModuleBuilder<'_> {
                     body.params.push(local);
                     this.scope.bind(binding.name.to_string(), local);
                     param_names.insert(binding.name.to_string());
-                    let span = this.span(binding.span.start, binding.span.end);
+                    let param_span = this.span(binding.span.start, binding.span.end);
                     if let Some(initializer) = default_initializer {
                         defaulted_params.push((
                             local,
@@ -568,14 +568,14 @@ impl ModuleBuilder<'_> {
                             initializer,
                             param_name,
                             binding.name.to_string(),
-                            span,
+                            param_span,
                         ));
                     }
                     params.push(Param {
                         name: param_name,
                         local,
                         ty,
-                        span,
+                        span: param_span,
                     });
                     Ok(())
                 })();
