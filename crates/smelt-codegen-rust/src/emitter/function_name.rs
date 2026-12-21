@@ -52,6 +52,15 @@ pub(super) fn closure_length(closure: &MirClosure) -> usize {
     })
 }
 
+/// The `Function.prototype.length` a static signature implies when the value
+/// behind it is unknown: its leading required parameters, else the parameters
+/// before a rest parameter.
+pub(super) fn signature_length(function: &smelt_hir::FunctionType) -> usize {
+    function
+        .required_params
+        .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()))
+}
+
 impl FunctionEmitter<'_> {
     /// Emit `operand.name` for a function operand, typed at `dest_ty`.
     pub(super) fn function_name_expr(

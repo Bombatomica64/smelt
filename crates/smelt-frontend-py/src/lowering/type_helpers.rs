@@ -231,6 +231,7 @@ impl ModuleBuilder<'_> {
             params: Vec::new(),
             rest: None,
             required_params: None,
+            length: None,
 return_ty: none_ty,
             is_async: false,
             is_test: false,

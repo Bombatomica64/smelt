@@ -5181,3 +5181,31 @@ fn open_record_growth() -> TestResult {
     }
     Ok(())
 }
+
+/// `Function.length` (ECMA-262 `FunctionLength`) counts the formal parameters
+/// before the first initializer or rest parameter; an optional `b?` counts
+/// (Smelt stopped at it, reusing the call's required arity: `1 1 1`). Behaviour,
+/// against Node: function declarations, defaults, rest, arrows, function
+/// expressions, methods, constructors (`C.length`), a class without one,
+/// overloads (the implementation's parameters), `bind`, and every handle — an
+/// erased-rest parameter, a typed parameter, a record, a list, a map — including
+/// a closure declaring `(a, b)` held where the signature says `(a, b?)`; calls
+/// still omit the optional arguments. Type preservation, on the same source:
+/// the optional parameters stay `Option<f64>` and the typed handles stay
+/// typed `Rc<dyn Fn>`, never `SmeltUnknown`.
+#[test]
+fn function_length_optional_params() -> TestResult {
+    let program = verified_program("function_length_optional_params", &[])?;
+    for signature in [
+        "fn f(a: f64, b: Option<f64>) -> f64",
+        "fn g(a: f64, b: Option<f64>, c: Option<f64>) -> f64",
+        "fn apply(fn_: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>) -> f64",
+        "let obj: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

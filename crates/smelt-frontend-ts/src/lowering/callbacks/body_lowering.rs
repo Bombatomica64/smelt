@@ -831,14 +831,10 @@ impl ModuleBuilder<'_> {
             ));
         }
 
-        // JavaScript's `Function.length`: the parameters before the first omittable one.
-        let required_params = Some(
-            params
-                .items
-                .iter()
-                .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                .unwrap_or(params.items.len()),
-        );
+        // The arguments a call may not omit: those before the first optional one.
+        let required_params = Some(Self::formal_parameters_required_count(params));
+        // JavaScript's `Function.length`, which an optional `b?` does not stop.
+        let length = Some(Self::formal_parameters_function_length(params));
         // A non-arrow function has its own `this` (its frame takes it), never
         // the enclosing one: it is not a capture, and the enclosing binding is
         // shadowed for its body (`own_this`), restored with the parameters.
@@ -1159,7 +1155,7 @@ impl ModuleBuilder<'_> {
                 captures,
                 body: body_id,
                 name: self.closure_name_at(span.start),
-                length: None,
+                length,
                 function_item: None,
                 this_binding: if matches!(kind, BodyKind::Arrow) {
                     smelt_hir::ClosureThis::Lexical

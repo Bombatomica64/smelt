@@ -2092,7 +2092,9 @@ impl ModuleBuilder<'_> {
                 // keyed by item alone, and a capped-arity wrapper must not alias
                 // the full-arity wrapper emitted for ordinary value positions.
                 name: None,
-                length: None,
+                // The item's own `Function.length`, truncated wrapper included:
+                // capping the Rust arity does not change the JavaScript value.
+                length: function.length,
                 function_item: if truncated { None } else { Some(item) },
                 // A function item's value wrapper forwards its call's receiver
                 // to the item: it is not a JavaScript function of its own.
@@ -2589,6 +2591,7 @@ impl ModuleBuilder<'_> {
             params: Vec::new(),
             rest: None,
             required_params: None,
+            length: None,
             return_ty: none,
             is_async: false,
             is_test: false,

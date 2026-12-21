@@ -380,4 +380,26 @@ impl ModuleBuilder<'_> {
             .position(|param| param.optional || Self::formal_parameter_has_default(param))
             .unwrap_or(params.items.len())
     }
+
+    /// JavaScript `Function.prototype.length` of a function defined with
+    /// these formal parameters.
+    ///
+    /// Rule (ECMA-262 `FunctionLength`/`ExpectedArgumentCount`): the count of
+    /// formal parameters before the first one with an initializer (`b = 2`);
+    /// the rest parameter is never counted (oxc keeps it outside `items`). A
+    /// TypeScript optional parameter without an initializer (`b?: T`) is an
+    /// ordinary formal parameter at runtime, so it is counted, unlike in
+    /// [`Self::formal_parameters_required_count`], which answers how many
+    /// arguments a call may not omit. Requirement: `f.length` of the emitted
+    /// value equals Node's for every function, method and constructor
+    /// declared with these parameters; the static call arity is unaffected.
+    pub(in crate::lowering) fn formal_parameters_function_length(
+        params: &oxc::ast::ast::FormalParameters<'_>,
+    ) -> usize {
+        params
+            .items
+            .iter()
+            .position(Self::formal_parameter_has_default)
+            .unwrap_or(params.items.len())
+    }
 }
