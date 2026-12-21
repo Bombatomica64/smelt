@@ -326,6 +326,7 @@ impl ModuleBuilder<'_> {
                 let mut evaluation = if materialized.is_none() {
                     this.begin_evaluation_statics(
                         class,
+                        binding_name,
                         &class_source_name,
                         class_name,
                         &type_params,
@@ -1135,16 +1136,12 @@ impl ModuleBuilder<'_> {
                             ));
                         }
                         ClassElement::StaticBlock(block) => {
-                            if evaluation.is_some() {
-                                // A class re-created per evaluation keeps its
-                                // statics in a frame (`evaluation_statics`); a
-                                // block there would run once per evaluation.
-                                return Err(SmeltError::unsupported(
-                                    this.span(block.span.start, block.span.end),
-                                    "a static block of a class created once per evaluation (declared in a function, or extending a computed base) is not lowered yet",
-                                ));
+                            // A class re-created per evaluation runs its
+                            // blocks where each evaluation builds its frame
+                            // (`evaluation_statics::evaluate_class_statics`).
+                            if evaluation.is_none() {
+                                static_blocks.push(block);
                             }
-                            static_blocks.push(block);
                         }
                         ClassElement::TSIndexSignature(_) => {
                             // The class index signature's value type is collected in the
@@ -1445,7 +1442,7 @@ impl ModuleBuilder<'_> {
             Expression::CallExpression(_) => {
                 return Err(SmeltError::unsupported(
                     self.span(super_class.span().start, super_class.span().end),
-                    "a class whose base class is computed by a call is not supported yet, unless the statics of the returned class read the variables of the called function",
+                    "a class whose base class is computed by a call is not supported yet, unless the returned class is made per call (it declares statics, or its members read the variables of the called function)",
                 ));
             }
             _ => {

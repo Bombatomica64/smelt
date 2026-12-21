@@ -1620,6 +1620,28 @@ impl FunctionEmitter<'_> {
                     ));
                 }
             }
+            // The slot's own rest list starts BEFORE this position
+            // (`(a, ...more) =>` held at `(...args: number[]) => number`):
+            // JavaScript binds the callback's fixed parameters to its first
+            // elements and `more` to the remaining ones, so the source rest
+            // is the slot list from this offset on.
+            if let Some(rest_index) = target_function.rest
+                && rest_index < index
+                && let Some(target_rest) = target_function.params.get(rest_index)
+                && let Some(Type::List(target_item)) = self.mir.types.get(*target_rest)
+            {
+                let item_text = self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    *target_item,
+                    *source_item,
+                    &self.render_scope(),
+                )?;
+                return Ok(format!(
+                    "{{ let smelt_forwarded_args: Vec<_> = smelt_arg{rest_index}.borrow().iter().skip({offset}).cloned().map(|smelt_value| {item_text}).collect(); Into::<SmeltList<_>>::into(smelt_forwarded_args) }}",
+                    offset = index.saturating_sub(rest_index),
+                    item_text = item_text.delimited()
+                ));
+            }
             // A slot with no argument from this position on hands over an
             // empty list, whose vector is never pushed to.
             if target_function.params.len() <= index {

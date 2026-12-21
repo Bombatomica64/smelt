@@ -809,6 +809,7 @@ impl ModuleBuilder<'_> {
             params: Vec::new(),
             rest: None,
             required_params: Some(0),
+            length: None,
             return_ty: global_ty,
             is_async: false,
             is_test: false,

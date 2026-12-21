@@ -296,6 +296,7 @@ impl ModuleBuilder<'_> {
             params: vec![self_param],
             rest: None,
             required_params: None,
+            length: None,
             return_ty,
             is_async: false,
             is_test: false,
