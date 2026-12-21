@@ -277,6 +277,7 @@ impl FunctionEmitter<'_> {
                     // through the `IntoSmeltUnknown` bound every generated
                     // enum's parameter carries.
                     if self.arm_typeof_is_dynamic(*member) {
+                        let _arm_boundary = self.dynamic_arm_boundary(*member);
                         return Ok(self.carrier_format(
                             self.carrier()?,
                             format_args!(
@@ -343,6 +344,30 @@ impl FunctionEmitter<'_> {
             | Type::JsMap(_, _)
             | Type::Dict(_, _)
             | Type::Tuple(_) => Some("object"),
+            _ => None,
+        }
+    }
+
+    /// The carrier boundary of reading a dynamic union arm's value
+    /// ([`Self::arm_typeof_is_dynamic`]) through its erased form, for the
+    /// generic trial.
+    ///
+    /// A `T` arm of the function's own `T` erases through the
+    /// `IntoSmeltUnknown` bound its lifted signature declares, which every
+    /// instantiation supplies: a bound conversion
+    /// ([`EmitContext::bound_conversion`]), as erasing a whole `T` is. A
+    /// property-key arm's value mentions no type parameter, so reading it
+    /// renders the same whether the function is generic or erased and says
+    /// nothing about the trial.
+    pub(in crate::emitter) fn dynamic_arm_boundary(
+        &self,
+        member: TypeId,
+    ) -> Option<CarrierBoundary<'_>> {
+        match self.mir.types.get(member) {
+            Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name) => {
+                Some(self.context.bound_conversion())
+            }
+            Some(Type::PropKey) => Some(self.context.carrier_boundary()),
             _ => None,
         }
     }

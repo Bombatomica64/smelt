@@ -386,14 +386,15 @@ impl FunctionEmitter<'_> {
             // union directly in a union is flattened away by normalization.
             Some(Type::Union(_)) => self.concrete_union_members(ty).is_some(),
             Some(Type::Class { .. }) => !self.is_erased_class_type(ty),
+            Some(container @ (Type::Tuple(_) | Type::Function(_))) => container
+                .children()
+                .all(|child| matches!(self.mir.types.get(child), Some(Type::Unknown)) || self.union_member_is_concrete(child)),
             Some(
                 container @ (Type::List(_)
                 | Type::Set(_)
                 | Type::Future(_)
                 | Type::Dict(_, _)
                 | Type::JsMap(_, _)
-                | Type::Tuple(_)
-                | Type::Function(_)
                 | Type::GeneratorResult { .. }),
             ) => container
                 .children()
@@ -1074,6 +1075,7 @@ impl FunctionEmitter<'_> {
         let mut dynamic = Vec::new();
         for (index, member) in members.iter().enumerate() {
             if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
+                let _arm_boundary = self.dynamic_arm_boundary(*member);
                 let check = self.tag_check_raw(&erased_arm, kind)?;
                 dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
             }

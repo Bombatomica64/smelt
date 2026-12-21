@@ -105,6 +105,7 @@ impl<'mir> FunctionEmitter<'mir> {
             let _trial = self.context.checkpoint();
             self.context.take_carrier_touched();
             self.context.take_bound_conversion_used();
+            if std::env::var_os("SMELT_TMP_BT").is_some() { eprintln!("TMPFN {}", self.mir.symbols.get(self.function.name).unwrap_or("?")); }
             self.emit_body(&mut body)?;
         }
         let first_touch = self.context.carrier_first_touch();
