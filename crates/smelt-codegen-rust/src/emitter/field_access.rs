@@ -422,12 +422,24 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         let call = RustExpr::chain(format!("smelt_receiver.{method_name}({})", args.join(", ")));
-        let returned = if function.can_throw && !function.is_generator {
+        // Rule (as `class_proto::erased_callable_adapter`): an async method's
+        // MIR return is what its promise settles with, while the Rust method
+        // hands back the `SmeltFuture` of it, so the value crosses as an
+        // erased promise of that payload, never as the payload itself (which
+        // cast `SmeltFuture<f64>` as `f64`). Its throw settles the promise,
+        // so no `?` propagates one. Requirement: `await k.m.bind(k)(x)` and
+        // `await k.m(x)` settle with the same value.
+        let returns_future = function.is_async && !function.is_generator;
+        let returned = if function.can_throw && !function.is_generator && !function.is_async {
             RustExpr::atom(format!("{call}?", call = call.tight()))
         } else {
             call
         };
-        let wrapped_returned = self.erase_rendered(&returned, function.return_ty)?;
+        let wrapped_returned = if returns_future {
+            self.erased_future_text(&returned, function.return_ty)?
+        } else {
+            self.erase_rendered(&returned, function.return_ty)?
+        };
         let receiver_clone = if receiver_text.is_receiver() {
             self.self_struct_clone_expr(class)?
         } else {
