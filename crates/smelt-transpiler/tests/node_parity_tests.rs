@@ -5327,6 +5327,9 @@ fn mapped_type_params() -> TestResult {
             .any(|line| line.trim_start().starts_with("let picked: SmeltRecord")),
         format!("`picked` is not a record:\n{program}"),
     )?;
+    Ok(())
+}
+
 /// `Promise.all` and `Promise.allSettled` react to every input when they are
 /// called (`SmeltFuture::from_combinator`, `smelt_observed`), so an input
 /// that rejects before the combinator's body reaches it is handled, never an
