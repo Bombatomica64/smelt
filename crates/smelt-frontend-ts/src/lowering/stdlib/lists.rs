@@ -200,7 +200,7 @@ impl ModuleBuilder<'_> {
             if callback.return_ty != number_ty
                 && !matches!(
                     self.ctx.krate.types.get(callback.return_ty),
-                    Some(Type::Unknown | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                 )
                 && !self.erased_or_union_surface(callback.return_ty)
             {
@@ -245,6 +245,7 @@ impl ModuleBuilder<'_> {
                     | Type::Unknown
                     | Type::Union(_)
                     | Type::TypeParam { .. }
+                    | Type::Mapped(_)
             )
         ) {
             return Err(SmeltError::unsupported(
@@ -572,7 +573,8 @@ impl ModuleBuilder<'_> {
                                 self.ctx.krate.types.get(element_ty),
                                 self.ctx.krate.types.get(value_ty)
                             ),
-                            (Some(Type::TypeParam { .. }), _) | (_, Some(Type::TypeParam { .. }))
+                            (Some(Type::TypeParam { .. } | Type::Mapped(_)), _)
+                                | (_, Some(Type::TypeParam { .. } | Type::Mapped(_)))
                         );
                     if compatible {
                         value = body.push_expr(Expr {
@@ -688,7 +690,7 @@ impl ModuleBuilder<'_> {
                     // not a new erasure: the element is already erased
                     Some(Type::Unknown) => self.unknown_type(NotNewErasure::ErasedUpstream),
                     // `T[]`'s flattened item is the type-level `FlatArray<T, D>`.
-                    Some(Type::TypeParam { .. }) => {
+                    Some(Type::TypeParam { .. } | Type::Mapped(_)) => {
                         self.erase_with(ErasureReason::TypeLevel, "FlatArray")
                     }
                     // A union element with array arms (`number | number[]`)
@@ -928,7 +930,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Unknown) => Some(self.unknown_type(NotNewErasure::ErasedUpstream)),
             // A generic callback result flattens through the type-level
             // `FlatArray<U, 1>`, which Smelt does not evaluate.
-            Some(Type::TypeParam { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => {
                 Some(self.erase_with(ErasureReason::TypeLevel, "FlatArray"))
             }
             Some(_) | None => None,
@@ -1071,13 +1073,13 @@ impl ModuleBuilder<'_> {
         let slice_erased_receiver = slice_like
             && (matches!(
                 self.ctx.krate.types.get(effective_operand_ty),
-                Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. })
+                Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             ) || self.type_contains_unknown(effective_operand_ty)
                 || matches!(
                     self.ctx.krate.types.get(effective_operand_ty),
                     Some(Type::Union(items)) if items.iter().any(|item| matches!(
                         self.ctx.krate.types.get(*item),
-                        Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. })
+                        Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                     ))
                 ));
         // `subarray` has no string form, so a receiver that is not a list or an
@@ -1088,7 +1090,7 @@ impl ModuleBuilder<'_> {
         if !slice_erased_receiver
             && (matches!(
                 self.ctx.krate.types.get(effective_operand_ty),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             ) || self.type_contains_unknown(effective_operand_ty)
                 || matches!(
                     self.ctx.krate.types.get(effective_operand_ty),
@@ -1195,7 +1197,9 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::Int | Type::Float | Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(
+                Type::Int | Type::Float | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_),
+            ) => true,
             Some(Type::Optional(item, _)) => self.slice_index_type_is_number(*item),
             Some(Type::Union(items)) => items
                 .iter()
@@ -1350,7 +1354,7 @@ impl ModuleBuilder<'_> {
         let source_ty = Self::expr_ty(body, list);
         if !matches!(
             self.ctx.krate.types.get(source_ty),
-            Some(Type::TypeParam { .. })
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) {
             return Ok(None);
         }

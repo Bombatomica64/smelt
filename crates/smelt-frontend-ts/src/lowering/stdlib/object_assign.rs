@@ -567,7 +567,9 @@ impl ModuleBuilder<'_> {
     /// Return whether a source is a TypeScript object surface assignable by `Object.assign`.
     fn object_assign_object_like_source(&self, source_ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Unknown) => true,
+            Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) => {
+                true
+            }
             Some(Type::Optional(inner, _)) => self.object_assign_object_like_source(*inner),
             Some(Type::Union(items)) => items
                 .iter()
@@ -627,7 +629,7 @@ impl ModuleBuilder<'_> {
         // (docs/design/class-prototypes.md).
         let erased = match self.ctx.krate.types.get(target_ty) {
             Some(Type::Unknown) => true,
-            Some(Type::TypeParam { .. }) => !matches!(
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => !matches!(
                 self.ctx
                     .krate
                     .types

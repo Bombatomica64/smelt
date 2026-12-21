@@ -232,11 +232,13 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::TypeId> {
         let types = &self.ctx.krate.types;
         let unconstrained_param = |ty: smelt_hir::TypeId| {
-            matches!(types.get(ty), Some(Type::TypeParam { .. }))
-                && !matches!(
-                    types.get(self.type_param_constraint_or_self(ty)),
-                    Some(Type::String)
-                )
+            matches!(
+                types.get(ty),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            ) && !matches!(
+                types.get(self.type_param_constraint_or_self(ty)),
+                Some(Type::String)
+            )
         };
         if then_ty == else_ty || !(unconstrained_param(then_ty) || unconstrained_param(else_ty)) {
             return None;
@@ -245,15 +247,20 @@ impl ModuleBuilder<'_> {
         // PropertyKey` against a `PropertyKey` arm) is a subtype of it: the
         // join is that arm, as a hand port would type `toKey ? toKey(x) : x`.
         let bounded_by = |param: smelt_hir::TypeId, other: smelt_hir::TypeId| {
-            matches!(types.get(param), Some(Type::TypeParam { .. }))
-                && self.type_param_constraint_or_self(param) == other
+            matches!(
+                types.get(param),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            ) && self.type_param_constraint_or_self(param) == other
         };
         // The conditional is asserted or assigned straight to one of its own
         // type-parameter arms (`(cb ? cb(s) : s) as Result`): the join is that
         // parameter, and the other arm converts into it as the assertion asks.
         if let Some(hint) = type_hint
             && (hint == then_ty || hint == else_ty)
-            && matches!(types.get(hint), Some(Type::TypeParam { .. }))
+            && matches!(
+                types.get(hint),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            )
         {
             return Some(hint);
         }
@@ -335,7 +342,10 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(then_ty),
                 self.ctx.krate.types.get(else_ty)
             ),
-            (Some(Type::TypeParam { .. }), Some(Type::TypeParam { .. }))
+            (
+                Some(Type::TypeParam { .. } | Type::Mapped(_)),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            )
         ) {
             // Two distinct type parameters (`left ? a : b` over `A`, `B`) are
             // two arms: `A | B`, not `A` with `b` converted into it.
@@ -548,7 +558,10 @@ impl ModuleBuilder<'_> {
                 self.ctx.krate.types.get(then_ty),
                 self.ctx.krate.types.get(else_ty)
             ),
-            (Some(Type::TypeParam { .. }), Some(Type::TypeParam { .. }))
+            (
+                Some(Type::TypeParam { .. } | Type::Mapped(_)),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            )
         ) {
             Ok(then_ty)
         } else if self.date_runtime_float_matches_type_param(then_ty, else_ty) {
@@ -790,7 +803,7 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.types.get(actual) == Some(&Type::Float)
             && matches!(
                 self.ctx.krate.types.get(expected),
-                Some(Type::TypeParam { .. })
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
             )
     }
 

@@ -908,7 +908,7 @@ impl ModuleBuilder<'_> {
     fn construct_through_value_is_dynamic(&self, return_ty: smelt_hir::TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(return_ty),
-            Some(Type::Unknown | Type::TypeParam { .. })
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
         )
     }
 

@@ -304,7 +304,7 @@ impl ModuleBuilder<'_> {
                 });
                 value_ty
             }
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 // An already-erased receiver was recorded where it was decided.
                 let item_ty = if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown) {
                     self.unknown_type(NotNewErasure::ErasedUpstream)
@@ -327,6 +327,7 @@ impl ModuleBuilder<'_> {
                             Type::List(_)
                                 | Type::Unknown
                                 | Type::TypeParam { .. }
+                                | Type::Mapped(_)
                                 | Type::Class { .. }
                         )
                     )

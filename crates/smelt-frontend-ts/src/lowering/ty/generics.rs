@@ -396,7 +396,10 @@ impl ModuleBuilder<'_> {
             return false;
         };
         match (left_ty, right_ty) {
-            (Type::TypeParam { .. }, Type::TypeParam { .. }) => {
+            (
+                Type::TypeParam { .. } | Type::Mapped(_),
+                Type::TypeParam { .. } | Type::Mapped(_),
+            ) => {
                 if !self.type_param_is_out_of_scope(left) || !self.type_param_is_out_of_scope(right)
                 {
                     return left == right;

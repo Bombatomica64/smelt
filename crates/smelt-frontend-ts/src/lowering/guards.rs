@@ -183,12 +183,18 @@ impl ModuleBuilder<'_> {
         let operand_keeps_marker_identity = (date_target
             && matches!(
                 self.ctx.krate.types.get(value_ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
+                Some(
+                    Type::Unknown
+                        | Type::TypeParam { .. }
+                        | Type::Mapped(_)
+                        | Type::Union(_)
+                        | Type::Optional(..)
+                )
             ))
             || (regexp_target
                 && matches!(
                     self.ctx.krate.types.get(value_ty),
-                    Some(Type::Unknown | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                 ));
         if Self::instanceof_fold_false_builtin_target(class_text)
             && !operand_keeps_marker_identity
@@ -393,6 +399,7 @@ impl ModuleBuilder<'_> {
                 Type::Class { .. }
                 | Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Future(_)
                 | Type::Float
                 | Type::Int
@@ -770,7 +777,7 @@ impl ModuleBuilder<'_> {
         let resolved = self.type_param_constraint_or_self(ty);
         match self.ctx.krate.types.get(resolved) {
             // An unconstrained type parameter resolves to itself here.
-            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
             Some(Type::Union(items)) => {
                 let items = items.clone();
                 let mut agrees = None;
@@ -936,7 +943,7 @@ impl ModuleBuilder<'_> {
     pub(super) fn static_array_match(&self, ty: smelt_hir::TypeId) -> Option<bool> {
         let resolved_ty = self.type_param_constraint_or_self(ty);
         match self.ctx.krate.types.get(resolved_ty).cloned() {
-            Some(Type::Unknown | Type::TypeParam { .. }) => None,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => None,
             Some(Type::List(_) | Type::Tuple(_)) => Some(true),
             Some(Type::Union(items)) => {
                 let mut matches = items
@@ -964,7 +971,9 @@ impl ModuleBuilder<'_> {
     ) -> Option<bool> {
         let resolved_ty = self.type_param_constraint_or_self(ty);
         match self.ctx.krate.types.get(resolved_ty).cloned() {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Future(_)) => None,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Future(_)) => {
+                None
+            }
             Some(Type::Union(items)) => {
                 let mut matches = items
                     .into_iter()

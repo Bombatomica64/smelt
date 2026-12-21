@@ -212,7 +212,7 @@ impl ModuleBuilder<'_> {
         if items.iter().any(|item| {
             matches!(
                 self.ctx.krate.types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             )
         }) {
             return type_hint;
@@ -496,6 +496,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Unknown) | None => self.unknown_type(NotNewErasure::ErasedUpstream),
                 Some(
                     Type::TypeParam { .. }
+                    | Type::Mapped(_)
                     | Type::Class { .. }
                     | Type::Optional(..)
                     | Type::Union(_),
@@ -773,6 +774,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Class { .. }
                 | Type::Optional(..)
                 | Type::Union(_),

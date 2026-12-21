@@ -309,10 +309,15 @@ impl ModuleBuilder<'_> {
             ("Partial", [item]) => {
                 let base = self.ts_type_to_hir(item)?;
                 let span = self.span(reference.span.start, reference.span.end);
-                Ok(self.partial_record_type(base, span)?.unwrap_or(base))
+                Ok(self
+                    .partial_record_type(base, span)?
+                    .unwrap_or_else(|| self.mapped_over(base)))
             }
             // `Readonly` changes no property's presence or storage.
-            ("Readonly", [item]) => self.ts_type_to_hir(item),
+            ("Readonly", [item]) => {
+                let base = self.ts_type_to_hir(item)?;
+                Ok(self.mapped_over(base))
+            }
             // The lib's intrinsic `NoInfer<T>` only stops inference at the
             // position it is written at; its values are exactly `T`'s. A
             // source declaration of the name wins.
@@ -322,7 +327,9 @@ impl ModuleBuilder<'_> {
             ("Required", [item]) => {
                 let base = self.ts_type_to_hir(item)?;
                 let span = self.span(reference.span.start, reference.span.end);
-                Ok(self.required_record_type(base, span)?.unwrap_or(base))
+                Ok(self
+                    .required_record_type(base, span)?
+                    .unwrap_or_else(|| self.mapped_over(base)))
             }
             ("Extract", [_base, extracted]) => self.ts_type_to_hir(extracted),
             ("Exclude", [base, excluded]) => {
@@ -339,7 +346,7 @@ impl ModuleBuilder<'_> {
                     Some(selected) => self.picked_record_type(lowered, &selected, span)?,
                     None => None,
                 };
-                Ok(picked.unwrap_or(lowered))
+                Ok(picked.unwrap_or_else(|| self.mapped_over(lowered)))
             }
             ("Set" | "ReadonlySet" | "WeakSet", [item]) => {
                 let lowered_item = self.ts_type_to_hir(item)?;
@@ -910,6 +917,15 @@ impl ModuleBuilder<'_> {
     /// so the interface registry is not yet populated when the question is asked.
     pub(in crate::lowering) fn source_declares_type(&self, name: &str) -> bool {
         self.source_facts.declares_type(name)
+    }
+
+    /// A homomorphic mapped utility (`Partial`, `Required`, `Readonly`, a
+    /// `Pick` whose keys are still free) over `base` that lowering did not
+    /// resolve to a record. Over a type parameter TypeScript defers it, and its
+    /// values are no longer `base`'s: a `typeof` test narrows them as objects.
+    /// Over any other base the interner stores `base` itself.
+    fn mapped_over(&mut self, base: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        self.ctx.krate.types.intern(Type::Mapped(base))
     }
 }
 

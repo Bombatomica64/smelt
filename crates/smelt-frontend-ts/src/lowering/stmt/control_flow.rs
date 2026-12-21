@@ -1052,7 +1052,7 @@ impl ModuleBuilder<'_> {
                     span: self.expression_span(source),
                 })
             }
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 let item_ty = self.callback_erase_unless_unknown(
                     iter_ty,
                     ErasureReason::ByName,
@@ -1137,6 +1137,7 @@ impl ModuleBuilder<'_> {
                 Type::Unknown
                 | Type::Class { .. }
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Optional(..)
                 | Type::List(_)
                 | Type::Tuple(_),

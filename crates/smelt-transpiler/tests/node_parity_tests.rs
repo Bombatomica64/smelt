@@ -5181,3 +5181,23 @@ fn open_record_growth() -> TestResult {
     }
     Ok(())
 }
+
+/// Mapped types over a type parameter (`Partial<T>`, `Readonly<T>`,
+/// `Required<T>`, `Pick<T, K>` with `K` free) lower to `Type::Mapped`, and a
+/// value of one is stored, written, bound and returned as `T`'s: a keyed write
+/// into a `Partial<Pick<T, K>>` local lands (it was dropped), a rest parameter
+/// bounded by `Partial<T>` over an array is an array, arms that differ only by
+/// the mapped type collapse, and a predicate union with a `Partial<T>` arm
+/// answers every `typeof` branch. Type preservation, on the same source: the
+/// call that fixes `T` through `Pick<T, K>` still returns a record.
+#[test]
+fn mapped_type_params() -> TestResult {
+    let program = verified_program("mapped_type_params", &[])?;
+    ensure(
+        program
+            .lines()
+            .any(|line| line.trim_start().starts_with("let picked: SmeltRecord")),
+        format!("`picked` is not a record:\n{program}"),
+    )?;
+    Ok(())
+}

@@ -118,7 +118,7 @@ impl ModuleBuilder<'_> {
             // signature with a typed result: a function-valued property is still a
             // callable field, and an erased result would have `member_call` drop the
             // call.
-            Some(Type::TypeParam { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let Some(bound) = self.type_param_member_bound(receiver_ty) else {
                     return false;
                 };
@@ -278,7 +278,13 @@ impl ModuleBuilder<'_> {
         if !callable_object
             && !matches!(
                 self.ctx.krate.types.get(ty),
-                Some(Type::Function(_) | Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+                Some(
+                    Type::Function(_)
+                        | Type::Unknown
+                        | Type::TypeParam { .. }
+                        | Type::Mapped(_)
+                        | Type::Union(_)
+                )
             )
         {
             return callee;

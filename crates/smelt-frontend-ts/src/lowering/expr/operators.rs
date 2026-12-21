@@ -279,7 +279,7 @@ impl ModuleBuilder<'_> {
         let base_ty = Self::local_ty(body, source_local);
         if matches!(
             self.ctx.krate.types.get(base_ty),
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Mapped(_))
         ) {
             return body.push_expr(Expr {
                 kind: ExprKind::Local(source_local),
@@ -575,6 +575,7 @@ impl ModuleBuilder<'_> {
                     // `length`, expandos), which its erased form carries.
                     Some(
                         Type::TypeParam { .. }
+                            | Type::Mapped(_)
                             | Type::Function(_)
                             | Type::Class { .. }
                             | Type::List(_)

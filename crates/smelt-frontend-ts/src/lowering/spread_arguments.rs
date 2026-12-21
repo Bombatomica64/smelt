@@ -607,7 +607,7 @@ impl ModuleBuilder<'_> {
         if self.type_contains_unknown(value_ty)
             || matches!(
                 self.ctx.krate.types.get(value_ty),
-                Some(Type::TypeParam { .. } | Type::Union(_))
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
             )
         {
             return body.push_expr(Expr {

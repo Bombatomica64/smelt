@@ -445,7 +445,7 @@ impl ModuleBuilder<'_> {
             || function.generator
             || !matches!(
                 self.ctx.krate.types.get(declared),
-                Some(Type::TypeParam { .. })
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
             )
         {
             return declared;

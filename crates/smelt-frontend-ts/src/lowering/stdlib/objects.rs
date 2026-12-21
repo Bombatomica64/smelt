@@ -145,6 +145,7 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Class { .. }
                 | Type::String
                 | Type::Bool,
@@ -279,6 +280,7 @@ impl ModuleBuilder<'_> {
                 Type::Dict(_, _)
                 | Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Class { .. }
                 | Type::String
                 | Type::Bool,
@@ -907,7 +909,9 @@ impl ModuleBuilder<'_> {
                         return Ok(Some(self.erased_from_entries(value, ty, call, body)));
                     }
                 }
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => {
+                Some(
+                    Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. },
+                ) => {
                     let key_ty = self.ctx.krate.types.intern(Type::String);
                     let value_ty = self.erase_unless_unknown(
                         Self::expr_ty(body, value),
@@ -1445,7 +1449,7 @@ impl ModuleBuilder<'_> {
                     span: self.span(call_span.start, call_span.end),
                 })));
             }
-            Some(Type::TypeParam { .. } | Type::Class { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 // A generic or erased object is treated as a string-keyed
                 // record, matching the `for...in` lowering that casts the same
                 // value to `Record<string, unknown>`.
@@ -1637,7 +1641,7 @@ impl ModuleBuilder<'_> {
         }
         if matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         ) {
             let mut checks = Vec::new();
             for entry in smelt_stdlib::HOST_OBJECTS

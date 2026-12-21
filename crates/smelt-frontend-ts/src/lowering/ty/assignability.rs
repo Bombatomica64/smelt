@@ -47,7 +47,8 @@ impl ModuleBuilder<'_> {
             // sees it: at any instantiated use site it stands for the concrete
             // type tsc already checked, so it is assignable in both directions
             // — including nested inside containers such as `T[]` vs `number[]`.
-            (Type::TypeParam { .. }, _) | (_, Type::TypeParam { .. }) => true,
+            (Type::TypeParam { .. } | Type::Mapped(_), _)
+            | (_, Type::TypeParam { .. } | Type::Mapped(_)) => true,
             (Type::Union(actual_items), _) => actual_items
                 .iter()
                 .all(|item| self.type_assignable_to_inner(*item, expected, depth + 1)),
@@ -394,7 +395,9 @@ impl ModuleBuilder<'_> {
             .types
             .get(self.type_param_constraint_or_self(ty))
         {
-            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. }) => true,
+            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_)) => {
+                true
+            }
             Some(Type::Optional(item, _)) => self.erased_or_union_surface(*item),
             Some(Type::Union(items)) => items
                 .iter()

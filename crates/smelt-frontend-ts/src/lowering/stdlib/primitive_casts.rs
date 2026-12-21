@@ -151,7 +151,7 @@ impl ModuleBuilder<'_> {
             // `String(sym)` is `"Symbol(d)"` and `Boolean(sym)` is `true`.
             // (`Number(sym)` throws, and is answered by the arm above.)
             Some(Type::Symbol) => matches!(op, PrimitiveCastOp::ToString | PrimitiveCastOp::ToBool),
-            Some(Type::TypeParam { .. } | Type::Class { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 matches!(
                     op,
                     PrimitiveCastOp::ToBool

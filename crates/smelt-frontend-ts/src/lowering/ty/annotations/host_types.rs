@@ -241,7 +241,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         if matches!(
             self.ctx.krate.types.get(receiver_ty),
-            Some(Type::TypeParam { .. })
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) {
             let constraint = self.type_param_constraint_or_self(receiver_ty);
             return matches!(member, "length" | "size") && !self.is_source_object_shape(constraint);

@@ -2619,6 +2619,33 @@ function values(result: Boxed<number>): number {
     Ok(())
 }
 
+/// A homomorphic mapped utility over a type parameter is deferred, as
+/// TypeScript defers it: `Partial<T>`, `Required<T>`, `Readonly<T>` and a
+/// `Pick<T, K>` with `K` free lower to `Mapped<T>`, a nested one to one layer.
+/// Over a known type it is that type (`Readonly<T[]>` is `T[]`).
+#[test]
+fn lowers_mapped_utilities_over_a_type_parameter_to_mapped() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(
+        ts!(r"
+function partial<T>(value: Partial<T>): Partial<T> { return value; }
+function required<T>(value: Required<T>): Required<T> { return value; }
+function frozen<T>(value: Readonly<T>): Readonly<T> { return value; }
+function picked<T, K extends keyof T>(value: Pick<T, K>): Partial<Pick<T, K>> { return value; }
+function items<T>(value: Readonly<T[]>): T[] { return [...value]; }
+"),
+        &mut ctx,
+    )?;
+    let _module = module(&ctx, module_id)?;
+    ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    ensure_signature(&ctx, "partial", "partial<T>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(&ctx, "required", "required<T>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(&ctx, "frozen", "frozen<T>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(&ctx, "picked", "picked<T, K>(value: Mapped<T>) -> Mapped<T>")?;
+    ensure_signature(&ctx, "items", "items<T>(value: List<T>) -> List<T>")?;
+    Ok(())
+}
+
 #[test]
 fn lowers_object_literal_types_inside_tuples() -> Result<(), String> {
     let mut ctx = HirCtx::new();

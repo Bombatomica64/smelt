@@ -644,6 +644,7 @@ impl ModuleBuilder<'_> {
                 | Type::String
                 | Type::Unknown
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Function(_),
             ) => true,
             Some(Type::Optional(inner, _)) => self.type_is_by_value_call_argument(*inner),
@@ -1899,13 +1900,15 @@ impl ModuleBuilder<'_> {
         // through the runtime call ABI whatever concrete signature the call site
         // later coerces it to.
         let dispatch_ty = match self.ctx.krate.types.get(callee_ty) {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => callee_ty,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_)) => {
+                callee_ty
+            }
             // A nullishable or callable-object read resolves to the function
             // type it carries, which is what says how the callee is invoked.
             _ => self.function_member_type(callee_ty).unwrap_or(callee_ty),
         };
         let callee_uses_erased_call_abi = match self.ctx.krate.types.get(dispatch_ty) {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => true,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_)) => true,
             // The variadic `(...args: unknown[]) => unknown` spelling is the one
             // `Type::Function` that codegen renders as the erased
             // `SmeltErasedFunction` struct rather than a typed Rust closure, so
@@ -1922,7 +1925,7 @@ impl ModuleBuilder<'_> {
                         Some(Type::List(item))
                             if matches!(
                                 self.ctx.krate.types.get(*item),
-                                Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
+                                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Never)
                             )
                     ))
             }
@@ -1947,7 +1950,7 @@ impl ModuleBuilder<'_> {
         // `smelt_bind_this` handles both a function and a callable object.
         if !matches!(
             self.ctx.krate.types.get(callee_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         ) && self.static_member_receiver_dispatches_dynamically(member, body)
         {
             return callee;

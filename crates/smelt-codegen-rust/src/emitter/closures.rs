@@ -569,7 +569,11 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
-            let closure_return_ty = return_override.unwrap_or(closure.return_ty);
+            // A mapped return type is returned as its base.
+            let closure_return_ty = self
+                .mir
+                .types
+                .stored(return_override.unwrap_or(closure.return_ty));
             let closure_is_async =
                 matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))
                     || closure.blocks.iter().any(|block| {

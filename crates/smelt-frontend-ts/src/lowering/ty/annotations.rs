@@ -311,6 +311,14 @@ impl ModuleBuilder<'_> {
                 if true_ty == false_ty {
                     return Ok(true_ty);
                 }
+                // Arms that differ only by a mapped type over the same
+                // parameter (`IsBounded<T> extends true ? Partial<T> : T`)
+                // store their values alike. The bare parameter describes both:
+                // a kind test on it keeps every branch either arm could take.
+                let true_stored = self.ctx.krate.types.stored(true_ty);
+                if true_stored == self.ctx.krate.types.stored(false_ty) {
+                    return Ok(true_stored);
+                }
                 // Arms that agree once a type-parameter arm is read at its
                 // constraint describe one runtime type: under
                 // `T extends string`, `T extends `${infer F}${infer R}` ?
@@ -573,7 +581,7 @@ impl ModuleBuilder<'_> {
             let key_ty = self.ts_type_to_hir(&indexed.index_type)?;
             if matches!(
                 self.ctx.krate.types.get(key_ty),
-                Some(Type::TypeParam { .. })
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
             ) && let Some(read) = self.keyof_record_read_type(object_ty, key_ty)
             {
                 return Ok(read);

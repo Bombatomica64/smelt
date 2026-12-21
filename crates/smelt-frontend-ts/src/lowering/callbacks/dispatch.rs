@@ -412,7 +412,7 @@ impl ModuleBuilder<'_> {
                     Ok(callback)
                 } else if matches!(
                     self.ctx.krate.types.get(callback.return_ty),
-                    Some(Type::Unknown | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                 ) || self.erased_or_union_surface(callback.return_ty)
                 {
                     // An opaque/named predicate (`xs.some(matchFunc)`) lowers to a

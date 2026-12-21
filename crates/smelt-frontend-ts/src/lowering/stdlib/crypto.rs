@@ -91,7 +91,12 @@ impl ModuleBuilder<'_> {
                 if !self.is_modeled_class(ty, smelt_stdlib::StdlibClass::TypedArray)
                     && !matches!(
                         self.ctx.krate.types.get(ty),
-                        Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+                        Some(
+                            Type::Unknown
+                                | Type::Union(_)
+                                | Type::TypeParam { .. }
+                                | Type::Mapped(_)
+                        )
                     )
                 {
                     return Err(SmeltError::unsupported(
@@ -131,7 +136,12 @@ impl ModuleBuilder<'_> {
                     && !self.is_modeled_class(data_ty, smelt_stdlib::StdlibClass::ArrayBuffer)
                     && !matches!(
                         self.ctx.krate.types.get(data_ty),
-                        Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+                        Some(
+                            Type::Unknown
+                                | Type::Union(_)
+                                | Type::TypeParam { .. }
+                                | Type::Mapped(_)
+                        )
                     )
                 {
                     return Err(SmeltError::unsupported(
@@ -255,7 +265,7 @@ impl ModuleBuilder<'_> {
             || self.is_modeled_class(data_ty, smelt_stdlib::StdlibClass::ArrayBuffer)
             || matches!(
                 self.ctx.krate.types.get(data_ty),
-                Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Mapped(_))
             );
         if !accepted {
             return Err(SmeltError::unsupported(

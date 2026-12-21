@@ -310,7 +310,7 @@ impl ModuleBuilder<'_> {
         };
         !matches!(
             self.ctx.krate.types.get(ty),
-            Some(Type::Unknown | Type::TypeParam { .. })
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
         ) && !self.is_modeled_class(ty, smelt_stdlib::StdlibClass::Url)
     }
 

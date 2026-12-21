@@ -284,7 +284,10 @@ impl ModuleBuilder<'_> {
                 };
                 left.retain(|item| !arms.contains(item));
                 let (bare, shaped): (Vec<_>, Vec<_>) = arms.into_iter().partition(|arm| {
-                    matches!(self.ctx.krate.types.get(*arm), Some(Type::TypeParam { .. }))
+                    matches!(
+                        self.ctx.krate.types.get(*arm),
+                        Some(Type::TypeParam { .. } | Type::Mapped(_))
+                    )
                 });
                 for arm in shaped {
                     if let Some(index) = left.iter().position(|item| self.same_shape(arm, *item)) {
@@ -383,7 +386,11 @@ impl ModuleBuilder<'_> {
             }
             (Some(Type::Optional(..)), Some(declared_kind)) => !matches!(
                 declared_kind,
-                Type::Optional(..) | Type::Unknown | Type::None(_) | Type::TypeParam { .. }
+                Type::Optional(..)
+                    | Type::Unknown
+                    | Type::None(_)
+                    | Type::TypeParam { .. }
+                    | Type::Mapped(_)
             ),
             _ => false,
         }
@@ -407,7 +414,7 @@ impl ModuleBuilder<'_> {
             && claim.params.iter().chain([&claim.return_ty]).all(|ty| {
                 matches!(
                     self.ctx.krate.types.get(*ty),
-                    Some(Type::Unknown | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                 )
             })
     }

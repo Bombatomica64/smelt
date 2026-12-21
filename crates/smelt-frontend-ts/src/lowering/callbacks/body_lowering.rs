@@ -290,7 +290,11 @@ impl ModuleBuilder<'_> {
                 // `docs/design/variadic-callable-generics.md`) not yet bound
                 // to a tuple has no element type of its own: the parameter
                 // takes the type the checker gave it, as a lost context does.
-                Some(Type::TypeParam { .. }) if self.is_argument_list_param(rest_ty) => None,
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+                    if self.is_argument_list_param(rest_ty) =>
+                {
+                    None
+                }
                 Some(Type::Tuple(items)) => items
                     .get(index - rest_index)
                     .copied()

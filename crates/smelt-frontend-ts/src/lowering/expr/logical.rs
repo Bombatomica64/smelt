@@ -1068,12 +1068,13 @@ impl ModuleBuilder<'_> {
                 span: self.span(logical.right.span().start, logical.right.span().end),
             });
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
-        } else if matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }))
-            && matches!(
-                self.ctx.krate.types.get(fallback_ty),
-                Some(Type::TypeParam { .. })
-            )
-        {
+        } else if matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
+        ) && matches!(
+            self.ctx.krate.types.get(fallback_ty),
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
+        ) {
             type_hint.unwrap_or_else(|| {
                 self.ctx
                     .krate
@@ -1238,7 +1239,11 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn is_structural_object_surface(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
-                Type::Class { .. } | Type::Dict(_, _) | Type::TypeParam { .. } | Type::Unknown,
+                Type::Class { .. }
+                | Type::Dict(_, _)
+                | Type::TypeParam { .. }
+                | Type::Mapped(_)
+                | Type::Unknown,
             ) => true,
             Some(Type::Optional(item, _)) => self.is_structural_object_surface(*item),
             Some(Type::Union(items)) => items

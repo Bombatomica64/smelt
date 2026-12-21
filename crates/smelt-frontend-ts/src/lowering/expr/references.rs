@@ -670,7 +670,7 @@ impl ModuleBuilder<'_> {
         // A type parameter narrowed to a list: the method takes the list, not `T`.
         if matches!(
             self.ctx.krate.types.get(base_ty),
-            Some(Type::TypeParam { .. })
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) && matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::List(_) | Type::Tuple(_))
@@ -2186,7 +2186,7 @@ impl ModuleBuilder<'_> {
         if is_record_class
             || matches!(
                 self.ctx.krate.types.get(ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
             )
         {
             return Ok(body.push_expr(Expr {
@@ -2421,7 +2421,7 @@ impl ModuleBuilder<'_> {
                     span,
                 }));
             }
-            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let key_ty = self.ctx.krate.types.intern(Type::String);
                 let value_ty = self.erase_with(ErasureReason::ByName, "module global default");
                 let dict_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));

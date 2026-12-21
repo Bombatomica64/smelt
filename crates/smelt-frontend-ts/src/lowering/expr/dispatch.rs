@@ -509,7 +509,7 @@ impl ModuleBuilder<'_> {
                 if type_hint.is_some_and(|hint| {
                     matches!(
                         self.ctx.krate.types.get(hint),
-                        Some(Type::Unknown | Type::TypeParam { .. })
+                        Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                     )
                 }) && let Some(expr) = self.unknown_computed_member_with_hint(member, body)?
                 {

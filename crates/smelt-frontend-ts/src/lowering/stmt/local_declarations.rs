@@ -1067,7 +1067,7 @@ impl ModuleBuilder<'_> {
         if self.is_nullishable_type(declared)
             || matches!(
                 self.ctx.krate.types.get(declared),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             )
         {
             return annotated_ty;
@@ -1126,7 +1126,7 @@ impl ModuleBuilder<'_> {
         if self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),
-                Some(Type::TypeParam { .. } | Type::Unknown | Type::None(_))
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
             )
         {
             // A slot that can hold an absent value keeps it: a `T | null` as

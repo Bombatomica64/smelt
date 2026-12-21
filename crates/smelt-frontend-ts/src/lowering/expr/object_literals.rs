@@ -1153,7 +1153,9 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(inner, _)) => {
                 self.accept_object_spread_source(*inner, record_ty, span)
             }
-            Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Unknown) => Ok(()),
+            Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) => {
+                Ok(())
+            }
             _ => Err(SmeltError::unsupported(
                 self.span(span.start, span.end),
                 "object spread sources must be record, generic object, or unknown values",
@@ -1183,7 +1185,9 @@ impl ModuleBuilder<'_> {
         source_ty: smelt_hir::TypeId,
     ) -> bool {
         match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) => true,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
+                true
+            }
             Some(Type::Optional(inner, _)) => {
                 self.object_spread_source_needs_unknown_record(*inner)
             }

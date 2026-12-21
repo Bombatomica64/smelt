@@ -1669,7 +1669,7 @@ impl ModuleBuilder<'_> {
         let param_hint = param_hint.filter(|hint| {
             !matches!(
                 self.ctx.krate.types.get(*hint),
-                Some(Type::TypeParam { .. } | Type::Never)
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Never)
             )
         });
         let number_ty = if let Some(hint) = param_hint {
@@ -2173,7 +2173,7 @@ impl ModuleBuilder<'_> {
         let receiver_ty = Self::expr_ty(body, receiver);
         if !matches!(
             self.ctx.krate.types.get(receiver_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. })
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. })
         ) {
             return Ok(None);
         }
@@ -2198,7 +2198,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         matches!(
             self.ctx.krate.types.get(receiver_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. })
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. })
         ) && self.has_ts_error_suppression_before(start)
     }
 
