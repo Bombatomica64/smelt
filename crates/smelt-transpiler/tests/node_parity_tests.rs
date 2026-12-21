@@ -5209,3 +5209,27 @@ fn function_length_optional_params() -> TestResult {
     }
     Ok(())
 }
+
+/// An `async` method read as a value (`api.load.bind(api)`, `{ run:
+/// api.load.bind(api) }`, `api.load.length`, an async arrow field stored in a
+/// record) crosses its erased adapter as a promise of what the method settles
+/// with: the adapter erased the method's `SmeltFuture<f64>` at the awaited
+/// `f64` (rustc E0605). Behaviour, against Node: the values settle, a static
+/// async method maps as a callback, a rejecting method value rejects, and
+/// synchronous method values (throwing and not) are unchanged. Type
+/// preservation, on the same source: the bound handles stay typed
+/// `Rc<dyn Fn(..) -> SmeltFuture<f64>>`, never `SmeltUnknown`.
+#[test]
+fn async_method_value() -> TestResult {
+    let program = verified_program("async_method_value", &[])?;
+    for signature in [
+        "let failing: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<f64>>",
+        "let smelt_fn: ::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
