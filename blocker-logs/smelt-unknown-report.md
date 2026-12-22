@@ -357,6 +357,16 @@ records held by a viewed record's fields are now references, which re-shapes the
 erased views. Remeda's `hasProp.test.ts` keeps one erased value more than before #691 (23, not 22):
 the `Object.assign` result is the `Record<string, unknown>` target itself; the 22 came from a cast
 of the target to the source's record type, a copy that broke the result's identity.
+A union field read is narrowed to the checker's type at the read only when flow analysis narrowed
+it: a type equal to the property's declared type on the receiver is no narrowing, so a merged
+field (`label: string | number` where TypeScript still declares `label: string`) keeps its union
+at the read, where it was asserted to `string` and panicked on the number. The corpora are
+unchanged by it. The examples corpus's legitimate count rises from 7,696 to 7,788 (+92, avoidable
+stays 0): in `209_json_typed_writer` and `211_nested_record_field_shares_its_name` the records held
+by a viewed record's fields are now reference records, and each gains the live erased view's typed
+field setter (`smelt_field_set`, one checked arm per field: +36 string, +24 number and +19 object
+field arms, +6 setters; the other +7 are view construction and decoding statements, net of the
+copies they replace).
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.

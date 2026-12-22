@@ -121,9 +121,19 @@ impl ModuleBuilder<'_> {
     /// checked assertion `l.n as number` lowers to. Any other answer (no
     /// narrowing, a type that does not lower, a type outside the union)
     /// leaves the read as it was.
+    ///
+    /// Only flow analysis narrows: a type at the read that is the property's
+    /// own declared type on the receiver (`receiver_span`) is no narrowing,
+    /// even where Smelt's field is wider than that declaration. A record a
+    /// callee merges other types into (`Object.assign(t, { label: 5 })`)
+    /// holds `string | number` where TypeScript still declares `label:
+    /// string`; asserting the read to `string` would reject the number the
+    /// field holds.
     pub(in crate::lowering) fn checker_narrowed_member_read(
         &mut self,
         span: oxc::span::Span,
+        receiver_span: oxc::span::Span,
+        property: &str,
         read: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) -> smelt_hir::ExprId {
@@ -137,6 +147,18 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return read;
         };
+        let declared_property = facts
+            .type_at(&self.path, receiver_span.start, receiver_span.end)
+            .and_then(|receiver| match &receiver.kind {
+                TsTypeKind::Object(object) => object
+                    .properties
+                    .iter()
+                    .find(|candidate| candidate.name == property),
+                _ => None,
+            });
+        if declared_property.is_some_and(|own| own.ty == id && !own.optional) {
+            return read;
+        }
         let records_before = self.ctx.krate.erasures.len();
         let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
         if self.ctx.krate.erasures.len() != records_before {

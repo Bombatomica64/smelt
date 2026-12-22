@@ -59,6 +59,15 @@ function run(): void {
   const target5 = { label: "x", n: 1 };
   Object.assign(target5, { label: 5 });
   console.log(target5, JSON.stringify(target5), target5.n + 1);
+  // TypeScript still declares `label: string`: each read sees the number.
+  console.log(typeof target5.label);
+  const label: string | number = target5.label;
+  if (typeof label === "string") {
+    console.log("string", label.length);
+  } else {
+    console.log("number", label + 1);
+  }
+  console.log(target1.a === null, Array.isArray(target1.a));
 
   // A mixed literal whose number field becomes a string.
   const target6 = { id: 1, name: "n" };

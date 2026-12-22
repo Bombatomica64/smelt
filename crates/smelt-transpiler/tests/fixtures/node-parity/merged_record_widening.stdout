@@ -3,4 +3,7 @@ true { a: [ 1, 2, 3 ] } {"a":[1,2,3]}
 {"a":{"b":{"c":[2],"d":3},"e":[4]}} 1
 { a: 1, b: 2, c: 3 } 3
 { label: 5, n: 1 } {"label":5,"n":1} 2
+number
+number 6
+false true
 { id: 'one', name: 'n' } {"id":"one","name":"n"}
