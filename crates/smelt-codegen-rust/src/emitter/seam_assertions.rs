@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
     ///
     /// `call_expr_for_dest` renders the arguments (inside `rendered_call`) and then
     /// the return (inside `call_emitted_source_ty`), and each recomputes
-    /// `static_call_monomorphization` for itself. The whole design rests on that
+    /// `decide_call_monomorphization` for itself. The whole design rests on that
     /// recomputation being a pure function of `(function, args)`: if emitter
     /// state observed by the analysis — the crate-wide generic-emission
     /// decision, a body-cleanliness trial's `OwnGenerics`, the emitted

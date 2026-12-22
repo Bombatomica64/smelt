@@ -1,5 +1,6 @@
 //! Rendering a call: the callee shape decides the call form and its arguments.
 
+use super::static_call_args::ArgumentLayout;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
@@ -305,6 +306,31 @@ impl FunctionEmitter<'_> {
         Ok(rendered_args.join(", "))
     }
 
+    /// The call of `smelt_function`, the present value of an optional callee
+    /// that cannot throw, and the type it answers.
+    ///
+    /// A function over an erased rest list (`(...args: any[]) => any`) is a
+    /// `SmeltErasedFunction`, called through its `call` method and always
+    /// answering the erased value, as [`Self::typed_closure_call_expr`] calls
+    /// one that is not optional. Any other function is an `Rc<dyn Fn>`.
+    pub(super) fn present_function_call(
+        &self,
+        function: &FunctionType,
+        rendered_args: &RustExpr,
+    ) -> Result<(RustExpr, TypeId), EmitError> {
+        let args = rendered_args.delimited();
+        if self.is_erased_unknown_rest_function(function) && !function.may_throw {
+            return Ok((
+                RustExpr::atom(format!("smelt_function.call({args})")),
+                self.type_id(Type::Unknown)?,
+            ));
+        }
+        Ok((
+            RustExpr::atom(format!("(smelt_function)({args})")),
+            function.return_ty,
+        ))
+    }
+
     /// Emits an optional first-class function call as an optional return value.
     pub(super) fn optional_indirect_call_expr_for_dest(
         &self,
@@ -320,14 +346,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty) else {
             return Ok(None);
         };
-        let Some(Type::Optional(inner_dest_ty, _)) = self.mir.types.get(dest_ty) else {
-            return Ok(None);
+        // An erased destination (`SmeltUnknown`) holds `undefined` itself, so an
+        // absent callee answers it there instead of `None`.
+        let (inner_dest_ty, dest_is_optional) = match self.mir.types.get(dest_ty) {
+            Some(Type::Optional(inner, _)) => (*inner, true),
+            _ => (dest_ty, false),
         };
 
         let callee_text = self.operand_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
-        let raw_call = if self.function_value_call_is_fallible(function) {
-            if unwrap_errors {
+        let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
+            let raw_call = if unwrap_errors {
                 RustExpr::atom(format!(
                     "(smelt_function)({rendered_args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
                     rendered_args = rendered_args.delimited()
@@ -337,22 +366,29 @@ impl FunctionEmitter<'_> {
                     "(smelt_function)({rendered_args})?",
                     rendered_args = rendered_args.delimited()
                 ))
-            }
+            };
+            (raw_call, function.return_ty)
         } else {
-            RustExpr::atom(format!(
-                "(smelt_function)({rendered_args})",
-                rendered_args = rendered_args.delimited()
-            ))
+            self.present_function_call(function, &rendered_args)?
         };
-        let coerced_call = self.rendered_at_type(
-            &raw_call,
-            function.return_ty,
-            *inner_dest_ty,
-            &self.render_scope(),
-        )?;
-        Ok(Some(callee_text.postfix(format!(
+        let coerced_call =
+            self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
+        let mapped = callee_text.postfix(format!(
             ".clone().map(|smelt_function| {coerced_call})",
             coerced_call = coerced_call.delimited()
+        ));
+        if dest_is_optional {
+            return Ok(Some(mapped));
+        }
+        let undefined_text = self.rendered_at_type(
+            &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
+            self.type_id(Type::Unknown)?,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(Some(mapped.postfix(format!(
+            ".unwrap_or({undefined_text})",
+            undefined_text = undefined_text.delimited()
         ))))
     }
 
@@ -459,7 +495,7 @@ impl FunctionEmitter<'_> {
         // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
         // so `project_union_value` routes that arm's value by its runtime
         // tag instead of reading it as excluded.
-        let bindings = match self.static_call_monomorphization(function, args, Some(dest_ty))? {
+        let bindings = match self.call_monomorphization(function, args, Some(dest_ty))? {
             Some(pinned) if [source_ty, returned].contains(&pinned.return_ty) => pinned.bindings,
             Some(_) => return Ok(None),
             None => CalleeTypeParamBindings::all_erased(
@@ -525,7 +561,7 @@ impl FunctionEmitter<'_> {
         if !self.callee_emits_generics(function.id) {
             return Ok(None);
         }
-        let Some(pinned) = self.static_call_monomorphization(function, args, Some(dest_ty))? else {
+        let Some(pinned) = self.call_monomorphization(function, args, Some(dest_ty))? else {
             return Ok(None);
         };
         if pinned.return_ty != source_ty {
@@ -573,39 +609,7 @@ impl FunctionEmitter<'_> {
                     .functions
                     .get(id_index(func.0, "function index does not fit usize")?)
                     .ok_or_else(|| EmitError::new("call references an unknown function"))?;
-                if matches!(function.origin, HirOrigin::ClassConstructor { .. }) {
-                    dest_ty
-                } else if let Some(method_return_ty) =
-                    self.class_method_substituted_return_ty(function, args)?
-                {
-                    // A method of a generic class whose declared return mentions
-                    // a class type parameter (`get(): T`, `all(): T[]`) returns
-                    // the receiver's concrete instantiation at this call site:
-                    // `Box<f64>::all` really evaluates to `SmeltList<f64>`. The
-                    // receiver pins the class arguments, so the substituted
-                    // return is the honest source type and no `SmeltUnknown`
-                    // extraction is emitted against an already-concrete value.
-                    method_return_ty
-                } else if let Some(monomorphization) =
-                    self.monomorphized_free_function_return(function, args, dest_ty)?
-                {
-                    // A generic free function monomorphized at this call site
-                    // (`identity<T>(x: T): T`, `at<T>(xs: T[], ..): T[]`) really
-                    // evaluates to its declared return with the call site's
-                    // bindings applied. The same decision licensed passing the
-                    // arguments through concretely, so the two sides cannot
-                    // disagree.
-                    if function.is_async && !function.is_generator {
-                        self.type_id(Type::Future(monomorphization))?
-                    } else {
-                        monomorphization
-                    }
-                } else if function.is_async && !function.is_generator {
-                    self.type_id(Type::Future(function.return_ty))?
-                } else {
-                    self.emitted_function_return_type(&self.emitted_signature_key(function)?)
-                        .unwrap_or(function.return_ty)
-                }
+                self.static_call_result_ty(function, args, dest_ty)?
             }
             Callee::Indirect(_) | Callee::Builtin(_) | Callee::Op(..) => {
                 self.call_source_ty(callee, Some(dest_ty))?
@@ -893,32 +897,8 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("call references an unknown function"))?;
         if let HirOrigin::ClassConstructor { class, .. } = function.origin {
             let class_name = self.type_rust_name(class)?;
-            let class_type_params = self.callee_class_type_params(function);
-            // The class's parameters are bound from every argument at once
-            // (`callee_generic_argument_expr_with`).
-            let mut declared_evidence = Vec::new();
-            let mut actual_evidence = Vec::new();
-            for (arg, param) in args.iter().zip(&function.params) {
-                declared_evidence.push(self.function_local_decl(function, *param)?.ty);
-                actual_evidence.push(Some(self.operand_ty(arg)?));
-            }
-            let mut rendered_args = args
-                .iter()
-                .enumerate()
-                .map(|(index, arg)| {
-                    let Some(param) = function.params.get(index).copied() else {
-                        return self.operand_expr(arg);
-                    };
-                    let target_ty = self.function_local_decl(function, param)?.ty;
-                    self.callee_generic_argument_expr_with(
-                        arg,
-                        function,
-                        target_ty,
-                        &class_type_params,
-                        Some((&declared_evidence, &actual_evidence)),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let arguments = self.call_arguments(function, args, dest_ty)?;
+            let mut rendered_args = self.render_call_arguments(&arguments, function, args, None)?;
             for param in function.params.iter().skip(args.len()) {
                 let target_ty = self.function_local_decl(function, *param)?.ty;
                 rendered_args.push(self.missing_argument_value(target_ty)?);
@@ -968,88 +948,18 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(field_call.into());
             }
-            let class_type_params = self.callee_class_type_params(function);
             // A method declaring its own Rust generics (`map<U>`) is
             // monomorphized here exactly as a free function is: the same
             // decision types the call's result (`call_emitted_source_ty`),
             // and each argument renders at its parameter with the call's
             // bindings applied, so `U` is the caller's concrete type.
-            let own_monomorphization = self.static_call_monomorphization(function, args, None)?;
-            let mut rendered_args = rest
-                .iter()
-                .enumerate()
-                .map(|(index, arg)| {
-                    let Some(param_index) = index.checked_add(1) else {
-                        return Err(EmitError::new("method argument index overflowed"));
-                    };
-                    let Some(param) = function.params.get(param_index).copied() else {
-                        return self.operand_expr(arg);
-                    };
-                    let declared_ty = self.function_local_decl(function, param)?.ty;
-                    let target_ty =
-                        self.own_generic_target(declared_ty, own_monomorphization.as_ref());
-                    if target_ty != declared_ty
-                        && !matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
-                    {
-                        return self.value_at_type(arg, target_ty);
-                    }
-                    // A method's parameters carry the SAME ABI as every
-                    // other callee's. A parameter the callee mutates in
-                    // place is emitted `&mut T`
-                    // (`parameter_needs_mutable_reference_in`, the very
-                    // predicate that decided the signature), so the
-                    // argument is a mutable borrow -- passing a value
-                    // was `expected &mut SmeltList<_>, found
-                    // SmeltList<_>` at every call to Hono's
-                    // `#pushHandlerSets`, 400 of the router slice's 498
-                    // errors. Every other callee kind already asks this
-                    // question; only this arm never did.
-                    if self.parameter_needs_mutable_reference_in(function, param) {
-                        return self.mutable_reference_argument_expr(
-                            arg,
-                            target_ty,
-                            Some(&class_type_params),
-                        );
-                    }
-                    // A callback parameter the method does not retain is
-                    // emitted `&dyn Fn(..)` (`param_type`), the same
-                    // borrowed-callback ABI a free function gets, so the
-                    // argument is the same reborrow the free-function
-                    // ladders render. Passing the owned `Rc<dyn Fn>` was
-                    // `expected &dyn Fn(f64, f64) -> f64, found Rc<..>` at
-                    // every call of a method taking a callback it only
-                    // invokes (`bag.fold((a, x) => a + x, 0)`).
-                    if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
-                        && !self
-                            .function_parameter_requires_owned_in(function, param)
-                            .unwrap_or(true)
-                    {
-                        // A monomorphized call renders the callback as a
-                        // free function's: at the DECLARED type (whose
-                        // by-reference parameters, `&dyn Fn(&T)`, are the
-                        // callee's ABI) under the call's bindings.
-                        if let Some(pinned) = own_monomorphization.as_ref() {
-                            return self.borrowed_function_argument_expr(
-                                arg,
-                                declared_ty,
-                                Some(&pinned.bindings),
-                            );
-                        }
-                        let callback_ty = self.method_argument_substituted_target(
-                            arg,
-                            target_ty,
-                            &class_type_params,
-                        )?;
-                        return self.borrowed_function_argument_expr(arg, callback_ty, None);
-                    }
-                    if let Some(bound_text) = self.receiver_bound_class_param_argument_expr(
-                        function, receiver, arg, target_ty,
-                    )? {
-                        return Ok(bound_text);
-                    }
-                    self.callee_generic_argument_expr(arg, function, target_ty, &class_type_params)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let pinned = self.call_monomorphization(function, args, dest_ty)?;
+            let mut rendered_args = self.render_call_arguments(
+                &self.call_arguments(function, args, dest_ty)?,
+                function,
+                rest,
+                pinned.as_ref().map(|call| &call.bindings),
+            )?;
             // A parameter the call OMITS is padded with its default, the
             // way the static-method and free-function arms already pad
             // theirs: `#pushHandlerSets(sets, node, method, params)`
@@ -1112,7 +1022,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         if let HirOrigin::ClassStaticMethod { class, .. } = function.origin {
-            return self.class_static_method_call(function, class, args, None);
+            return self.class_static_method_call(function, class, args, None, dest_ty);
         }
         self.static_call_positional(args, function, dest_ty)
     }
@@ -1130,6 +1040,7 @@ impl FunctionEmitter<'_> {
         class: Symbol,
         args: &[Operand],
         receiver: Option<Symbol>,
+        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         // `Class.staticMethod(args)` lowers to the receiver-free
         // associated function `Class::staticMethod(args)`. Arguments
@@ -1139,28 +1050,12 @@ impl FunctionEmitter<'_> {
         let method_name = static_method_rust_name(self.context, function.id)?;
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
-        let own_monomorphization = self.static_call_monomorphization(function, args, None)?;
-        let mut rendered_args = args
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                let Some(param) = function.params.get(index).copied() else {
-                    return self.operand_expr(arg);
-                };
-                let target_ty = self.own_generic_target(
-                    self.function_local_decl(function, param)?.ty,
-                    own_monomorphization.as_ref(),
-                );
-                if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
-                    && !self
-                        .function_parameter_requires_owned_in(function, param)
-                        .unwrap_or(true)
-                {
-                    return self.borrowed_function_argument_expr(arg, target_ty, None);
-                }
-                self.value_at_type(arg, target_ty)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut rendered_args = self.render_call_arguments(
+            &self.call_arguments(function, args, dest_ty)?,
+            function,
+            args,
+            None,
+        )?;
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
             rendered_args.push(self.missing_argument_value(target_ty)?);
@@ -1194,167 +1089,33 @@ impl FunctionEmitter<'_> {
         let rust_function_name = self.function_rust_name(function)?;
         let emitted_params =
             self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
-        if function.params.len() == 1 {
-            let rest_param = function
-                .params
-                .first()
-                .copied()
-                .ok_or_else(|| EmitError::new("function is missing rest param"))?;
-            let rest_ty = self.function_local_decl(function, rest_param)?.ty;
-            let single_unknown_list_arg = if args.len() == 1 {
-                let Some(first_arg) = args.first() else {
-                    return Err(EmitError::new("call is missing first argument"));
-                };
-                self.is_unknown_list_type(self.operand_ty(first_arg)?)
-            } else {
-                false
-            };
-            if function.rest == Some(0)
-                && self.is_unknown_list_type(rest_ty)
-                && !single_unknown_list_arg
-            {
-                let items = args
-                    .iter()
-                    .map(|arg| self.erase(arg))
-                    .collect::<Result<Vec<_>, _>>()?
-                    .join(", ");
-                return Ok(RenderedCall::propagating_if(
-                    RustExpr::chain(format!("{rust_function_name}(vec![{items}])")),
-                    self.call_is_throwing(function),
-                ));
+        // One decision per call, shared with the return side in
+        // `call_emitted_source_ty`: either this call monomorphizes the
+        // callee at the caller's concrete types (arguments pass through,
+        // the call's type is the substituted return) or it does not
+        // (everything erases).
+        let monomorphization = self.call_monomorphization(function, args, dest_ty)?;
+        let arguments = self.call_arguments(function, args, dest_ty)?;
+        let mut rendered_args = self.render_call_arguments(
+            &arguments,
+            function,
+            args,
+            monomorphization.as_ref().map(|pinned| &pinned.bindings),
+        )?;
+        let packed = match arguments.layout {
+            ArgumentLayout::Positional => None,
+            ArgumentLayout::WholeRest => Some(format!("vec![{}]", rendered_args.join(", "))),
+            ArgumentLayout::TrailingRest(rest) => {
+                let items = rendered_args.split_off(rest).join(", ");
+                rendered_args.push(RustExpr::atom(format!("SmeltList::from(vec![{items}])")));
+                Some(rendered_args.join(", "))
             }
-        }
-        if let Some((rest_index, next_index)) =
-            function
-                .params
-                .iter()
-                .enumerate()
-                .find_map(|(index, param)| {
-                    let ty = self.function_local_decl(function, *param).ok()?.ty;
-                    self.is_unknown_list_type(ty)
-                        .then(|| index.checked_add(1).map(|next_index| (index, next_index)))?
-                })
-            && next_index == function.params.len()
-            && args.len() >= rest_index
-            && !(args.len() == next_index && {
-                // A single list argument that exactly fills the trailing
-                // erased-list slot is the parameter's own value, not one
-                // rest element. Pass it straight through (element-wise
-                // erased by `value_at_type`) instead of wrapping it in
-                // `vec![array]`. This must accept *any* list element
-                // type, not just `List<Unknown>`: e.g. `mergeAll(objects)`
-                // takes a single `object[]` parameter, and a concretely
-                // typed argument such as `[{ a: 1 }, …] as const` (a
-                // `List<Record>`) must still bind to `objects` directly.
-                // Genuine variadic rest functions pre-pack their
-                // arguments into a `ListLit` in the frontend, so this
-                // pass-through does not affect them.
-                let Some(arg) = args.get(rest_index) else {
-                    return Err(EmitError::new("call is missing rest argument"));
-                };
-                // A fixed-width tuple is an array too (an overload body's
-                // `args` tuple handed to `readonly unknown[]`): it fills the
-                // slot element by element, not as one nested array.
-                matches!(
-                    self.mir.types.get(self.operand_ty(arg)?),
-                    Some(Type::List(_) | Type::Tuple(_))
-                )
-            })
-        {
-            // The rest-parameter pre-pass: the SECOND, shorter argument
-            // ladder in this emitter, and the one that is still NOT a
-            // total function. It has three rungs (borrowed callback,
-            // mutable reference, value) where the main ladder below has
-            // eight, and it deliberately lacks the callee-generic,
-            // monomorphization-passthrough and demoting-erased rungs, so
-            // it cannot share `emitter::static_call_args`'s classifier
-            // without changing emitted bytes. Totalizing it means first
-            // deciding whether those three missing rungs belong here.
-            let mut rendered_args = Vec::new();
-            for (index, arg) in args.iter().take(rest_index).enumerate() {
-                let param = function
-                    .params
-                    .get(index)
-                    .copied()
-                    .ok_or_else(|| EmitError::new("call argument has no target parameter"))?;
-                let target_ty = self.function_local_decl(function, param)?.ty;
-                if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
-                    && !self
-                        .function_parameter_requires_owned_in(function, param)
-                        .unwrap_or(false)
-                {
-                    rendered_args.push(self.borrowed_function_argument_expr(arg, target_ty, None)?);
-                } else if self.parameter_needs_mutable_reference_in(function, param) {
-                    rendered_args.push(self.mutable_reference_argument_expr(
-                        arg,
-                        target_ty,
-                        Some(&self.callee_free_function_type_params(function)),
-                    )?);
-                } else {
-                    rendered_args.push(self.value_at_type(arg, target_ty)?);
-                }
-            }
-            let rest_items = args
-                .iter()
-                .skip(rest_index)
-                .map(|arg| self.erase(arg))
-                .collect::<Result<Vec<_>, _>>()?
-                .join(", ");
-            rendered_args.push(RustExpr::atom(format!(
-                "SmeltList::from(vec![{rest_items}])"
-            )));
-            for param in function.params.iter().skip(next_index) {
-                rendered_args.push(self.default_value(self.local_decl(*param)?.ty)?);
-            }
-            let arg_values = rendered_args.join(", ");
+        };
+        if let Some(arg_values) = packed {
             return Ok(RenderedCall::propagating_if(
                 RustExpr::chain(format!("{rust_function_name}({arg_values})")),
                 self.call_is_throwing(function),
             ));
-        }
-        let free_function_type_params = self.callee_free_function_type_params(function);
-        // One decision per call site, shared with the return side in
-        // `call_emitted_source_ty`: either this call monomorphizes the
-        // callee at the caller's concrete types (arguments pass through,
-        // the call's type is the substituted return) or it does not
-        // (everything erases, exactly as before).
-        let monomorphization = self.static_call_monomorphization(function, args, dest_ty)?;
-        let mut rendered_args = Vec::new();
-        for (index, arg) in args.iter().enumerate() {
-            let param = function.params.get(index).copied();
-            let local_ty = param
-                .map(|target_param| {
-                    self.function_local_decl(function, target_param)
-                        .map(|local| local.ty)
-                })
-                .transpose()?;
-            let target_ty = emitted_params
-                .as_ref()
-                .and_then(|params| params.get(index).copied())
-                .or(local_ty);
-            // The ladder proper lives in `emitter::static_call_args`:
-            // one classifier decides which of the eight outcomes owns
-            // this argument, and the dispatch below matches that
-            // decision exhaustively. `Surplus` renders nothing, so this
-            // loop can push fewer arguments than it classifies.
-            let callee_bindings = monomorphization.as_ref().map(|pinned| &pinned.bindings);
-            let kind = self.classify_static_call_argument(
-                function,
-                index,
-                arg,
-                param,
-                target_ty,
-                &free_function_type_params,
-                callee_bindings,
-            )?;
-            self.render_static_call_argument(
-                kind,
-                function,
-                arg,
-                &free_function_type_params,
-                callee_bindings,
-                &mut rendered_args,
-            )?;
         }
         for (index, param) in function.params.iter().enumerate().skip(args.len()) {
             let local = self.function_local_decl(function, *param)?;
@@ -1367,15 +1128,12 @@ impl FunctionEmitter<'_> {
                     .function_parameter_requires_owned_in(function, *param)
                     .unwrap_or(false)
             {
-                rendered_args.push(
-                    self.borrowed_default_function_expr(
-                        target_ty,
-                        monomorphization.as_ref().map(|pinned| &pinned.bindings),
-                    )?
-                    .into_string(),
-                );
+                rendered_args.push(self.borrowed_default_function_expr(
+                    target_ty,
+                    monomorphization.as_ref().map(|pinned| &pinned.bindings),
+                )?);
             } else {
-                rendered_args.push(self.missing_argument_value(target_ty)?.into_string());
+                rendered_args.push(self.missing_argument_value(target_ty)?);
             }
         }
         let arg_values = rendered_args.join(", ");

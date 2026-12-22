@@ -934,14 +934,6 @@ impl FunctionEmitter<'_> {
         };
         self.validate_optional_numeric_index(Some(start), "array splice start index")?;
         self.validate_optional_numeric_index(delete_count, "array splice delete count")?;
-        for item in items {
-            let expected_ty = if item.spread { list_ty } else { *item_ty };
-            if self.operand_ty(&item.value)? != expected_ty {
-                return Err(EmitError::new(
-                    "array splice replacement items must match the array element type",
-                ));
-            }
-        }
         if dest_ty != list_ty {
             return Err(EmitError::new("array splice destination must be a list"));
         }
@@ -957,7 +949,7 @@ impl FunctionEmitter<'_> {
             .map(|count| self.value_at_type(count, self.type_id(Type::Float)?))
             .transpose()?
             .unwrap_or_else(|| RustExpr::cast("smelt_splice_len as f64"));
-        let replacement_text = self.list_splice_replacement_expr(items)?;
+        let replacement_text = self.list_splice_replacement_expr(items, *item_ty, list_ty)?;
         // A receiver that is not a local (`this.stock.splice(i, 1)`) is bound
         // once: a `SmeltList` handle shares its buffer, so splicing the bound
         // handle edits the array the field holds.
@@ -983,12 +975,20 @@ impl FunctionEmitter<'_> {
             // An item may read the receiver, under this name or another
             // (`xs.splice(0, 0, ...xs)`, `xs.splice(0, 1, xs[1])`), so it is
             // read before the write borrow. A constant or a local's own value
-            // reads no list.
-            let reads_storage = |item: &MirListSpliceItem| {
-                item.spread
-                    || !matches!(item.value, Operand::Const(_)) && item.value.local().is_none()
+            // reads no list; a conversion of one may (`rows.splice(0, 0, xs)`
+            // into an `unknown[]`).
+            let element_ty = *item_ty;
+            let reads_storage = |item: &MirListSpliceItem| -> Result<bool, EmitError> {
+                Ok(item.spread
+                    || !matches!(item.value, Operand::Const(_))
+                        && (item.value.local().is_none()
+                            || self.operand_ty(&item.value)? != element_ty))
             };
-            let (items_text, inserted) = if items.iter().any(reads_storage) {
+            let mut binds_items = false;
+            for item in items {
+                binds_items |= reads_storage(item)?;
+            }
+            let (items_text, inserted) = if binds_items {
                 (
                     format!(
                         "let smelt_splice_items = {}; ",
@@ -1013,22 +1013,40 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// One inserted item as the list of `list_ty` stores it: an element at
+    /// `element_ty`, a spread as a list of them.
+    pub(super) fn list_inserted_item_expr(
+        &self,
+        item: &MirListSpliceItem,
+        element_ty: TypeId,
+        list_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let stored_ty = if item.spread { list_ty } else { element_ty };
+        if self.operand_ty(&item.value)? == stored_ty {
+            self.operand_expr(&item.value)
+        } else {
+            self.value_at_type(&item.value, stored_ty)
+        }
+    }
+
     /// Converts scalar and spread splice replacements into a Rust vector expression.
-    fn list_splice_replacement_expr(
+    pub(super) fn list_splice_replacement_expr(
         &self,
         items: &[MirListSpliceItem],
+        element_ty: TypeId,
+        list_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if items.iter().all(|item| !item.spread) {
             let items_text = items
                 .iter()
-                .map(|item| self.operand_expr(&item.value))
+                .map(|item| self.list_inserted_item_expr(item, element_ty, list_ty))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", ");
             return Ok(RustExpr::atom(format!("vec![{items_text}]")));
         }
         let mut statements = Vec::new();
         for item in items {
-            let value_text = self.operand_expr(&item.value)?;
+            let value_text = self.list_inserted_item_expr(item, element_ty, list_ty)?;
             if item.spread {
                 statements.push(format!(
                     "smelt_splice_replacements.extend(({value_text}).borrow().iter().cloned());",

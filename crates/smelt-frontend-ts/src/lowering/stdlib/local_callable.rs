@@ -80,12 +80,17 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let callee = self.identifier_expression(
-            callee_ident.name.as_str(),
-            callee_ident.span.start,
-            callee_ident.span.end,
-            body,
-        )?;
+        let pinned = self.pinned_read(&call.callee, body);
+        let tests_callee = call.optional && pinned.is_none();
+        let callee = match pinned {
+            Some(read) => read,
+            None => self.identifier_expression(
+                callee_ident.name.as_str(),
+                callee_ident.span.start,
+                callee_ident.span.end,
+                body,
+            )?,
+        };
         let callee_span = self.span(callee_ident.span.start, callee_ident.span.end);
         let callee = self.present_at_object_position(callee, callee_span, body);
         let callee_ty = Self::expr_ty(body, callee);
@@ -175,7 +180,7 @@ impl ModuleBuilder<'_> {
                     ty,
                     span: self.span(call.span.start, call.span.end),
                 });
-                if call.optional
+                if tests_callee
                     && matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Unknown))
                 {
                     return self
