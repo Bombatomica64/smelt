@@ -483,11 +483,6 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(self.operand_ty(index)?), Some(Type::Int)) {
             return Err(EmitError::new("list insert index must be int"));
         }
-        if self.operand_ty(item)? != *item_ty {
-            return Err(EmitError::new(
-                "list insert item must match the list element type",
-            ));
-        }
         if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("list insert destination must be None"));
         }
@@ -498,7 +493,7 @@ impl FunctionEmitter<'_> {
         };
         let list_text = self.local_value(*local)?;
         let index_text = self.operand_expr(index)?;
-        let item_text = self.operand_expr(item)?;
+        let item_text = self.value_at_type(item, *item_ty)?;
         let list_mut = list_write_expr(&list_text);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_len = {list_text}.len() as i64; let smelt_requested = {index_text} as i64; let smelt_insert_index = (if smelt_requested < 0 {{ (smelt_len + smelt_requested).max(0) }} else {{ smelt_requested.min(smelt_len) }}) as usize; let smelt_insert_item = {item_text}; {list_mut}.insert(smelt_insert_index, smelt_insert_item); () }}",

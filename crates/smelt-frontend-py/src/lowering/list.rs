@@ -836,7 +836,7 @@ impl ModuleBuilder<'_> {
                 return_ty: closure.return_ty,
             });
         }
-        let mut expr = self.expression(arg, body)?;
+        let mut expr = self.callable_operand(arg, body, None)?;
         let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
         if let ExprKind::Item(item) = body.exprs[index].kind {
             expr = self.function_item_closure(item, expr, Some(expected_param_tys), body)?;
@@ -906,6 +906,24 @@ impl ModuleBuilder<'_> {
             Expr::Lambda(lambda) => Some(lambda),
             _ => None,
         }
+    }
+
+    /// `value`, or the closure that forwards to it when it names a module
+    /// function (`return positive`, `handlers = [on_open, on_close]`), at the
+    /// parameter types `expected` gives it where it is a callable or an
+    /// optional of one.
+    fn function_value(&mut self, value: smelt_hir::ExprId, expected: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(item) = self.module_function_argument(value, body) else {
+            return Ok(value);
+        };
+        let received = expected.and_then(|ty| {
+            let (callable, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+            match self.ctx.krate.types.get(callable) {
+                Some(Type::Function(function)) => Some(function.params.clone()),
+                _ => None,
+            }
+        });
+        self.function_item_closure(item, value, received.as_deref(), body)
     }
 
     /// Wrap a module-level function used as a value (`sorted(xs, key=neg)`) in

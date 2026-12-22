@@ -615,6 +615,41 @@ mod tests {
         ))
     }
 
+    /// A module that imports `asyncio` loads, although `CPython` ships parts of
+    /// it as extension files, and an event loop runs: it wakes itself through a
+    /// local socket pair, which connects to nothing.
+    #[test]
+    fn guest_runs_an_event_loop() -> Result<(), String> {
+        let Some(python) = discovered_python() else {
+            return missing_prerequisite("guest_runs_an_event_loop", "python3 interpreter");
+        };
+        let source = "import asyncio\nasync def answer() -> int:\n    await asyncio.sleep(0)\n    return 7\nvalue: int = asyncio.run(answer())\n";
+        let output = run_source_guest(&python, source, &[])?;
+        let names = binding_names(&output)?;
+        if names.iter().any(|name| name == "value") {
+            return Ok(());
+        }
+        Err(format!("expected `value`, got {names:?}"))
+    }
+
+    /// An extension module that is not the interpreter's own stays rejected.
+    #[test]
+    fn guest_still_rejects_foreign_extensions() -> Result<(), String> {
+        let Some(python) = discovered_python() else {
+            return missing_prerequisite(
+                "guest_still_rejects_foreign_extensions",
+                "python3 interpreter",
+            );
+        };
+        let source = "import importlib.util\nspec = importlib.util.spec_from_file_location('foreign', '/nowhere/foreign.so')\nmodule = importlib.util.module_from_spec(spec)\n";
+        let output = run_source_guest(&python, source, &[])?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.success() || !stderr.contains("'native-extension:foreign.so'") {
+            return Err(format!("a foreign extension was loaded:\n{stderr}"));
+        }
+        Ok(())
+    }
+
     /// Opening a socket at definition time stays rejected after the guard
     /// became a class, directly or through a subclass.
     #[test]
@@ -625,6 +660,7 @@ mod tests {
         for source in [
             "import socket\nconnection = socket.socket()\n",
             "import socket\nclass Mine(socket.socket):\n    pass\nconnection = Mine()\n",
+            "import socket\nconnection = socket.create_connection(('127.0.0.1', 9))\n",
         ] {
             let output = run_source_guest(&python, source, &[])?;
             let stderr = String::from_utf8_lossy(&output.stderr);

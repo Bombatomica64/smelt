@@ -275,4 +275,16 @@ impl ModuleBuilder<'_> {
             _ => false,
         }
     }
+
+    /// `expr` lowered as a value stored in a container whose items have type
+    /// `target` (`xs.append(3)` on a `list[int | str]`), refused with
+    /// `mismatch` when it is no such value. It keeps its own type here; the
+    /// code generator converts it to the item's.
+    fn stored_value(&mut self, expr: &Expr, target: TypeId, mismatch: &'static str, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_with_hint(expr, body, Some(target))?;
+        if !self.is_value_of(Self::expr_ty(body, value), target) {
+            return Err(SmeltError::unsupported(self.span(expr.range()), mismatch));
+        }
+        Ok(value)
+    }
 }
