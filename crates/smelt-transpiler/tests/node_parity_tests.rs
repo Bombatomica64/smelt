@@ -5623,3 +5623,25 @@ fn erased_alias_record_literal() -> TestResult {
     )?;
     Ok(())
 }
+
+/// Assigning an always-present value (`list = [1, 2]`, `words = s.split(..)`)
+/// to a `T | undefined` local narrows later reads to `T`, as `tsc` types them:
+/// `join`, `slice`, `map`, `push` and a string method run on the value, at
+/// module level and in a function. A value that may be absent (`maybe(0)`)
+/// keeps the optional (near-miss). Type preservation, on the same source: the
+/// locals keep their declared `Option<SmeltList<..>>` storage.
+#[test]
+fn assignment_narrows_optional() -> TestResult {
+    let program = verified_program("assignment_narrows_optional", &[])?;
+    for expected in [
+        "let mut words: Option<SmeltList<JsString>>",
+        "let mut list: Option<SmeltList<f64>>",
+        "fn local() -> JsString",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
