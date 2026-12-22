@@ -109,7 +109,7 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14925 | 522 | 6575 | 29.9% |
 |  | reads | 335 | 33 | 782 | 68.0% |
 |  | calls | 2840 | 65 | 1685 | 36.7% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13655 | 335 | 4034 | 22.4% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14020 | 335 | 3669 | 20.4% |
 |  | reads | 2174 | 115 | 690 | 23.2% |
 |  | calls | 2061 | 19 | 1493 | 41.8% |
 <!-- results:typedness:end -->
@@ -137,7 +137,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7788 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2666 | 30829 | 12411 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2323 | 48594 | 12420 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2649 | 33099 | 7526 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2649 | 32712 | 6796 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
