@@ -91,15 +91,18 @@ impl RepresentationPlan {
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
         let mut context = EmitContext::new_with(mir, carrier)?;
         context.populate_generic_functions(mir)?;
-        let list_links = list_links::settle(mir, &context)?;
+        // Which lists are linked follows from which calls erase their callee's
+        // type parameters, and an argument's crossing reads whether it is
+        // linked: with a link, the calls are decided again under it.
+        let mut calls = call_decision::decide_calls(mir, &context)?;
+        let list_links = list_links::settle(mir, &context, &calls)?;
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
             context.linked_functions.clone_from(&list_links.functions);
+            calls = call_decision::decide_calls(mir, &context)?;
         }
-        // Decided under the demand the emitter will have.
-        let calls = Rc::new(call_decision::decide_calls(mir, &context)?);
         Ok(Self {
-            calls,
+            calls: Rc::new(calls),
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             list_links,

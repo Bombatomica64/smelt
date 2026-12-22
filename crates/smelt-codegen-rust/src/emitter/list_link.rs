@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> bool {
         self.context.demand().has(Need::ListLinks)
-            && crate::list_links::links_source(self.mir, source_item)
+            && self.links_element(source_item)
             && self.list_items_are_erased(target, scope)
             && self.list_erases_live(source_item)
     }
@@ -66,9 +66,18 @@ impl FunctionEmitter<'_> {
     /// element by element, as it always did.
     pub(super) fn narrows_list_through_link(&self, source: TypeId, target_item: TypeId) -> bool {
         self.context.demand().has(Need::ListLinks)
-            && crate::list_links::links_source(self.mir, target_item)
+            && self.links_element(target_item)
             && self.list_items_are_erased(source, &self.render_scope())
             && self.list_erases_live(target_item)
+    }
+
+    /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
+    /// and a union only when it has an enum (one without is stored erased, so
+    /// its list is an erased-element list already).
+    pub(crate) fn links_element(&self, item: TypeId) -> bool {
+        crate::list_links::links_source(self.mir, item)
+            && (!matches!(self.mir.types.get(item), Some(Type::Union(_)))
+                || self.concrete_union_members(item).is_some())
     }
 
     /// Whether a list of type `list_ty`, rendered in `scope`, stores the erased

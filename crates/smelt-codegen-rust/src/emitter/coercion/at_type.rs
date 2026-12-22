@@ -464,10 +464,7 @@ impl FunctionEmitter<'_> {
                 && self.concrete_union_members(*target_item).is_none()
                 && !self.nested_list_has_its_own_erasure(*source_item)
             {
-                self.carrier_expr(
-                    self.carrier()?,
-                    &RustExpr::chain("smelt_value.into_smelt_unknown()"),
-                )
+                self.nested_list_boxed(*source_item)?
             } else {
                 self.rendered_at_type(
                     &RustExpr::path("smelt_value"),
@@ -813,10 +810,7 @@ impl FunctionEmitter<'_> {
                 && self.has_dynamic_shape(target_item)
                 && !self.nested_list_has_its_own_erasure(source_item)
             {
-                self.carrier_expr(
-                    self.carrier()?,
-                    &RustExpr::chain("smelt_value.into_smelt_unknown()"),
-                )
+                self.nested_list_boxed(source_item)?
             } else {
                 self.rendered_at_type(
                     &RustExpr::path("smelt_value"),

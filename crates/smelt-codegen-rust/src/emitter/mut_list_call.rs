@@ -407,7 +407,7 @@ impl FunctionEmitter<'_> {
         // A list the callee hands back may be the caller's own array, linked
         // to it at the call: then it is that array, not a copy.
         if self.context.demand().has(Need::ListLinks)
-            && crate::list_links::links_source(self.mir, *dest_item)
+            && self.links_element(*dest_item)
             && self.list_erases_live(*dest_item)
         {
             let element = self.carrier_format(

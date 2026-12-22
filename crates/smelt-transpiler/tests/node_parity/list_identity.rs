@@ -205,3 +205,57 @@ fn list_sort_reading_comparators() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a typed list handed to a slot whose type is a union
+/// with a list arm (`PropertyKey | T[]`, `string | unknown[] | null`, an
+/// optional), or to an `unknown` the callee narrows to a list, is the caller's
+/// array; a callee with its own Rust generic included.
+/// Type preservation, on the same source: the callee stays generic and each
+/// caller list keeps its element type.
+#[test]
+fn union_arm_list_identity() -> TestResult {
+    let program = verified_program("union_arm_list_identity", &[])?;
+    for expected in [
+        "fn grow<T: ",
+        "names: SmeltList<JsString>",
+        "flags: SmeltList<bool>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: lists whose element is a union the source spells
+/// (scalars, records, a list arm, an optional union), written through a generic
+/// and through `unknown[]`.
+/// Type preservation, on the same source: the lists keep the union's enum.
+#[test]
+fn union_element_list_identity() -> TestResult {
+    let program = verified_program("union_element_list_identity", &[])?;
+    ensure(
+        program.contains("shapes: SmeltList<SmeltUnion"),
+        format!("the union list lost its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: an inner list that already holds `unknown` is the
+/// same array through every handle of the list that holds it.
+/// Type preservation, on the same source: the outer list stays `unknown[][]`,
+/// a list of lists.
+#[test]
+fn erased_inner_list_identity() -> TestResult {
+    let program = verified_program("erased_inner_list_identity", &[])?;
+    for expected in [
+        "rows: SmeltList<SmeltList<SmeltUnknown>>",
+        "smelt_value.into_shared_unknown()",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

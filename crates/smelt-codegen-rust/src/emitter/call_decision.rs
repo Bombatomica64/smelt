@@ -50,7 +50,7 @@ struct CallerScope {
 
 /// Everything one call's decision depends on, besides the settled program.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(super) struct CallKey {
+pub(crate) struct CallKey {
     /// The caller's scope.
     scope: CallerScope,
     /// The function called.
@@ -65,7 +65,7 @@ pub(super) struct CallKey {
 /// One call's decision. A part that cannot be decided keeps its error for the
 /// reader that needs that part: a discarded result never asks for its type.
 #[derive(Clone)]
-pub(super) struct CallDecision {
+pub(crate) struct CallDecision {
     /// The type arguments the call pins, when it pins all of them.
     monomorphization: Result<Option<CallMonomorphization>, EmitError>,
     /// How the arguments cross.
@@ -76,7 +76,18 @@ pub(super) struct CallDecision {
 }
 
 /// The decision of every call the emitted program makes.
-pub(super) type CallDecisions = HashMap<CallKey, CallDecision>;
+pub(crate) type CallDecisions = HashMap<CallKey, CallDecision>;
+
+/// Every call that passes erased values for its callee's type parameters, as
+/// the callee and the argument types.
+pub(crate) fn erased_calls(
+    decisions: &CallDecisions,
+) -> impl Iterator<Item = (FuncId, impl Iterator<Item = TypeId>)> {
+    decisions
+        .iter()
+        .filter(|(_, decision)| matches!(decision.monomorphization, Ok(None)))
+        .map(|(key, _)| (key.callee, key.args.iter().map(|(ty, _)| *ty)))
+}
 
 /// Whether some part of some call could not be decided.
 pub(super) fn any_failed(decisions: &CallDecisions) -> bool {
