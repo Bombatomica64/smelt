@@ -368,3 +368,127 @@ fn an_unproven_read_in_a_context_defined_on_undefined_is_accepted() -> Result<()
          try { console.log(s.length); } catch { console.log(\"thrown\"); }\n\
          }\nf();\nvar x: number = 5;\nvar s: string = \"t\";\n"))
 }
+
+/// An `async` initializer: awaited, its whole body has run; not awaited, only
+/// what it surely assigns before anything can throw or wait (proof 2).
+#[test]
+fn an_async_initializer_proves_what_has_run_when_the_read_runs() -> Result<(), String> {
+    let get = "function get(): number { return y; }\n";
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ await Promise.resolve(); y = 1; }}\n\
+         {get}await init();\nconsole.log(get());\n"
+    ))?;
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ y = 2; await Promise.resolve(); }}\n\
+         {get}const pending = init();\nconsole.log(get());\nawait pending;\n"
+    ))?;
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nlet z: string;\n\
+         async function initY(): Promise<void> {{ await Promise.resolve(); y = 3; }}\n\
+         const initZ = async (): Promise<void> => {{ await Promise.resolve(); z = \"z\"; }};\n\
+         {get}function getZ(): string {{ return z; }}\n\
+         await Promise.all([initY(), initZ()]);\nconsole.log(get(), getZ());\n"
+    ))?;
+    Ok(())
+}
+
+/// What an `async` initializer leaves unproven is refused: a read before the
+/// promise is awaited of what it assigns after an `await` or after code that
+/// may throw (the throw rejects the promise, and the caller goes on), an
+/// assignment on one branch, an error caught around the `await`, and a
+/// write of a `let` before its declaration has run (which throws).
+#[test]
+fn what_an_async_initializer_may_not_have_assigned_is_refused() -> Result<(), String> {
+    let get = "function get(): number { return y; }\n";
+    let statement = |line: usize| {
+        format!("the statement at line {line} runs it on a path that has not assigned it yet")
+    };
+    for (source, at) in [
+        (
+            format!(
+                "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ await Promise.resolve(); y = 1; }}\n\
+                 {get}const pending = init();\nconsole.log(get());\nawait pending;\n"
+            ),
+            6,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\nfunction fail(): void {{ throw new Error(\"no\"); }}\n\
+                 async function init(): Promise<void> {{ fail(); y = 1; await Promise.resolve(); }}\n\
+                 {get}const pending = init();\nconsole.log(get());\npending.catch(() => {{}});\n"
+            ),
+            7,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\nasync function init(flag: boolean): Promise<void> {{ if (flag) {{ y = 1; }} }}\n\
+                 {get}await init(Date.now() < 0);\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\n\
+                 async function init(): Promise<void> {{ if (Date.now() > 0) {{ throw new Error(\"no\"); }} y = 1; }}\n\
+                 {get}try {{ await init(); }} catch {{ console.log(\"caught\"); }}\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+        // `Promise.allSettled` goes on whether or not an initializer rejected.
+        (
+            format!(
+                "export {{}};\nlet y: number;\n\
+                 async function init(): Promise<void> {{ if (Date.now() > 0) {{ throw new Error(\"no\"); }} y = 1; }}\n\
+                 {get}await Promise.allSettled([init()]);\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+    ] {
+        ensure_eq!(
+            refusal(&source)?,
+            (
+                read_at(&source, "function get", "y"),
+                message("y", (2, 5), &statement(at))
+            )
+        );
+    }
+    let early = "export {};\nasync function init(): Promise<void> { y = 1; await Promise.resolve(); }\n\
+                 const pending = init();\nlet y: number;\n\
+                 function get(): number { return y; }\nconsole.log(get());\n\
+                 pending.catch(() => { console.log(\"rejected\"); });\n";
+    ensure_eq!(
+        refusal(early)?,
+        (
+            read_at(early, "function get", "y"),
+            message("y", (4, 5), &statement(6))
+        )
+    );
+    Ok(())
+}
+
+/// A `const` holding an arrow or a function expression is followed like a
+/// function declaration (proof 2); a `let` holding one may be reassigned, so
+/// a call of it proves nothing.
+#[test]
+fn a_const_function_is_followed_and_a_let_one_is_not() -> Result<(), String> {
+    accepted(
+        "let y: number;\nconst set = (v: number): void => { y = v; };\n\
+         const setTwice = function (v: number): void { set(v * 2); };\n\
+         function get(): number { return y; }\nset(7);\nconsole.log(get());\nsetTwice(4);\nconsole.log(get());\n",
+    )?;
+    let reassigned = "let y: number;\nlet set = (v: number): void => { y = v; };\n\
+                      function get(): number { return y; }\n\
+                      set = (v: number): void => { console.log(v); };\nset(7);\nconsole.log(get());\n";
+    ensure_eq!(
+        refusal(reassigned)?,
+        (
+            read_at(reassigned, "function get", "y"),
+            message(
+                "y",
+                (1, 5),
+                "the statement at line 6 runs it on a path that has not assigned it yet"
+            )
+        )
+    );
+    Ok(())
+}

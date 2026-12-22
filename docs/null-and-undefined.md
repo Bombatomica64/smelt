@@ -98,9 +98,27 @@ to the frontend) is walked alone.
    if (flag) { mode = "a"; } else { mode = "b"; }
    function readMode(): string { return mode; } // proven
    ```
-2. **Initializer functions.** A direct call of a top-level function declaration is followed into its body,
-   transitively, also into another module (`setLevel(3)` through a named import, `state.setLevel(3)` through a namespace
-   import, through re-exports); what it assigns on every path that returns counts after the call.
+2. **Initializer functions.** A direct call of a top-level function declaration, or of the arrow or function
+   expression a `const` holds (a `const` cannot be reassigned; a `let set = …` can, so a call of it proves nothing), is
+   followed into its body, transitively, also into another module (`setLevel(3)` through a named import,
+   `state.setLevel(3)` through a namespace import, through re-exports); what it assigns on every path that returns counts
+   after the call.
+
+   An `async` callee returns to its caller at its first `await`, and a throw in it rejects the promise instead of
+   reaching the caller. So `await init()` counts what its whole body assigns (a rejection throws at the `await`, which
+   `try`/`catch` already accounts for), and so does `await Promise.all([initA(), initB()])` for each call it waits for
+   (not `Promise.allSettled`, which goes on after a rejection). A call that is not awaited counts only the assignments
+   of literals that lead the body, before anything that could throw or wait, and only to a `var` or to a `let` whose
+   declaration has already run (writing a `let` before that throws).
+
+   ```ts
+   let ready: number;
+   async function load(): Promise<void> { await fetchConfig(); ready = 1; }
+   await load();
+   console.log(getReady()); // proven
+   const pending = load();
+   console.log(getReady()); // refused: `ready` is assigned after the `await`
+   ```
 
    ```ts
    let x: number;
@@ -194,7 +212,8 @@ accepted ones),
 (the getter called before the setter, and the import cycle whose module runs the reader first), the
 `namespace-cycles` and `early-evaluation` import-binding fixtures (reads after a cross-module call, in a cycle), and the
 `absent_read_*` Node-parity fixtures (the proven programs, `absent_read_setter_in_another_module` for the call
-followed across modules, and `absent_read_defined_on_undefined` for every accepted context, compared with Node).
+followed across modules, `absent_read_async_initializer` and `absent_read_const_function` for the `async` and `const`
+callees, and `absent_read_defined_on_undefined` for every accepted context, compared with Node).
 
 Still open, outside this rule:
 

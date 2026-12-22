@@ -17,7 +17,8 @@
 //!
 //! # The proofs
 //!
-//! This module walks the module body in evaluation order, tracking the set of
+//! This module walks the program in evaluation order (each entry and test
+//! file is a run; module bodies in the order Node evaluates them), tracking the set of
 //! candidate bindings that are assigned on every path to the point reached
 //! (TypeScript's definite assignment). Every name is resolved to its binding
 //! through the module's scopes, never by spelling. A read is proven when every
@@ -30,10 +31,17 @@
 //!    with a `default` assign when each does. A loop body does not (it may run
 //!    zero times), and neither does the right side of `&&`/`||`/`??`.
 //! 2. **Initializer functions.** A direct call (`init()`) of a top-level
-//!    function declaration (not async, not a generator) is followed into its
-//!    body, with the arguments that are literals known as constants: what the
-//!    body assigns on every path that returns counts after the call. Direct
-//!    calls inside are followed the same way.
+//!    function declaration, or of the arrow or function expression a `const`
+//!    holds (no generator), in this module or through an import, is followed
+//!    into its body, with the arguments that are literals known as constants
+//!    (for a parameter the callee never writes): what the body assigns on
+//!    every path that returns counts after the call. Direct calls inside are
+//!    followed the same way. An `async` callee returns at its first `await`,
+//!    and a throw in it rejects the promise instead of reaching the caller:
+//!    awaited (`await init()`, `await Promise.all([a(), b()])`), what its
+//!    whole body assigns counts; not awaited, only the literal assignments
+//!    that lead its body, to a `var` or to a `let` whose declaration has run
+//!    (anything else could throw first).
 //! 3. **Inside the reading function.** The same flow runs in the body:
 //!    an assignment earlier in the body, and a guard that excludes `undefined`
 //!    (`if (x === undefined) { x = v; }`, `x ??= v`, `if (x !== undefined)`,
@@ -46,10 +54,11 @@
 //!    its body is walked with the set at that point, which only grows later.
 //!    One that is created where it is not bound to a top-level name runs from
 //!    where it is created.
-//! 5. **Exported functions.** A function that leaves the module only by
-//!    `export` is first callable by an importer after the module body has
-//!    finished, so it is walked with the set at the end of the body; in a
-//!    module of an import cycle, with the empty set (an importer can run first).
+//! 5. **Functions the program does not call.** An exported function runs
+//!    where the program calls or names it (2 and 4). One an entry exports can
+//!    also be called from outside the program once every module has run, and
+//!    one nothing calls or names runs, if ever, then too: both are walked with
+//!    the set at the end of the run.
 //!
 //! What is not modeled is treated conservatively: a construct this module does
 //! not follow is walked for its reads and the functions it names, but credits
@@ -58,12 +67,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use oxc::ast::ast::{
-    ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator,
-    AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern, CallExpression, Class,
-    ClassElement, Declaration, Expression, ForStatementInit, Function, FunctionBody,
-    IdentifierReference, LogicalOperator, ObjectPropertyKind, Program, PropertyKey,
-    SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator,
-    VariableDeclarationKind,
+    ArrayExpression, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression,
+    AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern,
+    CallExpression, Class, ClassElement, Declaration, Expression, ForStatementInit,
+    FormalParameters, Function, FunctionBody, IdentifierReference, LogicalOperator,
+    ObjectPropertyKind, Program, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
+    StaticMemberExpression, UnaryOperator, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{Scoping, SemanticBuilder, SymbolId};
@@ -397,6 +406,56 @@ enum Unit<'a> {
     ClassInstance(&'a Class<'a>),
 }
 
+/// A function a direct call is followed into: a top-level function
+/// declaration, or the arrow or function expression a `const` holds, which
+/// nothing can reassign.
+#[derive(Clone, Copy)]
+enum Callee<'a> {
+    /// A function declaration or expression.
+    Function(&'a Function<'a>),
+    /// An arrow function.
+    Arrow(&'a ArrowFunctionExpression<'a>),
+}
+
+impl<'a> Callee<'a> {
+    /// Its parameters.
+    fn params(self) -> &'a FormalParameters<'a> {
+        match self {
+            Self::Function(function) => &function.params,
+            Self::Arrow(arrow) => &arrow.params,
+        }
+    }
+
+    /// Whether it is `async`: a call runs its body only up to the first
+    /// `await` before returning.
+    fn is_async(self) -> bool {
+        match self {
+            Self::Function(function) => function.r#async,
+            Self::Arrow(arrow) => arrow.r#async,
+        }
+    }
+}
+
+/// How a followed call's result is used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Awaited {
+    /// The caller goes on once the call returns.
+    No,
+    /// The caller goes on once the promise the call returns settles
+    /// (`await f()`): an `async` callee's whole body has run.
+    Yes,
+}
+
+/// What a followed call leaves assigned.
+struct FollowedCall {
+    /// Once its body has run to the end (for an `async` callee, once its
+    /// promise is fulfilled).
+    completed: Assigned,
+    /// Once the call has returned (for an `async` callee, at its first
+    /// `await`).
+    started: Assigned,
+}
+
 /// How deep followed direct calls nest before a call is only named.
 const CALL_DEPTH: usize = 24;
 
@@ -421,13 +480,16 @@ struct Walker<'a, 's> {
     /// The bodies each top-level name stands for.
     units: HashMap<Binding, (String, Vec<Unit<'a>>)>,
     /// The top-level function declarations a direct call is followed into.
-    callees: HashMap<Binding, &'a Function<'a>>,
+    callees: HashMap<Binding, Callee<'a>>,
     /// Each module's exported top-level names that stand for bodies.
     exported: HashMap<usize, Vec<(SymbolId, String)>>,
     /// What each import binding names.
     imports: HashMap<Binding, Target>,
     /// The smallest set each name was walked with when named, in this run.
     escaped: HashMap<Binding, Vec<Assigned>>,
+    /// The module `let`s whose declaration has run, in this run: writing one
+    /// before that throws.
+    declared: HashSet<Binding>,
     /// The callees followed in this run.
     followed: HashSet<Binding>,
     /// The parameters of the followed calls being walked, with their values.
@@ -470,6 +532,7 @@ impl<'a, 's> Walker<'a, 's> {
             exported: HashMap::new(),
             imports: HashMap::new(),
             escaped: HashMap::new(),
+            declared: HashSet::new(),
             followed: HashSet::new(),
             constants: Vec::new(),
             calling: Vec::new(),
@@ -554,6 +617,24 @@ impl<'a, 's> Walker<'a, 's> {
                                 self.units
                                     .insert((module, symbol), (binding.name.to_string(), units));
                             }
+                            // A `const` cannot be reassigned: a call of it always
+                            // calls this function (proof 2).
+                            if variable.kind == VariableDeclarationKind::Const {
+                                let callee = match init.without_parentheses() {
+                                    Expression::ArrowFunctionExpression(arrow) => {
+                                        Some(Callee::Arrow(arrow))
+                                    }
+                                    Expression::FunctionExpression(function)
+                                        if !function.generator =>
+                                    {
+                                        Some(Callee::Function(function))
+                                    }
+                                    _ => None,
+                                };
+                                if let Some(callee) = callee {
+                                    self.callees.insert((module, symbol), callee);
+                                }
+                            }
                         }
                     }
                 }
@@ -603,8 +684,8 @@ impl<'a, 's> Walker<'a, 's> {
             binding,
             (id.name.to_string(), vec![Unit::Function(function)]),
         );
-        if !function.r#async && !function.generator {
-            self.callees.insert(binding, function);
+        if !function.generator {
+            self.callees.insert(binding, Callee::Function(function));
         }
         if exported {
             self.exported
@@ -669,6 +750,7 @@ impl<'a, 's> Walker<'a, 's> {
     ) -> (HashMap<(usize, u32), Unproven>, HashSet<(usize, u32)>) {
         self.escaped.clear();
         self.followed.clear();
+        self.declared.clear();
         self.unproven.clear();
         self.reached.clear();
         let mut assigned = Assigned::new();
@@ -687,6 +769,7 @@ impl<'a, 's> Walker<'a, 's> {
                         // A statement that never completes: nothing after it runs.
                         None => return false,
                     }
+                    walker.declare_lets(statement);
                 }
                 true
             });
@@ -740,6 +823,34 @@ impl<'a, 's> Walker<'a, 's> {
             std::mem::take(&mut self.unproven),
             std::mem::take(&mut self.reached),
         )
+    }
+
+    /// Whether `reference` names the global `name`: it is spelled so and no
+    /// binding of the module's scopes declares it.
+    fn is_global(&self, reference: &IdentifierReference<'_>, name: &str) -> bool {
+        reference.name == name && self.symbol(reference).is_none()
+    }
+
+    /// Record the module `let`s `statement` declares as declared.
+    fn declare_lets(&mut self, statement: &Statement<'a>) {
+        let variable = match statement {
+            Statement::VariableDeclaration(variable) => variable,
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::VariableDeclaration(variable) => variable,
+                _ => return,
+            },
+            _ => return,
+        };
+        if variable.kind != VariableDeclarationKind::Let {
+            return;
+        }
+        for declarator in &variable.declarations {
+            for binding in declarator.id.get_binding_identifiers() {
+                if let Some(symbol) = binding.symbol_id.get() {
+                    self.declared.insert((self.current, symbol));
+                }
+            }
+        }
     }
 
     /// The symbol `reference` resolves to in the current module.
@@ -881,17 +992,19 @@ impl<'a, 's> Walker<'a, 's> {
                 &assigned,
             );
         }
-        match &arrow.body {
-            ArrowFunctionBody::FunctionBody(body) => {
-                self.body(body, assigned);
-            }
-            concise => {
-                if let Some(expression) = concise.as_expression() {
-                    self.expression(expression, assigned);
-                }
-            }
-        }
+        self.arrow_flow(arrow, assigned);
         self.constants.pop();
+    }
+
+    /// Walk an arrow's body (not its parameters) from `assigned`.
+    fn arrow_flow(&mut self, arrow: &ArrowFunctionExpression<'a>, assigned: Assigned) -> Flow {
+        match &arrow.body {
+            ArrowFunctionBody::FunctionBody(body) => self.body(body, assigned),
+            concise => match concise.as_expression() {
+                Some(expression) => Flow::normal(self.expression(expression, assigned)),
+                None => Flow::normal(assigned),
+            },
+        }
     }
 
     /// Walk the members of `class`: the static ones (`statics`), which run
@@ -1250,7 +1363,7 @@ impl<'a, 's> Walker<'a, 's> {
                 }
                 set
             }
-            Expression::CallExpression(call) => self.call(call, assigned),
+            Expression::CallExpression(call) => self.call(call, assigned, Awaited::No),
             Expression::ConditionalExpression(conditional) => {
                 let (_, when_true, when_false, decided) =
                     self.condition(&conditional.test, assigned);
@@ -1270,7 +1383,13 @@ impl<'a, 's> Walker<'a, 's> {
                 self.expression(&logical.right, right_entry);
                 after
             }
-            Expression::AwaitExpression(inner) => self.expression(&inner.argument, assigned),
+            Expression::AwaitExpression(inner) => match inner.argument.without_parentheses() {
+                Expression::CallExpression(call) => match self.promise_all(call) {
+                    Some(elements) => self.all_settled(call, elements, assigned),
+                    None => self.call(call, assigned, Awaited::Yes),
+                },
+                _ => self.expression(&inner.argument, assigned),
+            },
             _ => {
                 let set = assigned;
                 self.scan(|visitor| visitor.visit_expression(expression), &set);
@@ -1347,9 +1466,106 @@ impl<'a, 's> Walker<'a, 's> {
         }
     }
 
-    /// A call: a direct call of a top-level function declaration is followed
-    /// into its body (proof 2); any other callee is evaluated as a value.
-    fn call(&mut self, call: &CallExpression<'a>, assigned: Assigned) -> Assigned {
+    /// A call: a direct call of a function declaration or a `const` function
+    /// is followed into its body (proof 2); any other callee is evaluated as a
+    /// value. `awaited` says whether the caller waits for the promise an
+    /// `async` callee returns.
+    fn call(
+        &mut self,
+        call: &CallExpression<'a>,
+        assigned: Assigned,
+        awaited: Awaited,
+    ) -> Assigned {
+        match self.follow(call, assigned) {
+            Ok(followed) if awaited == Awaited::Yes => followed.completed,
+            Ok(followed) => followed.started,
+            Err(set) => self.unfollowed_call(call, set),
+        }
+    }
+
+    /// A call whose callee is not followed: the callee and the arguments are
+    /// evaluated as values, and the call credits nothing.
+    fn unfollowed_call(&mut self, call: &CallExpression<'a>, assigned: Assigned) -> Assigned {
+        let mut set = self.expression(&call.callee, assigned);
+        for argument in &call.arguments {
+            match argument.as_expression() {
+                Some(argument) => set = self.expression(argument, set),
+                None => {
+                    self.scan(|visitor| visitor.visit_argument(argument), &set);
+                }
+            }
+        }
+        set
+    }
+
+    /// `Promise.all([…])` of the global `Promise`: the elements it waits for.
+    fn promise_all<'e>(&self, call: &'e CallExpression<'a>) -> Option<&'e ArrayExpression<'a>> {
+        let Expression::StaticMemberExpression(member) = call.callee.without_parentheses() else {
+            return None;
+        };
+        let Expression::Identifier(object) = member.object.without_parentheses() else {
+            return None;
+        };
+        if call.optional
+            || member.optional
+            || !self.is_global(object, "Promise")
+            || member.property.name != "all"
+            || call.arguments.len() != 1
+        {
+            return None;
+        }
+        match call
+            .arguments
+            .first()?
+            .as_expression()?
+            .without_parentheses()
+        {
+            Expression::ArrayExpression(elements) => Some(elements),
+            _ => None,
+        }
+    }
+
+    /// `await Promise.all([f(), g()])`: the calls start in order, and the
+    /// caller goes on only once every promise is fulfilled, so every followed
+    /// call's whole body has run (a rejection throws at the `await`).
+    fn all_settled(
+        &mut self,
+        call: &CallExpression<'a>,
+        elements: &ArrayExpression<'a>,
+        assigned: Assigned,
+    ) -> Assigned {
+        let mut started = self.expression(&call.callee, assigned);
+        let mut completed = Vec::new();
+        for element in &elements.elements {
+            match element.as_expression().map(Expression::without_parentheses) {
+                Some(Expression::CallExpression(inner)) => match self.follow(inner, started) {
+                    Ok(followed) => {
+                        started = followed.started;
+                        completed.push(followed.completed);
+                    }
+                    Err(set) => started = self.unfollowed_call(inner, set),
+                },
+                Some(other) => started = self.expression(other, started),
+                None => {
+                    self.scan(
+                        |visitor| visitor.visit_array_expression_element(element),
+                        &started,
+                    );
+                }
+            }
+        }
+        completed
+            .into_iter()
+            .fold(started, |set, done| set.union(&done).copied().collect())
+    }
+
+    /// Follow a direct call into its callee (proof 2), or give `assigned`
+    /// back when the callee is not followed.
+    fn follow(
+        &mut self,
+        call: &CallExpression<'a>,
+        assigned: Assigned,
+    ) -> Result<FollowedCall, Assigned> {
         // A direct call of a function declaration, of this module or, through
         // an import or a namespace import, of another (proof 2).
         let target = match call.callee.without_parentheses() {
@@ -1359,25 +1575,15 @@ impl<'a, 's> Walker<'a, 's> {
             _ => None,
         };
         let callee = match target {
-            Some(Target::Binding(binding)) => self
-                .callees
-                .get(&binding)
-                .map(|function| (binding, *function)),
+            Some(Target::Binding(binding)) => {
+                self.callees.get(&binding).map(|callee| (binding, *callee))
+            }
             _ => None,
         };
-        let Some((followed, function)) = callee.filter(|(binding, _)| {
+        let Some((followed, callee)) = callee.filter(|(binding, _)| {
             !self.calling.contains(binding) && self.calling.len() < CALL_DEPTH
         }) else {
-            let mut set = self.expression(&call.callee, assigned);
-            for argument in &call.arguments {
-                match argument.as_expression() {
-                    Some(argument) => set = self.expression(argument, set),
-                    None => {
-                        self.scan(|visitor| visitor.visit_argument(argument), &set);
-                    }
-                }
-            }
-            return set;
+            return Err(assigned);
         };
         let mut set = assigned;
         let mut constants = HashMap::new();
@@ -1391,7 +1597,7 @@ impl<'a, 's> Walker<'a, 's> {
             }
         }
         if !spread {
-            for (index, parameter) in function.params.items.iter().enumerate() {
+            for (index, parameter) in callee.params().items.iter().enumerate() {
                 let BindingPattern::BindingIdentifier(binding) = &parameter.pattern else {
                     continue;
                 };
@@ -1428,19 +1634,96 @@ impl<'a, 's> Walker<'a, 's> {
         self.calling.push(followed);
         self.constants.push(constants);
         let entry = set.clone();
-        let flow = self.in_module(followed.0, |walker| {
-            for parameter in &function.params.items {
+        let (flow, prefix) = self.in_module(followed.0, |walker| {
+            for parameter in &callee.params().items {
                 walker.scan(|visitor| visitor.visit_formal_parameter(parameter), &entry);
             }
-            match &function.body {
-                Some(body) => walker.body(body, entry),
-                None => Flow::normal(entry),
-            }
+            let flow = match callee {
+                Callee::Function(function) => match &function.body {
+                    Some(body) => walker.body(body, entry),
+                    None => Flow::normal(entry),
+                },
+                Callee::Arrow(arrow) => walker.arrow_flow(arrow, entry),
+            };
+            let prefix = if callee.is_async() {
+                walker.synchronous_prefix(callee)
+            } else {
+                Vec::new()
+            };
+            (flow, prefix)
         });
         self.constants.pop();
         self.calling.pop();
         // What the body assigns on every path that returns.
-        meet(flow.normal, flow.returns).unwrap_or(set)
+        let completed = meet(flow.normal, flow.returns).unwrap_or_else(|| set.clone());
+        let started = if callee.is_async() {
+            // An `async` body runs up to its first `await` before the call
+            // returns, and a throw there rejects the promise instead of
+            // reaching the caller: only what that start surely assigns holds.
+            let mut started = set;
+            started.extend(prefix);
+            started
+        } else {
+            completed.clone()
+        };
+        Ok(FollowedCall { completed, started })
+    }
+
+    /// The candidates the leading statements of an `async` callee's body
+    /// surely assign before anything can throw or wait: plain assignments of
+    /// literals to a `var`, or to a `let` whose declaration has run (writing
+    /// one before it throws).
+    fn synchronous_prefix(&self, callee: Callee<'a>) -> Vec<Binding> {
+        let statements: &[Statement<'a>] = match callee {
+            Callee::Function(function) => match &function.body {
+                Some(body) => &body.statements,
+                None => return Vec::new(),
+            },
+            Callee::Arrow(arrow) => match &arrow.body {
+                ArrowFunctionBody::FunctionBody(body) => &body.statements,
+                concise => {
+                    return concise.as_expression().map_or_else(Vec::new, |expression| {
+                        self.surely_assigned(expression).into_iter().collect()
+                    });
+                }
+            },
+        };
+        let mut assigned = Vec::new();
+        for statement in statements {
+            let Statement::ExpressionStatement(expression) = statement else {
+                break;
+            };
+            let Some(binding) = self.surely_assigned(&expression.expression) else {
+                break;
+            };
+            assigned.push(binding);
+        }
+        assigned
+    }
+
+    /// The candidate `expression` assigns without anything that can throw
+    /// first: `x = <literal>`, where writing `x` cannot throw (a `var`, or a
+    /// `let` whose declaration has run).
+    fn surely_assigned(&self, expression: &Expression<'_>) -> Option<Binding> {
+        {
+            let Expression::AssignmentExpression(assignment) = expression.without_parentheses()
+            else {
+                return None;
+            };
+            let AssignmentTarget::AssignmentTargetIdentifier(target) = &assignment.left else {
+                return None;
+            };
+            if assignment.operator != AssignmentOperator::Assign || !is_inert(&assignment.right) {
+                return None;
+            }
+            let binding = self.candidate(target)?;
+            let is_var = self.scopings.get(binding.0).is_some_and(|scoping| {
+                scoping
+                    .symbol_flags(binding.1)
+                    .is_function_scoped_declaration()
+            });
+            (is_var || self.declared.contains(&binding)).then_some(binding)
+        }
     }
 
     /// The literal `expression` is, when it is one.
@@ -1627,6 +1910,33 @@ fn bound_units<'a>(init: &'a Expression<'a>) -> Vec<Unit<'a>> {
             })
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+/// Whether evaluating `expression` cannot throw and runs no code: a literal,
+/// or an array or object literal of them.
+fn is_inert(expression: &Expression<'_>) -> bool {
+    match expression.without_parentheses() {
+        Expression::NumericLiteral(_)
+        | Expression::StringLiteral(_)
+        | Expression::BooleanLiteral(_)
+        | Expression::NullLiteral(_)
+        | Expression::BigIntLiteral(_) => true,
+        Expression::TemplateLiteral(template) => template.expressions.is_empty(),
+        Expression::UnaryExpression(unary) => {
+            unary.operator == UnaryOperator::UnaryNegation
+                && matches!(unary.argument, Expression::NumericLiteral(_))
+        }
+        Expression::ArrayExpression(array) => array
+            .elements
+            .iter()
+            .all(|element| element.as_expression().is_some_and(is_inert)),
+        Expression::ObjectExpression(object) => object.properties.iter().all(|property| {
+            matches!(property, ObjectPropertyKind::ObjectProperty(property)
+                if !property.computed && !property.method && property.kind == PropertyKind::Init
+                    && is_inert(&property.value))
+        }),
+        _ => false,
     }
 }
 
@@ -1975,8 +2285,10 @@ mod tests {
             "let x: number;\nfunction set(): void { x = 5; }\nfunction init(): void { set(); }\n\
              function get(): number { return x; }\ninit();\nget();\n",
         );
-        // An initializer that assigns on one path only, and an async one,
-        // prove nothing.
+        // An initializer that assigns on one path only proves nothing, and
+        // neither does what an async one assigns after an `await` while its
+        // promise is not awaited; what it assigns before is assigned when the
+        // call returns.
         assert_eq!(
             unproven(
                 "let x: number;\nfunction init(c: boolean): void { if (c) { x = 5; } }\n\
@@ -1986,7 +2298,28 @@ mod tests {
         );
         assert_eq!(
             unproven(
-                "let x: number;\nasync function init(): Promise<void> { x = 5; }\n\
+                "let x: number;\nasync function init(): Promise<void> { await 0; x = 5; }\n\
+                 function get(): number {\nreturn x;\n}\ninit();\nget();\n"
+            ),
+            vec![4]
+        );
+        all_proven(
+            "let x: number;\nasync function init(): Promise<void> { x = 5; await 0; }\n\
+             function get(): number { return x; }\ninit();\nget();\n",
+        );
+        all_proven(
+            "let x: number;\nasync function init(): Promise<void> { await 0; x = 5; }\n\
+             function get(): number { return x; }\nawait init();\nget();\n",
+        );
+        // A `const` arrow is followed; a `let` one, which may be reassigned,
+        // is not.
+        all_proven(
+            "let x: number;\nconst init = (): void => { x = 5; };\n\
+             function get(): number { return x; }\ninit();\nget();\n",
+        );
+        assert_eq!(
+            unproven(
+                "let x: number;\nlet init = (): void => { x = 5; };\n\
                  function get(): number {\nreturn x;\n}\ninit();\nget();\n"
             ),
             vec![4]
