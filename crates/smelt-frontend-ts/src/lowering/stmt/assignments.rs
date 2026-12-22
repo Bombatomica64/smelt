@@ -70,7 +70,7 @@ impl ModuleBuilder<'_> {
             // value (`a = (C.x = v)`) reads `undefined`.
             StaticWriteTarget::Accessor { setter, .. } => {
                 let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(setter),
+                    kind: ExprKind::Item(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty: self.item_expr_type(setter, span)?,
                     span,
                 });
@@ -89,7 +89,7 @@ impl ModuleBuilder<'_> {
                 ty: static_ty,
             } => {
                 let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(access.setter),
+                    kind: ExprKind::Item(access.setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty: self.item_expr_type(access.setter, span)?,
                     span,
                 });
@@ -136,7 +136,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(getter),
+                    kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty: self.item_expr_type(getter, span)?,
                     span,
                 });
@@ -154,7 +154,7 @@ impl ModuleBuilder<'_> {
             }
             StaticWriteTarget::Inherited { access, ty } => {
                 let callee = body.push_expr(Expr {
-                    kind: ExprKind::Item(access.getter),
+                    kind: ExprKind::Item(access.getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty: self.item_expr_type(access.getter, span)?,
                     span,
                 });

@@ -672,6 +672,9 @@ pub(crate) fn substituted_inherited_member(
     smelt_mir::map_function_types(&mut copy, |ty| {
         generic_bindings::substitute_existing_type(mir, ty, &substitutions)
     });
+    smelt_mir::map_type_arguments(&mut copy, |ty| {
+        generic_bindings::substitute_existing_type(mir, ty, &substitutions)
+    });
     // A method copy's receiver is the RECEIVING class: its fields are read at
     // the flattened layout `owner` stores (whose slots are rendered at the
     // substituted types), not at the base instantiation the declaration
@@ -1005,7 +1008,7 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
     for (locals, blocks) in bodies {
         for block in blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(function),
+                callee: smelt_mir::Callee::Static(function, _),
                 args,
                 ..
             }) = &block.terminator

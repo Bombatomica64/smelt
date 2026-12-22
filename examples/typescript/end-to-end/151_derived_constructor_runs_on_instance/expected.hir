@@ -45,7 +45,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #16: None = @38(console_log)
     #17: None = call #16(#15)
     #18: String = "/api"
-    #19: App<Float> = new App(#18)
+    #19: App<Float> = new App<#41 = type 4>(#18)
     #20: App<Float> = %1
     #21: fn(String) -> Float = #20.add
     #22: App<Float> = %1
@@ -129,11 +129,11 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #100: None = @44(console_log)
     #101: None = call #100(#94, #99)
     #102: String = "forwarded"
-    #103: Named = new Named(#102)
+    #103: Named = new Named<#61 = type 4>(#102)
     #104: String = #103.label
     #105: None = @45(console_log)
     #106: None = call #105(#104)
-    #107: RoutedApp<Float> = new RoutedApp()
+    #107: RoutedApp<Float> = new RoutedApp<#41 = type 4>()
     #108: RoutedApp<Float> = %6
     #109: fn(String) -> Router<Float> = #108.on_error
     #110: RoutedApp<Float> = %6

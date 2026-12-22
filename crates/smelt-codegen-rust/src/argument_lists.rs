@@ -280,6 +280,7 @@ fn rewrite_type_params(mir: &mut Mir, rewrites: &HashMap<Symbol, TypeId>) {
             .type_params
             .retain(|param| !rewrites.contains_key(&param.name));
     }
+    mir.align_type_arguments();
 }
 
 /// `ty` with every parameter in `rewrites` replaced by its type, interned.

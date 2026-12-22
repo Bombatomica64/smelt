@@ -1007,7 +1007,7 @@ impl<'a> BodyWalk<'a> {
     /// [`summary`] module docs for the full list.
     fn visit_call(&mut self, callee: &Callee, args: &[Operand], dest: LocalId) {
         let resolved = match callee {
-            Callee::Static(func) => self.summaries.resolved(*func),
+            Callee::Static(func, _) => self.summaries.resolved(*func),
             // The callee value itself is handed to the dispatcher, and nothing
             // names the body that will run.
             Callee::Indirect(operand) => {

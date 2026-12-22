@@ -346,12 +346,12 @@ module examples/typescript/end-to-end/170_bigint_arbitrary_precision/input.ts (M
     #327: String = "generic:"
     #328: BigInt = %0
     #329: BigInt = %2
-    #330: fn(T, T) -> List<T> = @3(both)
+    #330: fn(T, T) -> List<T> = @3(both)<#20 = type 0>
     #331: List<BigInt> = call #330(#328, #329)
     #332: BigInt = 1n
     #333: BigInt = 1n
     #334: BigInt = Neg #333
-    #335: fn(T, T) -> List<T> = @3(both)
+    #335: fn(T, T) -> List<T> = @3(both)<#20 = type 0>
     #336: List<BigInt> = call #335(#332, #334)
     #337: Float = len #336
     #338: None = @25(console_log)

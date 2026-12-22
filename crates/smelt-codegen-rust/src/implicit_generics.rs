@@ -79,6 +79,7 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
             }
         }
     }
+    mir.align_type_arguments();
     records
 }
 
@@ -256,7 +257,7 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
         };
         match terminator {
             Terminator::Call {
-                callee: Callee::Static(target),
+                callee: Callee::Static(target, _),
                 args,
                 dest,
                 ..
@@ -297,7 +298,7 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
                         rvalue.reads(|operand| reads |= mentions(operand));
                         reads
                     }
-                    Callee::Static(_) | Callee::Builtin(_) | Callee::BaseInit(_) => false,
+                    Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => false,
                 };
                 if reads {
                     return false;
@@ -387,7 +388,7 @@ fn callers_pass_carriable_values(mir: &Mir, function: &MirFunction, position: us
     mir.static_callers(function.id).all(|caller| {
         caller.blocks.iter().all(|block| {
             let Some(Terminator::Call {
-                callee: Callee::Static(target),
+                callee: Callee::Static(target, _),
                 args,
                 ..
             }) = &block.terminator

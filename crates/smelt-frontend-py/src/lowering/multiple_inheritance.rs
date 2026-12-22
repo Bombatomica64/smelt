@@ -227,8 +227,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::Method {
                     receiver,
                     method: init_sym,
-                    args,
-                },
+                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                 ty: none_ty,
                 span,
             });

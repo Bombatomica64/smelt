@@ -92,7 +92,8 @@ use std::collections::HashMap;
 use crate::{
     BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
     ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
-    MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeId,
+    MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument, TypeArgumentValue,
+    TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -477,7 +478,7 @@ fn specialize_body(
         let ExprKind::Call { callee, args } = caller.exprs[index].kind.clone() else {
             continue;
         };
-        let Some(ExprKind::Item(item)) =
+        let Some(ExprKind::Item(item, _)) =
             caller.exprs.get(callee.0 as usize).map(|e| e.kind.clone())
         else {
             continue;
@@ -706,6 +707,9 @@ enum Value {
     Call {
         /// The called item.
         item: ItemId,
+        /// What the arguments (or the demanded return) bind its type parameters
+        /// to.
+        type_args: TypeArguments,
         /// The arguments, at the item's parameter types.
         args: Vec<Self>,
         /// The item's return type.
@@ -805,7 +809,7 @@ impl Evaluator<'_> {
             ExprKind::GlobalGet { item } => self
                 .is_constant_slot(*item)
                 .then_some(Value::CallerSlot(*item, node.ty)),
-            ExprKind::Item(item) => self.function_value(*item, None, node.ty),
+            ExprKind::Item(item, _) => self.function_value(*item, None, node.ty),
             ExprKind::Closure(closure) if closure.captures.is_empty() => {
                 let item = closure.function_item?;
                 self.function_value(item, Some(closure), node.ty)
@@ -895,7 +899,7 @@ impl Evaluator<'_> {
         while let Some(expr) = pending.pop() {
             match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
                 Some(ExprKind::Literal(_)) => {}
-                Some(ExprKind::Item(item))
+                Some(ExprKind::Item(item, _))
                     if matches!(
                         self.krate.items.get(item.0 as usize),
                         Some(Item::Function(_))
@@ -1060,7 +1064,7 @@ impl Evaluator<'_> {
         match &node.kind {
             ExprKind::Literal(literal) => Some(Value::Const(literal.clone(), node.ty)),
             ExprKind::Local(local) => env.get(local).cloned(),
-            ExprKind::Item(item) => self.function_value(*item, None, node.ty),
+            ExprKind::Item(item, _) => self.function_value(*item, None, node.ty),
             ExprKind::Len { operand } => {
                 let operand = self.expr(body, *operand, env, depth)?;
                 let length = self.length(&operand)?;
@@ -1099,7 +1103,7 @@ impl Evaluator<'_> {
                 }))),
             },
             ExprKind::Call { callee, args } => {
-                let ExprKind::Item(item) = body.exprs.get(callee.0 as usize)?.kind else {
+                let ExprKind::Item(item, _) = body.exprs.get(callee.0 as usize)?.kind else {
                     return None;
                 };
                 let args = args
@@ -1238,7 +1242,24 @@ impl Evaluator<'_> {
             return self.call_at_demand(item, args, binding);
         }
         let ty = self.instantiate(return_ty, &binding)?;
-        Some(Value::Call { item, args, ty })
+        let type_args = TypeArguments::Each(
+            type_params
+                .iter()
+                .map(|&param| TypeArgument {
+                    param,
+                    value: binding.get(&param).map_or(
+                        TypeArgumentValue::Unresolved(UnresolvedTypeArgument::SynthesizedUse),
+                        |&ty| TypeArgumentValue::Resolved(ty),
+                    ),
+                })
+                .collect(),
+        );
+        Some(Value::Call {
+            item,
+            type_args,
+            args,
+            ty,
+        })
     }
 
     /// A direct call of the generic `item` that its arguments leave a type
@@ -1698,7 +1719,12 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
                 *ty,
             )
         }
-        Value::Call { item, args, ty } => {
+        Value::Call {
+            item,
+            type_args,
+            args,
+            ty,
+        } => {
             let Some(Item::Function(function)) = krate.items.get(item.0 as usize) else {
                 return None;
             };
@@ -1717,7 +1743,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
                 .map(|arg| write(krate, target, arg))
                 .collect::<Option<Vec<_>>>()?;
             let callee = target.body.push_expr(Expr {
-                kind: ExprKind::Item(*item),
+                kind: ExprKind::Item(*item, type_args.clone()),
                 ty: function_ty,
                 span,
             });

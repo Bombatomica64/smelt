@@ -212,6 +212,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args,
+                    type_args: self.source_type_args(call.span),
                 },
                 ty,
                 span: self.span(call.span.start, call.span.end),
@@ -222,6 +223,7 @@ impl ModuleBuilder<'_> {
                 receiver,
                 method,
                 args,
+                type_args: self.source_type_args(call.span),
             },
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
@@ -816,6 +818,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args: Vec::new(),
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty: return_ty,
                 span: call_span,
@@ -984,13 +987,14 @@ impl ModuleBuilder<'_> {
                     class: bound,
                     member: smelt_hir::StaticMember::Call(method_name),
                     args,
+                    type_args: self.source_type_args(call.span),
                 },
                 ty: return_ty,
                 span,
             })));
         }
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(static_item),
+            kind: ExprKind::Item(static_item, self.source_type_args(call.span)),
             ty: self.item_expr_type(static_item, span)?,
             span,
         });
@@ -1043,6 +1047,7 @@ impl ModuleBuilder<'_> {
                 class: class_symbol,
                 member: smelt_hir::StaticMember::Call(sig.name),
                 args,
+                type_args: self.source_type_args(call.span),
             },
             ty: sig.return_ty,
             span: self.span(call.span.start, call.span.end),
@@ -1450,11 +1455,7 @@ impl ModuleBuilder<'_> {
             let callable = if callee_ty == function_ty {
                 callee
             } else {
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: callee },
-                    ty: function_ty,
-                    span: self.span(member.span.start, member.span.end),
-                })
+                self.callee_as_function(callee, function_ty, call, body)
             };
             let args = self.spread_closure_call_arguments(&function, Some(rest), call, body)?;
             return Ok(Some(body.push_expr(Expr {
@@ -1603,11 +1604,7 @@ impl ModuleBuilder<'_> {
             // `ModuleBuilder::predeclare_interface_call_signatures`).
             callee
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: callee },
-                ty: function_ty,
-                span: self.span(member.span.start, member.span.end),
-            })
+            self.callee_as_function(callee, function_ty, call, body)
         };
         if function
             .params
@@ -1771,11 +1768,7 @@ impl ModuleBuilder<'_> {
         let callable = if callee_ty == function_ty {
             callee
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: callee },
-                ty: function_ty,
-                span: self.span(member.span.start, member.span.end),
-            })
+            self.callee_as_function(callee, function_ty, call, body)
         };
         let call_span = self.span(call.span.start, call.span.end);
         let args = self.pack_value_call_arguments(&function, args, &[], call_span, body);

@@ -60,6 +60,11 @@ fn validate_type(mir: &Mir, ty: TypeId, errors: &mut Vec<ValidationError>) {
     if mir.types.get(ty).is_none() {
         errors.push(error(format!("MIR references unknown type {ty:?}")));
     }
+    if smelt_hir::TypeInterner::is_mentioned(ty) {
+        errors.push(error(format!(
+            "MIR holds a value of type {ty:?}, which only a type argument names"
+        )));
+    }
 }
 
 /// Name a body for a diagnostic: the function's id and name, or the

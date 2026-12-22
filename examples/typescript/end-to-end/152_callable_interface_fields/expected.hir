@@ -48,7 +48,7 @@ module examples/typescript/end-to-end/152_callable_interface_fields/input.ts (Mo
     #34: fn(String) -> String = #33.echo
     #35: Context = %0
     #36: String = "zz"
-    #37: String = #35.echo(#36)
+    #37: String = #35.echo<#29 = type 1>(#36)
     #38: None = @15(console_log)
     #39: None = call #38(#37)
     #40: Context = %0

@@ -7,7 +7,7 @@ module examples/typescript/end-to-end/99_substituted_parameter_keeps_its_abi/inp
     %1 const words: Chain<String>
   exprs
     #0: Float = 1.0
-    #1: Chain<Float> = new Chain(#0)
+    #1: Chain<Float> = new Chain<#5 = type 4>(#0)
     #2: Chain<Float> = %0
     #3: fn(Float) -> Chain<Float> = #2.advance
     #4: Chain<Float> = %0
@@ -33,7 +33,7 @@ module examples/typescript/end-to-end/99_substituted_parameter_keeps_its_abi/inp
     #24: None = @4(console_log)
     #25: None = call #24(#23)
     #26: String = "a"
-    #27: Chain<String> = new Chain(#26)
+    #27: Chain<String> = new Chain<#5 = type 6>(#26)
     #28: Chain<String> = %1
     #29: fn(String) -> Chain<String> = #28.advance
     #30: Chain<String> = %1

@@ -55,7 +55,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
-use smelt_hir::{ErasureRecord, Span, Symbol, Type, TypeId};
+use smelt_hir::{ErasureRecord, Span, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, ClosureId, FuncId, HirOrigin, LocalId, LocalKind, Mir, MirBody, MirClosure,
     MirFunction, Operand, Place, Rvalue, Statement, Terminator,
@@ -140,12 +140,28 @@ pub struct Slot {
     pub cause: Option<Cause>,
 }
 
+/// What the source gives a type parameter at one call
+/// (`smelt_hir::TypeArguments`), beside what the emitted call enters it at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum StatedArgument {
+    /// The checker's type, as the caller's Rust spells it.
+    Type(TypeView),
+    /// Not known, and why (`smelt_hir::UnresolvedTypeArgument::name`).
+    Unresolved(String),
+}
+
 /// One type parameter of a callee at one call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TypeArgument {
     /// The type parameter.
     pub parameter: String,
+    /// What the source gives it; `None` for a method's class parameter, which
+    /// the receiver's type gives, and for a base constructor's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stated: Option<StatedArgument>,
     /// Whether the emitted definition declares it as a Rust generic.
     pub lifted: bool,
     /// The Rust type the call enters it at.
@@ -519,7 +535,7 @@ impl Attribution<'_> {
                     });
                 };
                 let signature = self.function_signature(function)?;
-                let type_arguments = self.type_arguments(caller, function, &site.args, dest_ty);
+                let type_arguments = self.type_arguments(caller, function, site, dest_ty);
                 signature.entered(
                     ImplementationKind::Function,
                     function_name(self.mir, function),
@@ -832,9 +848,10 @@ impl Attribution<'_> {
         &self,
         caller: &FunctionEmitter<'_>,
         function: &MirFunction,
-        args: &[&Operand],
+        site: &CallSite<'_>,
         dest_ty: Option<TypeId>,
     ) -> Vec<TypeArgument> {
+        let args = site.args.as_slice();
         let operands: Vec<Operand> = args.iter().map(|arg| (*arg).clone()).collect();
         let slots: Vec<TypeId> = function
             .params
@@ -889,6 +906,7 @@ impl Attribution<'_> {
             if !lifted.contains(&name) {
                 found.push(TypeArgument {
                     parameter: symbol(self.mir, name),
+                    stated: None,
                     lifted: false,
                     ty: erased_view(),
                     cause: self.demotion(function, name),
@@ -898,19 +916,42 @@ impl Attribution<'_> {
             let binding = if let Some(call) = &pinned {
                 call.bindings.get(name)
             } else {
-                // A call that does not pin the callee passes only an argument at
-                // a bare `T` through at its own type; every other argument is
-                // converted to the parameter with `T` erased.
+                // A call that does not pin the callee erases every argument. One
+                // at a bare `T` that is erased already keeps its own spelling
+                // (`Option<SmeltUnknown>`).
                 slots
                     .iter()
                     .zip(&actual)
                     .filter(|(slot, _)| {
                         matches!(self.mir.types.get(**slot), Some(Type::TypeParam { name: own }) if *own == name)
                     })
-                    .find_map(|(_, passed)| passed.map(TypeParamBinding::Concrete))
+                    .filter_map(|(_, passed)| *passed)
+                    .find(|passed| {
+                        crate::generic_bindings::actual_type_is_erased(self.mir, *passed, &|own| {
+                            caller.is_union_arm_param(own)
+                        })
+                    })
+                    .map(TypeParamBinding::Concrete)
                     .or_else(|| unpinned(evidence.as_ref(), name))
             };
             found.push(self.type_argument(caller, name, binding));
+        }
+        if let Some(stated) = site.type_args {
+            let declared = self.mir.own_type_params(function);
+            let stated = stated.for_params(declared, &self.mir.types, &self.mir.symbols);
+            for param in declared {
+                let name = symbol(self.mir, param.name);
+                if let Some(argument) = found.iter_mut().find(|found| found.parameter == name) {
+                    argument.stated = stated.of(param.name).map(|value| match value {
+                        TypeArgumentValue::Resolved(ty) => {
+                            StatedArgument::Type(caller.type_view(ty))
+                        }
+                        TypeArgumentValue::Unresolved(reason) => {
+                            StatedArgument::Unresolved(reason.name().to_owned())
+                        }
+                    });
+                }
+            }
         }
         found
     }
@@ -991,6 +1032,7 @@ impl Attribution<'_> {
         });
         TypeArgument {
             parameter: symbol(self.mir, name),
+            stated: None,
             lifted: true,
             ty,
             cause,
@@ -1302,7 +1344,7 @@ impl<'mir> FunctionValues<'mir> {
                 }
                 Some(Written::Call(callee)) => {
                     return Err(match callee {
-                        Callee::Static(id) => self.mir.function(*id).map_or_else(
+                        Callee::Static(id, _) => self.mir.function(*id).map_or_else(
                             || "returned by a call".to_owned(),
                             |function| {
                                 format!("returned by `{}`", function_name(self.mir, function))

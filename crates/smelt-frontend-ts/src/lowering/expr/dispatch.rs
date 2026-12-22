@@ -229,6 +229,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: self.intern_type_name("RegExp"),
                         args: vec![pattern, flags],
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                     },
                     ty,
                     span: self.span(literal.span.start, literal.span.end),

@@ -312,25 +312,25 @@ fn main (FuncId(5)) -> None
     %96 = json_stringify copy %17
     %97 = call @console_log(move %96) -> bb24
   bb24:
-    %98 = call fn1(move %17) -> bb25
+    %98 = call fn1<#7 = type 22>(move %17) -> bb25
   bb25:
     %99 = call @console_log(move %98) -> bb26
   bb26:
     %100 = global_get #0
-    %101 = call fn1(move %100) -> bb27
+    %101 = call fn1<#7 = type 0>(move %100) -> bb27
   bb27:
     %102 = call @console_log(move %101) -> bb28
   bb28:
-    %103 = call fn1(move %12) -> bb29
+    %103 = call fn1<#7 = type 19>(move %12) -> bb29
   bb29:
     %104 = call @console_log(move %103) -> bb30
   bb30:
     %105 = -0.0
-    %106 = call fn1(move %105) -> bb31
+    %106 = call fn1<#7 = type 1>(move %105) -> bb31
   bb31:
     %107 = call @console_log(move %106) -> bb32
   bb32:
-    %108 = call fn1("\uD83D") -> bb33
+    %108 = call fn1<#7 = type 2>("\uD83D") -> bb33
   bb33:
     %109 = call @console_log(move %108) -> bb34
   bb34:

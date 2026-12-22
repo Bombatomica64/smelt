@@ -65,6 +65,8 @@ pub mod static_calls;
 mod symbol;
 /// HIR type system and type interning.
 mod ty;
+/// The type arguments one use of a generic item takes.
+mod type_args;
 /// Shared type normalization helpers.
 pub mod type_normalize;
 /// HIR validation passes.
@@ -121,4 +123,5 @@ pub use krate::{
 pub use smelt_stdlib::TypedArrayElement;
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
 pub use ty::{Absence, FunctionType, IntWidth, Type, TypeInterner};
+pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
 pub use validate::{ValidationError, validate};

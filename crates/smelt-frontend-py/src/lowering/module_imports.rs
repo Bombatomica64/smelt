@@ -192,8 +192,7 @@ impl ModuleBuilder<'_> {
             init_body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: class_sym,
-                    args,
-                },
+                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                 ty: class_ty,
                 span,
             })

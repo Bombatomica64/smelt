@@ -89,7 +89,7 @@ fn main (FuncId(5)) -> None
     %28 temp: None
   bb0:
     %3 = 12.0
-    %4 = call fn1(move %3) -> bb1
+    %4 = call fn1<#1 = type 7>(move %3) -> bb1
   bb1:
     %0 = {"option": move %4}
     %6 = union_method copy %0.field6.method2()
@@ -98,7 +98,7 @@ fn main (FuncId(5)) -> None
     %8 = call @console_log(move %6, move %7) -> bb3
   bb3:
     %9 = "a"
-    %10 = call fn1(move %9) -> bb4
+    %10 = call fn1<#1 = type 1>(move %9) -> bb4
   bb4:
     %1 = move %10
     %11 = union_method move %1.method2()
@@ -116,12 +116,12 @@ fn main (FuncId(5)) -> None
     %18 = call @console_log(move %15, move %17) -> bb9
   bb9:
     %19 = 1.0
-    %20 = call fn1(move %19) -> bb10
+    %20 = call fn1<#1 = type 7>(move %19) -> bb10
   bb10:
     %21 = call fn4() -> bb11
   bb11:
     %22 = "b"
-    %23 = call fn1(move %22) -> bb12
+    %23 = call fn1<#1 = type 1>(move %22) -> bb12
   bb12:
     %2 = [move %20, move %21, move %23]
     %25 = closure ClosureId(0) []

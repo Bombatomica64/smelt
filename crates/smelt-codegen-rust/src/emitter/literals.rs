@@ -117,7 +117,7 @@ pub(super) fn assigned_locals(
             locals.insert(local);
         }
         if let Some(Terminator::Call {
-            callee: Callee::Static(func),
+            callee: Callee::Static(func, _),
             args,
             ..
         }) = &block.terminator
