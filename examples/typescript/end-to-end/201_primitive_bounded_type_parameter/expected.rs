@@ -5718,7 +5718,7 @@ fn main() {
     let _smelt_tmp_43: SmeltPropKeyRecord<f64> = counts(_smelt_tmp_42);
     by_mode = _smelt_tmp_43.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.storage_key(), smelt_value)).collect::<SmeltRecord<JsString, f64>>();
     _smelt_tmp_44 = JsString::from(smelt_json_stringify(&by_mode.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{} {} {}", smelt_console_number(by_mode.get(&JsString::from("a")).expect("missing field")), smelt_console_number(by_mode.get(&JsString::from("b").clone()).unwrap_or(0.0)), _smelt_tmp_44); };
+    let _ = { println!("{} {} {}", smelt_console_number(by_mode.get(&JsString::from("a")).expect("missing field")), smelt_console_number(by_mode.get(&JsString::from("b")).expect("missing field")), _smelt_tmp_44); };
     let _smelt_tmp_46: JsString = echo(JsString::from("lit"));
     literal = _smelt_tmp_46;
     _smelt_tmp_47 = literal.to_upper_case();
