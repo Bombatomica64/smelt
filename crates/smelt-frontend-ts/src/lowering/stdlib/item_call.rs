@@ -76,9 +76,9 @@ impl ModuleBuilder<'_> {
 
     /// Call a resolved function item: pick its rest slot and overload, lower the
     /// arguments, then settle the return type the call site sees.
-    fn function_item_call(
+    fn function_item_call<'a>(
         &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
+        call: &'a oxc::ast::ast::CallExpression<'a>,
         callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
         callee: &ItemCallee,
         body: &mut Body,
@@ -144,12 +144,6 @@ impl ModuleBuilder<'_> {
                 "calls through function types with never parameters are not lowered",
             ));
         }
-        let fixed_param_count = rest.map_or(callee.params.len(), |rest| rest.index);
-        if rest.is_none() && call.arguments.len() > fixed_param_count {
-            for arg in call.arguments.iter().skip(fixed_param_count) {
-                let _ = self.argument(arg, body)?;
-            }
-        }
         let function_ty = FunctionType {
             params: callee.params.clone(),
             rest: rest.map(|rest| rest.index),
@@ -159,17 +153,30 @@ impl ModuleBuilder<'_> {
             is_async: callee.is_async,
             may_throw: false,
         };
-        let args = if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
-            self.spread_closure_call_arguments(&function_ty, rest, call, body)?
+        let (mut args, dropped) =
+            if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
+                (
+                    self.spread_closure_call_arguments(&function_ty, rest, call, body)?,
+                    Vec::new(),
+                )
+            } else {
+                self.positional_item_arguments(
+                    call,
+                    callee,
+                    rest,
+                    overload.as_ref(),
+                    (instantiated.as_ref(), checked),
+                    body,
+                )?
+            };
+        // The arguments past the parameters run after the kept ones; with
+        // none kept, before the call itself.
+        let span = self.span(call.span.start, call.span.end);
+        let dropped_before_call = if let Some(last) = args.last_mut() {
+            *last = self.evaluate_dropped_arguments(*last, dropped, span, body)?;
+            Vec::new()
         } else {
-            self.positional_item_arguments(
-                call,
-                callee,
-                rest,
-                overload.as_ref(),
-                (instantiated.as_ref(), checked),
-                body,
-            )?
+            dropped
         };
         // A single-signature generic function (`function shuffle<T>(arr:
         // readonly T[]): T[]`) has no overload entry, so its declared
@@ -230,11 +237,12 @@ impl ModuleBuilder<'_> {
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
             span: self.span(callee_ident.span.start, callee_ident.span.end),
         });
-        Ok(body.push_expr(Expr {
+        let call_expr = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
-            span: self.span(call.span.start, call.span.end),
-        }))
+            span,
+        });
+        self.call_after_dropped_arguments(call_expr, dropped_before_call, span, body)
     }
 
     /// The overload's indexed return (`T[K]`), evaluated for this call, where
@@ -469,15 +477,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a call's arguments against the item's parameters by position.
-    fn positional_item_arguments(
+    fn positional_item_arguments<'a>(
         &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
+        call: &'a oxc::ast::ast::CallExpression<'a>,
         callee: &ItemCallee,
         rest: Option<RestParam>,
         selected_overload: Option<&OverloadSignature>,
         (instantiated, checked): (Option<&OverloadSignature>, bool),
         body: &mut Body,
-    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+    ) -> Result<(Vec<smelt_hir::ExprId>, Vec<CallArg<'a>>), SmeltError> {
         let params = &callee.params;
         let callee_type_params = &callee.type_params;
         let fixed_param_count = rest.map_or(params.len(), |rest| rest.index);
@@ -579,6 +587,16 @@ impl ModuleBuilder<'_> {
             .copied()
             .take(fixed_param_count)
             .collect::<Vec<_>>();
+        // Without a rest parameter the arguments past the fixed ones are
+        // dropped, and still evaluated by the caller.
+        let dropped = if rest.is_none() {
+            expanded
+                .get(fixed_param_count..)
+                .unwrap_or_default()
+                .to_vec()
+        } else {
+            Vec::new()
+        };
         let mut lowered: Vec<Option<smelt_hir::ExprId>> = vec![None; fixed_arguments.len()];
         let mut deferred: Vec<usize> = Vec::new();
         for (index, arg) in fixed_arguments.iter().enumerate() {
@@ -639,7 +657,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             }));
         }
-        Ok(args)
+        Ok((args, dropped))
     }
 
     /// Type bindings the already-lowered value arguments imply, for hinting the
