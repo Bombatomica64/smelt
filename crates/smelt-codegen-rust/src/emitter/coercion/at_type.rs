@@ -518,12 +518,7 @@ impl FunctionEmitter<'_> {
             {
                 self.nested_list_boxed(*source_item)?
             } else {
-                self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *source_item,
-                    *target_item,
-                    scope,
-                )?
+                self.list_element_at(*source_item, *target_item, scope)?
             };
             let op = self.operand_expr(operand)?.cloned_value();
             if self.links_list_to_unknown(*source_item, target, scope) {
@@ -864,12 +859,7 @@ impl FunctionEmitter<'_> {
             {
                 self.nested_list_boxed(source_item)?
             } else {
-                self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    source_item,
-                    target_item,
-                    scope,
-                )?
+                self.list_element_at(source_item, target_item, scope)?
             };
             // `value_text` may be a bare `Vec` (e.g. an inlined spread/concat
             // `[...list, ...args]`) rather than a `SmeltList`. Normalize through

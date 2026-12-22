@@ -120,6 +120,33 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The element `smelt_value` of a list of `source` items, copied into a
+    /// list of `target` items.
+    ///
+    /// A `(string | undefined)[]` is the array view of a regex match, which
+    /// TypeScript declares as `string[]` (`RegExpMatchArray`), hiding that a
+    /// group may not take part in the match. Using it as the `string[]` it is
+    /// declared to be claims nothing about its groups, so the copy must not
+    /// fail on an unmatched one: it reads `""`, as falsy and as empty as the
+    /// `undefined` Node keeps there. Every other element converts as a value
+    /// does, and an absent one fails.
+    pub(super) fn list_element_at(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let element = RustExpr::path("smelt_value");
+        let types = &self.mir.types;
+        let is_group = matches!(types.get(source),
+            Some(Type::Optional(group, smelt_hir::Absence::Undefined))
+                if *group == target && types.get(*group) == Some(&Type::String));
+        if is_group {
+            return Ok(element.postfix(".unwrap_or_default()"));
+        }
+        self.rendered_at_type(&element, source, target, scope)
+    }
+
     /// The argument `owned`, an optional of type `source`, at a parameter of
     /// type `param` a call may omit (`omittable`: its position is at or past
     /// `required_params`), when an absent one means the parameter's default.
