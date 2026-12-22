@@ -27,7 +27,7 @@ impl ModuleBuilder<'_> {
         let kind = if (undefined || null) && present_ty == function_ty {
             ExprKind::PresentValue {
                 value: callee,
-                message: not_a_function_message(&call.callee),
+                message: not_a_function_message(&call.callee, &self.source),
             }
         } else {
             ExprKind::TypeAssert { value: callee }
@@ -42,36 +42,59 @@ impl ModuleBuilder<'_> {
 }
 
 /// The message of the `TypeError` for calling `callee` when it is no function.
-pub(in crate::lowering) fn not_a_function_message(callee: &Expression<'_>) -> String {
-    format!("{} is not a function", callee_text(callee))
+pub(in crate::lowering) fn not_a_function_message(callee: &Expression<'_>, source: &str) -> String {
+    format!("{} is not a function", callee_text(callee, source))
 }
 
 /// `callee` as Node names it in that message: a path of names, with every call
-/// in it as `f(...)`, and `(intermediate value)` for what has no name.
-fn callee_text(callee: &Expression<'_>) -> String {
+/// in it as `f(...)`, and `(intermediate value)` for what has no name. A member
+/// is named as `source` spells its key (`h[key]`), also when it lowers by its
+/// name (`module_shapes::name_constant_keys`).
+fn callee_text(callee: &Expression<'_>, source: &str) -> String {
     match callee.get_inner_expression() {
         Expression::Identifier(name) => name.name.to_string(),
         Expression::ThisExpression(_) => "this".to_owned(),
         Expression::StaticMemberExpression(member) => {
-            format!(
-                "{}{}{}",
-                callee_text(&member.object),
-                if member.optional { "?." } else { "." },
-                member.property.name
+            let object = callee_text(&member.object, source);
+            bracketed_name(member.property.span, source).map_or_else(
+                || {
+                    format!(
+                        "{object}{}{}",
+                        if member.optional { "?." } else { "." },
+                        member.property.name
+                    )
+                },
+                |key| format!("{object}[{key}]"),
             )
         }
         Expression::PrivateFieldExpression(member) => {
-            format!("{}[#{}]", callee_text(&member.object), member.field.name)
+            format!(
+                "{}[#{}]",
+                callee_text(&member.object, source),
+                member.field.name
+            )
         }
         Expression::ComputedMemberExpression(member) => {
-            let object = callee_text(&member.object);
+            let object = callee_text(&member.object, source);
             match &member.expression {
                 Expression::StringLiteral(key) => format!("{object}.{}", js_str_text(key.value)),
                 Expression::NumericLiteral(key) => format!("{object}[{}]", key.value),
-                key => format!("{object}[{}]", callee_text(key)),
+                key => format!("{object}[{}]", callee_text(key, source)),
             }
         }
-        Expression::CallExpression(call) => format!("{}(...)", callee_text(&call.callee)),
+        Expression::CallExpression(call) => format!("{}(...)", callee_text(&call.callee, source)),
         _ => "(intermediate value)".to_owned(),
     }
+}
+
+/// The key at `span` when `source` spells it as a name in brackets (`key` of
+/// `h[key]`); `None` for a property name, and for a string (`h["run"]`), which
+/// Node names as one.
+fn bracketed_name(span: oxc::span::Span, source: &str) -> Option<&str> {
+    let start = usize::try_from(span.start).ok()?;
+    let end = usize::try_from(span.end).ok()?;
+    let before = source.get(..start)?.trim_end();
+    let key = source.get(start..end)?;
+    let key = key.trim_matches(|text: char| text == '(' || text == ')' || text.is_whitespace());
+    (before.ends_with('[') && !key.starts_with(['"', '\'', '`'])).then_some(key)
 }

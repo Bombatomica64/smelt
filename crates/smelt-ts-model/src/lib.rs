@@ -86,7 +86,14 @@ pub struct TsTypeFacts {
     /// By input path, the slots of generic function values (see
     /// [`Self::generic_value_slot`]).
     generic_value_slots: HashMap<String, FileTypes>,
+    /// By input path, the property each bracket access names (see
+    /// [`Self::declared_key`]).
+    declared_keys: HashMap<String, FileKeys>,
 }
+
+/// The declared property each bracket access of a file names, by the access's
+/// span.
+pub type FileKeys = HashMap<SpanKey, String>;
 
 /// The type arguments the checker resolved for each generic call or `new` of a
 /// file, by its span.
@@ -148,6 +155,7 @@ impl TsTypeFacts {
             consumed_instances: HashMap::new(),
             instantiations: HashMap::new(),
             generic_value_slots: HashMap::new(),
+            declared_keys: HashMap::new(),
         }
     }
 
@@ -182,6 +190,29 @@ impl TsTypeFacts {
             .get(path)?
             .get(&(start, end))
             .copied()
+    }
+
+    /// Adds the properties bracket accesses name (see [`Self::declared_key`]).
+    #[must_use]
+    pub fn with_declared_keys(mut self, keys: HashMap<String, FileKeys>) -> Self {
+        self.declared_keys = keys;
+        self
+    }
+
+    /// The property the bracket access spanning `start..end` in `path` names,
+    /// when its key is one constant string and the object's type declares that
+    /// property: `run` for `h["run"]`, and for `h[key]` with a `key` whose type
+    /// is `"run"`. The access is then `h.run`. The key of a destructured property
+    /// (`{ [key]: local }`) is one too, at the span of its expression.
+    ///
+    /// `None` when the key can be several strings, when evaluating it could do
+    /// anything, and when only an index signature, or nothing, answers it.
+    #[must_use]
+    pub fn declared_key(&self, path: &str, start: u32, end: u32) -> Option<&str> {
+        self.declared_keys
+            .get(path)?
+            .get(&(start, end))
+            .map(String::as_str)
     }
 
     /// Adds the resolved calls of overloaded functions (see
