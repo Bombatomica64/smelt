@@ -455,6 +455,9 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Some(expr) = self.blocked_import_member_call(call)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.pinned_member_callee_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.optional_builtin_receiver_call(call, body)? {
             return Ok(expr);
         }
@@ -464,6 +467,9 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Expression::ComputedMemberExpression(member) = &call.callee
             && let Some(expr) = self.computed_method_call_over_members(call, member, body)?
         {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.optional_value_callee_call(call, body)? {
             return Ok(expr);
         }
         if let Some(expr) = self.vitest_asymmetric_matcher_call(call, body)? {

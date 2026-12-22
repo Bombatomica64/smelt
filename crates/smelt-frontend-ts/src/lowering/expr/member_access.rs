@@ -324,7 +324,22 @@ impl ModuleBuilder<'_> {
         chain: &oxc::ast::ast::ChainExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match &chain.expression {
+        let element = &chain.expression;
+        if let Some(expr) = self.chain_after_optional_call(element, body, &mut |this, arena| {
+            this.chain_element(element, arena)
+        })? {
+            return Ok(expr);
+        }
+        self.chain_element(element, body)
+    }
+
+    /// Lower the last link of an optional chain, and through it the others.
+    fn chain_element(
+        &mut self,
+        element: &ChainElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        match element {
             ChainElement::CallExpression(call) => self.call_expression(call, body),
             ChainElement::StaticMemberExpression(member) => self.static_member(member, body),
             ChainElement::ComputedMemberExpression(member) => self.computed_member(member, body),
