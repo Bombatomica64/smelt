@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14918,
-      "generic": 519,
-      "erased": 6624
+      "concrete": 14925,
+      "generic": 513,
+      "erased": 6623
     },
     "reads": {
       "concrete": 335,
@@ -12,8 +12,8 @@
       "erased": 785
     },
     "calls": {
-      "concrete": 2837,
-      "generic": 66,
+      "concrete": 2840,
+      "generic": 63,
       "erased": 1687
     }
   },
@@ -1692,9 +1692,9 @@
     },
     "packages/remeda/src/funnel.test.ts": {
       "values": {
-        "concrete": 1246,
-        "generic": 6,
-        "erased": 239
+        "concrete": 1253,
+        "generic": 0,
+        "erased": 238
       },
       "reads": {
         "concrete": 11,
@@ -1702,8 +1702,8 @@
         "erased": 153
       },
       "calls": {
-        "concrete": 105,
-        "generic": 3,
+        "concrete": 108,
+        "generic": 0,
         "erased": 156
       }
     },
