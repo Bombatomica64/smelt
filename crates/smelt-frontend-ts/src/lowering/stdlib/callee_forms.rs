@@ -7,6 +7,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Type};
@@ -66,7 +67,7 @@ impl ModuleBuilder<'_> {
         // arguments, so the member read is lowered first.
         let callee = self.computed_member(member, body)?;
         let callee_span = self.span(member.span.start, member.span.end);
-        let callee = self.present_at_object_position(callee, callee_span, body);
+        let mut callee = self.present_at_object_position(callee, callee_span, body);
         let callee_ty = Self::expr_ty(body, callee);
         if self.callable_through_erased_abi(callee_ty) {
             return self.erased_value_call(callee, member.span, call, body);
@@ -86,6 +87,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 let args = self.typed_under_applied_closure_arguments(
+                    &mut callee,
                     &function,
                     &call.arguments,
                     call.span,
@@ -97,7 +99,7 @@ impl ModuleBuilder<'_> {
                     span: self.span(call.span.start, call.span.end),
                 }));
             }
-            let args = self.value_call_arguments(&function, call, body)?;
+            let args = self.value_call_arguments(&mut callee, &function, call, body)?;
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: function.return_ty,
@@ -207,7 +209,7 @@ impl ModuleBuilder<'_> {
         // through the constructed value's function type; spread arguments
         // beyond the callee's declared parameters are evaluated for their
         // effects only.
-        let callee = self.new_expression_with_hint(callee_new, body, None)?;
+        let mut callee = self.new_expression_with_hint(callee_new, body, None)?;
         let callee_ty = Self::expr_ty(body, callee);
         let probed_arg_tys = self.probe_argument_types(&call.arguments, body);
         if let Some(function_ty) = self.function_member_type_for_args(
@@ -217,15 +219,18 @@ impl ModuleBuilder<'_> {
         ) && let Some(Type::Function(function)) = self.ctx.krate.types.get(function_ty).cloned()
         {
             let args = if function.rest.is_some() {
-                self.value_call_arguments(&function, call, body)?
+                self.value_call_arguments(&mut callee, &function, call, body)?
             } else {
                 let expanded = self.expanded_call_arguments(&call.arguments, body)?;
                 let expanded =
                     self.distribute_trailing_list_spread(expanded, &function.params, body)?;
+                let mut expanded = expanded.into_iter();
                 let mut args = Vec::with_capacity(function.params.len());
-                for argument in expanded.into_iter().take(function.params.len()) {
+                for argument in expanded.by_ref().take(function.params.len()) {
                     args.push(self.lower_call_arg(argument, None, body)?);
                 }
+                let span = self.span(call.span.start, call.span.end);
+                self.thread_dropped_arguments(&mut callee, &mut args, expanded, span, body)?;
                 args
             };
             return Ok(body.push_expr(Expr {
@@ -363,7 +368,7 @@ impl ModuleBuilder<'_> {
                 "call expression callee must return a function",
             ));
         };
-        let callee = if callee_ty == function_ty {
+        let mut callee = if callee_ty == function_ty {
             callee
         } else {
             body.push_expr(Expr {
@@ -412,6 +417,7 @@ impl ModuleBuilder<'_> {
         // optional or absorbed by the rest slot, so the call keeps its typed
         // ABI. Missing optional parameters become typed `None` values.
         let args = self.typed_under_applied_closure_arguments(
+            &mut callee,
             &function,
             &call.arguments,
             call.span,
@@ -429,6 +435,7 @@ impl ModuleBuilder<'_> {
     /// surplus goes.
     fn value_call_arguments(
         &mut self,
+        callee: &mut smelt_hir::ExprId,
         function: &smelt_hir::FunctionType,
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
@@ -442,13 +449,15 @@ impl ModuleBuilder<'_> {
         } else {
             function.params.len()
         };
-        let args = call
+        let mut args = call
             .arguments
             .iter()
             .take(limit)
             .map(|arg| self.argument(arg, body))
             .collect::<Result<Vec<_>, _>>()?;
         let span = self.span(call.span.start, call.span.end);
+        let dropped = call.arguments.iter().skip(limit).map(CallArg::Source);
+        self.thread_dropped_arguments(callee, &mut args, dropped, span, body)?;
         Ok(self.pack_value_call_arguments(function, args, &[], span, body))
     }
 
@@ -502,7 +511,7 @@ impl ModuleBuilder<'_> {
                 "asserted call callee must be a function",
             ));
         };
-        let args = self.value_call_arguments(&function, call, body)?;
+        let args = self.value_call_arguments(&mut callee, &function, call, body)?;
         // A function item referenced as a value is the item itself or its
         // typed closure view (`function_item`).
         let callee_expr = body.expr_at(callee);

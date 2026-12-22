@@ -249,6 +249,169 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Evaluate the arguments a call drops, after the ones it keeps.
+    ///
+    /// JavaScript evaluates every argument of a call, left to right, and a
+    /// callee without a rest parameter then ignores the ones past its
+    /// parameters: `first(4, sideEffect())` still runs `sideEffect()`. A call
+    /// path that binds only its parameters' arguments threads the others
+    /// through `carrier`, the last value the call evaluates before them (its
+    /// last kept argument, or the callee when it keeps none). The result is
+    /// `{ let t = carrier; dropped..; t }`, evaluated in place, so the dropped
+    /// arguments run after every kept one and before the call. A dropped
+    /// argument that cannot have an effect is not evaluated, and with none
+    /// left `carrier` is returned unchanged.
+    pub(in crate::lowering) fn evaluate_dropped_arguments<'a>(
+        &mut self,
+        carrier: smelt_hir::ExprId,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let dropped = self.effectful_arguments(dropped, body)?;
+        if dropped.is_empty() {
+            return Ok(carrier);
+        }
+        let ty = Self::expr_ty(body, carrier);
+        self.lower_in_place(body, span, |this, body| {
+            let name = this.intern_synthesized_name("__smelt_kept");
+            let kept = this.capture_bind_value(carrier, ty, name, span, body);
+            this.push_dropped_arguments(dropped, body)?;
+            Ok(body.push_expr(Expr {
+                kind: ExprKind::Local(kept),
+                ty,
+                span,
+            }))
+        })
+    }
+
+    /// [`Self::evaluate_dropped_arguments`] for a call through a function
+    /// value: the dropped arguments follow the last kept one, or the callee
+    /// when the call keeps none.
+    pub(in crate::lowering) fn thread_dropped_arguments<'a>(
+        &mut self,
+        callee: &mut smelt_hir::ExprId,
+        kept: &mut [smelt_hir::ExprId],
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let carrier = kept.last_mut().unwrap_or(callee);
+        *carrier = self.evaluate_dropped_arguments(*carrier, dropped, span, body)?;
+        Ok(())
+    }
+
+    /// `call`, preceded in place by the arguments it drops: the form for a
+    /// call that keeps no argument and whose callee is no value to thread them
+    /// through (a function item), where nothing is evaluated before them.
+    pub(in crate::lowering) fn call_after_dropped_arguments<'a>(
+        &mut self,
+        call: smelt_hir::ExprId,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let dropped = self.effectful_arguments(dropped, body)?;
+        if dropped.is_empty() {
+            return Ok(call);
+        }
+        self.lower_in_place(body, span, |this, body| {
+            this.push_dropped_arguments(dropped, body)?;
+            Ok(call)
+        })
+    }
+
+    /// The dropped arguments that could have an effect when evaluated.
+    ///
+    /// A literal, a name, a function literal, and an element read a spread
+    /// already bound to a local evaluate to a value and nothing else, so
+    /// discarding them unevaluated is the same program. So does a spread of a
+    /// name holding a builtin collection (`...values` for a list, tuple,
+    /// string, `Set` or `Map`), whose iteration runs no code; a spread of any
+    /// other iterable may run its iterator, and is evaluated.
+    fn effectful_arguments<'a>(
+        &mut self,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        body: &mut Body,
+    ) -> Result<Vec<CallArg<'a>>, SmeltError> {
+        let mut effectful = Vec::new();
+        for argument in dropped {
+            let has_effect = match argument {
+                CallArg::Source(source) => !matches!(
+                    source,
+                    Argument::Identifier(_)
+                        | Argument::NumericLiteral(_)
+                        | Argument::StringLiteral(_)
+                        | Argument::BooleanLiteral(_)
+                        | Argument::NullLiteral(_)
+                        | Argument::BigIntLiteral(_)
+                        | Argument::ArrowFunctionExpression(_)
+                        | Argument::FunctionExpression(_)
+                ),
+                CallArg::Lowered(expr) => !Self::reads_a_bound_value(body, expr),
+                CallArg::UnexpandedSpread(spread) => {
+                    !matches!(spread.argument, Expression::Identifier(_))
+                        || !self.spreads_a_builtin_collection(&spread.argument, body)?
+                }
+            };
+            if has_effect {
+                effectful.push(argument);
+            }
+        }
+        Ok(effectful)
+    }
+
+    /// Whether `operand`, a name, holds a collection whose iteration runs no
+    /// source code. Reading a name has no effect, so lowering it to ask its
+    /// type adds nothing to the program.
+    fn spreads_a_builtin_collection(
+        &mut self,
+        operand: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<bool, SmeltError> {
+        let value = self.expression(operand, body)?;
+        let ty = self.type_param_constraint_or_self(Self::expr_ty(body, value));
+        Ok(matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::List(_) | Type::Tuple(_) | Type::String | Type::Set(_) | Type::JsMap(..))
+        ))
+    }
+
+    /// Whether `expr` is a literal, a local, or an index of a local by a
+    /// literal: the reads a lowered spread element is made of.
+    fn reads_a_bound_value(body: &Body, expr: smelt_hir::ExprId) -> bool {
+        match body.expr_at(expr).map(|expr| &expr.kind) {
+            Some(ExprKind::Literal(_) | ExprKind::Local(_)) => true,
+            Some(&ExprKind::Index { receiver, index }) => {
+                Self::reads_a_bound_value(body, receiver) && Self::reads_a_bound_value(body, index)
+            }
+            _ => false,
+        }
+    }
+
+    /// Lower each dropped argument as an expression statement of the current
+    /// statement sink, in order.
+    fn push_dropped_arguments(
+        &mut self,
+        dropped: Vec<CallArg<'_>>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        for argument in dropped {
+            let value = match argument {
+                // A spread runs its operand's iterator: the list `[...it]`
+                // builds is what evaluating it means.
+                CallArg::UnexpandedSpread(spread) => {
+                    let operand = self.expression(&spread.argument, body)?;
+                    let pieces = [SpreadPiece::Spread(operand, spread.span)];
+                    self.list_from_spread_pieces(&pieces, None, spread.span, body)?
+                }
+                _ => self.lower_call_arg(argument, None, body)?,
+            };
+            self.push_stmt_to_sink(body, Stmt::Expr(value));
+        }
+        Ok(())
+    }
+
     /// Lower one [`CallArg`], applying a contextual hint only where there is
     /// still source to apply it to.
     pub(in crate::lowering) fn lower_call_arg(

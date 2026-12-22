@@ -2,6 +2,7 @@
 //! lowered as a call of the literal.
 
 use crate::SmeltError;
+use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use oxc::ast::ast::{Argument, Expression};
 use smelt_hir::{Body, Expr, ExprKind, FunctionType, Type};
@@ -176,7 +177,7 @@ impl ModuleBuilder<'_> {
                 may_throw: false,
             }))
         });
-        let callee = match &call.callee {
+        let mut callee = match &call.callee {
             Expression::FunctionExpression(function) => {
                 self.function_expression_value(function, callee_hint, function.span, body)?
             }
@@ -242,6 +243,14 @@ impl ModuleBuilder<'_> {
                     ty: rest_ty,
                     span: self.span(call.span.start, call.span.end),
                 }));
+            } else {
+                let dropped = call
+                    .arguments
+                    .iter()
+                    .skip(fixed_param_count)
+                    .map(CallArg::Source);
+                let span = self.span(call.span.start, call.span.end);
+                self.thread_dropped_arguments(&mut callee, &mut args, dropped, span, body)?;
             }
             args
         };
