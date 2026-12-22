@@ -1094,6 +1094,18 @@ pub(crate) fn example_names(language: &str, input: &str) -> TestResult<Vec<Strin
     Ok(names)
 }
 
+/// The body of the generated function `name` in `program`.
+pub(crate) fn generated_fn<'program>(
+    program: &'program str,
+    name: &str,
+) -> TestResult<&'program str> {
+    program
+        .split(&format!("fn {name}("))
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or_else(|| format!("no `{name}` in the generated program").into())
+}
+
 /// Fails the test when `condition` is false.
 pub(crate) fn ensure(condition: bool, message: impl Into<String>) -> TestResult {
     if condition {

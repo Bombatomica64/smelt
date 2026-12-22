@@ -42,7 +42,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty`'s Rust rendering implements `SmeltToPropKey` itself.
-    fn converts_to_prop_key_directly(&self, ty: TypeId) -> bool {
+    pub(in crate::emitter) fn converts_to_prop_key_directly(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
                 Type::String

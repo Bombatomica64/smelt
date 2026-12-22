@@ -127,6 +127,7 @@ pub(crate) mod test_plan;
 pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
+pub(crate) mod union_storage;
 
 pub use argument_lists::settle_argument_lists;
 pub use class_getter_slots::settle_class_getter_slots;

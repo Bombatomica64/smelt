@@ -1967,9 +1967,9 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // type parameter pins it the same way whichever way the
                 // caller renders: a lifted `U` is the Rust type `U`, an erased
                 // one is the carrier. One the caller does not declare (an
-                // argument lowered against the callee's own `T`), a union or
-                // a projection still demotes: its emitted argument does not
-                // name one type rustc can infer.
+                // argument lowered against the callee's own `T`), a union
+                // stored erased or a projection still demotes: its emitted
+                // argument does not name one type rustc can infer.
                 if unbounded_positions.contains(&position)
                     && !matches!(arg, Operand::Const(_))
                     && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
@@ -2032,7 +2032,7 @@ fn forwards_same_bound(
 }
 
 /// Return whether an operand's static type is erased for codegen purposes
-/// (`SmeltUnknown`, `Never`, a union — all emitted as `SmeltUnknown` — or a type
+/// (`SmeltUnknown`, `Never`, a union emitted as `SmeltUnknown`, or a type
 /// parameter that is not resolvable to a concrete type at the call site).
 ///
 /// The place arm and the erasure test are shared with
@@ -2059,7 +2059,15 @@ fn operand_type_is_erased(mir: &Mir, caller: &MirFunction, operand: &Operand) ->
         return false;
     }
     match generic_bindings::operand_type(mir, caller, operand) {
-        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty),
+        // A union with an arm typed by the caller's own parameter is one Rust
+        // type whichever way the caller renders that parameter, as a bare
+        // parameter of the caller is.
+        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|name| {
+            caller
+                .type_params
+                .iter()
+                .any(|declared| declared.name == name)
+        }),
         // A missing local or a field/index projection is conservatively erased.
         Err(
             generic_bindings::BindingUnsupportedReason::ProjectedOperand

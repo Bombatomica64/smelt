@@ -6,6 +6,7 @@
 //! lambda, so the byte oracle and example goldens cannot see what these pin.
 
 mod common;
+mod python_parity;
 
 use std::fs;
 use std::process::Command;
@@ -21,7 +22,7 @@ type BuildAndRun = fn(&std::path::Path) -> TestResult<String>;
 
 /// Build fixture `name` and check its stdout against the golden and `CPython`.
 fn verify_python_parity(name: &str) -> TestResult {
-    verify_python_parity_built(name, cargo_run_manifest)
+    verified_program(name).map(drop)
 }
 
 /// [`verify_python_parity`] with the generated crate built in `release`, for a
@@ -29,12 +30,19 @@ fn verify_python_parity(name: &str) -> TestResult {
 /// million calls): an unoptimized build measures the debug profile, not the
 /// generated code's algorithm.
 fn verify_python_parity_release(name: &str) -> TestResult {
-    verify_python_parity_built(name, cargo_run_manifest_release)
+    verified_program_built(name, cargo_run_manifest_release).map(drop)
+}
+
+/// [`verify_python_parity`], returning the generated sources for a check of
+/// the emitted types.
+fn verified_program(name: &str) -> TestResult<String> {
+    verified_program_built(name, cargo_run_manifest)
 }
 
 /// Build fixture `name`, run it through `run` (a debug or release build of the
-/// generated crate), and check its stdout against the golden and `CPython`.
-fn verify_python_parity_built(name: &str, run: BuildAndRun) -> TestResult {
+/// generated crate), check its stdout against the golden and `CPython`, and
+/// return the generated sources.
+fn verified_program_built(name: &str, run: BuildAndRun) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/python-parity");
     let script = fixtures.join(format!("{name}.py"));
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -78,7 +86,11 @@ clone-strategy = "aggressive"
     )?;
     smelt_in(root, &["build"])?;
     let stdout = run(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &expected, format!("{name}: generated Rust stdout"))
+    ensure_eq(&stdout, &expected, format!("{name}: generated Rust stdout"))?;
+    Ok(fs::read_dir(root.join("dist/src"))?
+        .map(|entry| fs::read_to_string(entry?.path()))
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n"))
 }
 
 /// `print` spells booleans and `None` the Python way.

@@ -330,7 +330,7 @@ pub(crate) struct EmitContext {
     /// The function type parameters that lift to Rust generics
     /// (`crate::generic_lifting::liftable_type_params`), computed on first
     /// use: a union arm of one of them is a generic enum's parameter
-    /// (`FunctionEmitter::union_member_is_concrete`).
+    /// (`crate::union_storage::union_is_concrete`).
     pub(crate) union_arm_params: RefCell<Option<HashSet<Symbol>>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`

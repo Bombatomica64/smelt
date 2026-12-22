@@ -352,6 +352,7 @@ impl FunctionEmitter<'_> {
                     && !crate::generic_bindings::actual_type_is_erased(
                         self.mir,
                         self.operand_ty(arg)?,
+                        &|name| self.is_union_arm_param(name),
                     ) =>
             {
                 rendered_args.push(self.erase(arg)?.into_string());
