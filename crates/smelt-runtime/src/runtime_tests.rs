@@ -2571,3 +2571,109 @@ fn array_identity_packs_the_copy_flag_beside_the_id() {
     assert_eq!(rewrapped.id(), owned.id());
     assert!(!rewrapped.identity.is_detached());
 }
+
+mod list_link_family {
+    use super::*;
+
+    /// A `number[]` and its erased view: the array a generic that keeps `T`
+    /// erased holds.
+    fn linked(values: Vec<f64>) -> (SmeltList<f64>, SmeltList<SmeltUnknown>) {
+        let typed = SmeltList::new(values);
+        let erased = typed.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        (typed, erased)
+    }
+
+    /// The JavaScript numbers of an erased list.
+    fn numbers(list: &SmeltList<SmeltUnknown>) -> Vec<f64> {
+        list.to_vec()
+            .into_iter()
+            .map(|value| match value {
+                SmeltUnknown::Number(number) => number,
+                _ => f64::NAN,
+            })
+            .collect()
+    }
+
+    /// One array: writes through either handle, whole-buffer or element-wise,
+    /// are read through the other, in any order.
+    #[test]
+    fn writes_from_both_sides_interleave() {
+        let (typed, erased) = linked(vec![1.0, 2.0]);
+        assert_eq!(erased.id(), typed.id(), "the erased view is the same array");
+        erased.borrow_mut().push(SmeltUnknown::Number(3.0));
+        typed.push_item(4.0);
+        erased.set_index(0, SmeltUnknown::Number(10.0), || SmeltUnknown::Undefined);
+        typed.borrow_mut().reverse();
+        assert_eq!(typed.to_vec(), vec![4.0, 3.0, 2.0, 10.0]);
+        assert_eq!(numbers(&erased), vec![4.0, 3.0, 2.0, 10.0]);
+    }
+
+    /// A second conversion of the same array hands out the same erased
+    /// buffer, and narrowing it back hands out the typed list itself.
+    #[test]
+    fn conversions_share_one_buffer_per_element_type() {
+        let (typed, erased) = linked(vec![1.0]);
+        let again = typed.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        assert!(::std::rc::Rc::ptr_eq(&erased.values, &again.values), "one array has one erased view");
+        let back = erased.clone().into_linked_typed_list(|_| f64::NAN);
+        assert!(::std::rc::Rc::ptr_eq(&back.values, &typed.values), "narrowing back is the typed list");
+        back.push_item(2.0);
+        assert_eq!(numbers(&again), vec![1.0, 2.0]);
+    }
+
+    /// A bulk write through the erased side outlives that side's last
+    /// handle: the typed side still reads it.
+    #[test]
+    fn a_bulk_write_survives_its_last_handle() {
+        let (typed, erased) = linked(vec![1.0, 2.0, 3.0]);
+        erased.borrow_mut().reverse();
+        drop(erased);
+        assert_eq!(typed.to_vec(), vec![3.0, 2.0, 1.0]);
+    }
+
+    /// Dropping both sides frees both buffers, held writes included, once
+    /// the program next touches a list; nothing stays held.
+    #[test]
+    fn dropping_both_sides_frees_the_buffers() {
+        let (typed, erased) = linked(vec![1.0, 2.0]);
+        let typed_buffer = ::std::rc::Rc::downgrade(&typed.values);
+        let erased_buffer = ::std::rc::Rc::downgrade(&erased.values);
+        erased.borrow_mut().push(SmeltUnknown::Number(3.0));
+        drop(typed);
+        drop(erased);
+        let _ = SmeltList::new(vec![0.0]).len();
+        assert!(typed_buffer.upgrade().is_none(), "the typed buffer leaked");
+        assert!(erased_buffer.upgrade().is_none(), "the held erased buffer leaked");
+        assert_eq!(SMELT_LIST_HELD.with(::std::cell::Cell::get), 0, "an end is still held");
+        let address = erased_buffer.as_ptr().cast::<()>() as usize;
+        assert!(SMELT_LIST_LINKS.with(|links| !links.borrow().contains_key(&address)), "the link entry outlived its buffers");
+    }
+
+    /// A write to the other side while one side is borrowed (a callback run
+    /// during iteration) does not borrow it twice; the borrowed side catches
+    /// up once its borrow ends.
+    #[test]
+    fn a_write_during_a_borrow_does_not_borrow_twice() {
+        let (typed, erased) = linked(vec![1.0, 2.0]);
+        {
+            let walking = erased.values.borrow();
+            typed.push_item(3.0);
+            assert_eq!(walking.len(), 2, "the borrowed buffer is left alone");
+        }
+        assert_eq!(numbers(&erased), vec![1.0, 2.0, 3.0]);
+    }
+
+    /// A value the typed element cannot hold stays on the erased side, and
+    /// the typed side's next use throws a `TypeError` naming both kinds.
+    #[test]
+    fn a_foreign_value_throws_a_type_error_on_the_typed_side() {
+        let (typed, erased) = linked(vec![1.0]);
+        erased.push_item(SmeltUnknown::String("text".into()));
+        assert_eq!(erased.len(), 2, "the erased side keeps the value");
+        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len()))
+            .expect_err("the typed side must throw");
+        let payload = thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception");
+        assert_eq!(payload.class, "TypeError");
+        assert_eq!(payload.message, "Smelt list cast: expected number, got string");
+    }
+}

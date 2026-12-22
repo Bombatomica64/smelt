@@ -6101,3 +6101,72 @@ fn loop_class_per_iteration_binding() -> TestResult {
         "a binding the body never writes keeps its plain copy",
     )
 }
+
+/// Behaviour, against Node: a typed list passed to a generic function that
+/// keeps its type parameter erased is the caller's array (`crate::list_links`):
+/// pushes, an index store, `reverse`, `splice` and `length` through the
+/// callee, writes from both sides interleaved while the callee keeps the
+/// array, one array kept by two callees, the array handed back typed again
+/// (`same(g) === g` and a push through it), a callback pushing into the typed
+/// side while the callee iterates, a typed `sort` seen by the callee, a list
+/// held in a record's field, and lists of records and strings.
+///
+/// Type preservation, on the same source: each caller list keeps its typed
+/// element (`SmeltList<f64>`), every crossing is a link, and the copy that
+/// rebuilt the list element by element is gone.
+#[test]
+fn erased_generic_list_identity() -> TestResult {
+    let program = verified_program("erased_generic_list_identity", &[])?;
+    for expected in [
+        "let mut nums: SmeltList<f64>",
+        "pub(crate) fn keep(mut items: SmeltList<SmeltUnknown>)",
+        "into_linked_unknown_list(\"number\"",
+        "into_linked_typed_list(",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("smelt_mut_arg_0: SmeltList<SmeltUnknown> = nums.clone().into_iter()"),
+        format!("a crossing still copies the list:\n{program}"),
+    )
+}
+
+/// A documented Smelt divergence, not Node parity: Node prints `3` twice,
+/// keeping the string in the caller's `number[]`. Smelt's typed list holds
+/// numbers, so the erased side keeps the string and the typed side's next use
+/// throws the catchable `TypeError` naming both kinds, as a union arm the
+/// static type excludes does (`union_arm_typed_assignment_throws`).
+#[test]
+fn erased_generic_list_foreign_value_throws() -> TestResult {
+    let (_, project) = build_fixture("erased_generic_list_foreign_value", &[])?;
+    run_in_zone(
+        &project,
+        "erased_generic_list_foreign_value",
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        "erased side 3\ntyped side threw true Smelt list cast: expected number, got string\n",
+    )
+}
+
+/// Behaviour, against Node: a list held in a field of a record or a class
+/// local, passed to a generic function that lifts `T`, is pushed in place.
+/// Type preservation, on the same source: the callee keeps its Rust generic
+/// and the field is borrowed `&mut` from a `mut` binding, never copied.
+#[test]
+fn list_field_borrowed_mutably() -> TestResult {
+    let program = verified_program("list_field_borrowed_mutably", &[])?;
+    for expected in [
+        "fn push_via<T:",
+        "let mut box_: Box_",
+        "push_via(&mut box_.items, 5.0)",
+        "push_via(&mut bag.items,",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
