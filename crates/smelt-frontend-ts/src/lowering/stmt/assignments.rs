@@ -945,7 +945,17 @@ impl ModuleBuilder<'_> {
         if let Some(current) = self.narrowed_type(name)
             && current != observed_ty
         {
+            // A value outside the current narrowing may still be one arm of
+            // the declared type (`u = 5; ..; u = "x"` on a `number | string |
+            // undefined`): it narrows afresh from the declared type, as `tsc`
+            // types it.
             if self.type_is_narrowing_of(observed_ty, current) {
+                self.apply_narrowing(name.to_owned(), observed_ty);
+            } else if let Some(arm) = self.optional_inner_for_narrowing(base_ty, observed_ty) {
+                self.apply_narrowing(name.to_owned(), arm);
+            } else if matches!(self.ctx.krate.types.get(base_ty), Some(Type::Union(_)))
+                && self.type_is_narrowing_of(observed_ty, base_ty)
+            {
                 self.apply_narrowing(name.to_owned(), observed_ty);
             } else {
                 self.invalidate_narrowing(name, base_ty);

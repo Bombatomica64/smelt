@@ -505,6 +505,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let operand = self.expression(&member.object, body)?;
+        let operand = self.narrowed_receiver(operand, body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, operand)),
             Some(Type::Int | Type::Float)
@@ -550,6 +551,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let operand = self.expression(&member.object, body)?;
+        let operand = self.narrowed_receiver(operand, body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, operand)),
             Some(Type::Int | Type::Float)
