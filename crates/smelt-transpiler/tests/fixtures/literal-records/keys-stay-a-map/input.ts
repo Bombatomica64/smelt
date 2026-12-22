@@ -25,9 +25,17 @@ function computedKeys(): void {
   }
   console.log("hits" in counters, "misses" in counters);
   const scores = { hits: 1, name: "scores" };
-  const which: "hits" = "hits";
-  scores[which] += 10;
+  scores[busiest()] += 10;
   console.log(scores.hits, JSON.stringify(scores)); // (*)
+  // A constant key is not computed: `named[which]` is `named.hits`.
+  const named = { hits: 1, name: "named" };
+  const which: "hits" = "hits";
+  named[which] += 10;
+  console.log(named.hits, JSON.stringify(named));
+}
+
+function busiest(): "hits" {
+  return "hits";
 }
 
 function enumeration(): void {
