@@ -176,3 +176,32 @@ fn host_element_list_identity() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: `unshift` and `splice` through a cast, on fields
+/// and elements, with spreads of lists of another element type, strings and
+/// sets, and with elements narrower than the list's.
+/// Type preservation, on the same source: the cast list stays `number[]`.
+#[test]
+fn list_insert_forms() -> TestResult {
+    let program = verified_program("list_insert_forms", &[])?;
+    ensure(
+        program.contains("nums: SmeltList<f64>"),
+        format!("the cast list lost its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a comparator that reads the list being sorted,
+/// through its parameters, an object's `toString` or an index.
+/// Type preservation, on the same source: the lists keep their element types,
+/// and a comparator of scalars still sorts in place.
+#[test]
+fn list_sort_reading_comparators() -> TestResult {
+    let program = verified_program("list_sort_reading_comparators", &[])?;
+    for expected in ["nodes: SmeltList<", "ranks.borrow_mut().sort_by("] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
