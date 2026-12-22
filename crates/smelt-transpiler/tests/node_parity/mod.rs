@@ -8,5 +8,6 @@ mod call_arguments;
 mod call_attribution;
 mod function_unions;
 mod list_identity;
+mod optional_calls;
 mod overloaded_callables;
 mod union_type_arguments;
