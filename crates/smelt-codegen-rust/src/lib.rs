@@ -108,6 +108,7 @@ pub(crate) mod loose_equality;
 mod module_map;
 pub(crate) mod names;
 mod options;
+mod prepared;
 mod presence_storage;
 mod program_types;
 mod py_int;
@@ -137,6 +138,10 @@ pub use contract::{
 };
 pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
+pub use emitter::call_attribution::{
+    CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage, Implementation,
+    ImplementationKind, Slot, TypeArgument, TypeView,
+};
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.
 ///
@@ -151,14 +156,39 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
+pub use prepared::{PreparedProgram, SettledProgram};
+
 /// Measure how much of optimized MIR reaches Rust typed.
 ///
 /// Counts values, property reads and calls, each concrete, generic or erased,
 /// per source file. Uses the emitter's own type rendering so it matches the
 /// generated crate; see `emitter::typedness`.
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from settling or rendering `mir`.
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    let settled_mir = settled(mir)?;
-    emitter::typedness::measure(&settled_mir)
+    let settled = SettledProgram::of(mir)?;
+    settled.prepare()?.measure_typedness()
+}
+
+/// Explain every call of optimized MIR: how typed its destination is, how
+/// typed the implementation it enters is, and the first reason for each loss.
+///
+/// The calls [`measure_typedness`] counts carry the class it counts them
+/// under, so the two reconcile. `erasures` are the decisions recorded before
+/// emission (`smelt_hir::Crate::erasures` and the settle passes' records). See
+/// `emitter::call_attribution`.
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from settling or rendering `mir`.
+pub fn attribute_calls(
+    mir: &Mir,
+    erasures: &[smelt_hir::ErasureRecord],
+) -> Result<CallAttributions, EmitError> {
+    let settled = SettledProgram::of(mir)?;
+    settled.prepare()?.attribute_calls(erasures)
 }
 
 /// Per function, the list locals the Rust backend emits as a plain `Vec<T>`
@@ -173,28 +203,8 @@ pub fn vec_list_locals(
     std::collections::HashMap<smelt_mir::FuncId, std::collections::HashSet<smelt_mir::LocalId>>,
     EmitError,
 > {
-    let settled_mir = settled(mir)?;
-    Ok(emitter::vec_list_locals_by_function(&settled_mir))
-}
-
-/// `mir` ready for emission: its implicit type parameters and argument lists
-/// settled (`implicit_generics`) and its class getter slots stored as
-/// accessors (`class_getter_slots`). Borrowed when the transpiler already
-/// settled them (`settle_implicit_generics`, `settle_argument_lists`,
-/// `settle_class_getter_slots`), a settled copy otherwise, so codegen's own
-/// callers emit the same program.
-///
-/// # Errors
-///
-/// Propagates an [`EmitError`] from the argument-list settle pass.
-pub(crate) fn settled(mir: &Mir) -> Result<std::borrow::Cow<'_, Mir>, EmitError> {
-    Ok(match implicit_generics::settled(mir)? {
-        std::borrow::Cow::Borrowed(implicit) => class_getter_slots::settled(implicit),
-        std::borrow::Cow::Owned(mut copy) => {
-            settle_class_getter_slots(&mut copy);
-            std::borrow::Cow::Owned(copy)
-        }
-    })
+    let settled = SettledProgram::of(mir)?;
+    Ok(emitter::vec_list_locals_by_function(settled.mir()))
 }
 
 /// Tests for the code generator.

@@ -285,6 +285,8 @@ test("resolve and reject ordering with timers", async () => {{
 fn set_interval_forwards_typed_args_and_clears() {
     // `setInterval` shares the typed-wrapper path; the interval fires with the
     // forwarded typed argument on each period and stops once cleared by handle.
+    // The fixture waits for the third tick, not for a fixed time: Node runs it
+    // too, on a real clock, where a busy machine fits fewer ticks in 35 ms.
     let source = format!(
         r#"
 import {{ test, expect }} from "vitest";
@@ -294,13 +296,19 @@ test("setInterval forwards typed args and clears", async () => {{
   const tick = (label: string): void => {{
     results.push(label + ":" + (results.length + 1));
   }};
+  const started = Date.now();
   const id = setInterval(tick, 10, "tock");
-  await delay(35);
+  while (results.length < 3) {{
+    await delay(5);
+  }}
+  // A Node timer may fire up to a millisecond early on `Date.now()`.
+  expect(Date.now() - started).toBeGreaterThanOrEqual(27);
   clearInterval(id);
+  const ticked = results.length;
   await delay(30);
-  expect(results).toContain("tock:1");
-  expect(results).toContain("tock:3");
-  expect(results.length).toBe(3);
+  expect(results[0]).toBe("tock:1");
+  expect(results[2]).toBe("tock:3");
+  expect(results.length).toBe(ticked);
 }});
 "#
     );

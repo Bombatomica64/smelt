@@ -19,6 +19,7 @@ mod common;
 
 mod array_copy_cli_tests;
 mod assertion_parity_tests;
+mod call_attribution_cli_tests;
 mod check_cli_tests;
 mod class_hierarchy_cli_tests;
 mod class_members_cli_tests;
@@ -39,6 +40,7 @@ mod property_key_cli_tests;
 mod record_view_cli_tests;
 mod record_view_copies_cli_tests;
 mod rendered_name_cli_tests;
+mod representation_plan_cli_tests;
 mod ts7_parity_cli_tests;
 mod type_gate_cli_tests;
 mod typed_package_tests;

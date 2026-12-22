@@ -1,0 +1,234 @@
+//! The crate-wide representation plan: which free functions are emitted with
+//! real Rust generics, decided by [`EmitContext::populate_generic_functions`],
+//! and whether a call links a typed list to an erased one, which follows from
+//! it.
+//!
+//! The decision is asked for twice, by readers with different needs, and each
+//! gets its own type:
+//!
+//! - [`RepresentationPlan`] is the FINAL answer for a settled program. Only
+//!   [`crate::PreparedProgram`] holds one, and everything that reads or writes
+//!   the finished program (measurement, call attribution, emission, erasure
+//!   records) renders in a [`PlannedContext`], which only a prepared program
+//!   can make.
+//! - [`ProvisionalPlan`] is an answer about a program that is still being
+//!   rewritten (`crate::argument_lists`). It borrows the MIR it judged, so a
+//!   rewrite of that MIR does not compile while the answer can still be read,
+//!   and it cannot make a [`PlannedContext`].
+
+use std::collections::HashSet;
+use std::ops::Deref;
+use std::rc::Rc;
+
+use smelt_hir::Symbol;
+use smelt_mir::{FuncId, Mir, MirFunction};
+
+use super::EmitContext;
+use super::body_analyses::BodyAnalyses;
+use super::generic_trial::GenericDemotions;
+use crate::EmitError;
+use crate::list_links::calls_link_erased_generic_lists;
+use crate::prepared::PreparedProgram;
+use crate::runtime_demand::{self, GenericsCarrier, Need};
+use crate::startup::StartupBody;
+
+/// The final representation decision of one settled program.
+#[derive(Clone)]
+pub(crate) struct RepresentationPlan {
+    /// The free functions that emit real Rust generics.
+    generic_functions: HashSet<FuncId>,
+    /// Why the trials behind that set demoted a function.
+    demotions: GenericDemotions,
+    /// Whether some call hands a typed list to a `T[]` parameter its callee
+    /// keeps erased ([`calls_link_erased_generic_lists`]): the runtime then
+    /// carries [`Need::ListLinks`], as it does for a list that reaches an
+    /// `unknown[]` slot, which the demand finds without the plan.
+    links_erased_generic_lists: bool,
+    /// The runtime the trials rendered against; see [`Self::carrier`].
+    carrier: GenericsCarrier,
+    /// What the trials worked out about the program's bodies.
+    body_analyses: Rc<BodyAnalyses>,
+}
+
+impl RepresentationPlan {
+    /// Decide the plan of `mir`, a settled program.
+    ///
+    /// The trial renders bodies, and a body render reads what the runtime
+    /// carries. A program whose generic items are its only reason to carry the
+    /// erased runtime is therefore decided without it first. A trial that
+    /// needs the carrier abandons that attempt before it answers, and the
+    /// program is decided with the carrier. The plan keeps which runtime
+    /// answered, and holds for both: an emission retried with the carrier
+    /// reads this same plan (see `crate_builder::emit_root`).
+    pub(crate) fn decide(mir: &Mir) -> Result<Self, EmitError> {
+        let plan = Self::decide_with_the_runtime_needed(mir)?;
+        trace_decision("final", Some(plan.generic_functions.len()));
+        Ok(plan)
+    }
+
+    /// [`Self::decide`], untraced.
+    fn decide_with_the_runtime_needed(mir: &Mir) -> Result<Self, EmitError> {
+        if runtime_demand::has_generic_items(mir) {
+            match Self::decide_with(mir, GenericsCarrier::Speculative) {
+                Ok(plan) => {
+                    debug_assert!(
+                        plan.holds_with_the_carrier(mir),
+                        "the erased runtime changes the representation plan"
+                    );
+                    return Ok(plan);
+                }
+                Err(_needs_the_carrier) => trace_decision("abandoned", None),
+            }
+        }
+        Self::decide_with(mir, GenericsCarrier::Always)
+    }
+
+    /// Decide the plan against the runtime `carrier` gives the program.
+    fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
+        let context = EmitContext::new_with(mir, carrier)?;
+        context.populate_generic_functions(mir)?;
+        let links_erased_generic_lists = calls_link_erased_generic_lists(mir, &context);
+        Ok(Self {
+            generic_functions: context.generic_functions.into_inner(),
+            demotions: context.generic_demotions.into_inner(),
+            links_erased_generic_lists,
+            carrier,
+            body_analyses: context.body_analyses,
+        })
+    }
+
+    /// Whether a plan decided without the erased carrier is the one decided
+    /// with it. Checked in debug builds, on a copy: a trial can intern types.
+    fn holds_with_the_carrier(&self, mir: &Mir) -> bool {
+        let demand = |carrier| EmitContext::new_with(mir, carrier).map(|context| *context.demand());
+        if demand(GenericsCarrier::Speculative).ok() == demand(GenericsCarrier::Always).ok() {
+            return true;
+        }
+        Self::decide_with(&mir.clone(), GenericsCarrier::Always).is_ok_and(|with| {
+            with.generic_functions == self.generic_functions
+                && with.links_erased_generic_lists == self.links_erased_generic_lists
+        })
+    }
+
+    /// The runtime the plan was decided against. Under
+    /// [`GenericsCarrier::Speculative`] no trial needed the erased carrier, so
+    /// the program may be emitted without it; under
+    /// [`GenericsCarrier::Always`] it may not.
+    pub(crate) const fn carrier(&self) -> GenericsCarrier {
+        self.carrier
+    }
+
+    /// The free functions that emit real Rust generics.
+    #[cfg(test)]
+    pub(crate) const fn generic_functions(&self) -> &HashSet<FuncId> {
+        &self.generic_functions
+    }
+}
+
+/// With `SMELT_GENERIC_TRIAL_TRACE` set, print one line per decision made.
+///
+/// A build prints exactly one `final` line. A `provisional` one is an
+/// argument-list settlement round; an `abandoned` one found that the program
+/// needs the erased runtime and answered nothing.
+fn trace_decision(kind: &str, generic: Option<usize>) {
+    if std::env::var_os("SMELT_GENERIC_TRIAL_TRACE").is_none() {
+        return;
+    }
+    let count = generic.map_or_else(String::new, |count| format!(", {count} generic functions"));
+    #[expect(
+        clippy::print_stderr,
+        reason = "SMELT_GENERIC_TRIAL_TRACE is an opt-in developer trace"
+    )]
+    {
+        eprintln!("generic-trial decision: {kind}{count}");
+    }
+}
+
+/// A fresh [`EmitContext`] that reads a program's final plan.
+///
+/// Everything that must agree with the emitted crate takes one, so none of it
+/// can render before the plan is made, or against another.
+pub(crate) struct PlannedContext(EmitContext);
+
+impl PlannedContext {
+    /// A context to read `program` with: no output is written from it.
+    pub(crate) fn for_reading(program: &PreparedProgram<'_>) -> Result<Self, EmitError> {
+        Self::for_emission(program, GenericsCarrier::Always, Vec::new())
+    }
+
+    /// A context to emit `program` from, with the runtime `carrier` gives it
+    /// and the module bodies `startup` run first.
+    pub(crate) fn for_emission(
+        program: &PreparedProgram<'_>,
+        carrier: GenericsCarrier,
+        startup: Vec<StartupBody>,
+    ) -> Result<Self, EmitError> {
+        let plan = program.plan();
+        let mut context = EmitContext::new_with(program.mir(), carrier)?;
+        context
+            .generic_functions
+            .get_mut()
+            .clone_from(&plan.generic_functions);
+        context
+            .generic_demotions
+            .get_mut()
+            .clone_from(&plan.demotions);
+        context.body_analyses = Rc::clone(&plan.body_analyses);
+        if plan.links_erased_generic_lists {
+            context.demand = context.demand.with_need(Need::ListLinks);
+        }
+        context.set_startup(startup);
+        Ok(Self(context))
+    }
+}
+
+impl Deref for PlannedContext {
+    type Target = EmitContext;
+
+    fn deref(&self) -> &EmitContext {
+        &self.0
+    }
+}
+
+/// The decision about a program that is still being rewritten.
+///
+/// Good for choosing the next rewrite of `mir` and for nothing else; see the
+/// module docs.
+pub(crate) struct ProvisionalPlan<'mir> {
+    /// The program judged, borrowed for as long as the answer can be read.
+    mir: &'mir Mir,
+    /// The context the decision was made in.
+    context: EmitContext,
+}
+
+impl<'mir> ProvisionalPlan<'mir> {
+    /// Decide `mir` as it stands.
+    pub(crate) fn decide(mir: &'mir Mir) -> Result<Self, EmitError> {
+        let context = EmitContext::new(mir)?;
+        context.populate_generic_functions(mir)?;
+        trace_decision(
+            "provisional",
+            Some(context.generic_functions.borrow().len()),
+        );
+        Ok(Self { mir, context })
+    }
+
+    /// The type parameters `function` keeps as real Rust generics.
+    pub(crate) fn lifted_type_params(&self, function: &MirFunction) -> HashSet<Symbol> {
+        if self.context.is_generic_function(function.id) {
+            self.context.liftable_type_params(self.mir, function)
+        } else {
+            HashSet::new()
+        }
+    }
+
+    /// Why the lift gate keeps `param` of `function` from being one of
+    /// them; see [`EmitContext::type_param_refusal`].
+    pub(crate) fn type_param_refusal(
+        &self,
+        function: &MirFunction,
+        param: Symbol,
+    ) -> Option<&'static str> {
+        self.context.type_param_refusal(self.mir, function, param)
+    }
+}

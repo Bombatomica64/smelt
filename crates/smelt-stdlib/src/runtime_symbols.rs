@@ -41,6 +41,9 @@ pub mod timers {
     /// while a server was listening.
     pub const RUN_UNTIL_EXIT: &str = "smelt_run_until_exit";
 
+    /// `Date.now()` on the timers' timeline, or the time a test pinned.
+    pub const DATE_NOW: &str = "smelt_date_now";
+
     /// Registers a timer callback with a delay; backs `setTimeout`.
     pub const SET_TIMEOUT: &str = "smelt_set_timeout";
 

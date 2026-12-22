@@ -13,6 +13,7 @@ use crate::contract::MODULE_SOURCE_HEADER;
 use crate::crate_builder::{EmittedRoot, FreeFunctionHome, emit_root};
 use crate::deps::GeneratedDep;
 use crate::names::{NameScope, NameSpace};
+use crate::prepared::PreparedProgram;
 use crate::{EmitError, GeneratedAllocator};
 
 /// Rust sources split by original source module.
@@ -47,11 +48,12 @@ struct BodyModuleInfo {
 
 /// Emits source text split across Rust module files.
 pub(crate) fn emit_mapped_sources(
-    mir: &Mir,
+    program: &PreparedProgram<'_>,
     krate: &smelt_hir::Crate,
     modules: &[(String, smelt_hir::ModuleId)],
     allocator: GeneratedAllocator,
 ) -> Result<MappedSources, EmitError> {
+    let mir = program.mir();
     let body_modules = body_module_names(krate, modules);
     let mut module_chunks = HashMap::<String, Vec<String>>::new();
     let mut module_paths = HashMap::<String, String>::new();
@@ -64,7 +66,7 @@ pub(crate) fn emit_mapped_sources(
         dependencies,
         carries_carrier: _,
     } = emit_root(
-        mir,
+        program,
         allocator,
         crate::startup::startup_functions(krate, mir, |body| {
             body_modules

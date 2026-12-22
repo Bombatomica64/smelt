@@ -35,6 +35,7 @@
 )]
 
 mod bounds_report;
+mod call_attribution_report;
 mod check_program;
 mod clean;
 pub mod cli;

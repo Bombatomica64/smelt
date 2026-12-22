@@ -41,11 +41,17 @@ export function use1(ns: number[]): number[] {
 }
 ",
     );
-    let Ok(root) = crate::crate_builder::emit_root(
-        &mir,
+    let Ok(settled) = SettledProgram::of(&mir) else {
+        panic!("settling failed");
+    };
+    let Ok(program) = settled.prepare() else {
+        panic!("planning failed");
+    };
+    let Ok(root) = crate_builder::emit_root(
+        &program,
         GeneratedAllocator::System,
         Vec::new(),
-        |_function, _context| crate::crate_builder::FreeFunctionHome::Root,
+        |_function, _context| crate_builder::FreeFunctionHome::Root,
     ) else {
         panic!("emission failed");
     };

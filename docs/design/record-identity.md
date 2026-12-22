@@ -126,7 +126,7 @@ the object, never the view: the trait's erasure method hands out the concrete re
      is the typed list itself.
    A `&mut` list argument is linked instead of copied in and written back, except a plain `Vec` local, which
    nothing shares. Whether a callee keeps `T` erased is known after `populate_generic_functions`, so
-   `EmitContext::settle_list_links` adds the demand there, before any body renders.
+   the representation plan (`emitter/plan.rs`) decides the demand there, before any body renders.
    No new erasure: the slot is already erased. A program without such a conversion is byte-identical
    (`list_links` gates every runtime line and the emitter's `set_index`/`push_item` spelling).
    Measured on the boundary input, a 20000-element loop alternating `xs[i] = ..` through the view with a read

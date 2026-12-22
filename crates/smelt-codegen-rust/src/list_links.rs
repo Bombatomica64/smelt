@@ -32,7 +32,8 @@
 //! `SmeltList<SmeltUnknown>` as an `unknown[]`, and a typed list passed to it
 //! is linked the same way. Which callees keep their `T` erased is decided by
 //! `EmitContext::populate_generic_functions`, after the scan and before any
-//! body renders, so [`calls_link_erased_generic_lists`] adds the need then:
+//! body renders, so the representation plan asks
+//! [`calls_link_erased_generic_lists`] then and holds the answer:
 //! every rendering choice reads one demand, and a program that writes no link
 //! renders its lists exactly as before. An erased list narrowed back to a
 //! typed element is the typed list it is linked to

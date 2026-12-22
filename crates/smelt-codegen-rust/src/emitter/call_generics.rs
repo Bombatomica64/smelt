@@ -795,7 +795,7 @@ impl FunctionEmitter<'_> {
     /// would have given `T = string`). A copy returning its receiver returns
     /// `Self`, i.e. the receiver's own type. `None` when a composed type is not
     /// interned.
-    fn declaring_class_instantiation(
+    pub(super) fn declaring_class_instantiation(
         &self,
         function: &MirFunction,
         receiver_ty: TypeId,
