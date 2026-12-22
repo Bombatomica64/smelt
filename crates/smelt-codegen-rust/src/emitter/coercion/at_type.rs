@@ -476,8 +476,11 @@ impl FunctionEmitter<'_> {
                 )?
             };
             let op = self.operand_expr(operand)?.cloned_value();
-            if self.links_list_to_unknown(*source_item, *target_item) {
-                return Ok(crate::list_links::linked_list_expr(&op, &value_text));
+            if self.links_list_to_unknown(*source_item, target, scope) {
+                return Ok(self.linked_list(&op, *source_item, &value_text));
+            }
+            if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
+                return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
             }
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {value_text}).collect::<Vec<_>>()) }}",
@@ -824,8 +827,11 @@ impl FunctionEmitter<'_> {
             // `[...list, ...args]`) rather than a `SmeltList`. Normalize through
             // `.into()` (reflexive for `SmeltList`, `From<Vec>` otherwise) so the
             // `.id()` identity read is always available.
-            if self.links_list_to_unknown(source_item, target_item) {
-                return Ok(crate::list_links::linked_list_expr(
+            if self.links_list_to_unknown(source_item, target, scope) {
+                return Ok(self.linked_list(&smelt_owned_value, source_item, &element_text));
+            }
+            if self.narrows_list_through_link(source, target_item) {
+                return Ok(crate::list_links::linked_typed_list_expr(
                     &smelt_owned_value,
                     &element_text,
                 ));

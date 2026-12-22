@@ -536,21 +536,32 @@ impl FunctionEmitter<'_> {
             ));
         };
         let list_text = self.local_value(*local)?;
-        let mut statements = Vec::with_capacity(items.len().saturating_add(1));
         let list_mut = list_write_expr(&list_text);
-        for item in items.iter().rev() {
-            let item_text = self.operand_expr(item)?;
-            statements.push(format!(
-                "let smelt_unshift_item = {item_text}; {list_mut}.insert(0, smelt_unshift_item);",
-                item_text = item_text.delimited(),
+        // Every item is evaluated before the first one is stored: an item may
+        // read the list (`xs.unshift(xs[0], xs[1])`).
+        let insertion = match items {
+            [] => String::new(),
+            [item] => format!(
+                "let smelt_unshift_item = {item_text}; {list_mut}.insert(0, smelt_unshift_item); ",
+                item_text = self.operand_expr(item)?.delimited(),
                 list_mut = list_mut.tight()
-            ));
-        }
-        statements.push(format!(
-            "{list_text}.len() as f64",
+            ),
+            _ => {
+                let items_text = items
+                    .iter()
+                    .map(|item| Ok(self.operand_expr(item)?.delimited().to_owned()))
+                    .collect::<Result<Vec<_>, EmitError>>()?
+                    .join(", ");
+                format!(
+                    "let smelt_unshift_items = [{items_text}]; {list_mut}.splice(0..0, smelt_unshift_items); ",
+                    list_mut = list_mut.tight()
+                )
+            }
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ {insertion}{list_text}.len() as f64 }}",
             list_text = list_text.tight()
-        ));
-        Ok(RustExpr::atom(format!("{{ {} }}", statements.join(" "))))
+        )))
     }
 
     /// Converts a list reverse operation to Rust text.
@@ -853,10 +864,6 @@ impl FunctionEmitter<'_> {
         let list_text = self.local_value(*local)?;
         // The sort rewrites the shared buffer in place, so every alias of this
         // array sees the new order — which is what `Array.prototype.sort` does.
-        // KNOWN LIMITATION: a comparator that reads the array it is sorting
-        // (legal in JavaScript) reads the same cell while this write borrow is
-        // live and panics "already borrowed"; it was an E0502 borrow error when
-        // the elements were an inline `Vec`.
         let list_mut = list_write_expr(&list_text);
         let result_text = if returns_list {
             list_text.cloned_value()
@@ -864,6 +871,33 @@ impl FunctionEmitter<'_> {
             RustExpr::unit()
         };
         if let Some(comparator_operand) = comparator {
+            // JavaScript sorts a copy of the elements and stores it at the end,
+            // so a comparator that reads the array sees the old order. The
+            // copy is only made where one can (`keys.slice().sort(compare)`
+            // sorts a list no other code reaches): the write borrow would
+            // otherwise still be held when it reads.
+            let reachable = !self
+                .context
+                .frame_owned_lists(self.mir, self.function.id)
+                .is_some_and(|owned| owned.contains(local));
+            if reachable
+                && !list_text.is_plain_vec()
+                && self.callback_may_read_lists(comparator_operand)
+            {
+                let sorted = self.list_sort_comparator_expr(
+                    comparator_operand,
+                    element_ty,
+                    returns_list,
+                    &RustExpr::path("smelt_sorted"),
+                    &RustExpr::unit(),
+                )?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let mut smelt_sorted = {list}.to_vec(); {sorted}; {list}.replace_all(smelt_sorted); {result_text} }}",
+                    list = list_text.tight(),
+                    sorted = sorted.delimited(),
+                    result_text = result_text.delimited()
+                )));
+            }
             return self.list_sort_comparator_expr(
                 comparator_operand,
                 element_ty,

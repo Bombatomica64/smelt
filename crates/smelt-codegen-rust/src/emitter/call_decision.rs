@@ -78,6 +78,15 @@ pub(super) struct CallDecision {
 /// The decision of every call the emitted program makes.
 pub(super) type CallDecisions = HashMap<CallKey, CallDecision>;
 
+/// Whether some part of some call could not be decided.
+pub(super) fn any_failed(decisions: &CallDecisions) -> bool {
+    decisions.values().any(|decision| {
+        decision.monomorphization.is_err()
+            || decision.arguments.is_err()
+            || decision.result.is_err()
+    })
+}
+
 impl FunctionEmitter<'_> {
     /// The key of the call `function(args)` written here.
     fn call_key(

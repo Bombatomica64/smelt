@@ -1096,7 +1096,7 @@ impl FunctionEmitter<'_> {
     /// The JavaScript name of what a value of `ty` is, for an error message:
     /// its `typeof` answer, `array` for a list, `null` or `undefined` for an
     /// absence, and the arms of a union or optional joined with ` | `.
-    fn js_type_name(&self, ty: TypeId) -> String {
+    pub(super) fn js_type_name(&self, ty: TypeId) -> String {
         match self.mir.types.get(ty) {
             Some(Type::Union(members)) => members
                 .iter()

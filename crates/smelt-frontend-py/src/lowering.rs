@@ -70,11 +70,12 @@ pub(crate) struct OutputReplay {
 /// A module-level type alias and the parameters it is generic over.
 #[derive(Debug, Clone)]
 pub(crate) struct TypeAliasDef {
-    /// The aliased type, with its parameters left as placeholders.
+    /// The aliased type, its parameters written as [`Type::TypeParam`].
     ty: TypeId,
-    /// Type-parameter names the alias abstracts over, in first-appearance
-    /// order — the order a subscripted use (`Result[int, str]`) supplies them.
-    params: Vec<String>,
+    /// The type parameters the alias abstracts over, in the order a
+    /// subscripted use (`Result[int, str]`) supplies them: as declared
+    /// (PEP 695), else by first appearance.
+    params: Vec<Symbol>,
 }
 
 /// What the builder knows about a module's source before lowering it.
@@ -119,9 +120,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// lowered (its PEP 695 `[T]`, and the module `TypeVar`s its annotations
     /// name): inside it, such a name is a [`Type::TypeParam`].
     function_type_params: Vec<String>,
-    /// The type-parameter solution of the last generic call whose arguments
-    /// were lowered (see `callable_call_args`), for its result type.
-    last_call_substitutions: HashMap<String, TypeId>,
     /// Top-level bindings lowered as module globals, by name; see
     /// `lowering/module_variables.rs`.
     module_variables: HashMap<String, ModuleVariable>,
@@ -392,10 +390,10 @@ struct CallableCallSignature<'a> {
     defaults: &'a [Option<smelt_hir::ExprId>],
     /// Diagnostic label for this kind of callable.
     label: &'a str,
-    /// The callee's own type parameters, by name, which each call solves
-    /// from its arguments (`first([1])` binds `T` to `int`); empty when the
-    /// callee is not generic.
-    type_params: &'a [String],
+    /// The type parameters the callee declares, which each call solves from
+    /// its arguments (`first([1])` binds `T` to `int`); empty when the callee
+    /// is not generic.
+    type_params: &'a [Symbol],
 }
 
 /// A closure expression prepared for a callback-consuming Python API.
@@ -484,7 +482,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             items,
             exports: HashMap::new(),
             module_variables: HashMap::new(),
-            last_call_substitutions: HashMap::new(),
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             enum_members,
@@ -798,6 +795,8 @@ include!("lowering/deferred_bodies.rs");
 include!("lowering/pytest.rs");
 // Type annotation lowering helpers.
 include!("lowering/types.rs");
+// Instantiating a generic declaration at one use of it.
+include!("lowering/type_bindings.rs");
 include!("lowering/statement.rs");
 // Starred assignment targets (`first, *rest = xs`).
 include!("lowering/unpacking.rs");
