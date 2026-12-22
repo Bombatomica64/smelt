@@ -436,9 +436,10 @@ impl FunctionEmitter<'_> {
     /// evaluates to ([`Self::call_emitted_source_ty`]).
     ///
     /// A generic callee returning its own generic union (`pick<T>(..): T |
-    /// string`, `SmeltUnionN<T>`) evaluates to that enum at the call's
-    /// bindings; while the result converts, the bindings are in scope so the
-    /// `T` arm meets the destination's arm for the bound type.
+    /// string`, `SmeltUnionN<T>`), bare or inside a container, evaluates to
+    /// that enum at the call's bindings; while the result converts, the
+    /// bindings are in scope ([`Self::union_return`]) so the `T` arm meets the
+    /// destination's arm for the bound type.
     pub(super) fn call_result_at(
         &self,
         call_text: &RustExpr,
@@ -449,34 +450,58 @@ impl FunctionEmitter<'_> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
         let bridged =
             self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
-        let bindings = if let Callee::Static(func) = callee
-            && self.generic_union_return(source_ty)
-        {
-            let function = self
-                .mir
-                .functions
-                .get(id_index(func.0, "function index does not fit usize")?)
-                .ok_or_else(|| EmitError::new("call references an unknown function"))?;
-            // A call that does not monomorphize the callee (it emits no
-            // generics, or this site demotes) evaluates to the declared union
-            // with every type-parameter arm holding the erased carrier
-            // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
-            // so `project_union_value` routes that arm's value by its runtime
-            // tag instead of reading it as excluded.
-            match self.static_call_monomorphization(function, args, Some(dest_ty))? {
-                Some(pinned) if pinned.return_ty == source_ty => Some(pinned.bindings),
-                Some(_) => None,
-                None => Some(CalleeTypeParamBindings::all_erased(
-                    function.type_params.iter().map(|param| param.name),
-                )),
-            }
-        } else {
-            None
-        };
-        let previous = self.context.union_return_bindings.replace(bindings);
+        let held = self.union_return(callee, args, (source_ty, dest_ty))?;
+        let previous = self.context.union_return.replace(held);
         let converted = self.rendered_at_type(&bridged, source_ty, dest_ty, &self.render_scope());
-        self.context.union_return_bindings.replace(previous);
+        self.context.union_return.replace(previous);
         converted
+    }
+
+    /// The declared return and bindings of a call whose callee returns its own
+    /// generic unions, `None` for any other call. `source_ty` is the type the
+    /// call evaluates to.
+    ///
+    /// The declaration decides: `pair<T>(..): T[]` returns no union of its own,
+    /// although its result at `T = T | number` holds one of the caller's.
+    fn union_return(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        (source_ty, dest_ty): (TypeId, TypeId),
+    ) -> Result<Option<UnionReturn>, EmitError> {
+        let Callee::Static(func) = callee else {
+            return Ok(None);
+        };
+        let function = self
+            .mir
+            .functions
+            .get(id_index(func.0, "function index does not fit usize")?)
+            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        let declared = self
+            .emitted_function_return_type(&self.emitted_signature_key(function)?)
+            .unwrap_or(function.return_ty);
+        if !self.returns_generic_union(declared) {
+            return Ok(None);
+        }
+        // An async callee's call evaluates to a future of its return.
+        let returned = match self.mir.types.get(source_ty) {
+            Some(Type::Future(output)) => *output,
+            _ => source_ty,
+        };
+        // A call that does not monomorphize the callee (it emits no
+        // generics, or this site demotes) evaluates to the declared union
+        // with every type-parameter arm holding the erased carrier
+        // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
+        // so `project_union_value` routes that arm's value by its runtime
+        // tag instead of reading it as excluded.
+        let bindings = match self.static_call_monomorphization(function, args, Some(dest_ty))? {
+            Some(pinned) if [source_ty, returned].contains(&pinned.return_ty) => pinned.bindings,
+            Some(_) => return Ok(None),
+            None => CalleeTypeParamBindings::all_erased(
+                function.type_params.iter().map(|param| param.name),
+            ),
+        };
+        Ok(Some(UnionReturn { declared, bindings }))
     }
 
     /// `call_text` at the ABI the caller holds, when the generic callee

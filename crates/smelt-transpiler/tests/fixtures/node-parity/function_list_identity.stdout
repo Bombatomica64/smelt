@@ -1,0 +1,10 @@
+held, caller pushes 2 2
+callee pushes 3 3 true 15
+same array true true true
+reversed true true 30,11,20
+written by erased code 4 4 9
+tuples, caller pushes 2 2
+tuples, callee pushes 3 3 true 8 c
+nested lists 2 2 true 14
+optional parameter 1 xnone,y2
+throws from the list

@@ -296,38 +296,48 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
 /// fresh cell, which is the different object JavaScript has there. So a
 /// `Point[]` handed to `any` is the caller's array: `xs[0] = { .. }` and
 /// `xs.push(p)` through the erased handle land in the typed list, and
-/// `xs[0] === p` holds.
+/// `xs[0] === p` holds. Host values (`Date`, `RegExp`, `Map`, ..) recover the
+/// same way: each is a shared handle its erased view keeps.
 ///
 /// The record-field whitelist keeps reference records out (a field rebuilt
 /// from an erased object would fork the cell it was read from), which is why
 /// this is a separate question.
 pub(crate) fn type_round_trips_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip)
+    type_round_trips_with(mir, context, ty, context.linked_functions())
+}
+
+/// [`type_round_trips_unknown`] when the program converts the function types
+/// `functions` both ways (`crate::list_links::SettledLinks`): a function comes
+/// back as the typed callable its erasure recorded.
+pub(crate) fn type_round_trips_with(
+    mir: &Mir,
+    context: &EmitContext,
+    ty: TypeId,
+    functions: &HashSet<TypeId>,
+) -> bool {
+    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip(functions))
 }
 
 /// Whether a record FIELD of type `ty` is restored when its record is rebuilt
 /// from an erased object (`SmeltFromUnknown` of a generated record).
 ///
-/// Everything that round trips, plus the host values the runtime gives an
-/// inbound impl (`Date`, `RegExp`, `Map`, ..) and a class the program does not
-/// generate at all, whose storage is the carrier itself (`Error`). A field left
-/// out keeps its `Default`, which loses the value: a class instance recovered
+/// Everything that round trips except a function. A field left out keeps its
+/// `Default`, which loses the value: a class instance recovered
 /// as a generic's `T` had an epoch date, an empty pattern and a hollow nested
 /// instance. A nested reference record hands its live cell back through the
 /// origin its erasure stamped, so restoring it does not fork it.
 pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, Recovery::Field)
+    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip(&HashSet::new()))
 }
 
 /// Which values [`rebuilds_from_unknown`] admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Recovery {
+enum Recovery<'functions> {
     /// Values holding no reference record ([`type_supports_from_unknown`]).
     Plain,
-    /// Reference records too ([`type_round_trips_unknown`]).
-    RoundTrip,
-    /// Host values too ([`field_recovers_from_unknown`]).
-    Field,
+    /// Reference records and host values too, and the functions of this set
+    /// ([`type_round_trips_with`], [`field_recovers_from_unknown`]).
+    RoundTrip(&'functions HashSet<TypeId>),
 }
 
 /// Whether the storage of a class this program does not generate implements
@@ -359,7 +369,7 @@ fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
 
 /// The one recursion behind [`type_supports_from_unknown`],
 /// [`type_round_trips_unknown`] and [`field_recovers_from_unknown`].
-fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery) -> bool {
+fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery<'_>) -> bool {
     let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, mode);
     match mir.types.get(ty) {
         Some(
@@ -371,7 +381,10 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
             | Type::Unknown
             | Type::TypeParam { .. },
         ) => true,
-        Some(Type::Symbol | Type::BigInt) => mode == Recovery::Field,
+        Some(Type::Symbol | Type::BigInt) => mode != Recovery::Plain,
+        Some(Type::Function(_)) => {
+            matches!(mode, Recovery::RoundTrip(functions) if functions.contains(&ty))
+        }
         // A class is recoverable only when *this* program generates it, because
         // that is what emits `SmeltFromUnknown`. `Type::Class` also names
         // runtime builtins, which this program does not generate, so they are
@@ -387,10 +400,14 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
         Some(Type::Class { name, args }) => {
             let name = *name;
             let generated = mir.has_class(name) || mir.has_interface(name);
-            if context.is_reference_class(name) {
+            // Stored as the carrier itself (`Function`, `Error`): nothing to
+            // convert either way.
+            if mode != Recovery::Plain && crate::classes::class_name_renders_erased(mir, name) {
+                true
+            } else if context.is_reference_class(name) {
                 mode != Recovery::Plain && generated && args.iter().all(|arg| recurse(*arg))
             } else {
-                generated || (mode == Recovery::Field && host_class_recovers(mir, name))
+                generated || (mode != Recovery::Plain && host_class_recovers(mir, name))
             }
         }
         Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => recurse(*item),
