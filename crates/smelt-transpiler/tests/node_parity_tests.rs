@@ -5693,3 +5693,35 @@ fn class_value_as_object_type() -> TestResult {
     }
     Ok(())
 }
+
+/// A class evaluated once per loop iteration whose members read and write a
+/// binding declared outside the loop and reassigned there (a `let`, a `var`,
+/// a destructured `let`, a parameter, at module level and in functions) shares
+/// that one binding with the enclosing code and every other evaluation, as
+/// JavaScript's closures do: the binding lives in a cell. The near-miss, a
+/// binding only a function shares, keeps its plain local. Type preservation,
+/// on the same source: each cell holds the binding at its declared type.
+#[test]
+fn class_shares_outer_binding() -> TestResult {
+    let program = verified_program("class_shares_outer_binding", &[])?;
+    for (name, ty) in [
+        ("prefix", "JsString"),
+        ("tail", "f64"),
+        ("w", "f64"),
+        ("z", "JsString"),
+        ("shared", "JsString"),
+        ("total", "f64"),
+    ] {
+        let field = format!("__smelt_cell_{name}_");
+        ensure(
+            program.lines().any(|line| {
+                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+            }),
+            format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("plain__smelt_cell"),
+        "a binding no per-evaluation class shares keeps its local",
+    )
+}

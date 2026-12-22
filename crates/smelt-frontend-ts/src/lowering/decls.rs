@@ -16,6 +16,11 @@ mod enums;
     reason = "the context holds the evaluation statics; `pub` here would be an unreachable_pub"
 )]
 pub(crate) mod evaluation_statics;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds the binding cells; `pub` here would be an unreachable_pub"
+)]
+pub(crate) mod shared_bindings;
 mod function_expressions;
 mod functions;
 mod implicit_any;

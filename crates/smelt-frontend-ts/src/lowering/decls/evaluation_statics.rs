@@ -145,8 +145,12 @@ pub(in crate::lowering) struct CapturedBinding {
     pub(in crate::lowering) name: String,
     /// The frame field holding it.
     pub(in crate::lowering) field: smelt_hir::Symbol,
-    /// Its type.
+    /// Its type: the binding's own, or its cell's when it lives in one.
     pub(in crate::lowering) ty: smelt_hir::TypeId,
+    /// The cell the binding lives in, when a class evaluated more than once
+    /// shares it with the enclosing code (`decls::shared_bindings`): the
+    /// frame then stores the cell, not a copy of the value.
+    pub(in crate::lowering) cell: Option<super::shared_bindings::BindingCell>,
 }
 
 /// One static field a per-evaluation subclass inherits from its base.
@@ -252,7 +256,14 @@ impl ModuleBuilder<'_> {
                 &format!("__smelt_capture_{name}"),
                 depth_for_captures,
             ));
-            captures.push(CapturedBinding { name, field, ty });
+            let cell = self.binding_cell_of(&name);
+            let ty = cell.map_or(ty, |cell| cell.ty);
+            captures.push(CapturedBinding {
+                name,
+                field,
+                ty,
+                cell,
+            });
         }
         let evaluation = EvaluationStatics {
             owner: class_name,
@@ -524,24 +535,16 @@ impl ModuleBuilder<'_> {
         // ("Captures"): the frame is `this` in a frame (static) method, the
         // frame parameter in the constructor, and `this`'s hidden frame field
         // in an instance member.
-        let bind_captures =
-            |this: &mut Self,
-             base: smelt_hir::LocalId,
-             via: Option<(smelt_hir::Symbol, smelt_hir::TypeId)>| {
-                for capture in &evaluation.captures {
-                    this.scope.bind_alias(
-                        capture.name.clone(),
-                        crate::lowering::state::local_scope::FrameAlias {
-                            base,
-                            via,
-                            field: capture.field,
-                            ty: capture.ty,
-                        },
-                    );
-                }
-            };
+        let bind_captures = |this: &mut Self,
+                             base: smelt_hir::LocalId,
+                             via: Option<(smelt_hir::Symbol, smelt_hir::TypeId)>,
+                             member_body: &mut Body| {
+            for capture in &evaluation.captures {
+                this.bind_frame_capture(capture, base, via, span, member_body);
+            }
+        };
         if class_name == evaluation.frame {
-            bind_captures(self, this_local, None);
+            bind_captures(self, this_local, None, body);
             // A static method runs with `this` = the class it was called on,
             // which for an inherited one is a SUBCLASS frame, but its source
             // names its own class lexically: `Box.n` in `Box`'s static method
@@ -622,7 +625,7 @@ impl ModuleBuilder<'_> {
             if let Some(binding) = &evaluation.binding {
                 self.scope.bind(binding.clone(), local);
             }
-            bind_captures(self, local, None);
+            bind_captures(self, local, None, body);
             // `super(...)` passes the base class's frame, which this frame
             // links to (`Self::base_frame_argument`).
             self.scope.bind(CONSTRUCTOR_FRAME_BINDING.to_owned(), local);
@@ -666,6 +669,7 @@ impl ModuleBuilder<'_> {
             self,
             this_local,
             Some((evaluation.frame_field, evaluation.frame_ty)),
+            body,
         );
         self.bind_ancestor_frames(
             &evaluation,
@@ -750,15 +754,7 @@ impl ModuleBuilder<'_> {
             self.scope.bind(binding, local);
         }
         for capture in &evaluation.captures {
-            self.scope.bind_alias(
-                capture.name.clone(),
-                crate::lowering::state::local_scope::FrameAlias {
-                    base: local,
-                    via: None,
-                    field: capture.field,
-                    ty: capture.ty,
-                },
-            );
+            self.bind_frame_capture(capture, local, None, span, body);
         }
         Some(saved)
     }
@@ -1611,11 +1607,37 @@ impl ModuleBuilder<'_> {
         // enclosing body reads and writes the field, so it and the class's
         // members share one variable.
         for capture in &evaluation.captures {
+            // A binding living in a cell (`decls::shared_bindings`): the frame
+            // stores the cell, and the name keeps standing for its value.
+            if capture.cell.is_some()
+                && let Some(alias) = self.scope.alias(&capture.name)
+            {
+                let value = body.push_expr(Expr {
+                    kind: ExprKind::Local(alias.base),
+                    ty: capture.ty,
+                    span,
+                });
+                let receiver = body.push_expr(Expr {
+                    kind: ExprKind::Local(frame_local),
+                    ty: evaluation.frame_ty,
+                    span,
+                });
+                let target = body.push_expr(Expr {
+                    kind: ExprKind::Field {
+                        receiver,
+                        field: capture.field,
+                    },
+                    ty: capture.ty,
+                    span,
+                });
+                self.push_stmt_to_sink(body, Stmt::Assign { target, value });
+                continue;
+            }
             // The frame holds the binding only for the rest of the class's
             // own block; a binding declared further out and reassigned would
-            // keep a second, stale copy there (`SourceFacts::splits_capture`).
-            // Such a binding needs one cell shared by every evaluation, which
-            // the frame cannot be.
+            // keep a second, stale copy there (`SourceFacts::splits_capture`),
+            // which is why such a binding lives in a cell shared by every
+            // evaluation.
             if self.source_facts.splits_capture(&capture.name, class.span) {
                 return Err(SmeltError::unsupported(
                     self.span(class.span.start, class.span.end),
@@ -1642,7 +1664,11 @@ impl ModuleBuilder<'_> {
             });
             self.push_stmt_to_sink(body, Stmt::Assign { target, value });
         }
-        for capture in &evaluation.captures {
+        for capture in evaluation
+            .captures
+            .iter()
+            .filter(|capture| capture.cell.is_none())
+        {
             self.scope.bind_alias(
                 capture.name.clone(),
                 crate::lowering::state::local_scope::FrameAlias {

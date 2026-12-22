@@ -48,6 +48,14 @@ pub(super) struct SourceFacts {
     writes: HashMap<String, Vec<u32>>,
     /// The innermost scope enclosing each class, by the class's start.
     class_scopes: HashMap<u32, Span>,
+    /// Every class: its span, its body's span, and whether control may reach
+    /// it more than once (it is in a function or arrow body, or a loop).
+    class_bodies: Vec<(Span, Span, bool)>,
+    /// The names each function's or arrow's parameters bind, by the start
+    /// of its body's first statement.
+    parameters: HashMap<u32, Vec<(String, Span)>>,
+    /// How many function and arrow bodies are open while visiting.
+    function_depth: usize,
     /// The scopes open while visiting, innermost last.
     open_scopes: Vec<Span>,
 }
@@ -210,19 +218,10 @@ impl SourceFacts {
         let Some(class_scope) = self.class_scopes.get(&class_span.start) else {
             return false;
         };
-        let contains =
-            |outer: &Span, inner: Span| outer.start <= inner.start && inner.end <= outer.end;
-        let Some(declared) = self
-            .declarations
-            .get(name)
-            .into_iter()
-            .flatten()
-            .filter(|scope| contains(scope, class_span))
-            .max_by_key(|scope| (scope.start, std::cmp::Reverse(scope.end)))
-        else {
+        let Some(declared) = self.declaring_scope(name, class_span) else {
             return false;
         };
-        if declared == class_scope {
+        if declared == *class_scope {
             return false;
         }
         self.writes.get(name).is_some_and(|positions| {
@@ -230,6 +229,65 @@ impl SourceFacts {
                 .iter()
                 .any(|position| declared.start <= *position && *position < declared.end)
         })
+    }
+
+    /// The innermost scope declaring a binding `name` that encloses `span`.
+    fn declaring_scope(&self, name: &str, span: Span) -> Option<Span> {
+        self.declarations
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|scope| scope.start <= span.start && span.end <= scope.end)
+            .max_by_key(|scope| (scope.start, std::cmp::Reverse(scope.end)))
+            .copied()
+    }
+
+    /// Whether the binding `name` declared at `binding` is one a class
+    /// evaluated more than once inside its scope reads and
+    /// [`Self::splits_capture`] would split: every evaluation's frame must
+    /// then share one cell for it (`decls::evaluation_statics`, "Shared
+    /// captures") rather than copy it.
+    pub(super) fn shared_with_reevaluated_class(&self, name: &str, binding: Span) -> bool {
+        let Some(declared) = self.declaring_scope(name, binding) else {
+            return false;
+        };
+        self.class_bodies
+            .iter()
+            .any(|(class, class_body, reevaluated)| {
+                *reevaluated
+                    && declared.start <= class.start
+                    && class.end <= declared.end
+                    && self.mentions(*class_body, name)
+                    && self.declaring_scope(name, *class) == Some(declared)
+                    && self.splits_capture(name, *class)
+            })
+    }
+
+    /// The names the parameters of the function whose body's statements are
+    /// `statements` bind.
+    pub(super) fn parameters_of(&self, statements: &[Statement<'_>]) -> &[(String, Span)] {
+        statements
+            .first()
+            .and_then(|first| self.parameters.get(&first.span().start))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Record the names a function's or arrow's parameters bind.
+    fn record_parameters(
+        &mut self,
+        params: &oxc::ast::ast::FormalParameters<'_>,
+        body: Option<&oxc::ast::ast::FunctionBody<'_>>,
+    ) {
+        let Some(first) = body.and_then(|body| body.statements.first()) else {
+            return;
+        };
+        let plain = params
+            .items
+            .iter()
+            .flat_map(|param| param.pattern.get_binding_identifiers())
+            .map(|id| (id.name.to_string(), id.span))
+            .collect();
+        self.parameters.insert(first.span().start, plain);
     }
 
     /// Run `walk` with `scope` open.
@@ -295,18 +353,24 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         self.record_function(function);
+        self.record_parameters(&function.params, function.body.as_deref());
+        self.function_depth += 1;
         self.in_scope(function.span, |facts| {
             walk::walk_function(facts, function, flags);
         });
+        self.function_depth -= 1;
     }
 
     fn visit_arrow_function_expression(
         &mut self,
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
     ) {
+        self.record_parameters(&arrow.params, arrow.get_function_body());
+        self.function_depth += 1;
         self.in_scope(arrow.span, |facts| {
             walk::walk_arrow_function_expression(facts, arrow);
         });
+        self.function_depth -= 1;
     }
 
     fn visit_block_statement(&mut self, block: &oxc::ast::ast::BlockStatement<'a>) {
@@ -373,6 +437,9 @@ impl<'a> Visit<'a> for SourceFacts {
         if let Some(scope) = self.open_scopes.last().copied() {
             self.class_scopes.insert(class.span.start, scope);
         }
+        let reevaluated = self.function_depth > 0 || self.repeats(class.span);
+        self.class_bodies
+            .push((class.span, class.body.span, reevaluated));
         if let Some(id) = &class.id {
             self.classes.insert(id.name.to_string());
             self.types.insert(id.name.to_string());
