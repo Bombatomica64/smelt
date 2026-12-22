@@ -500,7 +500,7 @@ def test_uses_autouse():
     let body = body(&ctx, function.body.ok_or("expected test body")?)?;
     let mut called = Vec::new();
     for expr in &body.exprs {
-        if let ExprKind::Item(callee) = &expr.kind
+        if let ExprKind::Item(callee, _) = &expr.kind
             && let Item::Function(fixture) = item(&ctx, *callee)?
         {
             called.push(

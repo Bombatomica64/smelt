@@ -62,10 +62,10 @@ fn new (FuncId(6)) -> Pair<Carried, Dropped>
     %4 temp: Route<Dropped>
   bb0:
     %0 = struct13 {}
-    %3 = call fn4(move %1) -> bb1
+    %3 = call fn4<#10 = type 10>(move %1) -> bb1
   bb1:
     %0.field17 = move %3
-    %4 = call fn0(move %2) -> bb2
+    %4 = call fn0<#1 = type 11>(move %2) -> bb2
   bb2:
     %0.field18 = move %4
     return move %0
@@ -108,14 +108,14 @@ fn main (FuncId(8)) -> None
     %22 temp: String
     %23 temp: None
   bb0:
-    %4 = call fn0("/users") -> bb1
+    %4 = call fn0<#1 = type 1>("/users") -> bb1
   bb1:
     %0 = move %4
     %5 = call fn1(move %0) -> bb2
   bb2:
     %6 = call @console_log(move %5) -> bb3
   bb3:
-    %7 = call fn2("s1") -> bb4
+    %7 = call fn2<#5 = type 16>("s1") -> bb4
   bb4:
     %1 = move %7
     %8 = closure ClosureId(0) []
@@ -128,14 +128,14 @@ fn main (FuncId(8)) -> None
     %12 = closure_call move %11(move %1)
     %13 = call @console_log(move %12) -> bb7
   bb7:
-    %14 = call fn4("held") -> bb8
+    %14 = call fn4<#10 = type 1>("held") -> bb8
   bb8:
     %2 = move %14
     %15 = call fn5(move %2) -> bb9
   bb9:
     %16 = call @console_log(move %15) -> bb10
   bb10:
-    %17 = call fn6(41.0, "/posts") -> bb11
+    %17 = call fn6<#14 = type 16, #15 = type 1>(41.0, "/posts") -> bb11
   bb11:
     %3 = move %17
     %18 = call fn7(copy %3) -> bb12

@@ -19,7 +19,7 @@
 //! (which records the handler as its unwind edge), and join the two arms with
 //! the optional result.
 
-use smelt_hir::{BinOp, ExprId, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, ExprId, Span, Symbol, Type, TypeArguments, TypeId};
 
 use crate::{Callee, Constant, Operand, Place, Rvalue, Statement, Terminator};
 
@@ -32,6 +32,8 @@ pub(super) struct OptionalMethodCall<'a> {
     pub(super) receiver: ExprId,
     /// The called method's name.
     pub(super) method: Symbol,
+    /// The method's own type arguments.
+    pub(super) type_args: &'a TypeArguments,
     /// The call's argument expressions.
     pub(super) args: &'a [ExprId],
     /// The chain's result type (`Optional<..>`).
@@ -71,6 +73,7 @@ impl LoweringCtx<'_> {
         let &OptionalMethodCall {
             receiver,
             method,
+            type_args,
             args,
             result_ty,
             span,
@@ -127,7 +130,7 @@ impl LoweringCtx<'_> {
         let call_dest = self.push_temp(call_ty, span);
         let after_call = self.function.push_block(span);
         self.terminate(Terminator::Call {
-            callee: Callee::Static(callee_id),
+            callee: Callee::Static(callee_id, type_args.clone()),
             args: lowered_args,
             dest: call_dest,
             target: after_call,
@@ -374,7 +377,7 @@ impl LoweringCtx<'_> {
             kind,
             smelt_hir::ExprKind::Literal(_)
                 | smelt_hir::ExprKind::Local(_)
-                | smelt_hir::ExprKind::Item(_)
+                | smelt_hir::ExprKind::Item(_, _)
                 | smelt_hir::ExprKind::GlobalGet { .. }
         ))
     }

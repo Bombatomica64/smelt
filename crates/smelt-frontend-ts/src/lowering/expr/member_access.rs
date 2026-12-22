@@ -170,7 +170,7 @@ impl ModuleBuilder<'_> {
         let call_ty =
             self.instantiated_call_return(&type_params, &params, &args, return_ty, call, body)?;
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(item),
+            kind: ExprKind::Item(item, self.source_type_args(call.span)),
             ty: self.ctx.krate.types.intern(Type::Function(FunctionType {
                 params,
                 rest,

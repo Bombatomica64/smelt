@@ -60,6 +60,12 @@ pub struct Crate {
     /// interned once, so the reason cannot live on the `TypeId`.
     #[serde(default)]
     pub erasures: Vec<crate::erasure::ErasureRecord>,
+    /// The object shapes only a type argument names, each the interface it
+    /// would be if the program held a value of it (see
+    /// [`TypeInterner::set_mentioning`]). They are not items: nothing defines
+    /// them until a value has the type.
+    #[serde(default)]
+    pub mentioned_shapes: Vec<crate::Interface>,
     /// Record fields that some object literal supplies through a `get`
     /// accessor, as `(record name, field name)`.
     ///

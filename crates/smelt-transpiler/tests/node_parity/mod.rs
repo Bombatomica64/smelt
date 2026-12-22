@@ -16,4 +16,5 @@ mod list_identity;
 mod narrowed_optionals;
 mod optional_calls;
 mod overloaded_callables;
+mod stated_type_arguments;
 mod union_type_arguments;

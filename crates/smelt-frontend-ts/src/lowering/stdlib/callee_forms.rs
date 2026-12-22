@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
         let callee_item =
             self.ensure_console_log_item(self.span(member.span.start, member.span.end));
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee_item),
+            kind: ExprKind::Item(callee_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty,
             span: self.span(member.span.start, member.span.end),
         });
@@ -530,7 +530,7 @@ impl ModuleBuilder<'_> {
         // typed closure view (`function_item`).
         let callee_expr = body.expr_at(callee);
         let item = match callee_expr.map(|expr| &expr.kind) {
-            Some(ExprKind::Item(item)) => Some(*item),
+            Some(ExprKind::Item(item, _)) => Some(*item),
             Some(ExprKind::Closure(closure)) => closure.function_item,
             _ => None,
         };

@@ -721,7 +721,7 @@ impl ModuleBuilder<'_> {
             };
         for expr in &body.exprs {
             let nested = match &expr.kind {
-                ExprKind::Item(item) => match usize::try_from(item.0)
+                ExprKind::Item(item, _) => match usize::try_from(item.0)
                     .ok()
                     .and_then(|index| self.ctx.krate.items.get(index))
                 {

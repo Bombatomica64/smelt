@@ -2643,6 +2643,8 @@ macro_rules! op_group_transcribed {
                 class: [$crate::Symbol],
                 /// Which member.
                 member: [$crate::StaticMember],
+                /// The type arguments of the method or class it reaches.
+                type_args: [$crate::TypeArguments],
                 /// The member's arguments (a written value, constructor or
                 /// method arguments).
                 args: many,
@@ -2655,7 +2657,7 @@ macro_rules! op_group_transcribed {
                 ))
                 call(format!("@static_dispatch_{member:?}"))
                 => (format!(
-                    "static_dispatch {receiver:?}.{member:?}({}) of class{}",
+                    "static_dispatch {receiver:?}.{member:?}{type_args}({}) of class{}",
                     args.join(", "),
                     class.0
                 ));
@@ -3353,10 +3355,12 @@ macro_rules! op_group_custom {
                 receiver: one @CALLED,
                 /// Method name to call when the receiver is present.
                 method: (sym "method"),
+                /// The method's own type arguments.
+                type_args: [$crate::TypeArguments],
                 /// Call arguments.
                 args: many @CALLED,
             }
-                => (format!("{receiver}?.{method}({})", args.join(", ")));
+                => (format!("{receiver}?.{method}{type_args}({})", args.join(", ")));
             /// Return an optional value's content or a fallback operand.
             OptionalCoalesce {
                 /// Optional operand to inspect.

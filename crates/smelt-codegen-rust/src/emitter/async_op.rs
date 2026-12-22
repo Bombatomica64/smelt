@@ -472,7 +472,7 @@ impl FunctionEmitter<'_> {
         callee: &Callee,
         call_text: RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        let Callee::Static(func) = callee else {
+        let Callee::Static(func, _) = callee else {
             return Ok(call_text);
         };
         let function = self

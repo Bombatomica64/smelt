@@ -59,21 +59,21 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #29: Float = #27.push(#28)
     #30: None = @42(console_log)
     #31: None = call #30(#18, #24, #29)
-    #32: YearParser = new YearParser()
+    #32: YearParser = new YearParser<#26 = type 1>()
     #33: fn(String) -> Float = #32.run
     #34: String = "2017"
     #35: Float = #32.run(#34)
-    #36: YearParser = new YearParser()
+    #36: YearParser = new YearParser<#26 = type 1>()
     #37: fn(String) -> Float = #36.run
     #38: String = "12"
     #39: Float = #36.run(#38)
-    #40: StrictYear = new StrictYear()
+    #40: StrictYear = new StrictYear<#26 = type 1>()
     #41: fn(String) -> Float = #40.run
     #42: String = "1999"
     #43: Float = #40.run(#42)
     #44: None = @43(console_log)
     #45: None = call #44(#35, #39, #43)
-    #46: StrictYear = new StrictYear()
+    #46: StrictYear = new StrictYear<#26 = type 1>()
     #47: Parser<Float> = %1
     #48: fn(String) -> Float = #47.run
     #49: Parser<Float> = %1
@@ -88,12 +88,12 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #58: None = call #57(#51, #56)
     #59: Float = 1.0
     #60: Float = 2.0
-    #61: fn(T, T) -> Pair<T> = @3(make_pair)
+    #61: fn(T, T) -> Pair<T> = @3(make_pair)<#26 = type 1>
     #62: Pair<Float> = call #61(#59, #60)
     #63: fn() -> Pair<Float> = #62.swap
     #64: Float = 1.0
     #65: Float = 2.0
-    #66: fn(T, T) -> Pair<T> = @3(make_pair)
+    #66: fn(T, T) -> Pair<T> = @3(make_pair)<#26 = type 1>
     #67: Pair<Float> = call #66(#64, #65)
     #68: Pair<Float> = closure_call #63()
     #69: Pair<Float> = %2

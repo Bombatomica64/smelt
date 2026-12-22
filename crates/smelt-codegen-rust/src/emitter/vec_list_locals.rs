@@ -199,7 +199,7 @@ fn every_definition_is_supported(
             // hands back a list nothing else holds (its summary's
             // `returns_fresh_list`), so the binding takes its elements.
             Some(Terminator::Call {
-                callee: Callee::Static(_),
+                callee: Callee::Static(_, _),
                 dest,
                 unwind: None,
                 ..

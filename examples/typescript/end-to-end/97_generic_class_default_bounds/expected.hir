@@ -8,7 +8,7 @@ module examples/typescript/end-to-end/97_generic_class_default_bounds/input.ts (
     %1 const words: Track<String>
   exprs
     #0: Float = 1.0
-    #1: Chain<Float> = new Chain(#0)
+    #1: Chain<Float> = new Chain<#11 = type 8>(#0)
     #2: Chain<Float> = %0
     #3: fn(Float) -> Chain<Float> = #2.push
     #4: Chain<Float> = %0
@@ -38,8 +38,8 @@ module examples/typescript/end-to-end/97_generic_class_default_bounds/input.ts (
     #28: None = @8(console_log)
     #29: None = call #28(#27)
     #30: String = "a"
-    #31: Chain<String> = new Chain(#30)
-    #32: Track<String> = new Track(#31)
+    #31: Chain<String> = new Chain<#11 = type 10>(#30)
+    #32: Track<String> = new Track<#11 = type 10>(#31)
     #33: Track<String> = %1
     #34: Chain<String> = #33.chain
     #35: fn(String) -> Chain<String> = #34.push

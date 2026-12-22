@@ -84,7 +84,9 @@ macro_rules! define_expr_kind {
         pub enum ExprKind {
             Literal(Literal),
             Local(LocalId),
-            Item(ItemId),
+            /// A function item: the callee of a call, at the type arguments of
+            /// this use.
+            Item(ItemId, $crate::TypeArguments),
             /// Read of a module-level mutable global binding.
             ///
             /// `item` references an [`crate::Item::MutableGlobal`]; the expression is
@@ -132,6 +134,9 @@ macro_rules! define_expr_kind {
             Method {
                 receiver: ExprId,
                 method: Symbol,
+                /// The method's own type arguments; its class's are in the
+                /// receiver's type.
+                type_args: $crate::TypeArguments,
                 args: Vec<ExprId>,
             },
             Field {
@@ -170,6 +175,8 @@ macro_rules! define_expr_kind {
             TupleLit(Vec<ExprId>),
             New {
                 class: Symbol,
+                /// The class's type arguments.
+                type_args: $crate::TypeArguments,
                 args: Vec<ExprId>,
             },
             /// Run a source-declared base class's constructor as an INITIALIZER over an
@@ -288,7 +295,7 @@ macro_rules! define_expr_runs_code_or_stores {
                     | Self::Await(_) => true,
                     Self::Literal(_)
                     | Self::Local(_)
-                    | Self::Item(_)
+                    | Self::Item(..)
                     | Self::GlobalGet { .. }
                     | Self::Closure(_)
                     | Self::Field { .. }

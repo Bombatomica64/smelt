@@ -38,7 +38,8 @@ use std::{
 
 use serde::Serialize;
 use smelt_codegen_rust::{
-    CallAttribution, CallKind, CallTarget, CauseStage, KindCounts, Typedness, TypednessMeasurement,
+    CallAttribution, CallKind, CallTarget, CauseStage, KindCounts, StatedArgument, TypeArgument,
+    Typedness, TypednessMeasurement,
 };
 use smelt_frontend_ts::camel_to_snake;
 use smelt_hir::FileId;
@@ -566,6 +567,7 @@ fn render_markdown(report: &CallAttributionReport, functions: &[String]) -> Stri
     }
     render_destinations(&mut out, report);
     render_erased_implementations(&mut out, report);
+    render_type_arguments(&mut out, report);
     render_unknown(&mut out, report);
     if !functions.is_empty() {
         render_calls(&mut out, report, functions);
@@ -707,6 +709,87 @@ fn render_erased_implementations(out: &mut String, report: &CallAttributionRepor
                     .map(|(_, entrants)| entrants.typed_destination)
                     .sum::<usize>()
             ),
+        );
+    }
+    out.push('\n');
+}
+
+/// What the source gives a type parameter against what the call enters it at.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Agreement<'report> {
+    /// The call enters it at the source's type.
+    Same,
+    /// The call enters it at another typed argument.
+    AnotherType,
+    /// The source's type is typed, and the call enters it erased.
+    EnteredErased,
+    /// The implementation is not generic over it.
+    NotGeneric,
+    /// The source's type is not known, for this reason.
+    NotStated(&'report str),
+}
+
+impl<'report> Agreement<'report> {
+    /// How `argument` compares; `None` where the receiver's type gives it, not
+    /// the call.
+    fn of(argument: &'report TypeArgument) -> Option<Self> {
+        let stated = argument.stated.as_ref()?;
+        if let StatedArgument::Unresolved(reason) = stated {
+            return Some(Self::NotStated(reason));
+        }
+        let entered = &argument.ty;
+        Some(if !argument.lifted {
+            Self::NotGeneric
+        } else if matches!(stated, StatedArgument::Type(source) if source.rust == entered.rust) {
+            Self::Same
+        } else if entered.typedness == Typedness::Erased {
+            Self::EnteredErased
+        } else {
+            Self::AnotherType
+        })
+    }
+
+    /// The row's text.
+    fn label(&self) -> String {
+        match self {
+            Self::Same => "entered at the source's type".to_owned(),
+            Self::AnotherType => "entered at another type".to_owned(),
+            Self::EnteredErased => "entered erased".to_owned(),
+            Self::NotGeneric => "the implementation is not generic over it".to_owned(),
+            Self::NotStated(reason) => format!("not known: {reason}"),
+        }
+    }
+}
+
+/// Every type parameter of a called implementation, by how the source's type
+/// argument compares with the one the call enters it at.
+fn render_type_arguments(out: &mut String, report: &CallAttributionReport) {
+    let mut rows: BTreeMap<(&str, Agreement<'_>), usize> = BTreeMap::new();
+    for record in &report.calls {
+        let CallTarget::Known(implementation) = &record.call.target else {
+            continue;
+        };
+        for agreement in implementation
+            .type_arguments
+            .iter()
+            .filter_map(Agreement::of)
+        {
+            bump(&mut rows, (record.section.as_str(), agreement), 1);
+        }
+    }
+    if rows.is_empty() {
+        return;
+    }
+    out.push_str(
+        "## Type arguments\n\n\
+         What the source's checker gives each type parameter of the implementation, against what \
+         the call enters it at.\n\n\
+         | Files | Type argument | Count |\n| --- | --- | ---: |\n",
+    );
+    for ((section, agreement), count) in rows {
+        push_fmt(
+            out,
+            format_args!("| {section} | {} | {count} |\n", agreement.label()),
         );
     }
     out.push('\n');
