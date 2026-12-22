@@ -5512,7 +5512,7 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let seed: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
     let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = path_data.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
     let _smelt_tmp_7: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(_smelt_tmp_6.1.clone());
-    let _smelt_tmp_9: SmeltRecord<JsString, f64> = _smelt_tmp_7.borrow().iter().enumerate().rev().fold(seed, |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &_smelt_tmp_7; { let smelt_callback = ::std::rc::Rc::new({
+    let _smelt_tmp_9: SmeltRecord<JsString, f64> = { let smelt_callback = ::std::rc::Rc::new({
     let path_data = path_data.clone();
     move |mut closure_arg_0: SmeltRecord<JsString, f64>, closure_arg_1: (JsString, f64), closure_arg_2: i64, _arg0: &SmeltList<(JsString, f64)>| {
     let key: JsString = closure_arg_1.0.clone();
@@ -5525,33 +5525,33 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     closure_arg_0.insert(key.clone(), _smelt_tmp_11);
     closure_arg_0.clone()
     }
-}); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
+}); _smelt_tmp_7.borrow().iter().enumerate().rev().fold(seed, |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &_smelt_tmp_7; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
     return _smelt_tmp_9;
 }
 
 pub(crate) fn visit_order(items: SmeltList<JsString>) -> JsString {
-    let _smelt_tmp_2: JsString = items.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
+    let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
     let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
     _smelt_tmp_4
-    }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
+    }); items.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
     return _smelt_tmp_2;
 }
 
 pub(crate) fn forward_order(items: SmeltList<JsString>) -> JsString {
-    let _smelt_tmp_2: JsString = items.borrow().iter().enumerate().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
+    let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: i64, _arg0: &SmeltList<JsString>| {
     let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2 as f64));
     _smelt_tmp_4
-    }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } });
+    }); items.borrow().iter().enumerate().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &items; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
     return _smelt_tmp_2;
 }
 
 pub(crate) fn last_minus_rest(values: SmeltList<f64>) -> f64 {
-    let _smelt_tmp_2: f64 = { let smelt_reduce_items = values.borrow(); let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate().rev(); let (_, smelt_first) = smelt_reduce_items.next().expect("Reduce of empty array with no initial value"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
+    let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 - closure_arg_1;
     _smelt_tmp_2
-    }); (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) } }) };
+    }); let smelt_reduce_items = values.borrow(); let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate().rev(); let (_, smelt_first) = smelt_reduce_items.next().expect("Reduce of empty array with no initial value"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };
     return _smelt_tmp_2;
 }
 

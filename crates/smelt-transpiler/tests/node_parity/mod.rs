@@ -22,5 +22,6 @@ mod narrowed_optionals;
 mod one_type_argument_per_call;
 mod optional_calls;
 mod overloaded_callables;
+mod selected_callbacks;
 mod stated_type_arguments;
 mod union_type_arguments;

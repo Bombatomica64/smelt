@@ -19,83 +19,33 @@ impl ModuleBuilder<'_> {
         expected_param_tys: &[smelt_hir::TypeId],
         body: &mut Body,
     ) -> Result<ForwardingCallback, SmeltError> {
-        if let Some(callback) =
-            self.asserted_forwarding_callback(argument, expected_param_tys, body)?
-        {
-            return Ok(callback);
-        }
         // A callback produced by a call (`xs.filter(negate(isEven))`) is not
         // modeled here: it is evaluated once, in the enclosing body, and then
         // called. See the callable surface branch of `Self::callback_argument`.
-        if let Argument::Identifier(identifier) = argument
-            && let Some(callback) = self.named_callback_reference(
+        let name = match argument {
+            Argument::Identifier(identifier) => Some((
                 identifier.name.as_str(),
                 identifier.span.start,
                 identifier.span.end,
-                expected_param_tys,
-                body,
-            )?
+            )),
+            _ => Self::callback_argument_asserted_identifier(argument),
+        };
+        if let Some((name, start, end)) = name
+            && let Some(callback) =
+                self.named_callback_reference(name, start, end, expected_param_tys, body)?
         {
             return Ok(callback);
-        }
-        if let Argument::StaticMemberExpression(_member) = argument {
-            let mark = self.speculation_mark(body);
-            if let Ok(selected) = self.argument(argument, body) {
-                let selected_ty = Self::expr_ty(body, selected);
-                if let Some(Type::Function(function)) =
-                    self.ctx.krate.types.get(selected_ty).cloned()
-                {
-                    let span = self.span(argument.span().start, argument.span().end);
-                    let symbol = self.ctx.krate.symbols.intern("__selected_callback");
-                    let local = self.capture_bind_value(selected, selected_ty, symbol, span, body);
-                    return Ok(ForwardingCallback {
-                        target: ForwardTarget::Local {
-                            local,
-                            ty: selected_ty,
-                        },
-                        arity: expected_param_tys.len(),
-                        ty: function.return_ty,
-                    });
-                }
-            }
-            self.roll_back_to(mark, body);
-            return Ok(self.opaque_member_callback(expected_param_tys));
-        }
-        // A callback chosen at runtime between callable values
-        // (`xs.map(cond ? Object : identity)`) or coalesced from one
-        // (`xs.map(maybeFn ?? identity)`). The selected callee is an opaque
-        // callable surface here, so model the whole argument as an opaque
-        // callback that forwards the receiver's element arguments, the same
-        // way a member or imported-value callback is handled.
-        if matches!(
-            argument,
-            Argument::ConditionalExpression(_) | Argument::LogicalExpression(_)
-        ) {
-            // Evaluated once, in the enclosing body, like any argument: the
-            // selection happens before the iteration starts.
-            let span = self.span(argument.span().start, argument.span().end);
-            let selected = self.argument(argument, body)?;
-            let selected_ty = Self::expr_ty(body, selected);
-            let symbol = self.ctx.krate.symbols.intern("__selected_callback");
-            let local = self.capture_bind_value(selected, selected_ty, symbol, span, body);
-            let return_ty = match self.ctx.krate.types.get(selected_ty) {
-                Some(Type::Function(function)) => function.return_ty,
-                // not a new erasure: the selected value is already erased
-                _ => self.unknown_type(NotNewErasure::ErasedUpstream),
-            };
-            return Ok(ForwardingCallback {
-                target: ForwardTarget::Local {
-                    local,
-                    ty: selected_ty,
-                },
-                arity: expected_param_tys.len(),
-                ty: return_ty,
-            });
         }
         if let Argument::ArrayExpression(array) = argument
             && let Some(callback) = self.matches_property_iteratee_callback(array, body)?
         {
             return Ok(callback);
+        }
+        // A local whose type is no function is a callable surface the caller
+        // looks at (`Self::callback_identifier_argument`), and so is the result
+        // of a call.
+        if name.is_none() && !matches!(argument, Argument::CallExpression(_)) {
+            return self.selected_callback(argument, expected_param_tys, body);
         }
         Err(SmeltError::unsupported(
             self.span(argument.span().start, argument.span().end),
@@ -233,87 +183,100 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower callbacks wrapped in erased TypeScript assertion syntax.
-    pub(in crate::lowering) fn asserted_forwarding_callback(
+    /// The callback an expression selects: a member (`xs.map(o.format)`), a
+    /// choice (`xs.map(cond ? f : g)`, `xs.map(f ?? g)`), either under a type
+    /// assertion.
+    ///
+    /// The expression is evaluated once, in the enclosing body, like any
+    /// argument: the selection happens before the iteration starts.
+    fn selected_callback(
         &mut self,
         argument: &Argument<'_>,
         expected_param_tys: &[smelt_hir::TypeId],
-        body: &Body,
-    ) -> Result<Option<ForwardingCallback>, SmeltError> {
-        match argument {
-            Argument::TSAsExpression(as_expr) => Ok(Some(self.asserted_callee_callback(
-                &as_expr.expression,
-                expected_param_tys,
-                body,
-            )?)),
-            Argument::TSTypeAssertion(assertion) => Ok(Some(self.asserted_callee_callback(
-                &assertion.expression,
-                expected_param_tys,
-                body,
-            )?)),
-            Argument::TSSatisfiesExpression(satisfies) => Ok(Some(self.asserted_callee_callback(
-                &satisfies.expression,
-                expected_param_tys,
-                body,
-            )?)),
-            Argument::TSNonNullExpression(non_null) => Ok(Some(self.asserted_callee_callback(
-                &non_null.expression,
-                expected_param_tys,
-                body,
-            )?)),
-            _ => Ok(None),
+        body: &mut Body,
+    ) -> Result<ForwardingCallback, SmeltError> {
+        let mark = self.speculation_mark(body);
+        let selected = match self.argument(argument, body) {
+            Ok(selected) => selected,
+            // A member of a package only declared here has no lowered form.
+            Err(error)
+                if Self::is_member_callback(argument)
+                    && error.category != smelt_stdlib::DiagnosticCategory::MissingStdlib =>
+            {
+                self.roll_back_to(mark, body);
+                return Ok(self.opaque_member_callback(expected_param_tys));
+            }
+            Err(error) => return Err(error),
+        };
+        let span = self.span(argument.span().start, argument.span().end);
+        let (selected, function) = self.present_function_value(selected, span, body);
+        let selected_ty = Self::expr_ty(body, selected);
+        let symbol = self.ctx.krate.symbols.intern("__selected_callback");
+        let local = self.capture_bind_value(selected, selected_ty, symbol, span, body);
+        Ok(match function {
+            Some(function) => ForwardingCallback {
+                target: ForwardTarget::Local {
+                    local,
+                    ty: selected_ty,
+                },
+                arity: Self::forwarded_arity(&function, expected_param_tys),
+                ty: function.return_ty,
+            },
+            None => self.opaque_local_callback(local, selected_ty, expected_param_tys),
+        })
+    }
+
+    /// Whether `argument` reads a member, seen through type assertions.
+    fn is_member_callback(argument: &Argument<'_>) -> bool {
+        argument.as_expression().is_some_and(|expression| {
+            matches!(
+                expression.get_inner_expression(),
+                Expression::StaticMemberExpression(_)
+            )
+        })
+    }
+
+    /// How many of the receiver's arguments a call of `function` passes on:
+    /// JavaScript ignores those beyond the declared parameters.
+    fn forwarded_arity(function: &FunctionType, expected_param_tys: &[smelt_hir::TypeId]) -> usize {
+        if function.rest.is_some() {
+            expected_param_tys.len()
+        } else {
+            function.params.len().min(expected_param_tys.len())
         }
     }
 
-    /// Lower the expression inside a TypeScript assertion when it is a callback.
-    pub(in crate::lowering) fn asserted_callee_callback(
-        &mut self,
-        expression: &Expression<'_>,
-        expected_param_tys: &[smelt_hir::TypeId],
-        body: &Body,
-    ) -> Result<ForwardingCallback, SmeltError> {
-        match expression {
-            Expression::ParenthesizedExpression(parenthesized) => {
-                self.asserted_callee_callback(&parenthesized.expression, expected_param_tys, body)
-            }
-            Expression::TSAsExpression(as_expr) => {
-                self.asserted_callee_callback(&as_expr.expression, expected_param_tys, body)
-            }
-            Expression::TSSatisfiesExpression(satisfies) => {
-                self.asserted_callee_callback(&satisfies.expression, expected_param_tys, body)
-            }
-            Expression::TSNonNullExpression(non_null) => {
-                self.asserted_callee_callback(&non_null.expression, expected_param_tys, body)
-            }
-            Expression::StaticMemberExpression(_member) => {
-                Ok(self.opaque_member_callback(expected_param_tys))
-            }
-            Expression::ConditionalExpression(_) | Expression::LogicalExpression(_) => {
-                Ok(self.opaque_member_callback(expected_param_tys))
-            }
-            // A bare identifier inside an assertion (`(fn as Fn)`, `fn!`) that
-            // statically names a function item, a function-typed local, or an
-            // opaque imported callable. Resolve it the same way the unwrapped
-            // `xs.map(fn)` form does so the assertion is transparent.
-            Expression::Identifier(identifier) => self
-                .named_callback_reference(
-                    identifier.name.as_str(),
-                    identifier.span.start,
-                    identifier.span.end,
-                    expected_param_tys,
-                    body,
-                )?
-                .ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(identifier.span.start, identifier.span.end),
-                        "array callback methods currently require arrow function callbacks",
-                    )
-                }),
-            _ => Err(SmeltError::unsupported(
-                self.span(expression.span().start, expression.span().end),
-                "array callback methods currently require arrow function callbacks",
-            )),
+    /// `value` read as the function it holds, with that function's type.
+    ///
+    /// TypeScript accepts a `(f | undefined)` value as a callback only where it
+    /// proved the function present (`o.format ? xs.map(o.format) : ..`), and
+    /// the array method throws a `TypeError` for an absent one, so an optional
+    /// function is read as [`smelt_hir::ExprKind::PresentValue`]. A value of any other type is returned as it is.
+    pub(in crate::lowering) fn present_function_value(
+        &self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, Option<FunctionType>) {
+        let ty = Self::expr_ty(body, value);
+        let (present, undefined, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(present).cloned() else {
+            return (value, None);
+        };
+        if present == ty {
+            return (value, Some(function));
         }
+        let absent = if undefined { "undefined" } else { "null" };
+        let function_value = body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::PresentValue {
+                value,
+                message: format!("{absent} is not a function"),
+            },
+            ty: present,
+            span,
+        });
+        (function_value, Some(function))
     }
 
     /// Return whether a local's type can hold a callable value handed to an
