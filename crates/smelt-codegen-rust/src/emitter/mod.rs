@@ -235,6 +235,7 @@ mod type_facts;
 mod typed_array;
 pub(crate) use type_facts::{
     dict_key_uses_js_key_map, dict_key_uses_smelt_record, dict_renders_as_index_map,
+    js_map_key_is_typed,
 };
 mod typeof_str_locals;
 mod vec_list_locals;

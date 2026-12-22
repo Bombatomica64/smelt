@@ -14,7 +14,7 @@
 //!   for a by-value record, which then equals nothing but is never compared
 //!   by identity otherwise either.
 //!
-//! With the identity registry present (`Need::Unknown`), function keys go
+//! With the identity registry present (`Need::FunctionIdentity`), function keys go
 //! through `smelt_function_identity_of`, so an adapter of the function
 //! (`smelt_link_function_identity`) is the same function here too.
 
@@ -91,7 +91,7 @@ impl FunctionEmitter<'_> {
         record: Option<Symbol>,
     ) -> Result<String, EmitError> {
         let canonical = |key: &str| {
-            if self.context.demand().has(Need::Unknown) {
+            if self.context.demand().has(Need::FunctionIdentity) {
                 format!("smelt_function_identity_of({key})")
             } else {
                 key.to_owned()

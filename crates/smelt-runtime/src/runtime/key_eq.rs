@@ -7,7 +7,7 @@
 // fail to type-check. As one defaulted method, every existing bound already
 // carries it and an impl that only defines equality stays correct — just
 // unindexed, falling back to the linear scan.
-// @smelt:item SmeltJsKeyEq when unknown
+// @smelt:item SmeltJsKeyEq when js_keyed
 pub trait SmeltJsKeyEq {
     fn same_js_key(&self, other: &Self) -> bool;
     //~ A hash consistent with `same_js_key`: whenever two keys compare equal
@@ -21,28 +21,35 @@ pub trait SmeltJsKeyEq {
     fn js_integer_key(&self) -> Option<i32> { None }
 }
 
+// @smelt:if unknown
 impl SmeltJsKeyEq for SmeltUnknown {
     fn js_key_hash(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn same_js_key(&self, other: &Self) -> bool { match (self, other) { (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) if left.is_nan() && right.is_nan() => true, (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id() == right.id(), (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => left.id == right.id, (SmeltUnknown::Function(left), SmeltUnknown::Function(right)) => smelt_same_erased_function(left, right), (SmeltUnknown::Promise(left), SmeltUnknown::Promise(right)) => left.id == right.id, (SmeltUnknown::String(left), SmeltUnknown::String(right)) => left == right, _ => self == other } }
 }
 
+// @smelt:end
 impl SmeltJsKeyEq for String { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:if js_string
 impl SmeltJsKeyEq for JsString { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:end
 impl SmeltJsKeyEq for bool { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for i64 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
-impl SmeltJsKeyEq for f64 { fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
+impl SmeltJsKeyEq for f64 { /*@if unknown*/fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } /*@end*/fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
 //~ A record/object used as a collection key compares by JavaScript
 //~ reference identity (its stable object `id`), matching `same_js_key`'s
 //~ object arm on the erased value. This lets a `Set`/`Map`/cache keyed by
 //~ a concrete `SmeltRecord` resolve `SmeltJsKeyEq` without erasing to
 //~ `SmeltUnknown`.
 impl<K, V> SmeltJsKeyEq for SmeltRecord<K, V> { fn same_js_key(&self, other: &Self) -> bool { self.id == other.id } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
+// @smelt:if function_identity
 //~ A typed function (`Rc<dyn Fn(..)>`) used as a collection key is the
 //~ JavaScript function it denotes: an adapter of it (a throwing closure
 //~ stored at a non-throwing key type) is the same key. The hash is the
 //~ canonical identity, minted on first use so it never changes after.
 impl<F: ?Sized + 'static> SmeltJsKeyEq for ::std::rc::Rc<F> { fn same_js_key(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) } }
 
+// @smelt:end
+// @smelt:if unknown
 //~ The fourth equality kind: JavaScript strict equality (`===`/`!==`).
 //~ Distinct from the other three — objects/arrays/functions compare by
 //~ REFERENCE identity (id/ptr), primitives by value, and `NaN !== NaN`
@@ -100,6 +107,7 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
     }
 }
 
+// @smelt:end
 // @smelt:item-end
 
 // A typed list used as a `Map`/`WeakMap` key compares by the array's reference
