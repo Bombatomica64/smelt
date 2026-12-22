@@ -6121,7 +6121,7 @@ fn erased_generic_list_identity() -> TestResult {
         "let mut nums: SmeltList<f64>",
         "pub(crate) fn keep(mut items: SmeltList<SmeltUnknown>)",
         "into_linked_unknown_list(\"number\"",
-        "into_linked_typed_list(",
+        "smelt_narrow_linked_list(",
     ] {
         ensure(
             program.contains(expected),

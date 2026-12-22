@@ -36,7 +36,7 @@
 //! every rendering choice reads one demand, and a program that writes no link
 //! renders its lists exactly as before. An erased list narrowed back to a
 //! typed element is the typed list it is linked to
-//! (`SmeltList::into_linked_typed_list`), so a list a callee hands back, or
+//! (`smelt_narrow_linked_list`), so a list a callee hands back, or
 //! an `unknown[]` asserted back to `number[]`, is the caller's array.
 //!
 //! # Requirements
@@ -231,8 +231,8 @@ pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustEx
 /// `smelt_value`) under its identity.
 pub(crate) fn linked_typed_list_expr(list: &RustExpr, element: &RustExpr) -> RustExpr {
     RustExpr::atom(format!(
-        "{{ let smelt_l: SmeltList<SmeltUnknown> = {list}.into(); smelt_l.into_linked_typed_list(|smelt_value| {element}) }}",
-        list = list.tight(),
+        "smelt_narrow_linked_list({list}, |smelt_value| {element})",
+        list = list.delimited(),
         element = element.delimited()
     ))
 }

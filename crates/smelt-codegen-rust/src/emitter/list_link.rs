@@ -26,7 +26,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a list of type `source`, rendered in the emitted item's own
     /// scope, converted to a list of `target_item`s is narrowed back through
-    /// its link (`SmeltList::into_linked_typed_list`): the program carries
+    /// its link (`smelt_narrow_linked_list`): the program carries
     /// links, `source`'s element renders erased, and the target element is one
     /// a link carries. An erased list that no typed list is linked to converts
     /// element by element, as it always did.

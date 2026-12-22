@@ -368,7 +368,7 @@ struct SmeltListLinkEnd {
     //~ list hands out again: one array has one erased view.
     erased: ::std::rc::Weak<::std::cell::RefCell<Vec<SmeltUnknown>>>,
     //~ The typed side's buffer, which narrowing the erased list back to the
-    //~ typed element hands out (`into_linked_typed_list`).
+    //~ typed element hands out (`smelt_narrow_linked_list`).
     typed: ::std::rc::Weak<dyn ::std::any::Any>,
     //~ This end's own buffer.
     own: ::std::rc::Weak<dyn ::std::any::Any>,
@@ -536,16 +536,15 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     }
 }
 
-impl SmeltList<SmeltUnknown> {
-    //~ This erased list at a typed element: the typed list it is linked to
-    //~ (one array, one buffer per element type) when that list's element is
-    //~ `T`, else a list of its elements converted by `convert` with its
-    //~ identity, as an unlinked conversion always was.
-    fn into_linked_typed_list<T: 'static>(self, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
-        let address = ::std::rc::Rc::as_ptr(&self.values).cast::<()>() as usize;
-        let linked = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).filter(|end| end.side == 2).and_then(|end| end.typed.upgrade()));
-        if let Some(Ok(typed)) = linked.map(|typed| typed.downcast::<::std::cell::RefCell<Vec<T>>>()) { return SmeltList::with_storage(self.id(), typed); }
-        SmeltList::with_id(self.id(), self.into_iter().map(convert).collect())
-    }
+/// The erased list `list` at a typed element: the typed list it is linked
+/// to (one array, one buffer per element type) when that list's element is
+/// `T`, else a list of its elements converted by `convert` with its identity,
+/// as an unlinked conversion always was.
+fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+    let list: SmeltList<SmeltUnknown> = list.into();
+    let address = ::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize;
+    let linked = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).filter(|end| end.side == 2).and_then(|end| end.typed.upgrade()));
+    if let Some(Ok(typed)) = linked.map(|typed| typed.downcast::<::std::cell::RefCell<Vec<T>>>()) { return SmeltList::with_storage(list.id(), typed); }
+    SmeltList::with_id(list.id(), list.into_iter().map(convert).collect())
 }
 // @smelt:item-end

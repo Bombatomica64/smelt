@@ -206,7 +206,7 @@ impl FunctionEmitter<'_> {
                                 arg_item,
                                 &erase,
                             );
-                            prelude.push_str(&format!("let mut {temp}: {temp_ty} = {linked}; ", linked = linked.delimited()));
+                            prelude.push_str(&format!("let mut {temp} = {linked}; ", linked = linked.delimited()));
                             rendered_args.push(format!("&mut {temp}"));
                             continue;
                         }
