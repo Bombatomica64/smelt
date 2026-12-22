@@ -73,39 +73,35 @@ fn main (FuncId(4)) -> None
     %1 user respond: Respond
     %2 user one: List<String>
     %3 user two: List<String>
-    %4 user __smelt_spread: List<String>
-    %5 user __smelt_spread: List<String>
-    %6 temp: Ctx
+    %4 temp: Ctx
+    %5 temp: fn(String, String | Float) -> String
+    %6 temp: String
     %7 temp: fn(String, String | Float) -> String
     %8 temp: String
-    %9 temp: fn(String, String | Float) -> String
-    %10 temp: String
-    %11 temp: None
-    %12 temp: List<String>
-    %13 temp: List<String>
-    %14 temp: String
-    %15 temp: String
-    %16 temp: None
+    %9 temp: None
+    %10 temp: List<String>
+    %11 temp: List<String>
+    %12 temp: String
+    %13 temp: String
+    %14 temp: None
   bb0:
-    %6 = call fn3() -> bb1
+    %4 = call fn3() -> bb1
   bb1:
-    %0 = move %6
+    %0 = move %4
     %1 = copy %0.field6
-    %7 = copy %1
-    %8 = closure_call move %7("a", 301.0)
-    %9 = move %1
-    %10 = closure_call move %9("b", "gone")
-    %11 = call @console_log(move %8, move %10) -> bb2
+    %5 = copy %1
+    %6 = closure_call move %5("a", 301.0)
+    %7 = move %1
+    %8 = closure_call move %7("b", "gone")
+    %9 = call @console_log(move %6, move %8) -> bb2
   bb2:
     %2 = ["c"]
     %3 = ["d", "e"]
-    %4 = move %2
-    %5 = move %3
-    %14 = call fn1(copy %0, copy %4[0], copy %4[1]) -> bb3
+    %12 = call fn1(copy %0, copy %2[0], copy %2[1]) -> bb3
   bb3:
-    %15 = call fn1(move %0, copy %5[0], copy %5[1]) -> bb4
+    %13 = call fn1(move %0, copy %3[0], copy %3[1]) -> bb4
   bb4:
-    %16 = call @console_log(move %14, move %15) -> bb5
+    %14 = call @console_log(move %12, move %13) -> bb5
   bb5:
     return undefined
 

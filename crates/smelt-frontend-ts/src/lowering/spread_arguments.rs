@@ -5,6 +5,8 @@
 //! produce a call with every argument defaulted that still compiles cleanly.
 
 use crate::SmeltError;
+use crate::lowering::body_arena::BodyArena;
+use crate::lowering::expr::array_literals::SpreadPiece;
 use crate::lowering::{ModuleBuilder, RestParam};
 use oxc::ast::ast::{Argument, Expression};
 use smelt_hir::{BinOp, Body, Expr, ExprKind, FunctionType, Literal, Span, Stmt, Type};
@@ -84,13 +86,16 @@ impl ModuleBuilder<'_> {
     /// binds parameter `i` to `xs[i]` in JavaScript (`undefined` past the
     /// end), so the spread lowers to the element reads `xs[0]`, `xs[1]`, ...
     /// for the parameters it covers: the same `Index` read a source `xs[i]`
-    /// produces, at the list's element type. The operand is bound to a local
-    /// first so it is evaluated once. Hono's `get render()` returns
-    /// `(...args) => this.#renderer(...args)` into a one-parameter renderer.
+    /// produces, at the list's element type. An operand that is not already a
+    /// local is bound to one first, so it is evaluated once. Hono's `get
+    /// render()` returns `(...args) => this.#renderer(...args)` into a
+    /// one-parameter renderer.
     ///
-    /// One spread is distributed, wherever it is written: the fixed arguments
-    /// after it keep the parameters they end on, so `func(...args, n)` covers the
-    /// parameters before `n`. Erased parameters (`any`) are covered too: every
+    /// One spread is distributed, wherever it is written. The arguments after
+    /// it land at positions only the list's run-time length decides
+    /// (`three(...[1], 4, 5)` binds `4` to the second parameter, `three(...nums,
+    /// 4)` with three numbers drops it), so every parameter from the spread on
+    /// reads the list `[...xs, after..]` the call builds. Erased parameters (`any`) are covered too: every
     /// caller of this function emits a fixed-arity call, so a spread left
     /// unexpanded binds the whole list to one parameter (`three(...nums)` for
     /// `(a: any, b: any, c: any)` printed `1,2,3NaN` where Node prints `7`).
@@ -113,15 +118,12 @@ impl ModuleBuilder<'_> {
         if spreads.next().is_some() {
             return Ok(arguments);
         }
-        let trailing = arguments.len().saturating_sub(position).saturating_sub(1);
-        let covered_params = params
-            .get(position..params.len().saturating_sub(trailing))
-            .unwrap_or_default();
+        let covered_params = params.get(position..).unwrap_or_default();
         let covered = covered_params.len();
         if covered == 0 {
             return Ok(arguments);
         }
-        let after = arguments.split_off(position.saturating_add(1));
+        let mut after = arguments.split_off(position.saturating_add(1));
         arguments.pop();
         let span = self.span(spread.span.start, spread.span.end);
         let operand = self.expression(&spread.argument, body)?;
@@ -132,6 +134,27 @@ impl ModuleBuilder<'_> {
             arguments.push(CallArg::Lowered(operand));
             arguments.extend(after);
             return Ok(arguments);
+        };
+        let (operand, operand_ty, element_ty) = if after.is_empty() {
+            (operand, operand_ty, element_ty)
+        } else {
+            let mut pieces = vec![SpreadPiece::Spread(operand, spread.span)];
+            // The arguments after the spread are the list's tail now.
+            for argument in std::mem::take(&mut after) {
+                pieces.push(SpreadPiece::Item(
+                    self.lower_call_arg(argument, None, body)?,
+                ));
+            }
+            let list = self.list_from_spread_pieces(&pieces, None, spread.span, body)?;
+            let list_ty = Self::expr_ty(body, list);
+            let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty).cloned()
+            else {
+                return Err(SmeltError::unsupported(
+                    span,
+                    "a spread call's argument list did not lower to a list",
+                ));
+            };
+            (list, list_ty, list_element_ty)
         };
         // An argument list (`(...args: A) => R`, Rule A of
         // `docs/design/variadic-callable-generics.md`) takes the REST of the
@@ -148,8 +171,13 @@ impl ModuleBuilder<'_> {
             arguments.extend(after);
             return Ok(arguments);
         }
-        let spread_name = self.intern_synthesized_name("__smelt_spread");
-        let operand_local = self.capture_bind_value(operand, operand_ty, spread_name, span, body);
+        let operand_local =
+            if let Some(&ExprKind::Local(local)) = body.expr_at(operand).map(|expr| &expr.kind) {
+                local
+            } else {
+                let spread_name = self.intern_synthesized_name("__smelt_spread");
+                self.capture_bind_value(operand, operand_ty, spread_name, span, body)
+            };
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         for offset in 0..covered {
             if argument_list_at == Some(offset) {

@@ -39,3 +39,11 @@ console.log(sum(...built), sum(0, ...built));
 const words = ["a", "b"];
 const join: AnyFn = (x, y) => `${x}-${y}`;
 console.log(join(...words));
+
+// Arguments after a list spread land where the list's run-time length puts
+// them.
+console.log(three(...nums, 4), three(...[1], 4, 5), three(...short, 4, 5));
+console.log(typed(...short, 4, 5), typed(...nums, 4), typed(2, ...short, 6));
+const parts: string[] = ["a"];
+const triple: AnyFn = (x, y, z) => `${x}|${y}|${z}`;
+console.log(triple(...parts, "b", "c"), triple(...parts, 7));

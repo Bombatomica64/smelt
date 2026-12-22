@@ -10,3 +10,6 @@ NaN
 14
 3 4
 a-b
+7 21 24
+24 7 26
+a|b|c a|7|undefined
