@@ -34,7 +34,7 @@ module examples/typescript/end-to-end/100_elided_type_parameters/input.ts (Modul
     #20: Nullable<fn(Session<Float>) -> String> = #19.renew
     #21: Session<Float> = %1
     #22: Session<Float> = %1
-    #23: fn(Session<Float>) -> String = assert_type #20
+    #23: fn(Session<Float>) -> String = present #20 else "session.renew is not a function"
     #24: String = closure_call #23(#22)
     #25: None = @14(console_log)
     #26: None = call #25(#24)

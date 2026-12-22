@@ -40,6 +40,14 @@ pub(super) struct OptionalMethodCall<'a> {
     pub(super) span: Span,
 }
 
+/// A function value about to be called, with its evaluated arguments.
+pub(super) struct CalledValue {
+    /// The function.
+    pub(super) callee: Operand,
+    /// The arguments, in order.
+    pub(super) args: Vec<Operand>,
+}
+
 impl LoweringCtx<'_> {
     /// Lower `receiver?.method(args)` as a presence branch plus a real call
     /// terminator when a `catch` is active, or answer `None` to keep the
@@ -311,10 +319,51 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
+    /// The callee and arguments of a call, evaluated in JavaScript's order: a
+    /// callee that has to be present ([`smelt_hir::ExprKind::PresentValue`]) is
+    /// read first and tested last, so the arguments of an absent one still run.
+    pub(super) fn lower_called_value(
+        &mut self,
+        callee: ExprId,
+        args: &[ExprId],
+        span: Span,
+    ) -> Result<CalledValue, LowerError> {
+        let mut runs_code = false;
+        for arg in args {
+            runs_code |= !self.argument_runs_no_code(*arg)?;
+        }
+        let callee_expr = self.hir_expr(callee)?.clone();
+        if let smelt_hir::ExprKind::PresentValue { value, message } = callee_expr.kind
+            && runs_code
+        {
+            let value_ty = self.hir_expr(value)?.ty;
+            let read = self.lower_expr(value)?;
+            let held = self.assign_temp(value_ty, span, Rvalue::Use(read))?;
+            let lowered = self.lower_arguments(args)?;
+            let present = Rvalue::PresentValue {
+                value: held,
+                message,
+            };
+            return Ok(CalledValue {
+                callee: self.place_callback_op(callee_expr.ty, span, present)?,
+                args: lowered,
+            });
+        }
+        Ok(CalledValue {
+            callee: self.lower_expr(callee)?,
+            args: self.lower_arguments(args)?,
+        })
+    }
+
+    /// The values of `args`, evaluated in order.
+    fn lower_arguments(&mut self, args: &[ExprId]) -> Result<Vec<Operand>, LowerError> {
+        args.iter().map(|arg| self.lower_expr(*arg)).collect()
+    }
+
     /// Whether evaluating `expr` runs no source code: a literal, a read of a
     /// binding or item, or a type-level cast of one (`key as string` is erased
     /// in JavaScript). A member read is not one, since it may run a getter.
-    fn argument_runs_no_code(&self, expr: ExprId) -> Result<bool, LowerError> {
+    pub(super) fn argument_runs_no_code(&self, expr: ExprId) -> Result<bool, LowerError> {
         let kind = &self.hir_expr(expr)?.kind;
         if let smelt_hir::ExprKind::TypeAssert { value }
         | smelt_hir::ExprKind::UnknownCast { value, .. } = kind
