@@ -4,12 +4,20 @@ use crate::common::{TestResult, ensure, ensure_eq, smelt_in, workspace_root};
 use crate::verified_program;
 use serde_json::Value;
 
+/// The calls the report attributes.
+fn calls(report: &Value) -> TestResult<&Vec<Value>> {
+    Ok(report
+        .get("calls")
+        .and_then(Value::as_array)
+        .ok_or("no calls")?)
+}
+
 /// One line per stated type argument: `<owner> -> <callee> <parameter> =
 /// <type, or why it is not known>`.
 fn stated(report: &Value) -> TestResult<Vec<String>> {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_owned();
     let mut lines = Vec::new();
-    for call in report["calls"].as_array().ok_or("no calls")? {
+    for call in calls(report)? {
         let target = &call["target"];
         for argument in target["type_arguments"].as_array().into_iter().flatten() {
             let stated = &argument["stated"];
@@ -36,10 +44,12 @@ fn stated(report: &Value) -> TestResult<Vec<String>> {
 
 /// The union the one generic call in `owner` states for its type parameter.
 fn stated_union(report: &Value, owner: &str) -> TestResult<String> {
-    let calls = report["calls"].as_array().ok_or("no calls")?;
-    let call = calls
+    let call = calls(report)?
         .iter()
-        .find(|call| call["owner"] == owner && call["target"]["name"] == "measure")
+        .find(|call| {
+            call.get("owner").and_then(Value::as_str) == Some(owner)
+                && call.pointer("/target/name").and_then(Value::as_str) == Some("measure")
+        })
         .ok_or_else(|| format!("no call of `measure` in `{owner}`"))?;
     let rust = call
         .pointer("/target/type_arguments/0/stated/type/rust")
