@@ -170,6 +170,85 @@ impl<'mir> FunctionEmitter<'mir> {
         }
     }
 
+    /// In a generic trial, the carrier boundary of one MIR statement whose
+    /// locals all have types that mention none of the type parameters in
+    /// scope ([`Self::trial_boundary_over`]).
+    pub(super) fn trial_boundary_for_statement(
+        &self,
+        statement: &Statement,
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        if self.trial_generic_function().is_none() {
+            return Ok(None);
+        }
+        let mut locals: Vec<LocalId> = statement.defs().into_iter().collect();
+        statement.read_locals(|local| locals.push(local));
+        self.trial_boundary_over(&locals)
+    }
+
+    /// [`Self::trial_boundary_for_statement`] for a call terminator: its
+    /// callee, arguments and destination.
+    pub(super) fn trial_boundary_for_call(
+        &self,
+        terminator: &Terminator,
+        dest: LocalId,
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        if self.trial_generic_function().is_none() {
+            return Ok(None);
+        }
+        let mut locals = vec![dest];
+        terminator.read_locals(|local| locals.push(local));
+        self.trial_boundary_over(&locals)
+    }
+
+    /// Opens a carrier boundary for MIR that touches only `locals`, when no
+    /// local's type mentions a type parameter in scope.
+    ///
+    /// The rule: in a generic trial, a statement or call whose every local
+    /// (destination, operands, projection bases and indices, closure
+    /// captures) has a type that mentions none of the function's type
+    /// parameters does not count its uses of the erased carrier against the
+    /// function. Such a statement is the truthiness or the kind of an
+    /// `unknown` value, a key read off an `any`, arithmetic on an erased
+    /// number: values the erased function holds as well.
+    ///
+    /// Why it is sound. Type preservation: no rendered type in such a
+    /// statement spells a `T`, so its text is the same whether the function
+    /// is generic or erased, and the carrier use in it is a genuine dynamic
+    /// value, never the reason a generic rendering fails
+    /// ([`Self::carrier_type_concerns_trial`] states the same rule for a
+    /// rendered type). Behaviour: a `T` value can only enter or leave the
+    /// carrier through a local whose type mentions `T` (the value itself, a
+    /// container or callback of it, the destination it is recovered into), so
+    /// every conversion between a `T` and the carrier still records its use,
+    /// and the trial's other checks (whole-`T` bound conversions, erased seams
+    /// that would copy a container of `T`) still judge it.
+    ///
+    /// The rule leans on every such `T` site counting itself: before it, an
+    /// unrelated touch elsewhere in the body demoted the function and hid a
+    /// site that did not. Two such sites count now: an optional-chained
+    /// member read off a `T` (the read is the carrier's own) and an optional
+    /// `T` parameter read at `T` (its absence is `undefined` only in the
+    /// carrier, so the render requests the demotion outright).
+    fn trial_boundary_over(
+        &self,
+        locals: &[LocalId],
+    ) -> Result<Option<CarrierBoundary<'mir>>, EmitError> {
+        let scope = self.current_function_type_params();
+        if scope.is_empty() {
+            return Ok(None);
+        }
+        for local in locals {
+            let ty = self.local_decl(*local)?.ty;
+            if scope
+                .iter()
+                .any(|name| crate::generic_bindings::type_param_occurs(self.mir, ty, *name))
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.context.carrier_boundary()))
+    }
+
     /// Whether a call to the free function `id` renders against its generic
     /// signature: the crate-wide decision, or the function currently on trial
     /// (see [`Self::trial_generic_function`]).

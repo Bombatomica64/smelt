@@ -994,6 +994,7 @@ impl ModuleBuilder<'_> {
             return self.finish_string_join_call(call, items, separator, body);
         }
         let items = self.expression(&member.object, body)?;
+        let items = self.narrowed_receiver(items, body);
         let separator = match call.arguments.as_slice() {
             [] => None,
             [separator_argument] => Some(separator_argument),

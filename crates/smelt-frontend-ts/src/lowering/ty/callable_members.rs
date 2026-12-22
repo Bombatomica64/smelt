@@ -16,6 +16,35 @@ impl ModuleBuilder<'_> {
         self.function_member_type_for_arg_count(ty, None)
     }
 
+    /// The contextual signature a closure written against `ty` is typed by.
+    ///
+    /// As in TypeScript, an overloaded callable interface gives a closure no
+    /// contextual signature unless every overload is the same signature, or
+    /// the overloads share one result and are stored as one merged signature
+    /// (`merged_overload_call_signature`). `((k: string, x: unknown) =>
+    /// new Box(x)) as Mk` is typed by its own annotations and body: taking
+    /// `Mk`'s first overload instead typed its result `Box<number>` whatever
+    /// the call, and the box it built was read at the wrong type.
+    pub(in crate::lowering) fn contextual_function_member_type(
+        &mut self,
+        ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let resolved = self.type_param_constraint_or_self(ty);
+        let resolved = match self.ctx.krate.types.get(resolved) {
+            Some(Type::Optional(item, _)) => *item,
+            _ => resolved,
+        };
+        if let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(resolved).cloned()
+            && let Some(signatures) = self.interfaces.call_signatures(name).cloned()
+            && let Some((first, rest)) = signatures.split_first()
+            && rest.iter().any(|signature| signature != first)
+            && self.merged_overload_call_signature(&signatures).is_none()
+        {
+            return None;
+        }
+        self.function_member_type(ty)
+    }
+
     /// Extract a callable member matching a supplied argument count when available.
     pub(in crate::lowering) fn function_member_type_for_arg_count(
         &mut self,
