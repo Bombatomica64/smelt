@@ -14,11 +14,11 @@ use crate::lowering::checker_types::checker_type_children;
 /// function type `declared`, by the parameter's name. A parameter in several
 /// places takes the first, and the result only answers for one no parameter
 /// has, as TypeScript infers it.
-pub(super) fn type_param_parts<'facts>(
-    facts: &'facts TsTypeFacts,
+pub(super) fn type_param_parts(
+    facts: &TsTypeFacts,
     declared: TsTypeId,
     actual: TsTypeId,
-) -> HashMap<&'facts str, TsTypeId> {
+) -> HashMap<&str, TsTypeId> {
     let mut parts = Parts {
         facts,
         found: HashMap::new(),
