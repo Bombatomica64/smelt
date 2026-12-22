@@ -1012,17 +1012,32 @@ values.unshift("x");
 "#),
         &mut ctx,
     )?;
-    assert_unsupported_ts(&wrong_type, "arguments must match")?;
+    assert_unsupported_ts(&wrong_type, "arguments must match")
+}
 
+#[test]
+fn unshift_takes_any_array_receiver() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let non_local = lowering_errors(
+    let module_id = lower_ok(
         ts!(r"
 function values(): number[] { return [1, 2]; }
-values().unshift(0);
+values().unshift(0, ...[3]);
 "),
         &mut ctx,
     )?;
-    assert_unsupported_ts(&non_local, "local array receiver")
+    let body = module_body(&ctx, module(&ctx, module_id)?)?;
+    let unshifts = body
+        .exprs
+        .iter()
+        .filter_map(|expr| match &expr.kind {
+            ExprKind::ListUnshift { items, .. } => {
+                Some(items.iter().map(|item| item.spread).collect::<Vec<_>>())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(unshifts, [[false, true]]);
+    Ok(())
 }
 
 #[test]
