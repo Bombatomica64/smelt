@@ -270,6 +270,12 @@ impl ModuleBuilder<'_> {
                 match meaningful.as_slice() {
                     [] => Ok(self.ctx.krate.types.intern(Type::UNDEFINED)),
                     [single] => Ok(*single),
+                    // Intersection is idempotent: `X & X` is `X`. Members that
+                    // lower to one type (`H & M` with `M extends H` read at its
+                    // constraint) describe exactly that type's values.
+                    [first, rest @ ..] if rest.iter().all(|member_ty| member_ty == first) => {
+                        Ok(*first)
+                    }
                     _ if meaningful.iter().any(|member_ty| {
                         matches!(
                             self.ctx.krate.types.get(*member_ty),

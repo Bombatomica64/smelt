@@ -371,14 +371,62 @@ impl ModuleBuilder<'_> {
     /// (`(a: T, b?: U) => V`, aliases, callable fields) preserve the exact
     /// under-application semantics that assignability and call lowering depend
     /// on instead of falling back to `params.len()`.
+    ///
+    /// A rest parameter annotated with a literal tuple (`...args: [A, B?]`)
+    /// is lowered to one fixed parameter per element (`lowering::tuple_rest`),
+    /// and TypeScript requires its leading non-optional elements just like
+    /// plain parameters: `(...h: [A, B]) => R` takes exactly two arguments.
+    /// Those elements count when every parameter before the rest is required.
     pub(in crate::lowering) fn formal_parameters_required_count(
         params: &oxc::ast::ast::FormalParameters<'_>,
     ) -> usize {
-        params
+        let Some(required) = params
             .items
             .iter()
             .position(|param| param.optional || Self::formal_parameter_has_default(param))
-            .unwrap_or(params.items.len())
+        else {
+            return params
+                .items
+                .len()
+                .saturating_add(params.rest.as_ref().map_or(0, |rest| {
+                    Self::tuple_rest_leading_required(rest.type_annotation.as_deref())
+                }));
+        };
+        required
+    }
+
+    /// The leading required elements of a fixed-width literal tuple rest
+    /// annotation: those before its first optional element (`B?`, `b?: B`).
+    /// Zero for any other annotation, including a tuple with a variadic
+    /// element (`[A, ...B[]]`), whose rest parameter stays a list.
+    fn tuple_rest_leading_required(
+        annotation: Option<&oxc::ast::ast::TSTypeAnnotation<'_>>,
+    ) -> usize {
+        use oxc::ast::ast::{TSTupleElement, TSType};
+        let Some(TSType::TSTupleType(tuple)) =
+            annotation.map(|annotation| &annotation.type_annotation)
+        else {
+            return 0;
+        };
+        let variadic = |element: &TSTupleElement<'_>| match element {
+            TSTupleElement::TSRestType(_) => true,
+            TSTupleElement::TSNamedTupleMember(member) => {
+                matches!(member.element_type, TSTupleElement::TSRestType(_))
+            }
+            _ => false,
+        };
+        if tuple.element_types.iter().any(variadic) {
+            return 0;
+        }
+        tuple
+            .element_types
+            .iter()
+            .take_while(|element| match element {
+                TSTupleElement::TSOptionalType(_) => false,
+                TSTupleElement::TSNamedTupleMember(member) => !member.optional,
+                _ => true,
+            })
+            .count()
     }
 
     /// JavaScript `Function.prototype.length` of a function defined with
