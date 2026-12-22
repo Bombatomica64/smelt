@@ -124,7 +124,7 @@ fn main (FuncId(8)) -> None
   bb5:
     %10 = call @console_log(move %9) -> bb6
   bb6:
-    %11 = copy %1.field8
+    %11 = present copy %1.field8 else "session.renew is not a function"
     %12 = closure_call move %11(move %1)
     %13 = call @console_log(move %12) -> bb7
   bb7:
