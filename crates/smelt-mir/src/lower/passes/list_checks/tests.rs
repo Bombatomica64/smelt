@@ -128,3 +128,21 @@ fn a_program_without_erased_lists_has_no_check() {
     assert_eq!(checks(&generic), 1, "{generic}");
     assert_eq!(checks(&lowered(body)), 1);
 }
+
+/// A loop that runs no other code is checked once, where it is entered; a call
+/// in its body brings the check back to every iteration.
+#[test]
+fn a_loop_without_a_call_is_checked_before_it() {
+    let looped = |call: &str| {
+        lowered(&format!(
+            "let total = 0\ntry {{ for (let i = 0; i < xs.length; i++) {{ total += xs[i]; {call} }} }} catch {{ return -1 }}\nreturn total"
+        ))
+    };
+    let quiet = looped("");
+    assert_eq!(checks(&quiet), 1, "{quiet}");
+    let calling = looped("go()");
+    assert_eq!(checks(&calling), 1, "{calling}");
+    // The check's block is on the loop only when a call is.
+    assert!(!check_is_on_a_cycle(&quiet), "{quiet}");
+    assert!(check_is_on_a_cycle(&calling), "{calling}");
+}

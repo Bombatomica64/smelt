@@ -23,6 +23,11 @@
 //! list the body has just built is settled too, and one it hands to nothing
 //! cannot be linked and is never checked.
 //!
+//! A block that starts by using a list some of its edges bring settled (the
+//! header of `while (i < xs.length)`, whose body calls nothing) gets the check
+//! on the other edges instead ([`checks_on_edges`]): once before the loop, not
+//! once per iteration.
+//!
 //! A use inside a call needs nothing: the attempt around the call catches it.
 //! An operation that looks inside a value (`rows.join()`, `JSON.stringify(box)`)
 //! can meet a foreign value in a list no place names, so inside a `try` it is
@@ -38,8 +43,8 @@ use crate::list_escape::{
     rvalue_value_uses,
 };
 use crate::{
-    BasicBlock, BlockId, BodyOwner, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
-    Read, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalInit, LocalKind,
+    Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 use super::super::scope::HandlerMarks;
@@ -446,6 +451,43 @@ impl ListUses<'_> {
         used
     }
 
+    /// The lists `block` uses whenever it runs, before it does anything a
+    /// `catch` could tell from the use having thrown first.
+    fn used_first(&self, block: &BasicBlock) -> Vec<ListPlace> {
+        let mut used: Vec<ListPlace> = Vec::new();
+        let mut defined: HashSet<LocalId> = HashSet::new();
+        let mut add = |places: Vec<ListPlace>, defined: &HashSet<LocalId>| {
+            for place in places {
+                let (ListPlace::Local(base) | ListPlace::Field(base, _)) = place;
+                if !defined.contains(&base) && !used.contains(&place) {
+                    used.push(place);
+                }
+            }
+        };
+        for statement in &block.statements {
+            add(self.used_by_statement(statement), &defined);
+            let only_computes = statement.defs().is_some_and(|dest| {
+                self.locals
+                    .get(dest.index())
+                    .is_some_and(|local| matches!(local.kind, LocalKind::Temp))
+            }) && !self.looks_inside(statement)
+                && !self.may_unsettle(statement)
+                && statement.value().is_some_and(|value| {
+                    rvalue_value_uses(value)
+                        .iter()
+                        .all(|(_, usage)| *usage != ValueUse::Mutated)
+                });
+            if !only_computes {
+                return used;
+            }
+            defined.extend(statement.defs());
+        }
+        if let Some(terminator) = &block.terminator {
+            add(self.used_by_terminator(terminator), &defined);
+        }
+        used
+    }
+
     /// The lists `terminator` uses the elements of, outside a call.
     fn used_by_terminator(&self, terminator: &Terminator) -> Vec<ListPlace> {
         let mut used = Vec::new();
@@ -587,6 +629,8 @@ struct CheckSite {
     position: usize,
     /// What the use needs.
     need: CheckNeed,
+    /// Where its throw goes: the handler of the use.
+    handler: ExceptionHandler,
 }
 
 /// What a use of a list needs so that its throw reaches the handler.
@@ -607,7 +651,13 @@ fn check_sites(
     entry: BlockId,
     marks: &HandlerMarks,
 ) -> Vec<CheckSite> {
-    let incoming = settled_at_entry(body, blocks, entry);
+    let edge_checks = checks_on_edges(
+        body,
+        &settled_at_entry(body, blocks, entry, &EdgeChecks::new()),
+        blocks,
+        marks,
+    );
+    let incoming = settled_at_entry(body, blocks, entry, &edge_checks);
     let mut sites = Vec::new();
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
@@ -626,13 +676,23 @@ fn check_sites(
             uses.push((block.statements.len(), need));
         }
         sites.extend(uses.into_iter().filter_map(|(position, need)| {
-            marks.at(block.id, position)?;
             Some(CheckSite {
                 block: block.id,
                 position,
                 need: need?,
+                handler: marks.at(block.id, position)?,
             })
         }));
+        if let Some((target, lists)) = edge_checks.get(&block.id)
+            && let Some(handler) = marks.at(*target, 0)
+        {
+            sites.push(CheckSite {
+                block: block.id,
+                position: block.statements.len(),
+                need: CheckNeed::Settle(lists.clone()),
+                handler,
+            });
+        }
     }
     sites
 }
@@ -648,6 +708,81 @@ fn unsettled(used: Vec<ListPlace>, settled: &Settled) -> Option<CheckNeed> {
     (!lists.is_empty()).then_some(CheckNeed::Settle(lists))
 }
 
+/// The checks to make at the end of a block, before its `goto` to the block
+/// that uses the lists.
+type EdgeChecks = HashMap<BlockId, (BlockId, Vec<ListPlace>)>;
+
+/// The checks that belong on the edges into a block rather than in it: of the
+/// lists the block uses first thing, when at least one edge already brings them
+/// settled. Every edge that does not must be a `goto`, which a check can precede
+/// without running on another path.
+fn checks_on_edges(
+    body: &ListUses<'_>,
+    incoming: &HashMap<BlockId, Settled>,
+    blocks: &[BasicBlock],
+    marks: &HandlerMarks,
+) -> EdgeChecks {
+    let mut entering: HashMap<BlockId, Vec<(&BasicBlock, Settled)>> = HashMap::new();
+    for block in blocks {
+        let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
+        for statement in &block.statements {
+            for (target, _) in yield_edges(statement) {
+                entering
+                    .entry(target)
+                    .or_default()
+                    .push((block, Settled::new()));
+            }
+            body.step(statement, &mut settled);
+        }
+        let Some(terminator) = &block.terminator else {
+            continue;
+        };
+        if matches!(
+            terminator,
+            Terminator::Call { .. } | Terminator::Await { .. }
+        ) {
+            settled.clear();
+        }
+        for target in terminator.successors() {
+            entering
+                .entry(target)
+                .or_default()
+                .push((block, settled.clone()));
+        }
+    }
+    let mut checks = EdgeChecks::new();
+    for block in blocks {
+        let Some(edges) = entering.get(&block.id) else {
+            continue;
+        };
+        // One handler from its start to its end, so the check's is the use's.
+        let handler = marks.at(block.id, 0);
+        if handler.is_none() || handler != marks.at(block.id, block.statements.len()) {
+            continue;
+        }
+        for list in body.used_first(block) {
+            let missing: Vec<&BasicBlock> = edges
+                .iter()
+                .filter(|(_, settled)| !settled.contains(&list))
+                .map(|(from, _)| *from)
+                .collect();
+            let all_goto = missing.iter().all(|from| {
+                matches!(&from.terminator, Some(Terminator::Goto(target)) if *target == block.id)
+            });
+            if missing.len() < edges.len() && all_goto {
+                for from in missing {
+                    checks
+                        .entry(from.id)
+                        .or_insert_with(|| (block.id, Vec::new()))
+                        .1
+                        .push(list);
+                }
+            }
+        }
+    }
+    checks
+}
+
 /// The lists settled where each block starts: those settled at the end of
 /// every block that leads to it. Nothing is settled where the body starts, in a
 /// handler, or after a call. A block no edge reaches yet (a handler whose only
@@ -656,6 +791,7 @@ fn settled_at_entry(
     body: &ListUses<'_>,
     blocks: &[BasicBlock],
     entry: BlockId,
+    edge_checks: &EdgeChecks,
 ) -> HashMap<BlockId, Settled> {
     let mut edges: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
     let mut incoming: HashMap<BlockId, Settled> = HashMap::from([(entry, Settled::new())]);
@@ -698,6 +834,9 @@ fn settled_at_entry(
         for statement in &block.statements {
             body.step(statement, &mut settled);
         }
+        if let Some((_, lists)) = edge_checks.get(&id) {
+            settled.extend(lists);
+        }
         for target in edges.get(&id).into_iter().flatten() {
             match incoming.get_mut(target) {
                 None => {
@@ -728,7 +867,7 @@ fn insert_sites(
     // From the last position back, so a split never moves a site still to go.
     sites.sort_by_key(|site| std::cmp::Reverse((site.block.0, site.position)));
     for site in sites {
-        let unwind = marks.at(site.block, site.position);
+        let unwind = Some(site.handler);
         let first_new = blocks.len();
         let lists = match site.need {
             CheckNeed::Settle(lists) => lists,
