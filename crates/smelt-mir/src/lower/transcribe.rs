@@ -143,6 +143,9 @@ impl LoweringCtx<'_> {
         {
             *rebound = true;
         }
+        if self.narrows_union(expr) {
+            return self.place_source_call_op(expr.ty, expr.span, value);
+        }
         if !value.is_fallible() {
             return self.place_callback_op(expr.ty, expr.span, value);
         }
@@ -207,6 +210,18 @@ impl LoweringCtx<'_> {
     /// handler's unwind edge like any op that can run source code.
     fn converts_to_record(&self, value: &Rvalue) -> bool {
         matches!(value, Rvalue::UnknownCast { target, .. } if self.type_holds_record(*target))
+    }
+
+    /// Whether `expr` casts a union value to a narrower type, which throws a
+    /// `TypeError` when the value sits in an arm the target excludes; inside a
+    /// `try` it needs the handler's unwind edge.
+    fn narrows_union(&self, expr: &Expr) -> bool {
+        let ExprKind::UnknownCast { value, target } = &expr.kind else {
+            return false;
+        };
+        self.hir_expr(*value).is_ok_and(|value| {
+            value.ty != *target && matches!(self.krate.types.get(value.ty), Some(Type::Union(_)))
+        })
     }
 
     /// Whether a value of `ty` is, or directly contains, a generated record.
