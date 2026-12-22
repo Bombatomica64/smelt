@@ -22,7 +22,7 @@ function resolvePath(path: string | (() => string)): string {
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
     assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
     assert!(
-        source.contains("union guard selected an excluded member"),
+        source.contains("(_) => smelt_throw_union_arm("),
         "{source}"
     );
 }
@@ -56,7 +56,7 @@ function read(value: Left | Right): string {
         "{source}"
     );
     assert!(
-        source.contains("union guard selected an excluded member"),
+        source.contains("(_) => smelt_throw_union_arm("),
         "{source}"
     );
     assert!(
@@ -364,7 +364,7 @@ function describe(shape: Circle | Square): number {
     );
     // The narrowed read projects into the concrete arm.
     assert!(
-        source.contains("union guard selected an excluded member"),
+        source.contains("(_) => smelt_throw_union_arm("),
         "{source}"
     );
 }
@@ -394,7 +394,7 @@ function resolve(path: string | (() => string)): string {
         "assignment of a narrowed-compatible value should re-inject the arm: {source}"
     );
     assert!(
-        source.contains("union guard selected an excluded member"),
+        source.contains("(_) => smelt_throw_union_arm("),
         "{source}"
     );
 }
@@ -721,7 +721,7 @@ export function trimIt(str: string, chars?: string | string[]): string {
 ",
     );
     assert!(
-        generated.contains("union guard selected an excluded member"),
+        generated.contains("(_) => smelt_throw_union_arm("),
         "the containment receiver must project to its list arm:\n{generated}"
     );
     let program = generated
@@ -1058,7 +1058,7 @@ export function pick(options?: Options): boolean {
     );
 
     assert!(
-        !source.contains("union guard selected an excluded member"),
+        !source.contains("(_) => smelt_throw_union_arm("),
         "the fallback must be adapted, not routed through a union guard:\n{source}"
     );
 }

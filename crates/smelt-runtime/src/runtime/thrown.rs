@@ -135,6 +135,23 @@ fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::p
 
 // @smelt:item-end
 
+// @smelt:item smelt_throw_union_arm when union_arm_excluded
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+//~ A narrowing the program proved (`typeof`, `instanceof`, a discriminant)
+//~ never reaches it. A cast nothing proved does: a record field a callee
+//~ merged a value of another type into (`Object.assign(t, { label: 5 })`)
+//~ still reads at the type TypeScript declares. JavaScript would go on with the
+//~ value and fail at its first use as that type; a `TypeError` here is the
+//~ catchable error of that use. `expected` and `actual` are JavaScript type
+//~ names. The class and message ride the panic payload, as in
+//~ `smelt_throw_absent`, so a crate with no erased values raises it too.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
+// @smelt:item-end
+
 // @smelt:item smelt_present_erased when absent_read & unknown
 /// An erased value about to be used as an object: `undefined` throws, as
 /// JavaScript does, and any other value is returned unchanged.

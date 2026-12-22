@@ -5874,3 +5874,47 @@ fn merged_record_widening() -> TestResult {
     }
     Ok(())
 }
+
+/// A union value in an arm its target type excludes throws a catchable
+/// `TypeError` instead of aborting the program.
+///
+/// Behaviour, against Node: a record field a callee merged a number into,
+/// still declared `label: string`, read with `.length` answers `undefined`;
+/// an arm with its own `length` (a record field, a list) answers it; a string
+/// method on the number arm throws a `TypeError` that `catch` sees with
+/// `instanceof TypeError`, from a plain function, a closure, a getter and an
+/// async function (a rejected promise); `finally` runs; the record is written
+/// and read again after the catch, so the throw left no borrow behind.
+///
+/// Type preservation, on the same source: the excluded arm is the runtime's
+/// `smelt_throw_union_arm` naming both JavaScript types, never an
+/// `unreachable!`, and the merged field stays a typed union.
+#[test]
+fn union_arm_type_error() -> TestResult {
+    let program = verified_program("union_arm_type_error", &[])?;
+    ensure(
+        program.contains("smelt_throw_union_arm(\"string\", \"number\")"),
+        format!("the number arm should throw a TypeError naming both types:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("union guard selected an excluded member"),
+        format!("an excluded arm still aborts:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A documented Smelt divergence, not Node parity: Node prints `5 5!`, keeping
+/// the number in a binding TypeScript declares `string`. Smelt's binding holds
+/// a string, so the conversion of the number arm throws the catchable
+/// `TypeError` named after both types (accepted by Lorenzo on 2026-12-22). The
+/// message is the one parity suites can grep for: `Smelt union cast:`.
+#[test]
+fn union_arm_typed_assignment_throws() -> TestResult {
+    let (_, project) = build_fixture("union_arm_typed_assignment", &[])?;
+    run_in_zone(
+        &project,
+        "union_arm_typed_assignment",
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        "threw true Smelt union cast: expected string, got number\n",
+    )
+}

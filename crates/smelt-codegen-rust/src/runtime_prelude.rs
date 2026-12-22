@@ -314,6 +314,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,
         "absent_read" => Need::AbsentRead,
+        "union_arm_excluded" => Need::UnionArmExcluded,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
         "symbol" => Need::Symbol,

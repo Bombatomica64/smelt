@@ -69,6 +69,9 @@ declare_needs! {
     PanicRoute,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
+    /// The `TypeError` of a union value in an arm its target type excludes
+    /// (`smelt_throw_union_arm`), which any union projection can emit.
+    UnionArmExcluded,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -478,6 +481,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::AbsentRead, &[Need::PanicRoute]),
+    (Need::UnionArmExcluded, &[Need::PanicRoute]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -1113,8 +1117,14 @@ impl RuntimeDemand {
                 // entries without interning `Unknown`. A deferred `T[K]` the
                 // frontend left unevaluated renders as the carrier too
                 // (`emitter::backend_erasure`).
-                Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
+                Type::Unknown | Type::Never | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                }
+                // A union's projection to one of its arms throws on the arms
+                // the target excludes (`smelt_throw_union_arm`).
+                Type::Union(_) => {
+                    self.add(Need::Unknown);
+                    self.add(Need::UnionArmExcluded);
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {

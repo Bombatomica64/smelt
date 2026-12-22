@@ -54,6 +54,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltHostText"),
     Entry::Item("SmeltPanic"),
     Entry::Item("smelt_throw_absent"),
+    Entry::Item("smelt_throw_union_arm"),
     Entry::Item("SMELT_DATE_NOW"),
     Entry::Item("SMELT_DATE_TIMEZONE_OFFSET"),
     Entry::Item("SMELT_VIRTUAL_MS"),

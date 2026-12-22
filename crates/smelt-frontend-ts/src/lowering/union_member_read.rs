@@ -144,6 +144,17 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
+        // A `length` every arm carries is read off each arm directly by the
+        // existing lowering; the dispatch is for an arm that has none (a
+        // number held where TypeScript declares a string), which answers
+        // `undefined`.
+        if plans.iter().any(|(_, _, read)| matches!(read, ArmRead::Len(_)))
+            && !plans
+                .iter()
+                .any(|(_, _, read)| matches!(read, ArmRead::Absent))
+        {
+            return Ok(None);
+        }
         // Exactly one arm may be unguarded, and it has to be the `else`. Two
         // would make the chain answer the wrong arm for one of them.
         let unguarded = plans

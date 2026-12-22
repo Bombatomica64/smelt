@@ -219,8 +219,10 @@ impl LoweringCtx<'_> {
     }
 
     /// `value` at `to`: inside a `try`, an erased value bound where a record is
-    /// declared converts HERE, on a call terminator, so that its throw reaches
-    /// the handler. Elsewhere the coercion at the assignment does it.
+    /// declared, or a union value bound at a narrower type (whose excluded arms
+    /// throw a `TypeError`), converts HERE, on a call terminator, so that its
+    /// throw reaches the handler. Elsewhere the coercion at the assignment does
+    /// it.
     pub(super) fn erased_conversion_in_try(
         &mut self,
         value: Operand,
@@ -228,10 +230,11 @@ impl LoweringCtx<'_> {
         to: TypeId,
         span: Span,
     ) -> Result<Operand, LowerError> {
-        if self.current_exception_handler().is_none()
-            || self.krate.types.get(from) != Some(&Type::Unknown)
-            || !self.type_holds_record(to)
-        {
+        let erased_record = self.krate.types.get(from) == Some(&Type::Unknown)
+            && self.type_holds_record(to);
+        let union_narrowed =
+            from != to && matches!(self.krate.types.get(from), Some(Type::Union(_)));
+        if self.current_exception_handler().is_none() || !(erased_record || union_narrowed) {
             return Ok(value);
         }
         self.place_source_call_op(to, span, Rvalue::UnknownCast { value, target: to })
