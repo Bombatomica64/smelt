@@ -441,7 +441,7 @@ closure ClosureId(1) -> List<String>
     %1 param path: String
     %2 temp: List<String>
   bb0:
-    %2 = call fn0(move %0, move %1) -> bb1
+    %2 = call fn0<#19 = not-instantiated>(move %0, move %1) -> bb1
   bb1:
     return move %2
 

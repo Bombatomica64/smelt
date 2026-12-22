@@ -44,11 +44,11 @@ fn main (FuncId(4)) -> None
     %3 temp: String
     %4 temp: None
   bb0:
-    %0 = call fn2("/b") -> bb1
+    %0 = call fn2<#1 = type 1>("/b") -> bb1
   bb1:
     %1 = call fn0(move %0) -> bb2
   bb2:
-    %2 = call fn2("/:id") -> bb3
+    %2 = call fn2<#1 = type 1>("/:id") -> bb3
   bb3:
     %3 = call fn1(move %2) -> bb4
   bb4:

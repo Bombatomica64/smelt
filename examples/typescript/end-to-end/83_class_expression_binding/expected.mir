@@ -10,9 +10,9 @@ fn add (FuncId(0)) -> None
     %2 temp: List<String>
     %3 temp: Float
   bb0:
-    %2 = copy %0.field12
+    %2 = copy %0.field13
     %3 = list_push copy %2, move %1
-    %0.field12 = move %2
+    %0.field13 = move %2
     return undefined
 
 fn tally (FuncId(1)) -> String
@@ -20,7 +20,7 @@ fn tally (FuncId(1)) -> String
     %0 param this: Counter
     %1 temp: String
   bb0:
-    %1 = string_join copy %0.field12, ","
+    %1 = string_join copy %0.field13, ","
     return move %1
 
 fn new (FuncId(2)) -> Counter
@@ -30,7 +30,7 @@ fn new (FuncId(2)) -> Counter
   bb0:
     %0 = struct0 {}
     %1 = []
-    %0.field12 = move %1
+    %0.field13 = move %1
     return move %0
 
 fn new (FuncId(3)) -> Reporting
@@ -155,7 +155,7 @@ fn main (FuncId(9)) -> None
     %12 = "declared subclass: " + move %11
     %13 = call @console_log(move %12) -> bb9
   bb9:
-    %14 = call fn8() -> bb10
+    %14 = call fn8<#8 = type 5>() -> bb10
   bb10:
     %2 = move %14
     %15 = call fn7(copy %2, 7.0) -> bb11
