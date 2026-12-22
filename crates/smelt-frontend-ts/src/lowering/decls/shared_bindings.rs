@@ -62,6 +62,21 @@ impl ModuleBuilder<'_> {
             return Ok(());
         };
         let span = self.span(binding.start, binding.end);
+        let block = self.stmt_sink_block(body);
+        self.move_binding_into_cell(name, local, span, body, block)?;
+        Ok(())
+    }
+
+    /// Move `local`, the binding `name`, into a new cell made at the end of
+    /// `block`, and bind the name to the cell's field; returns that place.
+    pub(in crate::lowering) fn move_binding_into_cell(
+        &mut self,
+        name: &str,
+        local: smelt_hir::LocalId,
+        span: Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<FrameAlias, SmeltError> {
         let value_ty = Self::local_ty(body, local);
         let (cell_class, cell) = self.binding_cell_class(name, value_ty, span)?;
         let cell_local = body.push_local(LocalDecl {
@@ -79,8 +94,8 @@ impl ModuleBuilder<'_> {
             span,
         });
         let pat = body.push_pattern(Pattern::Binding(cell_local));
-        self.push_stmt_to_sink(
-            body,
+        body.push_stmt_to_block(
+            block,
             Stmt::Let {
                 pat,
                 ty: cell.ty,
@@ -99,9 +114,9 @@ impl ModuleBuilder<'_> {
             ty: value_ty,
             span,
         });
-        self.push_stmt_to_sink(body, Stmt::Assign { target, value });
+        body.push_stmt_to_block(block, Stmt::Assign { target, value });
         self.scope.bind_alias(name.to_owned(), alias);
-        Ok(())
+        Ok(alias)
     }
 
     /// The cell the name `name` currently lives in, when
