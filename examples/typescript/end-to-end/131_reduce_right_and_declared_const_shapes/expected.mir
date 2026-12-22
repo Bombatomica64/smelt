@@ -174,9 +174,9 @@ closure ClosureId(0) -> Dict<String, Float>
   locals
     %0 param map: Dict<String, Float>
     %1 param __param1: (String, Float)
-    %2 user key: String
-    %3 param i: Int
-    %4 user path_data: Optional<(Float, List<(String, Float)>)>
+    %2 param i: Int
+    %3 user path_data: Optional<(Float, List<(String, Float)>)>
+    %4 user key: String
     %5 temp: String
     %6 temp: List<Float>
     %7 temp: (Float, List<(String, Float)>)
@@ -185,14 +185,14 @@ closure ClosureId(0) -> Dict<String, Float>
     %10 temp: Float
     %11 temp: Float
   bb0:
-    %2 = tuple_index move %1, 0
+    %4 = tuple_index move %1, 0
     %6 = global_get #1
-    %7 = present copy %4 else "Cannot read properties of undefined (reading '1')"
+    %7 = present copy %3 else "Cannot read properties of undefined (reading '1')"
     %8 = tuple_index move %7, 1
-    %9 = tuple_index copy %8[copy %3], 1
+    %9 = tuple_index copy %8[copy %2], 1
     %10 = copy %6[copy %9] * 10.0
-    %11 = move %10 + move %3
-    %0[copy %2] = move %11
+    %11 = move %10 + move %2
+    %0[copy %4] = move %11
     return move %0
 
 closure ClosureId(1) -> String

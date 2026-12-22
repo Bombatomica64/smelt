@@ -47,6 +47,7 @@ fn main (FuncId(0)) -> None
     %44 temp: None
     %45 temp: __SmeltMatch
     %46 temp: None
+    %47 temp: __SmeltMatch
   bb0:
     %0 = external_new0("(?<letter>[a-z])(\d)?", "g")
     %1 = regex_match_all move %0, "a1 b c3"
@@ -91,26 +92,22 @@ fn main (FuncId(0)) -> None
   bb12:
     goto bb3
   bb13:
-    %33 = copy %10
-    %34 = move %33?.[0.0]
+    %47 = move %10
+    %34 = copy %47?.[0.0]
     %35 = call @console_log(move %34) -> bb15
   bb14:
     return undefined
   bb15:
-    %36 = copy %10
-    %37 = copy %36.field9
+    %37 = copy %47.field9
     %38 = call @console_log(copy %37.field21) -> bb16
   bb16:
-    %39 = copy %10
-    %40 = move %39?.[1.0]
+    %40 = copy %47?.[1.0]
     %41 = call @console_log(move %40) -> bb17
   bb17:
-    %42 = copy %10
-    %43 = move %42?.[2.0]
+    %43 = copy %47?.[2.0]
     %44 = call @console_log(move %43) -> bb18
   bb18:
-    %45 = move %10
-    %46 = call @console_log(copy %45.field14) -> bb19
+    %46 = call @console_log(copy %47.field14) -> bb19
   bb19:
     goto bb14
 
