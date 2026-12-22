@@ -478,6 +478,9 @@ impl RuntimeDemand {
                     | smelt_hir::UnboundRead::PyGlobal => self.add(Need::BindingPy),
                 }
             }
+            Rvalue::ListCheck { .. } => {
+                self.add(Need::ListCheck);
+            }
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }

@@ -74,7 +74,7 @@ impl<T: SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltLi
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
         let copy = Self::new(Vec::new());
         memo.insert(key, &copy);
-        let items = self.values.borrow().clone();
+        /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let items = self.values.borrow().clone();
         for item in &items { let item = item.smelt_clone_in(memo)?; copy.values.borrow_mut().push(item); }
         Ok(copy)
     }

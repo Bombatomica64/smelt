@@ -51,6 +51,91 @@ fn erased_generic_list_foreign_value_throws() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a typed read directly inside a `try`, after erased
+/// code put a string in the list, lands in that `try` (`catch`, `finally`, a
+/// nested `try`, a loop whose call comes on the back edge, a closure call, an
+/// `await`, a field, an erased store). Each case uses the element as a number,
+/// so Node throws a `TypeError` there too.
+/// Type preservation, on the same source: the lists stay `SmeltList<f64>`, and
+/// the check reports its error as a `Result`, never through a caught panic.
+#[test]
+fn list_read_in_try() -> TestResult {
+    let program = verified_program("list_read_in_try", &[])?;
+    for expected in ["match smelt_list_check(&xs)", "items: SmeltList<f64>"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("AssertUnwindSafe(|| smelt_list_check"),
+        format!("a list check runs under `catch_unwind`:\n{program}"),
+    )
+}
+
+/// The same documented divergence as `erased_generic_list_foreign_value_throws`,
+/// for every kind of read: Node keeps the string and goes on, Smelt throws, and
+/// the `try` the read stands in catches it. A list that is only compared,
+/// inspected for its kind or stored is not read, so nothing throws.
+#[test]
+fn list_foreign_read_in_try() -> TestResult {
+    let (_, project) = build_fixture("list_foreign_read_in_try", &[])?;
+    let caught = [
+        "index",
+        "length",
+        "cell",
+        "optional index",
+        "optional length",
+        "destructure",
+        "spread",
+        "spread call",
+        "for of",
+        "entries",
+        "map",
+        "set",
+        "sort",
+        "push",
+        "pop",
+        "condition",
+        "template",
+        "nested join",
+        "nested string",
+        "nested flat",
+        "json",
+        "clone",
+        "field",
+    ]
+    .map(|read| format!("{read} caught\n"))
+    .concat();
+    run_in_zone(
+        &project,
+        "list_foreign_read_in_try",
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("{caught}identity kept true object true false\nstored kept 2\n"),
+    )
+}
+
+/// Behaviour, against Node: erased code writes `undefined`, `null` or another
+/// record into a list of records. The write goes through, and the first typed
+/// read of a missing record throws into the `try` it stands in.
+/// Type preservation, on the same source: the list keeps its record type.
+#[test]
+fn list_missing_record_in_try() -> TestResult {
+    let program = verified_program("list_missing_record_in_try", &[])?;
+    ensure(
+        program.contains("users: SmeltList<User>"),
+        format!("the list lost its element type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `structuredClone`, `JSON.stringify`, `flat`,
+/// `String` and a spread, each right after erased code wrote to the list, see
+/// the write.
+#[test]
+fn list_whole_reads_after_link() -> TestResult {
+    verified_program("list_whole_reads_after_link", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a list held in a field of a record or a class
 /// local, passed to a generic function that lifts `T`, is pushed in place.
 /// Type preservation, on the same source: the callee keeps its Rust generic
