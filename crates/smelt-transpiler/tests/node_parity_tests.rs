@@ -5844,6 +5844,10 @@ fn function_collection_members() -> TestResult {
             program.contains(spelling),
             format!("missing `{spelling}`:\n{program}"),
         )?;
+    }
+    Ok(())
+}
+
 /// Calls of an overloaded callable interface pick their signature when a
 /// signature's rest parameter is a fixed tuple, through three general rules:
 /// `(...args: [string]) =>` takes exactly one argument, as TypeScript
