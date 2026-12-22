@@ -353,7 +353,8 @@ impl FunctionEmitter<'_> {
                             .map_or_else(own, param_inspector_name);
                         format!(", &{own_or_handed}")
                     })
-                    .collect::<String>();
+                    .collect::<Vec<_>>()
+                    .concat();
                 format!("smelt_value.smelt_inspect_with(smelt_ctx, smelt_depth{drawn})")
             }
             Some(Type::Class { .. }) => {

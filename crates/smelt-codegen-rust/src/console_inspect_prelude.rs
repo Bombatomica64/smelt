@@ -155,7 +155,8 @@ fn inspect_impl_text(
                 param_inspector_name(index)
             )
         })
-        .collect::<String>();
+        .collect::<Vec<_>>()
+        .concat();
     let own = format!(", &{INSPECT_TRAIT}::smelt_inspect").repeat(params.len());
     format!(
         "impl{impl_generics} {rust_name}<{args}> where {bounds} {{\n    fn {INSPECT_WITH_METHOD}(&self, ctx: &mut SmeltInspectContext, depth: usize{inspectors}) -> String {{{body}}}\n}}\n\nimpl{impl_generics} {INSPECT_TRAIT} for {rust_name}<{args}> where {bounds} {{\n    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {{ self.{INSPECT_WITH_METHOD}(ctx, depth{own}) }}\n{rest}}}\n"
