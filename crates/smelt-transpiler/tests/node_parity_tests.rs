@@ -6155,3 +6155,37 @@ fn overloaded_closure_context() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A call that more than one overload accepts before its callback argument is
+/// typed (`(x) => ..` fits every candidate) keeps a class result when every
+/// candidate returns one class: the result is that class, each type argument
+/// kept where the candidates agree and erased where they differ
+/// (`shared_class_instantiation`). Main erased the whole result.
+///
+/// Behaviour, against Node: `Box<number> | Box<string>` read as
+/// `Box<unknown>` still holds the number the first overload built, and
+/// `Tagged<number> | Tagged<string>` still runs its own method, and a write
+/// through the joined handle reaches the object the call built (also for a
+/// closure that builds `Box<unknown>` under three overloads, whose write
+/// panicked before `contextual_function_member_type`). Type preservation:
+/// `made` and `a` are `Box_<SmeltUnknown>` (the stored parameter erased, not
+/// the box) and `used` is `Tagged`, whose type-level parameter the emitted
+/// Rust drops. Planted defect (2026-12-22, restored after): returning
+/// `None` from `shared_class_instantiation` erases `made` and `used`, and the
+/// declaration check fails.
+#[test]
+fn ambiguous_overload_class_results() -> TestResult {
+    let program = verified_program("ambiguous_overload_class_results", &[])?;
+    for declared in [
+        "let mut made: Box_<SmeltUnknown>",
+        "let used: Tagged;",
+        "let both: Tagged;",
+        "let mut a: Box_<SmeltUnknown>",
+    ] {
+        let typed = program
+            .lines()
+            .any(|line| line.trim_start().starts_with(declared));
+        ensure(typed, format!("missing `{declared}`:\n{program}"))?;
+    }
+    Ok(())
+}
