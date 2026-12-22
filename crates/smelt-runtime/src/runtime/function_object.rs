@@ -424,6 +424,17 @@ fn smelt_object_dict_view(object: &SmeltObject) -> SmeltRecord<JsString, SmeltUn
 /// The own entries a spread or object rest copies out of an erased object.
 fn smelt_object_copy_record(object: SmeltObject) -> SmeltRecord<JsString, SmeltUnknown> { match smelt_class_value_view(&object) { Some(view) => SmeltRecord::with_id_from_entries(object.id, view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:"))), None => SmeltRecord::with_id_from_entries(object.id, object.into_iter()) } }
 
+//~ The entries a typed dictionary copies out of an erased object it is
+//~ converted to (`const v: { version: number } = Config`, `Config as
+//~ Record<string, F>`): the object's store, so a static method or any other
+//~ property stays readable by key, and for a class value its own static
+//~ fields too, which live in their storage rather than in the store (its
+//~ `__smelt` markers are not properties). A dictionary has no
+//~ non-enumerable keys, so enumerating the copy of a class value also lists
+//~ its `name` and static methods, which `Object.keys(Config)` does not.
+/// The entries a typed dictionary conversion copies out of an erased object.
+fn smelt_object_property_record(object: SmeltObject) -> SmeltRecord<JsString, SmeltUnknown> { let Some(view) = smelt_class_value_view(&object) else { return SmeltRecord::with_id_from_entries(object.id, object.into_iter()) }; let record = SmeltRecord::with_id_from_entries(object.id, object.into_iter().filter(|(key, _)| !key.eq_str_prefix("__smelt"))); for (key, value) in view.iter() { if !key.eq_str_prefix("__smelt_proto:") { record.insert(key, value); } } record }
+
 /// Forward a property write on a class value to the class's live static storage.
 fn smelt_class_static_write(map: &SmeltObject, key: &str, value: &SmeltUnknown) { let stored = matches!(map.get("__smelt_method:__smelt_static_set"), Some(SmeltUnknown::Function(setter)) if matches!(setter(vec![SmeltUnknown::String(key.into()), value.clone()]), Ok(SmeltUnknown::Bool(true)))); if stored { map.remove(key); } }
 // @smelt:item-end
