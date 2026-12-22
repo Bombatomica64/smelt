@@ -110,6 +110,7 @@ mod borrowed_selector;
 pub(crate) mod bound_dispatch;
 mod call;
 pub(crate) mod call_attribution;
+mod call_decision;
 mod call_generics;
 mod call_sites;
 mod callable_object;
@@ -170,7 +171,7 @@ mod host_member_read;
 mod host_module;
 mod http_server;
 mod in_bounds;
-mod inherited_render;
+pub(crate) mod inherited_render;
 mod instance_of;
 mod json_decode;
 mod list;
@@ -397,6 +398,9 @@ pub(crate) struct EmitContext {
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
+    /// What each call decided, once the representation plan is made
+    /// ([`call_decision`]).
+    call_decisions: Option<std::rc::Rc<call_decision::CallDecisions>>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
@@ -662,6 +666,7 @@ impl EmitContext {
             map_key_bounds: map_key_bounds::plan(mir),
             generic_reads: RefCell::new(HashSet::new()),
             body_analyses: std::rc::Rc::default(),
+            call_decisions: None,
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)

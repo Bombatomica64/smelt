@@ -857,7 +857,7 @@ impl Attribution<'_> {
         };
         // The emitter's own answer, when the call pins the callee.
         let pinned = caller
-            .static_call_monomorphization(function, &operands, dest_ty)
+            .call_monomorphization(function, &operands, dest_ty)
             .ok()
             .flatten();
         let actual: Vec<Option<TypeId>> =

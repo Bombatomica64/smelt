@@ -1,5 +1,6 @@
 //! The crate-wide representation plan: which free functions are emitted with
-//! real Rust generics, decided by [`EmitContext::populate_generic_functions`].
+//! real Rust generics, decided by [`EmitContext::populate_generic_functions`],
+//! and what each call decides under that answer ([`super::call_decision`]).
 //!
 //! The decision is asked for twice, by readers with different needs, and each
 //! gets its own type:
@@ -23,6 +24,7 @@ use smelt_mir::{FuncId, Mir, MirFunction};
 
 use super::EmitContext;
 use super::body_analyses::BodyAnalyses;
+use super::call_decision::{self, CallDecisions};
 use super::generic_trial::GenericDemotions;
 use crate::EmitError;
 use crate::prepared::PreparedProgram;
@@ -40,6 +42,8 @@ pub(crate) struct RepresentationPlan {
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
     body_analyses: Rc<BodyAnalyses>,
+    /// What each call decided under that set.
+    calls: Rc<CallDecisions>,
 }
 
 impl RepresentationPlan {
@@ -79,7 +83,9 @@ impl RepresentationPlan {
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
         let context = EmitContext::new_with(mir, carrier)?;
         context.populate_generic_functions(mir)?;
+        let calls = Rc::new(call_decision::decide_calls(mir, &context)?);
         Ok(Self {
+            calls,
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             carrier,
@@ -162,6 +168,7 @@ impl PlannedContext {
             .get_mut()
             .clone_from(&plan.demotions);
         context.body_analyses = Rc::clone(&plan.body_analyses);
+        context.call_decisions = Some(Rc::clone(&plan.calls));
         context.set_startup(startup);
         Ok(Self(context))
     }

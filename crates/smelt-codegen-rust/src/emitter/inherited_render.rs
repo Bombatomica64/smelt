@@ -221,3 +221,110 @@ impl Drop for InheritedBoundSuspension<'_, '_> {
         self.emitter.inherited_bound_suspended.set(self.previous);
     }
 }
+
+/// How a class's `impl` block renders one instance body.
+pub(crate) enum ClassBodyRole {
+    /// The class's own method.
+    Own,
+    /// An ancestor constructor, as an initializer over `Self`. See `base_init`
+    /// for why the base body must run on the derived instance rather than on a
+    /// separately constructed base.
+    BaseInitializer,
+    /// A base method the class does not override. Smelt flattens inheritance
+    /// and Rust has no method inheritance, so a base method is otherwise not
+    /// callable on a subclass receiver; its polymorphic-`this` return type
+    /// belongs to the impl, not to the class that declared it.
+    Inherited,
+    /// A method under a name of its own, beside the override that has its name.
+    Super(String),
+}
+
+/// One instance body a class's `impl` block emits, besides its constructor.
+pub(crate) struct ClassBody<'mir> {
+    /// The body, with a base's type parameters replaced by what the class
+    /// extends the base at.
+    pub(crate) function: std::borrow::Cow<'mir, MirFunction>,
+    /// How it is rendered.
+    pub(crate) role: ClassBodyRole,
+}
+
+/// The instance bodies `class`'s `impl` block emits, in emission order.
+pub(crate) fn class_bodies<'mir>(
+    mir: &'mir Mir,
+    context: &EmitContext,
+    class: &MirClass,
+) -> Result<Vec<ClassBody<'mir>>, EmitError> {
+    let mut bodies = Vec::new();
+    let mut push = |id: FuncId, role: &dyn Fn(&MirFunction) -> Option<ClassBodyRole>| {
+        if let Some(function) = mir.function(id)
+            && let Some(role) = role(function)
+        {
+            let function = crate::classes::substituted_inherited_member(mir, function, class.name)
+                .map_or(
+                    std::borrow::Cow::Borrowed(function),
+                    std::borrow::Cow::Owned,
+                );
+            bodies.push(ClassBody { function, role });
+        }
+    };
+    for constructor in crate::base_init::base_initializer_chain(mir, class)? {
+        push(constructor, &|_| Some(ClassBodyRole::BaseInitializer));
+    }
+    for method in crate::classes::effective_class_methods(mir, class) {
+        push(method, &|function| {
+            Some(match function.origin {
+                HirOrigin::ClassMethod { class: owner, .. } if owner == class.name => {
+                    ClassBodyRole::Own
+                }
+                HirOrigin::ClassMethod { .. }
+                | HirOrigin::ClassStaticMethod { .. }
+                | HirOrigin::ClassConstructor { .. }
+                | HirOrigin::Body(_) => ClassBodyRole::Inherited,
+            })
+        });
+    }
+    // The ancestor methods a `super` call reaches: this class's methods of
+    // those names override them. A call in an ancestor counts too, since that
+    // ancestor's methods are copied here.
+    let reached = context
+        .super_calls(mir)
+        .iter()
+        .filter(|(owner, _)| crate::classes::is_self_or_ancestor(mir, *owner, class.name))
+        .map(|(_, method)| *method);
+    // The class's own bodies its prototype object names where a subclass
+    // overrides them, unless a `super` call already copied the same body here.
+    let named = crate::class_proto::prototype_own_copies(mir, context, class)?;
+    let mut copied = Vec::new();
+    for method in reached.chain(named) {
+        if copied.contains(&method) {
+            continue;
+        }
+        copied.push(method);
+        push(method, &|function| {
+            crate::classes::super_copy_name(context, function).map(ClassBodyRole::Super)
+        });
+    }
+    Ok(bodies)
+}
+
+impl<'mir> FunctionEmitter<'mir> {
+    /// An emitter for `body`, one of the instance bodies of the class `owner`.
+    pub(crate) fn for_class_body(
+        mir: &'mir Mir,
+        context: &'mir EmitContext,
+        body: &'mir ClassBody<'_>,
+        owner: Symbol,
+    ) -> Result<Self, EmitError> {
+        let function = &*body.function;
+        match &body.role {
+            ClassBodyRole::Own => Self::new(mir, context, function),
+            ClassBodyRole::BaseInitializer => {
+                Self::base_initializer_copy(mir, context, function, owner)
+            }
+            ClassBodyRole::Inherited => Self::inherited_copy(mir, context, function, owner),
+            ClassBodyRole::Super(name) => {
+                Self::super_copy(mir, context, function, owner, name.clone())
+            }
+        }
+    }
+}
