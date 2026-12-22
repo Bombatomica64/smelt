@@ -345,12 +345,20 @@ an empty record and dropped the keys. `toEqual` on two values of one object-lite
 compares them typed (`SmeltDeepEq`, or through their live views) and no longer erases both
 operands; nominal classes still erase. `Object.assign` onto a dictionary converts each entry as it
 copies it, with no copy of the whole source at the target's type in between. es-toolkit's
-avoidable count falls from 12,530 to 12,428 (-102: the `merge`, `mergeWith` and `toMerged` specs'
-targets, sources and results are typed records again). Legitimate rises from 29,674 to 30,916
-(+1,242): the generated boundary code of the newly typed records (their erased views'
-`smelt_field_set` setters and `from_smelt_unknown` / `into_smelt_unknown` adapters, one set per
-widened record type), and the records now held as references, whose entries are read through
-`.borrow()`. Total: 44,874 -> 46,014. Remeda's avoidable count falls from 12,473 to 12,436 (-37,
+avoidable count falls from 12,513 to 12,411 (-102: the `merge`, `mergeWith` and `toMerged` specs'
+targets, sources and results are typed records again; -83 of it is erased dictionary literals and
+locals now typed, -19 the erased calls they crossed). Legitimate rises from 29,587 to 30,829
+(+1,242), all of it boundary code, measured per file and per shape against main: (b) +1,202 is the
+generated adapters of the newly typed types: 31 more record types carry the full set (62, was 31:
+`smelt_field_set` with one checked arm per field, `smelt_field_get`, `smelt_field_entries`, the live
+view, `into_smelt_unknown`, `smelt_from_unknown`), 15 more `__smelt_from_unknown_record_N` decoders
+(54, was 39) and 7 more concrete unions with their `from_smelt_unknown` / `into_smelt_unknown`
+(66, was 59); (a) +40 is the same calls as before, relabelled: es-toolkit's `any`-typed `merge`,
+`mergeWith`, `toMerged`, `omitBy` and `pickBy` now take a typed record through
+`into_smelt_unknown` and give it back through the record's `smelt_from_unknown`, where they took
+and gave an erased dictionary counted avoidable; (c) real new erasure is zero: no new value is
+typed `SmeltUnknown`. The typedness report agrees: erased values 6,506 -> 6,456 (-50), erased
+reads 940 -> 935. Total: 42,100 -> 43,240. Remeda's avoidable count falls from 12,473 to 12,436 (-37,
 `evolve`, `setPath`, `mergeDeep`, `swapProps` tests) and legitimate from 48,905 to 48,592 (-313).
 Hono's avoidable count is unchanged at 9,110; legitimate rises from 33,869 to 33,891 (+22): the
 records held by a viewed record's fields are now references, which re-shapes their generated
@@ -367,6 +375,15 @@ by a viewed record's fields are now reference records, and each gains the live e
 field setter (`smelt_field_set`, one checked arm per field: +36 string, +24 number and +19 object
 field arms, +6 setters; the other +7 are view construction and decoding statements, net of the
 copies they replace).
+A union value converted to a type that excludes the arm it holds (a merged field read at the type
+TypeScript declares, `target.label.toUpperCase()` on the number `Object.assign` wrote) throws
+JavaScript's `TypeError` through the panic route (`smelt_throw_union_arm`, message `Smelt union
+cast: expected <type>, got <type>`) where it aborted with `unreachable!`. It adds no `SmeltUnknown`:
+the corpora's counts are unchanged by it, and their generated code differs from main only in the
+excluded arms' text (`_ => unreachable!(..)` becomes one `M<i>(_) => smelt_throw_union_arm(..)`
+per excluded arm), the runtime item, and inside `try` the one conversion that drops an arm in
+es-toolkit's `unset` (`path as PropertyKey`, in three files), which now runs on the handler's unwind
+edge so that its throw reaches the `catch`, beside the merged-record change above.
 
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
