@@ -41,11 +41,15 @@ use smelt_mir::Mir;
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
-use crate::{EmitError, class_getter_slots, implicit_generics, settle_class_getter_slots};
+use crate::{
+    EmitError, class_getter_slots, destination_instances, implicit_generics,
+    settle_class_getter_slots, settle_destination_instances,
+};
 
 /// A program whose types are settled for emission: its implicit type
 /// parameters and argument lists (`implicit_generics`) decided, its class
-/// getter slots stored as accessors (`class_getter_slots`).
+/// getter slots stored as accessors (`class_getter_slots`), its generic calls'
+/// results at their destination's type (`destination_instances`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
     mir: Cow<'mir, Mir>,
@@ -54,17 +58,24 @@ pub struct SettledProgram<'mir> {
 impl<'mir> SettledProgram<'mir> {
     /// Settle `mir`: borrowed when the transpiler already did
     /// (`settle_implicit_generics`, `settle_argument_lists`,
-    /// `settle_class_getter_slots`), a settled copy otherwise, so codegen's
+    /// `settle_class_getter_slots`, `settle_destination_instances`), a settled copy otherwise, so codegen's
     /// own callers emit the same program.
     ///
     /// # Errors
     ///
     /// Propagates an [`EmitError`] from the argument-list settle pass.
     pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
-        let settled = match implicit_generics::settled(mir)? {
+        let accessors = match implicit_generics::settled(mir)? {
             Cow::Borrowed(implicit) => class_getter_slots::settled(implicit),
             Cow::Owned(mut copy) => {
                 settle_class_getter_slots(&mut copy);
+                Cow::Owned(copy)
+            }
+        };
+        let settled = match accessors {
+            Cow::Borrowed(program) => destination_instances::settled(program),
+            Cow::Owned(mut copy) => {
+                settle_destination_instances(&mut copy);
                 Cow::Owned(copy)
             }
         };

@@ -68,6 +68,7 @@ use super::typedness::{Typedness, body_file, closure_owners, counted_call, for_e
 use super::{EmitContext, FunctionEmitter};
 use crate::EmitError;
 use crate::bound_traits::BoundMemberKind;
+use crate::destination_instances::{destination_of, instance_at_destination, wider_arguments};
 use crate::generic_bindings::{
     CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params,
     collect_bindings_from_types_in_scope, type_param_occurs,
@@ -155,6 +156,24 @@ pub enum StatedArgument {
     Unresolved(String),
 }
 
+/// What a call's destination asks a type parameter to be, where that is wider
+/// than what the source gives it (`crate::destination_instances`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum DestinationArgument {
+    /// The call is instantiated at the destination's type, because every
+    /// argument enters it by wrapping.
+    Taken(TypeView),
+    /// The call keeps its own instance.
+    Kept {
+        /// The type the destination asks for.
+        wider: TypeView,
+        /// Why the call does not take it.
+        reason: String,
+    },
+}
+
 /// One type parameter of a callee at one call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -165,6 +184,10 @@ pub struct TypeArgument {
     /// the receiver's type gives, and for a base constructor's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stated: Option<StatedArgument>,
+    /// The wider type the call's destination asks for; `None` where it asks
+    /// for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<DestinationArgument>,
     /// Whether the emitted definition declares it as a Rust generic.
     pub lifted: bool,
     /// The Rust type the call enters it at.
@@ -515,7 +538,7 @@ impl Attribution<'_> {
                 result: dest.map(|decl| emitter.type_view(decl.ty)),
                 callee: through.map(|value| caller.operand_view(value)),
                 arguments,
-                target: self.target(caller, body, site, dest.map(|decl| decl.ty))?,
+                target: self.target(caller, body, site)?,
             };
             self.calls.push(attribution);
         }
@@ -528,7 +551,6 @@ impl Attribution<'_> {
         caller: &FunctionEmitter<'_>,
         body: MirBody<'_>,
         site: &CallSite<'_>,
-        dest_ty: Option<TypeId>,
     ) -> Result<CallTarget, EmitError> {
         Ok(match site.callable {
             Callable::Static(id) | Callable::BaseInit(id) => {
@@ -538,7 +560,7 @@ impl Attribution<'_> {
                     });
                 };
                 let signature = self.function_signature(function)?;
-                let type_arguments = self.type_arguments(caller, function, site, dest_ty);
+                let type_arguments = self.type_arguments(caller, body, function, site);
                 signature.entered(
                     ImplementationKind::Function,
                     function_name(self.mir, function),
@@ -850,10 +872,14 @@ impl Attribution<'_> {
     fn type_arguments(
         &self,
         caller: &FunctionEmitter<'_>,
+        body: MirBody<'_>,
         function: &MirFunction,
         site: &CallSite<'_>,
-        dest_ty: Option<TypeId>,
     ) -> Vec<TypeArgument> {
+        let dest_ty = site
+            .dest
+            .and_then(|local| body.local_decl(local))
+            .map(|decl| decl.ty);
         let args = site.args.as_slice();
         let operands: Vec<Operand> = args.iter().map(|arg| (*arg).clone()).collect();
         let slots: Vec<TypeId> = function
@@ -876,15 +902,13 @@ impl Attribution<'_> {
             HashSet::new()
         };
         // The emitter's own answer, when the call pins the callee.
-        let pinned = caller
-            .call_monomorphization(StaticCall {
-                function,
-                args: &operands,
-                dest: dest_ty,
-                stated: site.type_args.unwrap_or(&NOT_ASKED),
-            })
-            .ok()
-            .flatten();
+        let call = StaticCall {
+            function,
+            args: &operands,
+            dest: dest_ty,
+            stated: site.type_args.unwrap_or(&NOT_ASKED),
+        };
+        let pinned = caller.call_monomorphization(call).ok().flatten();
         let actual: Vec<Option<TypeId>> =
             args.iter().map(|arg| caller.operand_ty(arg).ok()).collect();
         let evidence = pinned.is_none().then(|| {
@@ -915,6 +939,7 @@ impl Attribution<'_> {
                 found.push(TypeArgument {
                     parameter: symbol(self.mir, name),
                     stated: None,
+                    destination: None,
                     lifted: false,
                     ty: erased_view(),
                     cause: self.demotion(function, name),
@@ -961,7 +986,59 @@ impl Attribution<'_> {
                 }
             }
         }
+        for (name, asked) in self.destination_arguments(caller, body, call, site.dest) {
+            let name = symbol(self.mir, name);
+            if let Some(argument) = found.iter_mut().find(|found| found.parameter == name) {
+                argument.destination = Some(asked);
+            }
+        }
         found
+    }
+
+    /// The type parameters `call`'s destination asks a wider type for: the type
+    /// of `dest` itself, or of the one place a temporary's value goes to.
+    fn destination_arguments(
+        &self,
+        caller: &FunctionEmitter<'_>,
+        body: MirBody<'_>,
+        call: StaticCall<'_>,
+        dest: Option<LocalId>,
+    ) -> Vec<(Symbol, DestinationArgument)> {
+        let handed_to = || {
+            dest.and_then(|local| destination_of(self.mir, body, caller.function.return_ty, local))
+        };
+        caller.as_destined(call, |destined| {
+            let asked = |slot: TypeId| {
+                let wider = wider_arguments(self.mir, destined, slot);
+                (!wider.is_empty()).then(|| {
+                    (
+                        wider,
+                        instance_at_destination(self.mir, destined, slot).err(),
+                    )
+                })
+            };
+            let Some((wider, kept)) = call
+                .dest
+                .and_then(asked)
+                .or_else(|| handed_to().and_then(asked))
+            else {
+                return Vec::new();
+            };
+            wider
+                .into_iter()
+                .map(|(name, ty)| {
+                    let wider = caller.type_view(ty);
+                    let argument = match kept {
+                        None => DestinationArgument::Taken(wider),
+                        Some(kept) => DestinationArgument::Kept {
+                            wider,
+                            reason: kept.reason().to_owned(),
+                        },
+                    };
+                    (name, argument)
+                })
+                .collect()
+        })
     }
 
     /// The class type parameters a member's signature sees, bound from the
@@ -1041,6 +1118,7 @@ impl Attribution<'_> {
         TypeArgument {
             parameter: symbol(self.mir, name),
             stated: None,
+            destination: None,
             lifted: true,
             ty,
             cause,
