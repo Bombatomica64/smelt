@@ -2109,8 +2109,11 @@ impl FunctionEmitter<'_> {
         separator: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let items_ty = self.operand_ty(items)?;
+        // Lowering hands `join` a list (a tuple, an erased or a narrowed
+        // receiver is made one first), so any other operand is a lowering bug:
+        // an empty string would silently stand in for the joined elements.
         let Some(Type::List(item_ty)) = self.mir.types.get(items_ty) else {
-            return Ok(RustExpr::atom(self.text_empty()));
+            return Err(EmitError::new("array join operand must be a list"));
         };
         let separator_text = self.string_like_operand_expr(separator, "string join")?;
         let items_text = list_read_expr(&self.operand_expr(items)?);

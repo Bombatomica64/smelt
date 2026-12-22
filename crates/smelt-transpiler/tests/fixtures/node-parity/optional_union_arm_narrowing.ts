@@ -33,3 +33,16 @@ function wide(w: number | string | boolean | undefined): string {
   return "-";
 }
 console.log(wide(4), wide("s"), wide(true), wide(undefined));
+
+// A builtin method on the narrowed arm mutates the caller's array.
+function grow(v: number | number[] | undefined): string {
+  if (Array.isArray(v)) { v[0] = 9; v[1] += 1; v.push(4); return v.join(",") + v.length; }
+  return "n";
+}
+const shared = [1, 2];
+console.log(grow(shared), shared.join(","), grow(3));
+let s: number[] | string | undefined;
+s = [3, 1, 2];
+s.sort();
+s.reverse();
+console.log(s.pop(), s.shift(), s.join(), s.at(0), s.includes(1));

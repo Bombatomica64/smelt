@@ -790,6 +790,13 @@ impl ModuleBuilder<'_> {
             }
             object => self.expression(object, body)?,
         };
+        // A read of a member takes its receiver as it stands; a write keeps the
+        // local itself so the store lands on it, not on a projected copy.
+        let receiver = if is_assignment_target {
+            receiver
+        } else {
+            self.narrowed_receiver(receiver, body)
+        };
         if !is_assignment_target
             && member.property.name == "__proto__"
             && let Some(expr) = self.proto_accessor_read(member, receiver, body)
@@ -1858,6 +1865,7 @@ impl ModuleBuilder<'_> {
             Some(view) => view,
             None => self.expression(&member.object, body)?,
         };
+        let receiver = self.narrowed_receiver(receiver, body);
         // A computed key that resolves to a STATIC member name is an ordinary
         // member read written with brackets, so it lowers to the same `Field` a
         // dot access would. This is what makes a symbol-keyed member usable:
