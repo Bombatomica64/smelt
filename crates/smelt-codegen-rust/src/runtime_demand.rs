@@ -67,6 +67,9 @@ declare_needs! {
     PrimSet,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// An error the runtime raises itself, with no thrown value behind it
+    /// (`smelt_panic_raise`).
+    PanicRaise,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
     /// The `TypeError` of a union value in an arm its target type excludes
@@ -485,13 +488,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
-    (Need::AbsentRead, &[Need::PanicRoute]),
-    (Need::UnionArmExcluded, &[Need::PanicRoute]),
+    (Need::PanicRaise, &[Need::PanicRoute]),
+    (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::UnionArmExcluded, &[Need::PanicRaise]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
         Need::ListLinks,
-        &[Need::LiveArrays, Need::Unknown, Need::PanicRoute],
+        &[Need::LiveArrays, Need::Unknown, Need::PanicRaise],
     ),
     (Need::StructuredClone, &[Need::Unknown]),
     (
@@ -673,7 +677,8 @@ pub(crate) struct CarrierUse {
 /// settles the prelude once the program is written, so a need here may gate
 /// runtime items only: no rendering choice reads it, and its `requires`
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
-pub(crate) const EMITTED_NEEDS: &[Need] = &[Need::UnionArmExcluded, Need::PanicRoute];
+pub(crate) const EMITTED_NEEDS: &[Need] =
+    &[Need::UnionArmExcluded, Need::PanicRaise, Need::PanicRoute];
 
 /// The closed set of everything one program demands of the runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
