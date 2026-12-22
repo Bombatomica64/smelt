@@ -118,7 +118,11 @@ impl RustNames {
                 )
             } else if mir.has_class(symbol) {
                 // A class's statics trait (`crate::static_receiver`).
-                claim_with_companions(&mut types_scope, spelling, &["SmeltStatics"])
+                claim_with_companions(
+                    &mut types_scope,
+                    spelling,
+                    &["SmeltStatics", "SmeltStaticsView"],
+                )
             } else {
                 types_scope.claim(spelling)
             };

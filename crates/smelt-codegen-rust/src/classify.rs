@@ -970,9 +970,13 @@ pub(crate) fn for_each_record_flow(mir: &Mir, mut flow: impl FnMut(Symbol, smelt
 /// [`for_each_record_flow`], which is this restricted to record values.
 pub(crate) fn for_each_value_flow(
     mir: &Mir,
-    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, false, flow);
+    scan_value_flows(mir, false, |handed, slot| {
+        if let Handed::Value(source) = handed {
+            flow(source, slot);
+        }
+    });
 }
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
@@ -985,9 +989,84 @@ pub(crate) fn for_each_value_flow(
 /// sides; the narrower scan keeps deciding what the erased-slot trigger lifts.
 pub(crate) fn for_each_value_flow_into_parts(
     mir: &Mir,
-    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, true, flow);
+    scan_value_flows(mir, true, |handed, slot| {
+        if let Handed::Value(source) = handed {
+            flow(source, slot);
+        }
+    });
+}
+
+/// Call `flow(class, slot)` for every value of a class itself (its
+/// constructor, `Rvalue::ClassValue`) that a body hands to a slot, with the
+/// same reach as [`for_each_value_flow_into_parts`], plus the conversions of
+/// the value to another type (`Rvalue::UnknownCast`, which a `try` makes of
+/// an implicit one).
+///
+/// The class value is typed `unknown`, so the typed flows see only its
+/// erased type; read by `crate::structural_views`, which lets a class value
+/// at an object type be a view of the class's statics.
+pub(crate) fn for_each_class_value_flow(
+    mir: &Mir,
+    mut flow: impl FnMut(Symbol, smelt_hir::TypeId),
+) {
+    scan_value_flows(mir, true, |handed, slot| {
+        if let Handed::ClassValue(class) = handed {
+            flow(class, slot);
+        }
+    });
+}
+
+/// What a value flow hands to a slot ([`scan_value_flows`]).
+#[derive(Clone, Copy)]
+enum Handed {
+    /// A value of this type.
+    Value(smelt_hir::TypeId),
+    /// The value of this class itself, read from a local that holds nothing
+    /// else.
+    ClassValue(Symbol),
+}
+
+/// The locals of a body that hold the value of a class itself: every write
+/// of them is that class's `Rvalue::ClassValue`, assigned or, inside a `try`,
+/// run as an op on the handler's unwind edge.
+pub(crate) fn class_value_locals(
+    blocks: &[smelt_mir::BasicBlock],
+) -> std::collections::HashMap<LocalId, Symbol> {
+    let mut found: std::collections::HashMap<LocalId, Option<Symbol>> =
+        std::collections::HashMap::new();
+    let mut write = |dest: LocalId, value: Option<&Rvalue>| {
+        let class = match value {
+            Some(Rvalue::ClassValue { class, .. }) => Some(*class),
+            _ => None,
+        };
+        let entry = found.entry(dest).or_insert(class);
+        if *entry != class {
+            *entry = None;
+        }
+    };
+    for block in blocks {
+        for statement in &block.statements {
+            if let Statement::Assign { dest, value } = statement {
+                write(*dest, Some(value));
+            }
+        }
+        if let Some(smelt_mir::Terminator::Call { callee, dest, .. }) = &block.terminator {
+            let value = match callee {
+                smelt_mir::Callee::Op(value, _) => Some(&**value),
+                smelt_mir::Callee::Static(_)
+                | smelt_mir::Callee::BaseInit(_)
+                | smelt_mir::Callee::Indirect(_)
+                | smelt_mir::Callee::Builtin(_) => None,
+            };
+            write(*dest, value);
+        }
+    }
+    found
+        .into_iter()
+        .filter_map(|(local, class)| Some((local, class?)))
+        .collect()
 }
 
 /// The declared type of the field `field` of the record type named `record`
@@ -1033,11 +1112,7 @@ fn record_property_type(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_hi
 
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
 /// [`for_each_value_flow_into_parts`] (`parts` on).
-fn scan_value_flows(
-    mir: &Mir,
-    parts: bool,
-    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
-) {
+fn scan_value_flows(mir: &Mir, parts: bool, mut flow: impl FnMut(Handed, smelt_hir::TypeId)) {
     let strip = |mut ty: smelt_hir::TypeId| {
         while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
             ty = *inner;
@@ -1053,10 +1128,16 @@ fn scan_value_flows(
     let mut scan = |locals: &[smelt_mir::LocalDecl],
                     blocks: &[smelt_mir::BasicBlock],
                     return_ty: smelt_hir::TypeId| {
+        let class_values = class_value_locals(blocks);
         let mut hand = |operand: &Operand, slot: smelt_hir::TypeId| {
             let (Operand::Copy(place) | Operand::Move(place)) = operand else {
                 return;
             };
+            if let Place::Local(local) = place
+                && let Some(class) = class_values.get(local)
+            {
+                flow(Handed::ClassValue(*class), slot);
+            }
             let handed = match place {
                 Place::Local(local) => local_ty(locals, *local),
                 // A value read out of a record's field or a container's
@@ -1076,11 +1157,32 @@ fn scan_value_flows(
                 Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
             };
             if let Some(source) = handed {
-                flow(source, slot);
+                flow(Handed::Value(source), slot);
+            }
+        };
+        // A class value converted to another type, explicitly or by a `try`
+        // (`Rvalue::UnknownCast`): a flow of the class value alone, the
+        // typed flows never counted an erased value's checked extraction.
+        let mut class_casts: Vec<(Symbol, smelt_hir::TypeId)> = Vec::new();
+        let mut class_cast = |cast: &Rvalue| {
+            if let Rvalue::UnknownCast { value, target } = cast
+                && let Some(class) = value.local().and_then(|local| class_values.get(&local))
+            {
+                class_casts.push((*class, *target));
             }
         };
         for block in blocks {
+            if let Some(smelt_mir::Terminator::Call {
+                callee: smelt_mir::Callee::Op(value, _),
+                ..
+            }) = &block.terminator
+            {
+                class_cast(value);
+            }
             for statement in &block.statements {
+                if let Statement::Assign { value, .. } = statement {
+                    class_cast(value);
+                }
                 if let Statement::Assign {
                     dest,
                     value: Rvalue::Use(operand),
@@ -1211,6 +1313,9 @@ fn scan_value_flows(
                 Some(smelt_mir::Terminator::Return(operand)) => hand(operand, return_ty),
                 _ => {}
             }
+        }
+        for (class, target) in class_casts {
+            flow(Handed::ClassValue(class), target);
         }
     };
     for function in &mir.functions {

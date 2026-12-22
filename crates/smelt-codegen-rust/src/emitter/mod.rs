@@ -214,6 +214,7 @@ mod sqlite;
 mod static_call_args;
 mod static_dispatch;
 mod statics_frame;
+pub(crate) mod statics_view;
 mod string_units;
 mod strings;
 mod strings_io;

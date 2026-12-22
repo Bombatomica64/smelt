@@ -654,6 +654,17 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 let emitter = FunctionEmitter::new(mir, context, statics_host)?;
                 out.push_str(&emitter.statics_trait_text(class.name, members)?);
             }
+            // The class's statics viewed as an object type its value converts
+            // to (`emitter::statics_view`).
+            if !context
+                .structural_views()
+                .statics_targets(class.name)
+                .is_empty()
+                && let Some(host) = mir.functions.first()
+            {
+                let emitter = FunctionEmitter::new(mir, context, host)?;
+                out.push_str(&emitter.class_statics_view_text(class.name, needs_unknown)?);
+            }
         }
         Ok(self.advance())
     }

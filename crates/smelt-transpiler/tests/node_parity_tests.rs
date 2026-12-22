@@ -6101,3 +6101,47 @@ fn loop_class_per_iteration_binding() -> TestResult {
         "a binding the body never writes keeps its plain copy",
     )
 }
+
+/// A class value stored where an object type is expected
+/// (`const o: { version: number } = Config`, an interface with a static
+/// method plus a field, a parameter, a return, an optional slot, a `try`) is
+/// the class, as in JavaScript: a later `Config.version = 9` reads back
+/// through `o`, `o.version = 11` writes the class's static, an inherited
+/// static reads the base's until the subclass writes its own, and two
+/// conversions are one object. A class declared in a function is viewed per
+/// evaluation. Type preservation, on the same source: the class implements
+/// each object type's view trait through a statics view whose accessors read
+/// and write the statics at their declared types, and no conversion copies
+/// the class value into a record.
+#[test]
+fn class_statics_structural_view() -> TestResult {
+    let program = verified_program("class_statics_structural_view", &[])?;
+    for expected in [
+        "impl DescribedSmeltView for ConfigSmeltStaticsView",
+        "impl VersionedSmeltView for BaseSmeltStaticsView",
+        "impl WideSmeltView for BaseSmeltStaticsView",
+        "impl VersionedSmeltView for SubSmeltStaticsView",
+        "impl OpsSmeltView for ToolsSmeltStaticsView",
+        "impl ShownSmeltView for LocalSmeltStaticsView",
+        "(ConfigSmeltStaticsView::smelt_shared())",
+        "LocalSmeltStaticsView::smelt_view_of(",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("__smelt_from_unknown_record"),
+        format!("a class value is copied into a record:\n{program}"),
+    )?;
+    let accessors = program
+        .split("impl OpsSmeltView for ToolsSmeltStaticsView")
+        .nth(1)
+        .and_then(|rest| rest.split("fn smelt_any").next())
+        .ok_or("the statics view of `Tools` is emitted")?;
+    ensure(
+        !accessors.contains("SmeltUnknown"),
+        format!("the accessors of `Tools`'s statics are typed:\n{accessors}"),
+    )
+}

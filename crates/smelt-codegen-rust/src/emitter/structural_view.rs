@@ -276,6 +276,13 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let views = self.context.structural_views();
+        // A per-evaluation class's frame, the class value, is a view of its
+        // statics (`emitter::statics_view`).
+        if views.statics_converts(from, to) {
+            return Ok(Some(RustExpr::atom(
+                self.frame_statics_view_text(from, to, value)?,
+            )));
+        }
         if !views.converts(from, to) {
             return Ok(None);
         }

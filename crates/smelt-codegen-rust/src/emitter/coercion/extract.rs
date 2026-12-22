@@ -426,6 +426,9 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(view) = self.class_statics_view_expr(unknown_value, target)? {
+            return self.rendered_at_type(&view, target, dest_ty, &self.render_scope());
+        }
         let source = self.operand_ty(unknown_value)?;
         let value_text = self.operand_expr(unknown_value)?;
         if let Some(collected) = self.generator_items_expr(&value_text, source, target)? {

@@ -351,8 +351,13 @@ pub(crate) fn emit_console_inspect_support(
                 }
             }
             let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let mut statics = Vec::new();
+            for class in context.structural_views().statics_implementors(*symbol) {
+                statics.push(statics_view::statics_view_type_name(mir, context, *class)?);
+            }
             Some(console_inspect_prelude::ViewInspect {
                 records: implementors,
+                statics,
                 getters: record
                     .fields
                     .iter()

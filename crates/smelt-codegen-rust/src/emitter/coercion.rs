@@ -123,6 +123,11 @@ impl FunctionEmitter<'_> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
         }
+        // The value of a class at an object type its statics are viewed as
+        // (`emitter::statics_view`).
+        if let Some(view) = self.class_statics_view_expr(operand, target)? {
+            return Ok(view);
+        }
         let source_ty = self.operand_ty(operand)?;
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
