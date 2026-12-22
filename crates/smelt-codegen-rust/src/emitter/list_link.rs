@@ -4,12 +4,46 @@
 use super::*;
 use crate::rust::RustExpr;
 
+/// The `SmeltFromUnknown` impls of the function types a linked list holds
+/// (`crate::list_links`, "Functions as elements"): the extraction every other
+/// site inlines, once per callable type, so a tuple or a nested list of
+/// functions converts through the trait too.
+pub(crate) fn emit_linked_function_impls(
+    mir: &Mir,
+    context: &EmitContext,
+) -> Result<String, EmitError> {
+    let mut output = String::new();
+    let Some(host) = mir.functions.first() else {
+        return Ok(output);
+    };
+    let host_emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let scope = RenderScope::lexical(HashSet::new());
+    // Two source signatures may share one Rust type, which takes one impl.
+    let mut written = HashSet::new();
+    let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
+    functions.sort_unstable_by_key(|function| function.0);
+    for function in functions {
+        let target = host_emitter
+            .rust_type(*function, false, &TypeSubstitution::erased())?
+            .into_string();
+        if !written.insert(target.clone()) {
+            continue;
+        }
+        let extracted =
+            host_emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
+        output.push_str(&format!(
+            "impl SmeltFromUnknown for {target} {{\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
+            extracted = extracted.delimited(),
+        ));
+    }
+    Ok(output)
+}
+
 impl FunctionEmitter<'_> {
     /// Whether a list of `source_item`s converted to the list type `target`,
     /// rendered in `scope`, is linked to it (`crate::list_links`): the program
     /// carries the link, `target`'s element renders as the erased carrier
-    /// (`unknown`, or a type parameter `scope` does not spell: the `T[]` of a
-    /// generic that keeps `T` erased), and each source element round-trips
+    /// ([`Self::list_items_are_erased`]), and each source element round-trips
     /// through the erased carrier (the live view's rule,
     /// [`Self::list_erases_live`]).
     pub(super) fn links_list_to_unknown(
@@ -20,7 +54,7 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         self.context.demand().has(Need::ListLinks)
             && crate::list_links::links_source(self.mir, source_item)
-            && self.list_items_render_as_unknown(target, scope)
+            && self.list_items_are_erased(target, scope)
             && self.list_erases_live(source_item)
     }
 
@@ -33,8 +67,23 @@ impl FunctionEmitter<'_> {
     pub(super) fn narrows_list_through_link(&self, source: TypeId, target_item: TypeId) -> bool {
         self.context.demand().has(Need::ListLinks)
             && crate::list_links::links_source(self.mir, target_item)
-            && self.list_items_render_as_unknown(source, &self.render_scope())
+            && self.list_items_are_erased(source, &self.render_scope())
             && self.list_erases_live(target_item)
+    }
+
+    /// Whether a list of type `list_ty`, rendered in `scope`, stores the erased
+    /// carrier per element: `unknown`, a type parameter `scope` does not spell,
+    /// or a union with no enum of its own (`[Function, unknown] | [Function]`).
+    pub(super) fn list_items_are_erased(&self, list_ty: TypeId, scope: &RenderScope) -> bool {
+        self.list_items_render_as_unknown(list_ty, scope)
+            || matches!(self.mir.types.get(list_ty), Some(Type::List(item))
+                if matches!(self.mir.types.get(*item), Some(Type::Union(_)))
+                    && self.concrete_union_members(*item).is_none())
+    }
+
+    /// [`Self::list_items_are_erased`] at the emitted item's own scope.
+    pub(crate) fn is_erased_list_slot(&self, list_ty: TypeId) -> bool {
+        self.list_items_are_erased(list_ty, &self.render_scope())
     }
 
     /// The linked conversion of `list`, whose elements are `item`s, to an

@@ -2661,6 +2661,33 @@ mod list_link_family {
         assert_eq!(::std::rc::Rc::weak_count(&typed.values), 0, "the link outlived its erased side");
     }
 
+    /// Cost requirement: a value the typed side cannot hold, left by an erased
+    /// side with no list any more, is converted once and not again by every
+    /// later orphan check; the buffers still go with the typed list.
+    #[test]
+    fn a_refused_orphan_is_not_pulled_again() {
+        const LEN: usize = 10_000;
+        let conversions = ::std::rc::Rc::new(::std::cell::Cell::new(0_usize));
+        let counter = ::std::rc::Rc::clone(&conversions);
+        let typed = SmeltList::new(vec![1.0; LEN]);
+        let erased = typed.clone().into_linked_unknown_list("number", move |value| {
+            counter.set(counter.get() + 1);
+            SmeltUnknown::Number(value)
+        });
+        let erased_buffer = ::std::rc::Rc::downgrade(&erased.values);
+        erased.borrow_mut().push(SmeltUnknown::String("text".into()));
+        drop(erased);
+        let other = SmeltList::new(vec![0.0]);
+        let _ = other.len();
+        let after_first_check = conversions.get();
+        for _ in 0..100 { let _ = other.len(); }
+        assert_eq!(conversions.get(), after_first_check, "a later check converted the buffer again");
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len())).expect_err("the typed side still throws");
+        drop(typed);
+        let _ = other.len();
+        assert!(erased_buffer.upgrade().is_none(), "the refused buffer outlived both lists");
+    }
+
     /// Many links at once: each written side reaches its own typed list, and
     /// dead links do not pile up in the table.
     #[test]

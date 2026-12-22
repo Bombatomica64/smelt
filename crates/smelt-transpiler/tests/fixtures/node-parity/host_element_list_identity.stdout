@@ -1,0 +1,7 @@
+dates 3 3 true 77 true
+bigints 3 3 5
+symbols 1 true
+patterns 2 true
+maps 1 true 2
+sets 1 true 2
+bytes 1 true 9

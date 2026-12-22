@@ -526,6 +526,14 @@ impl FunctionEmitter<'_> {
         if self.key_ty_is_erased(key_ty) {
             return Ok(true);
         }
+        // A function key of another function type (a throwing closure at a
+        // non-throwing key type) is adapted by `value_at_type`, and the
+        // adapter keeps the function's identity.
+        if matches!(self.mir.types.get(key_ty), Some(Type::Function(_)))
+            && matches!(self.mir.types.get(operand_ty), Some(Type::Function(_)))
+        {
+            return Ok(true);
+        }
         Ok(matches!(
             self.mir.types.get(operand_ty),
             Some(Type::Unknown | Type::TypeParam { .. })
