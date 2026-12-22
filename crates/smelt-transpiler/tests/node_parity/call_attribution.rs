@@ -34,6 +34,9 @@ fn declared_signatures(calls: &[Value], program: &str) -> TestResult<Vec<String>
         let result = text(target.pointer("/result/rust").unwrap_or(&Value::Null));
         let signature = program
             .lines()
+            // The program's own function, not a method of that name in the
+            // runtime: only a top-level item starts its line.
+            .filter(|line| !line.starts_with(char::is_whitespace))
             .find(|line| {
                 line.contains(&format!("fn {name}(")) || line.contains(&format!("fn {name}<"))
             })
