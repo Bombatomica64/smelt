@@ -17,7 +17,7 @@ use crate::{BasicBlock, ClosureId, LocalId, Mir, MirClosure, Rvalue, Statement};
 
 /// The shared locals of every body of a [`Mir`], see the module docs.
 #[derive(Debug, Default)]
-pub(super) struct SharedLocals {
+pub(crate) struct SharedLocals {
     /// By position in [`Mir::functions`].
     functions: Vec<HashSet<LocalId>>,
     /// By position in [`Mir::closures`].
@@ -26,7 +26,7 @@ pub(super) struct SharedLocals {
 
 impl SharedLocals {
     /// Computes the shared locals of every function and closure body.
-    pub(super) fn of(mir: &Mir) -> Self {
+    pub(crate) fn of(mir: &Mir) -> Self {
         let writes = capture_writes(&mir.closures);
         let functions = mir
             .functions
@@ -55,12 +55,12 @@ impl SharedLocals {
     }
 
     /// The shared locals of the function at `index`.
-    pub(super) fn of_function(&self, index: usize) -> Option<&HashSet<LocalId>> {
+    pub(crate) fn of_function(&self, index: usize) -> Option<&HashSet<LocalId>> {
         self.functions.get(index)
     }
 
     /// The shared locals of the closure at `index`.
-    pub(super) fn of_closure(&self, index: usize) -> Option<&HashSet<LocalId>> {
+    pub(crate) fn of_closure(&self, index: usize) -> Option<&HashSet<LocalId>> {
         self.closures.get(index)
     }
 }

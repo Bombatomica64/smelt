@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{LocalId, Mir, MirFunction, Operand, Place, ReadMut, Rvalue, Statement, Terminator};
-use shared_locals::SharedLocals;
+pub(crate) use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
 mod dict_default_insert_elision;
