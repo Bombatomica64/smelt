@@ -216,8 +216,11 @@ impl FunctionEmitter<'_> {
                             rendered_args.push(format!("&mut {temp}"));
                             continue;
                         }
+                        let erase = self
+                            .element_erasure_closure(arg_item, "smelt_element")?
+                            .unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned());
                         prelude.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                            "let mut {temp}: {temp_ty} = {}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<{temp_ty}>(); ",
+                            "let mut {temp}: {temp_ty} = {}.into_iter().map({erase}).collect::<{temp_ty}>(); ",
                             access.read
                         )));
                         rendered_args.push(format!("&mut {temp}"));
