@@ -340,23 +340,48 @@ impl ModuleBuilder<'_> {
             _ => current_ty,
         };
         if let Some(Type::Union(items)) = self.ctx.krate.types.get(inner_ty).cloned() {
-            let retained = items
-                .into_iter()
-                .filter(|item| {
-                    // `typeof null === 'object'`, so a `None` member matches the
-                    // `'object'` kind — but a value proven present enough to be
-                    // indexed/field-accessed in this arm is never nullish (that is
-                    // the null guards' domain). Drop `None` so a `case 'object'`
-                    // narrows to the real object-shaped arm, not `string[] | null`.
-                    //
+            // `typeof null === 'object'`, so a `None` member matches the
+            // `'object'` kind — but a value proven present enough to be
+            // indexed/field-accessed in this arm is never nullish (that is
+            // the null guards' domain). Drop `None` so a `case 'object'`
+            // narrows to the real object-shaped arm, not `string[] | null`.
+            let case_keeps = |builder: &Self, item: smelt_hir::TypeId, mapped_any_kind: bool| {
+                match builder.ctx.krate.types.get(item) {
+                    Some(Type::None(_)) => false,
+                    // A mapped type over a parameter (`Partial<T>`) is an
+                    // object to TypeScript, which narrows it to `never` under
+                    // every other kind; the arm leaves the narrowed type the
+                    // same way. Its value is still `T`'s, of any kind at run
+                    // time (`Partial<number>` is `number`), and still reaches
+                    // the branch: codegen reads an arm the narrowed type
+                    // lacks back by its value (`arm_read_by_value`). When no
+                    // other arm can take the case, the mapped arms are all
+                    // the value can be, so they stay.
+                    Some(Type::Mapped(_)) if !mapped_any_kind => {
+                        kinds.iter().any(|kind| kind == "object")
+                    }
                     // A dynamic member is any kind at run time, so it stays.
-                    !matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))
-                        && (self.typeof_any_kind(*item)
+                    _ => {
+                        builder.typeof_any_kind(item)
                             || kinds
                                 .iter()
-                                .any(|kind| self.type_matches_typeof(*item, kind)))
-                })
+                                .any(|kind| builder.type_matches_typeof(item, kind))
+                    }
+                }
+            };
+            let retained = items
+                .iter()
+                .copied()
+                .filter(|item| case_keeps(self, *item, false))
                 .collect::<Vec<_>>();
+            let retained = if retained.is_empty() {
+                items
+                    .into_iter()
+                    .filter(|item| case_keeps(self, *item, true))
+                    .collect()
+            } else {
+                retained
+            };
             if let Some(narrowed) = self.intern_filtered_union(retained) {
                 return Some((name.to_owned(), narrowed));
             }

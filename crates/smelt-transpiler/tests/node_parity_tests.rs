@@ -5562,3 +5562,16 @@ fn module_var_hoisting() -> TestResult {
     )?;
     Ok(())
 }
+
+/// `typeof` on a value whose static type is a mapped type over a type
+/// parameter (`Partial<T>`, `Readonly<T>`) answers what JavaScript answers for
+/// the value `T` was instantiated with: a function, a number, a string, an
+/// array or an object, alone or as an arm of es-toolkit's `dropRightWhile`
+/// predicate union, whose `switch (typeof ..)` cases narrow the mapped arm as
+/// TypeScript does (an object) while its run-time value still takes the case
+/// of its own kind.
+#[test]
+fn mapped_typeof_narrowing() -> TestResult {
+    verified_program("mapped_typeof_narrowing", &[])?;
+    Ok(())
+}
