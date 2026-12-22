@@ -5564,6 +5564,67 @@ fn module_var_hoisting() -> TestResult {
     Ok(())
 }
 
+/// A fixed-parameter arrow held at a rest signature (`const plain: AnyFn =
+/// (a) => a`, `type AnyFn = (...args: number[]) => number`) is, as a value,
+/// one function of that signature (`item_value_at_rest_signature`): every
+/// slot of the declared type, optional, a union arm, a record field, a `Map`
+/// or array element, holds the same `Rc`, so `===` holds and a call binds the
+/// arguments by position. And a function value is assignable to a rest
+/// signature by position (`type_assignable_to`), which `new Map<K, V>([..])`
+/// checks its entries against. Main failed rustc E0308 at `maybe = cond ?
+/// plain : undefined`, at the optional field, and refused the `Map`. Type
+/// preservation: every slot is `Rc<dyn Fn(SmeltList<f64>) -> f64>`, and no
+/// module slot takes an adapter (identity holds without the erased runtime's
+/// registry); a function's own arrow local is adapted into its `Map`.
+#[test]
+fn rest_signature_slots() -> TestResult {
+    let program = verified_program("rest_signature_slots", &[])?;
+    for spelling in [
+        "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
+        "let opt: SmeltRecord<JsString, Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>>;",
+        "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    // The module's slots hold the value as it is; the one adapter left is
+    // `localTable`'s, whose arrow is a local of its own signature.
+    ensure(
+        program.matches("_smelt_adapted_callback = ").count() == 1,
+        format!("a slot of the declared signature holds the value as it is:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// An object literal at an alias whose body erased (`type Options<A, R> = {
+/// reducer?: (acc: R | undefined, ...params: A) => R } & Gate`, `Gate` a
+/// union of records) keeps its own record type (`alias_body_erased`): the
+/// alias still records its object arm's fields, but building the literal
+/// "as" it builds a `SmeltUnknown` object. Main typed every such literal
+/// `SmeltUnknown` once all its entries were assignable to the arm's fields;
+/// with function values assignable to a rest signature by position, the
+/// `reducer` entries qualified too. Type preservation: each literal is a
+/// `SmeltRecord<JsString, SmeltUnknown>` converted at the call, as any value
+/// reaching an erased parameter; none is typed `SmeltUnknown` itself.
+#[test]
+fn erased_alias_record_literal() -> TestResult {
+    let program = verified_program("erased_alias_record_literal", &[])?;
+    ensure(
+        program
+            .matches("= collect(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
+            .count()
+            == 4,
+        format!("every options literal is built as its record:\n{program}"),
+    )?;
+    ensure(
+        !program.contains(": SmeltUnknown = SmeltUnknown::Object(SmeltObject::new("),
+        format!("no options literal is typed `SmeltUnknown`:\n{program}"),
+    )?;
+    Ok(())
+}
+
 /// A literal a callee merges declared keys of other types into is typed for
 /// both: its record struct's field holds what the literal declares and what
 /// the merge writes (`{ a: null }` merged with `{ a: number[] }` is

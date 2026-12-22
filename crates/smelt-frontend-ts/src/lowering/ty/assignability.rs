@@ -95,11 +95,30 @@ impl ModuleBuilder<'_> {
             (Type::Function(actual_fn), Type::Function(expected_fn)) => {
                 Self::function_arity_assignable(&actual_fn, &expected_fn)
                     && self.function_async_assignable(&actual_fn, &expected_fn, depth)
-                    && actual_fn.params.iter().zip(expected_fn.params.iter()).all(
-                        |(actual_param, expected_param)| {
-                            self.type_assignable_to_inner(*expected_param, *actual_param, depth + 1)
-                        },
-                    )
+                    && actual_fn
+                        .params
+                        .iter()
+                        .enumerate()
+                        .all(|(index, actual_param)| {
+                            // A parameter at or past the expected rest takes
+                            // that rest's elements by position, as TypeScript
+                            // compares it: `(a: number) => ..` inhabits
+                            // `(...args: number[]) => ..`. A rest of the actual
+                            // function at the same index is a list against a
+                            // list.
+                            let expected_param = if actual_fn.rest == Some(index) {
+                                expected_fn.params.get(index).copied()
+                            } else {
+                                self.contextual_param_type_at(&expected_fn, index)
+                            };
+                            expected_param.is_none_or(|expected_param| {
+                                self.type_assignable_to_inner(
+                                    expected_param,
+                                    *actual_param,
+                                    depth + 1,
+                                )
+                            })
+                        })
                     && self.type_assignable_to_inner(
                         actual_fn.return_ty,
                         expected_fn.return_ty,
@@ -234,7 +253,9 @@ impl ModuleBuilder<'_> {
         expected: &FunctionType,
     ) -> bool {
         let actual_required = actual.required_params.unwrap_or(actual.params.len());
-        if expected.params.len() < actual_required {
+        // A target with a rest parameter may pass any number of arguments, so
+        // the source's required parameters are all reachable through it.
+        if expected.rest.is_none() && expected.params.len() < actual_required {
             // The target would call the source with fewer arguments than the
             // source requires — only legal if those extra source params are
             // optional, which they are not here.
