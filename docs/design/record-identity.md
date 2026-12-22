@@ -76,7 +76,7 @@ record is a live view keyed by the cell address (`smelt_reference_object_identit
 | record `S` sharing `T`'s properties | view: `T(s.0.clone())` (#503) | live erased view (#503) |
 | record `S` at a wider property type | converting view guards (#524) | as above |
 | **class instance** (this design, step 1) | view: `T(c.0.clone())`, the class cell implements `T`'s trait | the class's own erasure, with its class tag |
-| typed list `E[]` at `unknown[]` (step 2) | — | a live list view (see §5) |
+| typed list `E[]` at `unknown[]` or an erased `T[]` (step 2) | — | a linked list (see §5) |
 | erased value at `T` | checked cast: the origin cell when it is one, else the field-wise rebuild | — |
 
 A cast back (`kept as Pt`) is checked through `smelt_any`: the `Rc` of the cell the object was built as, when it
@@ -105,20 +105,30 @@ the object, never the view: the trait's erasure method hands out the concrete re
    * The generated `IntoSmeltUnknown` of a reference class now stamps the `__smelt_class` tag, as the inline
      erasure always did: a class erased through a view (or any generic path) answers `instanceof` and
      `constructor` as the class it was built as.
-2. **Typed lists at `unknown[]`** (`crate::list_links`, runtime item `smelt_list_sync`). `unknown[]` is
-   `SmeltList<SmeltUnknown>`, whose `Vec<SmeltUnknown>` cannot be the typed list's `Vec<E>`. The conversion
-   LINKS two buffers: the erased list takes the typed list's id and a buffer of its elements erased, and a link
-   table (keyed by buffer address, holding `Weak`s of both) keeps them in step:
+2. **Typed lists at an erased-element slot** (`crate::list_links`, runtime item `smelt_list_sync`): `unknown[]`,
+   and the `T[]` of a generic function whose `T` stays erased. Both are `SmeltList<SmeltUnknown>`, whose
+   `Vec<SmeltUnknown>` cannot be the typed list's `Vec<E>`. The conversion LINKS two buffers: the erased list
+   takes the typed list's id and a buffer of its elements erased, and a link table (keyed by buffer address,
+   holding `Weak`s of both) keeps them in step:
    * an index store or a push through either side (`set_index`, `push_item`, which a linking program's
      emitter uses) mirrors that one element to the other side, O(1);
    * any other mutation (`borrow_mut`: `splice`, `sort`, `length = n`, ...) marks its side written, and the
-     other side's next access pulls the whole buffer across, O(n) once per such mutation;
+     other side's next access pulls the whole buffer across, O(n) once per such mutation. Until then the link
+     holds the written buffer, so the write survives its last handle (a callee that reverses its parameter and
+     returns); once no list holds it, the next list operation pulls the write across and frees the buffer;
    * a value the typed element cannot hold (a string written into a `number[]` through `unknown[]`, which
-     TypeScript accepts) detaches the link, as a live erased array detaches; each side then keeps what it
-     holds. A slot left empty reads as the typed list's hole;
-   * a second conversion of the same typed list hands out the same erased buffer.
-   No new erasure: the slot is `unknown[]` in the source. A program without such a conversion is
-   byte-identical (`list_links` gates every runtime line and the emitter's `set_index`/`push_item` spelling).
+     TypeScript accepts) stays on the erased side, and the typed side's next use throws a `TypeError`
+     (`Smelt list cast: expected number, got string`), the rule of a union arm the static type excludes. Node
+     keeps the string in the array: this is a documented divergence. A slot left empty reads as the typed
+     list's hole;
+   * a second conversion of the same typed list hands out the same erased buffer, and an erased list narrowed
+     back to the typed element (`smelt_narrow_linked_list`: a generic returning its `T[]`, `loose as number[]`)
+     is the typed list itself.
+   A `&mut` list argument is linked instead of copied in and written back, except a plain `Vec` local, which
+   nothing shares. Whether a callee keeps `T` erased is known after `populate_generic_functions`, so
+   `EmitContext::settle_list_links` adds the demand there, before any body renders.
+   No new erasure: the slot is already erased. A program without such a conversion is byte-identical
+   (`list_links` gates every runtime line and the emitter's `set_index`/`push_item` spelling).
    Measured on the boundary input, a 20000-element loop alternating `xs[i] = ..` through the view with a read
    of the typed list: 21.8 s with whole-buffer pulls only, 0.04 s with the element mirror (debug build).
 3. **Accessor-backed and host properties.** A view accessor answered by a getter/setter pair (a class `get v()`,
@@ -309,11 +319,15 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
   spells; the live impl would also need the type parameters' bounds. Needs a generic `SmeltLiveObject` impl and
   the instantiation conversion as a view (as `crate::class_widening` does for classes).
 * **Tuples at `any` slots** are Rust tuples (values): a write through the slot is lost.
-* **A typed list aliased to `any` inside an erased generic** (`function f<T>(xs: T[]) { const a: any = xs;
-  a.push(..) }` with `T` not lifted): the call converts the list to `SmeltList<SmeltUnknown>` keeping its id;
-  a direct `xs.push` is written back (`&mut` argument), a write through the alias is not.
-
-
+* **Lists whose element does not convert back from `unknown`** (functions, tuples holding a function; about 30
+  sites in hono) are still copied at an erased slot, so a write the callee makes through a held or aliased list
+  is lost. A function's erasure must record its typed origin first, so that `SmeltFromUnknown` returns the same
+  `Rc`; such lists then link like any other.
+* **A list narrowed out of a union arm** (`PropertyKey | T[]`, in a lifted generic) is a copy: a push through it
+  is lost.
+* **`Map` and `Set` at an erased generic** (`Map<K, V>` with `K` or `V` erased) are copied.
+* **A foreign value read directly inside `try`**: the typed list's read there is not lowered as a throwing
+  operation, so its `TypeError` is caught only when the read is behind a call.
 * Generic classes and generic shapes keep the field-wise conversion (one cell type per instantiation).
 
 ## 8. Object literals with methods: bound receivers (decision A1)

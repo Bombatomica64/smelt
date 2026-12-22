@@ -47,14 +47,14 @@
 //!   through `t`, and a write through `t` is read through `u`, however long
 //!   both are held;
 //! - `u === t`, and a second conversion of `t` is the same `u`;
-//! - a value `t`'s element type cannot hold, written through `u`, detaches
-//!   the two (each keeps what it holds), as a live erased array detaches.
+//! - a value `t`'s element type cannot hold, written through `u`, stays in
+//!   `u`, and the next use of `t` throws a `TypeError` naming both kinds.
 //!
 //! Type preservation: `t` keeps its element type and its direct access; `u`
 //! is the `unknown[]` the source declares, so no value is erased that the
 //! source did not erase. A program without such a conversion emits exactly
 //! what it emitted before: the link is a runtime item gated on
-//! [`program_links_lists`] (`list_links`).
+//! [`program_links_lists`] and [`calls_link_erased_generic_lists`].
 
 #![expect(
     clippy::redundant_pub_crate,

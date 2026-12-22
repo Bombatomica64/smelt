@@ -2644,9 +2644,40 @@ mod list_link_family {
         let _ = SmeltList::new(vec![0.0]).len();
         assert!(typed_buffer.upgrade().is_none(), "the typed buffer leaked");
         assert!(erased_buffer.upgrade().is_none(), "the held erased buffer leaked");
-        assert_eq!(SMELT_LIST_HELD.with(::std::cell::Cell::get), 0, "an end is still held");
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0, "an end is still held");
         let address = erased_buffer.as_ptr().cast::<()>() as usize;
         assert!(SMELT_LIST_LINKS.with(|links| !links.borrow().contains_key(&address)), "the link entry outlived its buffers");
+    }
+
+    /// Cost requirement: a list no link names has no table entry to look up,
+    /// and a link ends with its first dead side, so a list that was once
+    /// passed to an erased generic is a plain list again.
+    #[test]
+    fn a_link_ends_with_its_first_dead_side() {
+        let (typed, erased) = linked(vec![1.0]);
+        assert_ne!(::std::rc::Rc::weak_count(&typed.values), 0, "a linked buffer is marked by its weak handles");
+        drop(erased);
+        assert_eq!(typed.to_vec(), vec![1.0]);
+        assert_eq!(::std::rc::Rc::weak_count(&typed.values), 0, "the link outlived its erased side");
+    }
+
+    /// Many links at once: each written side reaches its own typed list, and
+    /// dead links do not pile up in the table.
+    #[test]
+    fn dead_links_do_not_accumulate() {
+        for round in 0..1000 {
+            let (typed, erased) = linked(vec![f64::from(round), 0.0]);
+            erased.borrow_mut().reverse();
+            drop(erased);
+            assert_eq!(typed.to_vec(), vec![0.0, f64::from(round)]);
+        }
+        let rows = (0..100).map(|row| linked(vec![f64::from(row)])).collect::<Vec<_>>();
+        for (_, erased) in &rows { erased.borrow_mut().push(SmeltUnknown::Number(9.0)); }
+        for (row, (typed, _)) in (0..100).zip(&rows) { assert_eq!(typed.to_vec(), vec![f64::from(row), 9.0]); }
+        drop(rows);
+        let _live = (0..100).map(|row| linked(vec![f64::from(row)])).collect::<Vec<_>>();
+        let entries = SMELT_LIST_LINKS.with(|links| links.borrow().len());
+        assert!(entries <= 600, "{entries} table entries for 200 live ends");
     }
 
     /// A write to the other side while one side is borrowed (a callback run

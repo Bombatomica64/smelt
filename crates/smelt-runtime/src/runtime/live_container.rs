@@ -323,11 +323,17 @@ impl SmeltArray {
 //~
 //~ A side holding writes the other has not pulled yet is HELD by the link (a
 //~ strong handle on its buffer), so dropping its last list (a callee returning
-//~ after `xs.reverse()` on its erased parameter) loses nothing: the next list
+//~ after `xs.reverse()` on its erased parameter) loses nothing: a later list
 //~ operation of the program sees that the held side has no list left, pulls
 //~ its writes into the other side, and lets the buffer go
-//~ (`smelt_list_release_orphans`). An entry whose buffers are gone is swept
-//~ then, and when a new link is made.
+//~ (`smelt_list_release_orphans`).
+//~
+//~ Cost: every entry holds `Weak`s of both buffers, so a buffer with no weak
+//~ handle is not linked and its accesses skip the table. A link one of whose
+//~ sides is gone is over: the other side's next access drops it, and so does
+//~ the sweep a new link runs once the table has doubled. The orphan check runs
+//~ once per as many list operations as there are held buffers. All three are
+//~ O(1) amortized, however many lists are linked at once.
 //~
 //~ A value the typed element cannot hold, written through the erased side (a
 //~ string pushed into a `number[]` through `unknown[]`, which TypeScript
@@ -382,30 +388,39 @@ struct SmeltListLinkEnd {
     //~ Refresh this side's buffer from the other's.
     pull: ::std::rc::Rc<dyn Fn() -> SmeltListStep>,
 }
+impl SmeltListLinkEnd {
+    //~ Whether one side has no buffer left, so nothing needs keeping in step.
+    //~ Writes the live side has not pulled keep the other side's buffer (`held`).
+    fn is_over(&self) -> bool { self.typed.strong_count() == 0 || self.erased.strong_count() == 0 }
+}
 
 thread_local! {
     //~ Every linked buffer, by address.
     static SMELT_LIST_LINKS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltListLinkEnd>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
-    //~ Whether any link exists: the common case returns before the table lookup.
-    static SMELT_LIST_LINKED: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
-    //~ How many ends are held (`SmeltListLinkEnd::held`): with none, no list can be orphaned.
-    static SMELT_LIST_HELD: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+    //~ The table size at which making a link sweeps the links that are over.
+    static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
+    //~ The addresses of the held ends (`SmeltListLinkEnd::held`), and their
+    //~ number: with none, no list can be orphaned.
+    static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<usize>> = ::std::cell::RefCell::new(::std::collections::HashSet::new());
+    static SMELT_LIST_HELD_COUNT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+    //~ List operations since the held ends were last checked for orphans.
+    static SMELT_LIST_HELD_AGE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
 }
 
 /// Bring the buffer `values` up to date with the list it is linked to, and
-/// record a write when `write` (see `smelt_list_sync`).
+/// record a write through it (`write`).
 #[inline]
 fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, write: bool) {
-    if !SMELT_LIST_LINKED.with(::std::cell::Cell::get) { return; }
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
     smelt_list_sync_at(::std::rc::Rc::as_ptr(values).cast::<()>() as usize, write);
 }
 
-/// `smelt_list_sync` for the buffer at `address`, in a program that links.
+/// `smelt_list_sync` for the buffer at `address`, which may be linked.
 fn smelt_list_sync_at(address: usize, write: bool) {
-    smelt_list_release_orphans();
-    let Some((state, side, other, expected, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, ::std::rc::Rc::clone(&end.pull)))) else { return };
-    let last = state.get();
-    if last != 0 && last != side {
+    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return };
+    if over { smelt_list_unlink(address, other); return; }
+    if let Some(pull) = pull {
         match pull() {
             SmeltListStep::Done => { state.set(0); smelt_list_hold(other, false); }
             SmeltListStep::Gone => { smelt_list_unlink(address, other); return; }
@@ -419,7 +434,7 @@ fn smelt_list_sync_at(address: usize, write: bool) {
 /// Copy element `index` of the buffer `values` (and any change of length) to
 /// the buffer it is linked to, after an index store or a push through it.
 fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) {
-    if !SMELT_LIST_LINKED.with(::std::cell::Cell::get) { return; }
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
     let address = ::std::rc::Rc::as_ptr(values).cast::<()>() as usize;
     let Some((state, side, other, mirror)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| (::std::rc::Rc::clone(&end.state), end.side, end.other, ::std::rc::Rc::clone(&end.mirror)))) else { return };
     match mirror(index) {
@@ -433,28 +448,40 @@ fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, in
 
 /// Hold (`hold`) or release the buffer of the end at `address`.
 fn smelt_list_hold(address: usize, hold: bool) {
-    SMELT_LIST_LINKS.with(|links| {
-        let mut links = links.borrow_mut();
-        let Some(end) = links.get_mut(&address) else { return };
-        match (hold, end.held.is_some()) {
-            (true, false) => { end.held = end.own.upgrade(); if end.held.is_some() { SMELT_LIST_HELD.with(|held| held.set(held.get() + 1)); } }
-            (false, true) => { end.held = None; SMELT_LIST_HELD.with(|held| held.set(held.get() - 1)); }
-            _ => {}
-        }
-    });
+    let changed = SMELT_LIST_LINKS.with(|links| links.borrow_mut().get_mut(&address).filter(|end| end.held.is_some() != hold).map(|end| { let own = if hold { end.own.upgrade() } else { None }; ::std::mem::replace(&mut end.held, own) }));
+    if changed.is_some() { smelt_list_held_changed(&[address], hold); }
+}
+
+/// Record that the ends at `addresses` are held (`hold`) or no longer are.
+fn smelt_list_held_changed(addresses: &[usize], hold: bool) {
+    let count = SMELT_LIST_HELD.with(|held| { let mut held = held.borrow_mut(); for address in addresses { if hold { held.insert(*address); } else { held.remove(address); } } held.len() });
+    SMELT_LIST_HELD_COUNT.with(|held| held.set(count));
 }
 
 /// Drop both ends of the link between `address` and `other`.
 fn smelt_list_unlink(address: usize, other: usize) {
-    let released = SMELT_LIST_LINKS.with(|links| { let mut links = links.borrow_mut(); [address, other].into_iter().filter_map(|key| links.remove(&key)).filter(|end| end.held.is_some()).count() });
-    SMELT_LIST_HELD.with(|held| held.set(held.get() - released));
+    let ends = SMELT_LIST_LINKS.with(|links| { let mut links = links.borrow_mut(); [links.remove(&address), links.remove(&other)] });
+    smelt_list_held_changed(&[address, other], false);
+    drop(ends);
+}
+
+/// Drop every link one of whose sides is gone, once the table has doubled
+/// since the last sweep.
+fn smelt_list_sweep_links() {
+    let (over, live) = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); if links.len() < SMELT_LIST_SWEEP_AT.with(::std::cell::Cell::get) { return (Vec::new(), None); } let over = links.iter().filter(|(_, end)| end.side == 1 && end.is_over()).map(|(address, end)| (*address, end.other)).collect::<Vec<_>>(); let live = links.len() - 2 * over.len(); (over, Some(live)) });
+    for (address, other) in over { smelt_list_unlink(address, other); }
+    if let Some(live) = live { SMELT_LIST_SWEEP_AT.with(|at| at.set((2 * live).max(16))); }
 }
 
 /// Pull the writes of every held side whose lists are all gone into the side
-/// it is linked to, and let its buffer go (see `smelt_list_sync`).
+/// it is linked to, and let its buffer go (see `smelt_list_sync`). Checks the
+/// held ends once per as many calls as there are.
+#[cold]
 fn smelt_list_release_orphans() {
-    if SMELT_LIST_HELD.with(::std::cell::Cell::get) == 0 { return; }
-    let orphans = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); links.iter().filter(|(_, end)| end.held.as_ref().is_some_and(|held| ::std::rc::Rc::strong_count(held) == 1)).filter_map(|(address, end)| links.get(&end.other).map(|other| (*address, end.other, ::std::rc::Rc::clone(&end.state), ::std::rc::Rc::clone(&other.pull)))).collect::<Vec<_>>() });
+    let age = SMELT_LIST_HELD_AGE.with(::std::cell::Cell::get) + 1;
+    if age < SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) { SMELT_LIST_HELD_AGE.with(|at| at.set(age)); return; }
+    SMELT_LIST_HELD_AGE.with(|at| at.set(0));
+    let orphans = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); SMELT_LIST_HELD.with(|held| held.borrow().iter().filter_map(|address| links.get(address).map(|end| (*address, end))).filter(|(_, end)| end.held.as_ref().is_some_and(|buffer| ::std::rc::Rc::strong_count(buffer) == 1)).filter_map(|(address, end)| links.get(&end.other).map(|other| (address, end.other, ::std::rc::Rc::clone(&end.state), ::std::rc::Rc::clone(&other.pull)))).collect::<Vec<_>>()) });
     for (address, other, state, pull) in orphans {
         match pull() {
             SmeltListStep::Done => { state.set(0); smelt_list_hold(address, false); }
@@ -525,13 +552,12 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let typed_any: ::std::rc::Weak<dyn ::std::any::Any> = typed_weak;
         let erased_any: ::std::rc::Weak<dyn ::std::any::Any> = erased_weak;
         let state = ::std::rc::Rc::new(::std::cell::Cell::new(0));
+        smelt_list_sweep_links();
         SMELT_LIST_LINKS.with(|links| {
             let mut links = links.borrow_mut();
-            links.retain(|_, end| end.own.strong_count() > 0);
             links.insert(typed_address, SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side: 1, other: erased_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any.clone(), own: typed_any.clone(), held: None, mirror: mirror_typed, pull: pull_typed });
             links.insert(erased_address, SmeltListLinkEnd { state, side: 2, other: typed_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any, own: erased_any, held: None, mirror: mirror_erased, pull: pull_erased });
         });
-        SMELT_LIST_LINKED.with(|linked| linked.set(true));
         SmeltList::with_storage(self.id(), erased)
     }
 }
