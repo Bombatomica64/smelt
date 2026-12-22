@@ -7,9 +7,18 @@ use smelt_hir::FileId;
 use super::AssertedOptionals;
 use crate::{BodyOwner, lower_hir, opt};
 
+/// Which of `f`'s two optional parameters count as asserted.
+#[derive(Debug, PartialEq, Eq)]
+struct Asserted {
+    /// `v: T | null`.
+    v: bool,
+    /// `u: T | undefined`.
+    u: bool,
+}
+
 /// Whether `body`, of a function `f` over `v: T | null`, `u: T | undefined`
 /// and `other: T`, asserts `v` and `u` present without proof.
-fn asserted(body: &str) -> Result<(bool, bool), String> {
+fn asserted(body: &str) -> Result<Asserted, String> {
     let source = format!(
         "declare function use(x: unknown): void;\n\
          function again<T>(x: T | null): T | null {{ return x; }}\n\
@@ -33,7 +42,7 @@ fn asserted(body: &str) -> Result<(bool, bool), String> {
             .get(index)
             .is_some_and(|param| facts.contains(BodyOwner::Function(function.id), *param))
     };
-    Ok((of(0), of(1)))
+    Ok(Asserted { v: of(0), u: of(1) })
 }
 
 /// Reads a presence test proves, in every shape a narrowing takes.
@@ -54,7 +63,8 @@ fn a_tested_read_is_not_asserted() {
         "for (let i = 0; i < 3; i++) { if (v === null) continue; return v; } return other;",
         "try { if (v === null) return other; use(1); return v; } catch { return other; }",
     ] {
-        assert_eq!(asserted(body), Ok((false, false)), "{body}");
+        let nothing = Asserted { v: false, u: false };
+        assert_eq!(asserted(body), Ok(nothing), "{body}");
     }
 }
 
@@ -71,7 +81,7 @@ fn an_untested_read_is_asserted() {
         "return v !== null || u !== undefined ? v as T : other;",
         "while (v !== null) { use(1); } return v as T;",
     ] {
-        assert_eq!(asserted(body).map(|found| found.0), Ok(true), "{body}");
+        assert_eq!(asserted(body).map(|found| found.v), Ok(true), "{body}");
     }
 }
 
@@ -80,7 +90,7 @@ fn an_untested_read_is_asserted() {
 #[test]
 fn a_test_against_the_other_absence_proves_nothing() {
     assert_eq!(
-        asserted("if ((u as unknown) === null) return other; return u as T;").map(|found| found.1),
+        asserted("if ((u as unknown) === null) return other; return u as T;").map(|found| found.u),
         Ok(true)
     );
 }

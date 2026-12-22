@@ -162,13 +162,16 @@ enum Implied {
     Present(HashSet<LocalId>),
 }
 
+/// A boolean local, and the value it is taken to have.
+type Outcome = (LocalId, bool);
+
 /// What is known at one program point.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Facts {
     /// Optional locals known to hold a value.
     present: HashSet<LocalId>,
     /// For a boolean local and a value of it, what that value would prove.
-    when: HashMap<(LocalId, bool), Implied>,
+    when: HashMap<Outcome, Implied>,
 }
 
 impl Facts {
@@ -193,8 +196,8 @@ impl Facts {
     }
 
     /// What `key` would prove here, the unconditional facts included.
-    fn implied(&self, key: &(LocalId, bool)) -> Implied {
-        match self.when.get(key) {
+    fn implied(&self, key: Outcome) -> Implied {
+        match self.when.get(&key) {
             Some(Implied::Unreachable) => Implied::Unreachable,
             Some(Implied::Present(locals)) => {
                 Implied::Present(locals.union(&self.present).copied().collect())
@@ -206,7 +209,7 @@ impl Facts {
     /// Keeps only what one more incoming edge also knows; answers whether
     /// `self` changed.
     fn meet(&mut self, incoming: &Self) -> bool {
-        let keys: HashSet<(LocalId, bool)> = self
+        let keys: HashSet<Outcome> = self
             .when
             .keys()
             .chain(incoming.when.keys())
@@ -215,7 +218,7 @@ impl Facts {
         let when = keys
             .into_iter()
             .map(|key| {
-                let met = match (self.implied(&key), incoming.implied(&key)) {
+                let met = match (self.implied(key), incoming.implied(key)) {
                     (Implied::Unreachable, other) | (other, Implied::Unreachable) => other,
                     (Implied::Present(left), Implied::Present(right)) => {
                         Implied::Present(left.intersection(&right).copied().collect())
@@ -237,6 +240,9 @@ impl Facts {
         changed
     }
 }
+
+/// Receives a statement and what is known before it.
+type Visit<'visit> = dyn FnMut(&Statement, &Facts) + 'visit;
 
 /// The presence tests of one body.
 struct Tests<'mir> {
@@ -271,12 +277,11 @@ impl Tests<'_> {
                 let Some(slot) = entry.get_mut(target.index()) else {
                     return;
                 };
-                let changed = match slot {
-                    Some(known) => known.meet(&incoming),
-                    None => {
-                        *slot = Some(incoming);
-                        true
-                    }
+                let changed = if let Some(known) = slot {
+                    known.meet(&incoming)
+                } else {
+                    *slot = Some(incoming);
+                    true
                 };
                 if changed && !queue.contains(&target) {
                     queue.push_back(target);
@@ -310,7 +315,7 @@ impl Tests<'_> {
         &self,
         block: &BasicBlock,
         mut facts: Facts,
-        visit: &mut dyn FnMut(&Statement, &Facts),
+        visit: &mut Visit<'_>,
         edge: &mut dyn FnMut(BlockId, Facts),
     ) {
         for statement in &block.statements {
