@@ -490,6 +490,26 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `value` is the truth of an object that may be absent: true for
+    /// any object, so nothing it holds is read.
+    fn asks_whether_an_object_is_there(&self, value: &Rvalue) -> bool {
+        let Rvalue::Unary {
+            op: smelt_hir::UnaryOp::Not,
+            operand,
+        } = value
+        else {
+            return false;
+        };
+        self.operand_ty(operand).is_ok_and(|ty| {
+            matches!(
+                self.mir
+                    .types
+                    .get(crate::classify::strip_optionals(self.mir, ty)),
+                Some(Type::Class { .. } | Type::List(_) | Type::Set(_) | Type::Dict(..))
+            )
+        })
+    }
+
     /// Record what this body, part of `owner`, does with the type parameters of
     /// `owner`: what its calls hand on, and the ones it observes itself.
     fn collect_uses(&self, owner: FuncId, uses: &mut Uses) -> Result<(), EmitError> {
@@ -556,7 +576,9 @@ impl FunctionEmitter<'_> {
         );
         for block in &self.function.blocks {
             let mut operation = |value: &Rvalue, dest: Option<TypeId>| {
-                if matches!(value, Rvalue::Use(_) | Rvalue::Closure { .. }) {
+                if matches!(value, Rvalue::Use(_) | Rvalue::Closure { .. })
+                    || self.asks_whether_an_object_is_there(value)
+                {
                     return;
                 }
                 let mut read = Vec::new();
