@@ -70,7 +70,7 @@ pub(in crate::lower) fn abstract_classes_as_unions(mir: &mut Mir) {
     mir.classes = classes;
     mir.interfaces = interfaces;
     mir.globals = globals;
-    mir.map_type_arguments(|types, ty| rewrite(types, ty, &replacements, &mut cache));
+    mir.map_type_arguments(|arena, ty| rewrite(arena, ty, &replacements, &mut cache));
 }
 
 /// Each non-generic abstract class with no fields, methods or abstract

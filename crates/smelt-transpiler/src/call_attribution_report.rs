@@ -733,14 +733,19 @@ impl<'report> Agreement<'report> {
     /// How `argument` compares; `None` where the receiver's type gives it, not
     /// the call.
     fn of(argument: &'report TypeArgument) -> Option<Self> {
-        Some(match argument.stated.as_ref()? {
-            StatedArgument::Unresolved(reason) => Self::NotStated(reason),
-            _ if !argument.lifted => Self::NotGeneric,
-            StatedArgument::Type(stated) if stated.rust == argument.ty.rust => Self::Same,
-            StatedArgument::Type(_) if argument.ty.typedness == Typedness::Erased => {
-                Self::EnteredErased
-            }
-            _ => Self::AnotherType,
+        let stated = argument.stated.as_ref()?;
+        if let StatedArgument::Unresolved(reason) = stated {
+            return Some(Self::NotStated(reason));
+        }
+        let entered = &argument.ty;
+        Some(if !argument.lifted {
+            Self::NotGeneric
+        } else if matches!(stated, StatedArgument::Type(source) if source.rust == entered.rust) {
+            Self::Same
+        } else if entered.typedness == Typedness::Erased {
+            Self::EnteredErased
+        } else {
+            Self::AnotherType
         })
     }
 

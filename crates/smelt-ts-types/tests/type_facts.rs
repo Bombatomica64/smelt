@@ -920,6 +920,10 @@ fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
     Ok(())
 }
 
+/// A call's type arguments as text, and whether they are an overload's rather
+/// than the implementation's.
+type StatedCall = (Vec<String>, bool);
+
 /// A generic call or `new` states each type parameter of the signature it
 /// resolved to: explicit, inferred, a default, the source's own `unknown`, and
 /// a class's at its constructor. The answer is the checker's, so a `T` only a
@@ -940,22 +944,25 @@ same("a" as string); same<number>(1); either(1, mixed); tagged(3);
 same(opaque); same(JSON.parse("1")); plain(4); pick(true, true); pick("k"); new Box(2.5);
 "#;
     let facts = facts(source)?;
-    let stated = |needle: &str| -> Result<Option<(Vec<String>, bool)>, String> {
+    let stated = |needle: &str| -> Result<Option<StatedCall>, String> {
         let (start, end) = span_of(source, needle, 0)?;
         Ok(facts.instantiation(FILE, start, end).map(|found| {
             let arguments = found
                 .arguments
                 .iter()
                 .map(|(name, ty)| {
-                    let display = facts.types.get(*ty).and_then(|ty| ty.display.as_deref());
+                    let display = facts
+                        .types
+                        .get(*ty)
+                        .and_then(|fact| fact.display.as_deref());
                     format!("{name} = {}", display.unwrap_or("?"))
                 })
                 .collect();
             (arguments, found.overload)
         }))
     };
-    let own = |arguments: &[&str]| {
-        let arguments = arguments.iter().map(|text| (*text).to_owned()).collect();
+    let own = |expected: &[&str]| {
+        let arguments = expected.iter().map(|text| (*text).to_owned()).collect();
         Some((arguments, false))
     };
     assert_eq!(stated("same(\"a\" as string)")?, own(&["T = string"]));
@@ -980,7 +987,7 @@ same(opaque); same(JSON.parse("1")); plain(4); pick(true, true); pick("k"); new 
 /// nothing.
 #[test]
 fn a_generic_function_value_has_the_slot_that_instantiates_it() -> Result<(), String> {
-    let source = r#"
+    let source = r"
 declare function twice<T>(value: T, step: (value: T) => T): T;
 declare function either(step?: (value: string) => string): void;
 declare function keep(step: <U>(value: U) => U): void;
@@ -989,7 +996,7 @@ twice(2, /*a*/same); either(/*b*/same); keep(/*c*/same); /*d*/same(1);
 const typed: (value: boolean) => boolean = /*e*/same;
 const free = /*f*/same;
 const spelled = /*g*/same<string>;
-"#;
+";
     let facts = facts(source)?;
     let slot = |mark: &str| -> Result<Option<String>, String> {
         let (_, start) = span_of(source, mark, 0)?;

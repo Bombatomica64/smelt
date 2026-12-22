@@ -122,8 +122,8 @@ impl Mir {
             .collect();
         let (types, symbols) = (&self.types, &self.symbols);
         let mut align = |type_args: &mut TypeArguments, callee: Option<FuncId>| {
-            if let Some(callee) = callee {
-                *type_args = generic.get(&callee).map_or_else(
+            if let Some(target) = callee {
+                *type_args = generic.get(&target).map_or_else(
                     || TypeArguments::Each(Vec::new()),
                     |params| type_args.for_params(params, types, symbols),
                 );

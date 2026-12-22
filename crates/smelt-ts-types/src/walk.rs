@@ -346,13 +346,13 @@ fn generic_value_slot(converter: &mut Converter<'_>, node: P<Node>) -> Option<cr
     let spelled = node
         .parent()
         .filter(|parent| parent.kind() == Kind::ExpressionWithTypeArguments);
-    let slot = match spelled {
+    let expected = match spelled {
         Some(parent) => converter.checker().get_type_at_location(parent),
         None => converter
             .checker()
             .get_contextual_type_exported(node, ContextFlags::None)?,
     };
-    let slot = converter.checker().get_non_nullable_type(slot);
+    let slot = converter.checker().get_non_nullable_type(expected);
     match converter
         .checker()
         .get_signatures_of_type_exported(slot, SignatureKind::Call)
