@@ -504,8 +504,7 @@ impl ModuleBuilder<'_> {
         let Some(method) = NumericFormatMethod::from_js_name(&member.property.name) else {
             return Ok(None);
         };
-        let operand = self.expression(&member.object, body)?;
-        let operand = self.narrowed_receiver(operand, body);
+        let operand = self.builtin_receiver(&member.object, body)?;
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, operand)),
             Some(Type::Int | Type::Float)
@@ -550,8 +549,7 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let operand = self.expression(&member.object, body)?;
-        let operand = self.narrowed_receiver(operand, body);
+        let operand = self.builtin_receiver(&member.object, body)?;
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, operand)),
             Some(Type::Int | Type::Float)

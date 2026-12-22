@@ -677,6 +677,17 @@ impl ModuleBuilder<'_> {
         receiver
     }
 
+    /// Lower `object` as the receiver of a builtin method: the value itself,
+    /// or the arm a narrowing proved ([`Self::narrowed_receiver`]).
+    pub(in crate::lowering) fn builtin_receiver(
+        &mut self,
+        object: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let receiver = self.expression(object, body)?;
+        Ok(self.narrowed_receiver(receiver, body))
+    }
+
     /// Whether every part of the union payload `ty` has a statically known
     /// shape, so the backend carries the union as its own enum and the
     /// projected arm is a concrete value. This is the structural half of the
@@ -684,7 +695,7 @@ impl ModuleBuilder<'_> {
     /// parameter, a mapped or indexed-access type, `never` or nullish answers
     /// `false` here, even where the backend could still lift it to a generic
     /// (the projection is then left out and the read keeps its erased reader).
-    fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
                 Type::Unknown

@@ -5929,3 +5929,29 @@ fn loop_class_per_iteration_binding() -> TestResult {
         "a binding the body never writes keeps its plain copy",
     )
 }
+
+/// A failed `Array.isArray(v)` proves `v` is none of its union's array or
+/// tuple arms, as TypeScript's control flow gives: after `if (v === undefined)`,
+/// `typeof v === "number"` and `Array.isArray(v)` each return, `v` on
+/// `number | string | number[] | undefined` is the string arm, and an `else`
+/// branch on an optional union keeps its absence. `!Array.isArray(v)` proves
+/// the same on the then side. A union with no array arm is the near-miss: the
+/// failed guard proves nothing. Type preservation, on the same source: `f`
+/// reads every arm typed, never through `SmeltUnknown`.
+#[test]
+fn is_array_inverse_narrowing() -> TestResult {
+    let program = verified_program("is_array_inverse_narrowing", &[])?;
+    let f = program
+        .split("fn f(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or("`f` is emitted")?;
+    ensure(
+        f.starts_with("v: Option<SmeltUnion"),
+        format!("`f` takes the optional union:\n{f}"),
+    )?;
+    ensure(
+        !f.contains("SmeltUnknown"),
+        format!("`f` reads its arms typed:\n{f}"),
+    )
+}
