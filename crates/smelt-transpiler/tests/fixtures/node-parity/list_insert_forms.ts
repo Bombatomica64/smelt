@@ -88,6 +88,9 @@ function receivers(): void {
   const box: { list: number[] } = { list: [3] };
   box.list.unshift(1, ...[2]);
   console.log(box.list.join());
+  const shared: number[] = [1];
+  const same = (): number[] => shared;
+  console.log(same().unshift(0, ...[5]), shared.join());
 }
 
 function wider(): void {
