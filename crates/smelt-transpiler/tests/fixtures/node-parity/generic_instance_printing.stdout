@@ -1,0 +1,49 @@
+Cell { held: null }
+Cell { held: undefined }
+Cell { held: 3 } Cell { held: 's' } Cell { held: true }
+Pair { first: 1, second: 'b' }
+Pair { first: null, second: undefined }
+[ Cell { held: 1 }, Cell { held: 2 } ]
+[ Cell { held: null } ]
+{ c: Cell { held: true } }
+Map(1) { 'k' => Cell { held: null } }
+Cell { held: Cell { held: null } }
+Cell { held: [ null, 1 ] }
+Named { held: null, name: 'n' }
+Chain { value: null, next: Chain { value: 2, next: null } }
+Many { items: [], byName: {}, last: undefined }
+Many { items: [ null, 4 ], byName: { a: null, b: 4 }, last: 4 }
+Many { items: [ 'x' ], byName: { a: 'x' }, last: 'x' }
+Either { value: 's' } Either { value: 4 }
+Tagged { tag: 't', count: 1 }
+{ key: 'k', value: null }
+{ key: 'k', value: 1, note: null }
+Cell { held: 'in' }
+{ kind: 'some', value: 1 } { kind: 'some', value: 'a' }
+{ kind: 'some', value: null }
+Holder {
+  item: { kind: 'some', value: 1 },
+  list: [ { kind: 'some', value: 1 }, { kind: 'none' } ]
+}
+Holder {
+  item: { kind: 'some', value: null },
+  list: [ { kind: 'some', value: null }, { kind: 'none' } ]
+}
+[
+  Holder {
+    item: { kind: 'some', value: 's' },
+    list: [ [Object], [Object] ]
+  }
+]
+Cell { held: 1 }
+[ Cell { held: 1 } ]
+Pair { first: 1, second: [ 1 ] }
+Cell { held: 'a' }
+[ Cell { held: 'a' } ]
+Pair { first: 'a', second: [ 'a' ] }
+Cell { held: [ 1, 2 ] }
+[ Cell { held: [ 1, 2 ] } ]
+Pair { first: [ 1, 2 ], second: [ [ 1, 2 ] ] }
+Cell { held: { a: 1 } }
+[ Cell { held: { a: 1 } } ]
+Pair { first: { a: 1 }, second: [ { a: 1 } ] }

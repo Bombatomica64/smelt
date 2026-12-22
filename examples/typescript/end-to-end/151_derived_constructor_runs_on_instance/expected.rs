@@ -1232,8 +1232,8 @@ struct Point4 {
     x: f64,
     y: f64,
     z: f64,
-    w: f64,
     tag: JsString,
+    w: f64,
 }
 
 #[allow(dead_code)]
@@ -1692,7 +1692,7 @@ impl Point3 {
 impl Point4 {
     fn new(tag: JsString) -> Self {
     let _smelt_tmp_3: f64;
-    let mut this: Self = Point4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0, tag: JsString::new() };
+    let mut this: Self = Point4 { x: 0.0, y: 0.0, z: 0.0, tag: JsString::new(), w: 0.0 };
     let _smelt_tmp_2: Self = Self::__smelt_init_Point3(this, 1.0, 2.0, 3.0);
     this = _smelt_tmp_2;
     this.w = 9.0;

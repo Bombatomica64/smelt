@@ -7,7 +7,7 @@ class Tally fields [Public total: Float, Public history: String] constructor Som
 class DoubleTally fields [Public doubled: Bool] constructor Some(FuncId(7)) methods []
 class Point fields [Public x: Float, Public y: Float] constructor Some(FuncId(8)) methods []
 class Point3 fields [Public z: Float] constructor Some(FuncId(9)) methods []
-class Point4 fields [Public w: Float, Public tag: String] constructor Some(FuncId(10)) methods []
+class Point4 fields [Public tag: String, Public w: Float] constructor Some(FuncId(10)) methods []
 class Counter fields [Public count: Float] constructor Some(FuncId(11)) methods [FuncId(12)]
 class FromThree fields [] constructor Some(FuncId(13)) methods []
 class Labelled fields [Public label: String] constructor Some(FuncId(14)) methods []
