@@ -5,7 +5,7 @@ The generated crate is left byte-for-byte as `smelt build` emitted it, apart fro
 three added module files and a replaced `fn main`. That matters for two reasons:
 the numbers must describe code Smelt actually produces, not code we touched up,
 and the emitter preserves file mtimes so Cargo can reuse incremental artifacts
-(see `## Generated Rust incremental builds` in AGENTS.md) -- rewriting the tree
+(see `crate_writer.rs`) -- rewriting the tree
 would throw that away.
 
 Steps per library:
@@ -305,7 +305,7 @@ def main() -> int:
         inject(name, dist)
         if not args.skip_build:
             # Touch every generated source before building. The Rust emitter
-            # deliberately preserves generated-file mtimes (see CLAUDE.md) so that
+            # deliberately preserves generated-file mtimes (see crate_writer.rs) so that
             # Cargo can reuse incremental artifacts for large generated crates —
             # but Cargo decides what to rebuild FROM mtimes, so switching between
             # two trees that emit different bytes can leave the previous tree's

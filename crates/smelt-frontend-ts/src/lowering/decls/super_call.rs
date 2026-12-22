@@ -43,8 +43,7 @@ use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Field, Literal, Span, Stmt,
 /// **The asymmetry is deliberate — do not "make it consistent" by erasing the
 /// first three.** TypeScript's own lib types are `name: string`,
 /// `message: string`, `stack?: string`, `cause?: unknown`, and `tsc` rejects
-/// source that violates them before Smelt runs (see the "Frontend validation
-/// boundaries" rule in `AGENTS.md`). So three of these four slots are ordinary
+/// source that violates them before Smelt runs. So three of these four slots are ordinary
 /// strings, not dynamic boundaries, and Smelt's own `Error.name`/`.message`/
 /// `.stack` read-path resolver already types them exactly this way
 /// (`builtin_class_field_type` in `lowering/ty/annotations.rs`).

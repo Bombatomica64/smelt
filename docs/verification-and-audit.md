@@ -1,9 +1,7 @@
 # Verification contracts and audit evidence
 
-The full checklist behind the "Verification contracts and audit evidence" rules in
-`AGENTS.md`. Read it before correcting an expectation, adding or correcting a general
-lowering rule, running or answering an audit, or doing optimization work. The rules in
-`AGENTS.md` are binding; this file states them in full, with examples.
+Read this before correcting an expectation, adding or correcting a general lowering rule,
+running or answering an audit, or doing optimization work.
 
 ## Verification contracts and generated output
 
@@ -11,8 +9,8 @@ Treat expected source behavior and type preservation as requirements independent
 implementation. Never make a fix pass by weakening assertions, deleting coverage,
 broadening erasure classifications, or relaxing a baseline. If an expectation is wrong,
 document the old and new requirement, the source-language evidence, and why the correction
-preserves the intended guarantee. Follow the specific baseline-update rules in `AGENTS.md`
-("SmeltUnknown enforcement", "Typedness ratchet").
+preserves the intended guarantee. Baseline updates follow
+`blocker-logs/README.md`.
 
 Fix lowering, emission, or runtime helpers at their source. Edits to generated Rust may be
 used to investigate a failure, but are not a durable fix. When a change affects committed

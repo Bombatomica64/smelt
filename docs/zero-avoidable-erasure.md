@@ -4,7 +4,7 @@ Status: long-term goal, agreed with the project owner on 2026-12-17.
 
 **Every value whose source type has a static shape keeps that shape in the generated Rust.** The tagged runtime
 value `SmeltUnknown` (and its callable form `SmeltErasedFunction`) remains only where the source itself is
-dynamic. This is the north star of [`AGENTS.md`](../AGENTS.md) stated as a number that can reach zero.
+dynamic. This is the north star of the [`README.md`](../README.md) stated as a number that can reach zero.
 
 ## What counts
 
@@ -20,6 +20,16 @@ choice, and forcing it to zero would mean guessing a type.
 
 The goal is met by better lowering, never by moving a reason or a generated line from avoidable to legitimate.
 Reclassifying needs the project owner's decision.
+
+## Adding an erasure
+
+`SmeltUnknown` is for real dynamic boundaries: source `unknown`, erased interop, JSON and plugin values, values
+narrowed at run time. It is never a way to make generated Rust compile, reconcile union arms, or skip flow narrowing
+or a typed adapter. A source `unknown` that is only type-level plumbing keeps its concrete or generic shape.
+
+A change that introduces or widens one names the boundary in a comment, adds a regression test showing that concrete
+types, unions or scoped generics cannot represent the value, and reports any net increase in its pull request.
+Conversions are explicit adapters (`IntoSmeltUnknown`, checked casts, guards).
 
 ## How it is measured
 

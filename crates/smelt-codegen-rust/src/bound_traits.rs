@@ -692,7 +692,7 @@ pub(crate) fn constraint_is_property_key(mir: &Mir, constraint: Option<TypeId>) 
 /// {}`, `T extends unknown`), so it names no member a body could use.
 ///
 /// `tsc` already rejects a primitive argument at an `object` bound; Smelt
-/// does not re-check it (AGENTS.md, frontend validation boundaries). What
+/// does not re-check it. What
 /// the bound leaves is a parameter like an unconstrained one: a hand port
 /// writes `fn first_of<T>(xs: &[T]) -> Option<T>`, not a function over the
 /// carrier.
