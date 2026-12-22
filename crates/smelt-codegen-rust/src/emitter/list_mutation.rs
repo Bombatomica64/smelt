@@ -483,11 +483,6 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(self.operand_ty(index)?), Some(Type::Int)) {
             return Err(EmitError::new("list insert index must be int"));
         }
-        if self.operand_ty(item)? != *item_ty {
-            return Err(EmitError::new(
-                "list insert item must match the list element type",
-            ));
-        }
         if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             return Err(EmitError::new("list insert destination must be None"));
         }
@@ -498,7 +493,7 @@ impl FunctionEmitter<'_> {
         };
         let list_text = self.local_value(*local)?;
         let index_text = self.operand_expr(index)?;
-        let item_text = self.operand_expr(item)?;
+        let item_text = self.value_at_type(item, *item_ty)?;
         let list_mut = list_write_expr(&list_text);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_len = {list_text}.len() as i64; let smelt_requested = {index_text} as i64; let smelt_insert_index = (if smelt_requested < 0 {{ (smelt_len + smelt_requested).max(0) }} else {{ smelt_requested.min(smelt_len) }}) as usize; let smelt_insert_item = {item_text}; {list_mut}.insert(smelt_insert_index, smelt_insert_item); () }}",
@@ -784,7 +779,9 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list remove receiver must be a list"));
         };
-        if self.operand_ty(item)? != *item_ty {
+        let function_search =
+            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?;
+        if function_search.is_none() && self.operand_ty(item)? != *item_ty {
             return Err(EmitError::new(
                 "list remove item must match the list element type",
             ));
@@ -800,6 +797,13 @@ impl FunctionEmitter<'_> {
         // removal takes its write borrow of the same shared buffer.
         let list_read = list_read_expr(&list_text);
         let list_mut = list_write_expr(&list_text);
+        if let Some((needle, matches)) = function_search {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; let smelt_remove_index = {list_read}.iter().position(|smelt_item| {matches}); match smelt_remove_index {{ Some(smelt_found) => {{ {list_mut}.remove(smelt_found); Ok(()) }} None => Err(smelt_py_value_error(\"list.remove(x): x not in list\")) }} }}",
+                list_read = list_read.tight(),
+                list_mut = list_mut.tight()
+            )));
+        }
         if self.list_item_uses_same_value_zero(*item_ty) {
             if self.mir.types.get(*item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(

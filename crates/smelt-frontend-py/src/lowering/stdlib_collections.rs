@@ -171,16 +171,8 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .get(1)
-            .map(|default| self.expression(default, body))
+            .map(|default| self.stored_value(default, value_ty, "dict.pop() default must match the dict value type", body))
             .transpose()?;
-        if let Some(default_expr) = default
-            && Self::expr_ty(body, default_expr) != value_ty
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[1].range()),
-                "dict.pop() default must match the dict value type",
-            ));
-        }
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::DictPop { dict, key, default },
             ty: value_ty,
@@ -255,15 +247,9 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .get(1)
-            .map(|default| self.expression(default, body))
+            .map(|default| self.stored_value(default, value_ty, "dict.get() default must match the dict value type", body))
             .transpose()?;
-        let ty = if let Some(default_expr) = default {
-            if Self::expr_ty(body, default_expr) != value_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(call.arguments.args[1].range()),
-                    "dict.get() default must match the dict value type",
-                ));
-            }
+        let ty = if default.is_some() {
             value_ty
         } else {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, value_ty)
@@ -307,13 +293,12 @@ impl ModuleBuilder<'_> {
                 "dict.setdefault() key must match the dict key type",
             ));
         }
-        let default = self.expression(&call.arguments.args[1], body)?;
-        if Self::expr_ty(body, default) != value_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[1].range()),
-                "dict.setdefault() default must match the dict value type",
-            ));
-        }
+        let default = self.stored_value(
+            &call.arguments.args[1],
+            value_ty,
+            "dict.setdefault() default must match the dict value type",
+            body,
+        )?;
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::DictSetDefault { dict, key, default },
             ty: value_ty,

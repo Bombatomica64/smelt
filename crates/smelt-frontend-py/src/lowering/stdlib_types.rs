@@ -746,15 +746,24 @@ impl ModuleBuilder<'_> {
         }
         let list = self.expression(&attr.value, body)?;
         let list_ty = Self::expr_ty(body, list);
-        if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
+        let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Ok(None);
-        }
-        let other = self.expression(&call.arguments.args[0], body)?;
-        if Self::expr_ty(body, other) != list_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "list.extend() argument must match the receiver list type",
-            ));
+        };
+        let mut other = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let other_ty = Self::expr_ty(body, other);
+        if other_ty != list_ty {
+            // The items are copied out of `other`, so each only has to be an
+            // item of this list.
+            let items_fit = matches!(self.ctx.krate.types.get(other_ty), Some(Type::List(item))
+                if self.is_value_of(*item, element_ty));
+            if !items_fit {
+                return Err(SmeltError::unsupported(
+                    self.span(call.arguments.args[0].range()),
+                    "list.extend() argument must match the receiver list type",
+                ));
+            }
+            let span = Self::expr_span(body, other);
+            other = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: other }, ty: list_ty, span });
         }
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
@@ -798,13 +807,12 @@ impl ModuleBuilder<'_> {
                 "list.insert() index must be int",
             ));
         }
-        let item = self.expression(&call.arguments.args[1], body)?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[1].range()),
-                "list.insert() item must match the list element type",
-            ));
-        }
+        let item = self.stored_value(
+            &call.arguments.args[1],
+            element_ty,
+            "list.insert() item must match the list element type",
+            body,
+        )?;
         let position = self.py_int_as_size(index, body);
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {

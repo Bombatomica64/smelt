@@ -197,6 +197,7 @@ impl ModuleBuilder<'_> {
         let (fn_body, params, variadics, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
+            this.scope.returned = Some(annotated_return_ty);
             if generator_scope.is_some() {
                 fn_body.set_generator(true);
             }

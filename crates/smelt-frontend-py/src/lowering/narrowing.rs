@@ -477,6 +477,11 @@ impl ModuleBuilder<'_> {
             }
             Expr::Call(call) => self.isinstance_facts(call, body).unwrap_or_default(),
             Expr::Compare(compare) => self.none_test_facts(compare, body).unwrap_or_default(),
+            // `None` is falsy, so a truthy value is present. A falsy one may be
+            // either `None` or an empty payload, which proves nothing.
+            Expr::Name(_) | Expr::Attribute(_) => {
+                NarrowingFacts { then_facts: self.present_facts(test, body).unwrap_or_default(), else_facts: Vec::new() }
+            }
             _ => NarrowingFacts::default(),
         }
     }
@@ -492,6 +497,17 @@ impl ModuleBuilder<'_> {
         let ((tested, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), tested)) = (compare.first_operand(), right) else {
             return None;
         };
+        let present = self.present_facts(tested, body)?;
+        match op {
+            CmpOp::Is => Some(NarrowingFacts { then_facts: Vec::new(), else_facts: present }),
+            CmpOp::IsNot => Some(NarrowingFacts { then_facts: present, else_facts: Vec::new() }),
+            _ => None,
+        }
+    }
+
+    /// The fact that `tested`, a single-binding local or a field of one, of an
+    /// optional type, is present: it holds the optional's payload.
+    fn present_facts(&mut self, tested: &Expr, body: &Body) -> Option<Vec<(NarrowKey, TypeId)>> {
         let (key, tested_ty) = match tested {
             Expr::Name(name) => {
                 if !self.scope.single_binding.contains(name.id.as_str()) {
@@ -519,12 +535,7 @@ impl ModuleBuilder<'_> {
         let &Type::Optional(inner, _) = self.ctx.krate.types.get(tested_ty)? else {
             return None;
         };
-        let present = vec![(key, inner)];
-        match op {
-            CmpOp::Is => Some(NarrowingFacts { then_facts: Vec::new(), else_facts: present }),
-            CmpOp::IsNot => Some(NarrowingFacts { then_facts: present, else_facts: Vec::new() }),
-            _ => None,
-        }
+        Some(vec![(key, inner)])
     }
 
     /// The facts of `isinstance(name, T)` on a single-binding local of a
