@@ -5725,3 +5725,28 @@ fn class_shares_outer_binding() -> TestResult {
         "a binding no per-evaluation class shares keeps its local",
     )
 }
+
+/// An unannotated instance field whose initializer reads its own class's
+/// static (`value = Counter.start`, in a template, through a class
+/// expression's inner name, beside a base's static) is typed by the checker
+/// while the class is not yet bound, and the constructor reads the static
+/// when each instance is made, so a later `Counter.start = 20` shows in the
+/// next instance. The annotated field is the near-miss. Type preservation, on
+/// the same source: each field keeps its concrete type.
+#[test]
+fn field_initializer_reads_own_static() -> TestResult {
+    let program = verified_program("field_initializer_reads_own_static", &[])?;
+    for expected in [
+        "    value: f64,",
+        "    next: f64,",
+        "    label: JsString,",
+        "    corners: f64,",
+        "    text: JsString,",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
