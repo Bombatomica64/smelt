@@ -88,6 +88,7 @@ pub(crate) mod cycle_collection;
 pub(crate) mod deep_equality;
 pub(crate) mod deps;
 mod derive_impls;
+pub(crate) mod destination_instances;
 pub(crate) mod dict_adoption;
 mod emitter;
 mod erased_list_alias;
@@ -139,9 +140,11 @@ pub use contract::{
 };
 pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
+pub use destination_instances::settle_destination_instances;
 pub use emitter::call_attribution::{
-    CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage, Implementation,
-    ImplementationKind, Slot, StatedArgument, TypeArgument, TypeView,
+    CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage,
+    DestinationArgument, Implementation, ImplementationKind, Slot, StatedArgument, TypeArgument,
+    TypeView,
 };
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.

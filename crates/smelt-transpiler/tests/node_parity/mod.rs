@@ -11,6 +11,7 @@ mod bracket_keys;
 mod call_arguments;
 mod call_attribution;
 mod control_flow;
+mod destination_instances;
 mod function_keys;
 mod function_unions;
 mod generic_union_containers;

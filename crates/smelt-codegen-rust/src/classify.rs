@@ -1035,6 +1035,182 @@ fn record_property_type(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_hi
         .map(|candidate| candidate.ty)
 }
 
+/// `ty` without its optional layers.
+fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
+    while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+        ty = *inner;
+    }
+    ty
+}
+
+/// The declared type of `local` in `locals`.
+fn declared_local_type(
+    locals: &[smelt_mir::LocalDecl],
+    local: LocalId,
+) -> Option<smelt_hir::TypeId> {
+    usize::try_from(local.0)
+        .ok()
+        .and_then(|index| locals.get(index))
+        .map(|decl| decl.ty)
+}
+
+/// Whose type parameters a slot's type spells.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SlotOwner {
+    /// The body's: a local of it, or its return.
+    Body,
+    /// The declaration's that holds the slot: a callee's parameter, a record's
+    /// field. The use may have them at other types.
+    Declaration,
+}
+
+/// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
+/// with the slot's declared type.
+///
+/// These are the operands [`for_each_value_flow_into_parts`] reads the types
+/// of, or those of [`for_each_value_flow`] with `parts` off.
+pub(crate) fn for_each_operand_flow(
+    mir: &Mir,
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    return_ty: smelt_hir::TypeId,
+    parts: bool,
+    mut hand: impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
+) {
+    let strip = |ty| strip_optionals(mir, ty);
+    let local_ty = declared_local_type;
+    for block in blocks {
+        for statement in &block.statements {
+            if let Statement::Assign {
+                dest,
+                value: Rvalue::Use(operand),
+            } = statement
+                && let Some(slot) = local_ty(locals, *dest)
+            {
+                hand(operand, slot, SlotOwner::Body);
+            }
+            if !parts {
+                continue;
+            }
+            match statement {
+                Statement::Assign {
+                    value: Rvalue::Struct { class, fields },
+                    ..
+                } => {
+                    for (field, operand) in fields {
+                        if let Some(slot) = record_field_type(mir, *class, *field) {
+                            hand(operand, slot, SlotOwner::Declaration);
+                        }
+                    }
+                }
+                // A record literal is a keyed aggregate at a record
+                // type: each value lands in the property its key names.
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::Dict(entries),
+                } => {
+                    if let Some(Type::Class { name, .. }) =
+                        local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        for (key, operand) in entries {
+                            let Operand::Const(smelt_mir::Constant::String(property)) = key else {
+                                continue;
+                            };
+                            if let Some(slot) = record_property_type(mir, *name, property) {
+                                hand(operand, slot, SlotOwner::Declaration);
+                            }
+                        }
+                    }
+                }
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::List(items),
+                } => {
+                    if let Some(Type::List(element)) =
+                        local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        for operand in items {
+                            hand(operand, *element, SlotOwner::Body);
+                        }
+                    }
+                }
+                Statement::Assign {
+                    value: Rvalue::GlobalSet { global, value },
+                    ..
+                } => {
+                    if let Some(slot) = usize::try_from(*global)
+                        .ok()
+                        .and_then(|index| mir.globals.get(index))
+                    {
+                        hand(value, slot.ty, SlotOwner::Declaration);
+                    }
+                }
+                Statement::AssignPlace {
+                    place: Place::Field { base, field },
+                    value: Rvalue::Use(operand),
+                } => {
+                    if let Some(Type::Class { name, .. }) =
+                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                        && let Some(slot) = record_field_type(mir, *name, *field)
+                    {
+                        hand(operand, slot, SlotOwner::Declaration);
+                    }
+                }
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::DictEntryUpdate { .. }
+                | Statement::StorageLive(_) => {}
+            }
+        }
+        match &block.terminator {
+            Some(smelt_mir::Terminator::Call { callee, args, .. }) => {
+                let static_params = |function: &smelt_mir::FuncId| -> Vec<smelt_hir::TypeId> {
+                    usize::try_from(function.0)
+                        .ok()
+                        .and_then(|index| mir.functions.get(index))
+                        .map_or_default(|target| {
+                            target
+                                .params
+                                .iter()
+                                .filter_map(|param| local_ty(&target.locals, *param))
+                                .collect()
+                        })
+                };
+                // `(arguments, parameter types)`: a base initializer's
+                // first argument is the derived receiver, and the rest are
+                // the base constructor's own arguments (`super(record)`).
+                let (handed, params): (&[Operand], Vec<smelt_hir::TypeId>) = match callee {
+                    smelt_mir::Callee::Static(function, _) => (args, static_params(function)),
+                    smelt_mir::Callee::BaseInit(function) => {
+                        (args.get(1..).unwrap_or_default(), static_params(function))
+                    }
+                    smelt_mir::Callee::Indirect(operand) => {
+                        let params = operand
+                            .local()
+                            .and_then(|local| local_ty(locals, local))
+                            .and_then(|ty| mir.types.get(strip(ty)));
+                        if let Some(Type::Function(function)) = params {
+                            (args, function.params.clone())
+                        } else {
+                            (args, Vec::new())
+                        }
+                    }
+                    // A builtin's or an op's operands are not parameters
+                    // of a body: what they keep is read beside the
+                    // container they write (see above).
+                    smelt_mir::Callee::Builtin(_) | smelt_mir::Callee::Op(..) => (args, Vec::new()),
+                };
+                for (operand, slot) in handed.iter().zip(params) {
+                    hand(operand, slot, SlotOwner::Declaration);
+                }
+            }
+            Some(smelt_mir::Terminator::Return(operand)) => {
+                hand(operand, return_ty, SlotOwner::Body);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
 /// [`for_each_value_flow_into_parts`] (`parts` on).
 fn scan_value_flows(
@@ -1042,179 +1218,43 @@ fn scan_value_flows(
     parts: bool,
     mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    let strip = |mut ty: smelt_hir::TypeId| {
-        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
-            ty = *inner;
-        }
-        ty
-    };
-    let local_ty = |locals: &[smelt_mir::LocalDecl], local: LocalId| {
-        usize::try_from(local.0)
-            .ok()
-            .and_then(|index| locals.get(index))
-            .map(|decl| decl.ty)
-    };
+    let strip = |ty| strip_optionals(mir, ty);
+    let local_ty = declared_local_type;
     let mut scan = |locals: &[smelt_mir::LocalDecl],
                     blocks: &[smelt_mir::BasicBlock],
                     return_ty: smelt_hir::TypeId| {
-        let mut hand = |operand: &Operand, slot: smelt_hir::TypeId| {
-            let (Operand::Copy(place) | Operand::Move(place)) = operand else {
-                return;
-            };
-            let handed = match place {
-                Place::Local(local) => local_ty(locals, *local),
-                // A value read out of a record's field or a container's
-                // element, handed on without a local of its own.
-                Place::Field { base, field } if parts => {
-                    match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                        Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
-                        _ => None,
+        for_each_operand_flow(
+            mir,
+            (locals, blocks),
+            return_ty,
+            parts,
+            |operand, slot, _| {
+                let (Operand::Copy(place) | Operand::Move(place)) = operand else {
+                    return;
+                };
+                let handed = match place {
+                    Place::Local(local) => local_ty(locals, *local),
+                    // A value read out of a record's field or a container's
+                    // element, handed on without a local of its own.
+                    Place::Field { base, field } if parts => {
+                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
+                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                            _ => None,
+                        }
                     }
+                    Place::Index { base, .. } if parts => {
+                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
+                            Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
+                            _ => None,
+                        }
+                    }
+                    Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
+                };
+                if let Some(source) = handed {
+                    flow(source, slot);
                 }
-                Place::Index { base, .. } if parts => {
-                    match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                        Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
-                        _ => None,
-                    }
-                }
-                Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
-            };
-            if let Some(source) = handed {
-                flow(source, slot);
-            }
-        };
-        for block in blocks {
-            for statement in &block.statements {
-                if let Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(operand),
-                } = statement
-                    && let Some(slot) = local_ty(locals, *dest)
-                {
-                    hand(operand, slot);
-                }
-                if !parts {
-                    continue;
-                }
-                match statement {
-                    Statement::Assign {
-                        value: Rvalue::Struct { class, fields },
-                        ..
-                    } => {
-                        for (field, operand) in fields {
-                            if let Some(slot) = record_field_type(mir, *class, *field) {
-                                hand(operand, slot);
-                            }
-                        }
-                    }
-                    // A record literal is a keyed aggregate at a record
-                    // type: each value lands in the property its key names.
-                    Statement::Assign {
-                        dest,
-                        value: Rvalue::Dict(entries),
-                    } => {
-                        if let Some(Type::Class { name, .. }) =
-                            local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
-                        {
-                            for (key, operand) in entries {
-                                let Operand::Const(smelt_mir::Constant::String(property)) = key
-                                else {
-                                    continue;
-                                };
-                                if let Some(slot) = record_property_type(mir, *name, property) {
-                                    hand(operand, slot);
-                                }
-                            }
-                        }
-                    }
-                    Statement::Assign {
-                        dest,
-                        value: Rvalue::List(items),
-                    } => {
-                        if let Some(Type::List(element)) =
-                            local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
-                        {
-                            for operand in items {
-                                hand(operand, *element);
-                            }
-                        }
-                    }
-                    Statement::Assign {
-                        value: Rvalue::GlobalSet { global, value },
-                        ..
-                    } => {
-                        if let Some(slot) = usize::try_from(*global)
-                            .ok()
-                            .and_then(|index| mir.globals.get(index))
-                        {
-                            hand(value, slot.ty);
-                        }
-                    }
-                    Statement::AssignPlace {
-                        place: Place::Field { base, field },
-                        value: Rvalue::Use(operand),
-                    } => {
-                        if let Some(Type::Class { name, .. }) =
-                            local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
-                            && let Some(slot) = record_field_type(mir, *name, *field)
-                        {
-                            hand(operand, slot);
-                        }
-                    }
-                    Statement::Assign { .. }
-                    | Statement::AssignPlace { .. }
-                    | Statement::DictEntryUpdate { .. }
-                    | Statement::StorageLive(_) => {}
-                }
-            }
-            match &block.terminator {
-                Some(smelt_mir::Terminator::Call { callee, args, .. }) => {
-                    let static_params = |function: &smelt_mir::FuncId| -> Vec<smelt_hir::TypeId> {
-                        usize::try_from(function.0)
-                            .ok()
-                            .and_then(|index| mir.functions.get(index))
-                            .map_or_default(|target| {
-                                target
-                                    .params
-                                    .iter()
-                                    .filter_map(|param| local_ty(&target.locals, *param))
-                                    .collect()
-                            })
-                    };
-                    // `(arguments, parameter types)`: a base initializer's
-                    // first argument is the derived receiver, and the rest are
-                    // the base constructor's own arguments (`super(record)`).
-                    let (handed, params): (&[Operand], Vec<smelt_hir::TypeId>) = match callee {
-                        smelt_mir::Callee::Static(function, _) => (args, static_params(function)),
-                        smelt_mir::Callee::BaseInit(function) => {
-                            (args.get(1..).unwrap_or_default(), static_params(function))
-                        }
-                        smelt_mir::Callee::Indirect(operand) => {
-                            let params = operand
-                                .local()
-                                .and_then(|local| local_ty(locals, local))
-                                .and_then(|ty| mir.types.get(strip(ty)));
-                            if let Some(Type::Function(function)) = params {
-                                (args, function.params.clone())
-                            } else {
-                                (args, Vec::new())
-                            }
-                        }
-                        // A builtin's or an op's operands are not parameters
-                        // of a body: what they keep is read beside the
-                        // container they write (see above).
-                        smelt_mir::Callee::Builtin(_) | smelt_mir::Callee::Op(..) => {
-                            (args, Vec::new())
-                        }
-                    };
-                    for (operand, slot) in handed.iter().zip(params) {
-                        hand(operand, slot);
-                    }
-                }
-                Some(smelt_mir::Terminator::Return(operand)) => hand(operand, return_ty),
-                _ => {}
-            }
-        }
+            },
+        );
     };
     for function in &mir.functions {
         scan(&function.locals, &function.blocks, function.return_ty);
