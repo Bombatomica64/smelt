@@ -294,8 +294,10 @@ impl FunctionEmitter<'_> {
         // that holds `null`. Slots whose payload cannot carry the tag (a
         // concrete inner or a tagged union with no nullish arm) keep the
         // collapsed `None` encoding. A slot whose type has a `null` layer of
-        // its own stores `null` there instead (`absent_value_at` below).
-        if matches!(operand, Operand::Const(Constant::None))
+        // its own stores `null` there instead (`absent_value_at` below), and so
+        // does Python's `None`, the only absent value it has: the slot's `None`.
+        if let Operand::Const(constant) = operand
+            && constant.absence(self.function.language) == Some(smelt_hir::Absence::Null)
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
             && !smelt_hir::type_normalize::peel_optional(&self.mir.types, target).2
             && self.optional_inner_preserves_erased_singletons(*inner)

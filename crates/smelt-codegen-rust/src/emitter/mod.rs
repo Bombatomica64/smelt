@@ -1127,7 +1127,7 @@ impl EmitContext {
                         // order the rescue asks them; `None` when the
                         // function keeps its generics.
                         let fallback = if emitter.stores_null_at_own_optional() {
-                            Some("stores null at an own `T | null`")
+                            Some("stores null at an own `T | undefined`")
                         } else if demotion_requested {
                             Some("demotion requested by the render")
                         } else if render.clean && !render.bound_conversions {

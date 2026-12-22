@@ -651,10 +651,11 @@ return _smelt_tmp_2;
 }
 
 #[test]
-fn generic_free_function_demotes_when_argument_omitted() {
-    // An omitted argument in a position mentioning a type parameter renders the erased default,
-    // which would pin `T = SmeltUnknown` while the return claimed `SmeltList<f64>`; the site
-    // demotes wholesale.
+fn omitted_optional_argument_keeps_the_call_generic() {
+    // Old requirement: the site demotes wholesale, because the omitted argument's erased default
+    // (`None::<SmeltUnknown>`) would pin `T = SmeltUnknown`.
+    // New requirement: the omitted optional argument is a bare `None`, which pins nothing, so `T`
+    // is the list's element. Evidence: node-parity `optional_callback_generics` (`lastOr`).
     let source = source_for(
         r"
 export function padded<T>(xs: T[], fill?: T): T[] {
@@ -668,12 +669,8 @@ export function usePadded(): number[] {
     );
 
     let body = rust_fn(&source, "use_padded");
-    assert!(body.contains(", None::<SmeltUnknown>)"), "{body}");
-    assert!(
-        body.contains("SmeltUnknown::Number(smelt_value as f64)"),
-        "the site demotes wholesale:\n{body}"
-    );
-    assert!(!body.contains("padded(xs,"), "{body}");
+    assert!(body.contains("padded(xs, None)"), "{body}");
+    assert!(!body.contains("SmeltUnknown"), "{body}");
 }
 
 #[test]
@@ -899,21 +896,31 @@ export function higher<T>(cb: (inner: (value: T) => void) => void): boolean {
 }
 
 #[test]
-fn callback_only_type_param_in_an_optional_callback_still_demotes() {
-    // An optional callback is `Option<Rc<dyn Fn(..)>>`, not an `F{n}`, so `T` has no inference
-    // source. If this lifts, the gate and `callback_generic_params` disagree on eligibility and
-    // the signature declares a `T` nothing can infer.
+fn callback_only_type_param_in_an_optional_callback_lifts() {
+    // Old requirement: `T` demotes, because an omitted callback left nothing for rustc to infer
+    // it from.
+    // New requirement: it lifts. A call that passes no callback names the slot's type in its
+    // `None`, at `unknown` (what TypeScript infers there), and one that passes a callback adapts
+    // it to the instantiated slot. Evidence: node-parity `optional_callback_generics`.
     let source = source_for(
         r"
 export function maybe<T>(cb?: (value: T) => boolean): boolean {
   return true;
+}
+export function useMaybe(): boolean {
+  return maybe();
 }
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["sig maybe"]),
-        r"fn maybe(cb: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> bool"
+        r"fn maybe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(cb: Option<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool"
+    );
+    let call = rust_fn(&source, "use_maybe");
+    assert!(
+        call.contains("maybe(None::<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>)"),
+        "{call}"
     );
 }
 
@@ -1301,10 +1308,11 @@ return _smelt_tmp_4;
 }
 
 #[test]
-fn optional_callback_type_param_demotes() {
-    // An optional callback lowers to `Option<Rc<dyn Fn(T) -> _>>`, and a call site omitting it
-    // must name a concrete element type for the `None`; it names the erased one, so the function
-    // keeps the erased representation.
+fn optional_callback_type_param_lifts() {
+    // Old requirement: `T` demotes, because a call omitting the callback named the erased element
+    // type in its `None`.
+    // New requirement: it lifts, and that call passes a bare `None` typed by the argument that
+    // pins `T`. Evidence: node-parity `optional_callback_generics`.
     let source = source_for(
         r"
 export function pick<T>(x: T, cb: (v: T) => boolean = () => true): T {
@@ -1318,8 +1326,10 @@ export function useDefault(): number {
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(x: SmeltUnknown, cb: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>) -> SmeltUnknown"
+        r"fn pick<T: Clone + Default + 'static>(x: T, cb: Option<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> T"
     );
+    let call = rust_fn(&source, "use_default");
+    assert!(call.contains("pick(1.0, None)"), "{call}");
 }
 
 #[test]

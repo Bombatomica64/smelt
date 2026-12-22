@@ -80,6 +80,9 @@ impl TypeParamBinding {
 pub(crate) struct CalleeTypeParamBindings {
     /// Bindings in source declaration order for deterministic diagnostics.
     bindings: IndexMap<Symbol, TypeParamBinding>,
+    /// The parameters no argument pins, which an absent optional argument has
+    /// to name ([`Self::bind_absent`]).
+    named_by_absence: Vec<Symbol>,
 }
 
 impl CalleeTypeParamBindings {
@@ -97,6 +100,7 @@ impl CalleeTypeParamBindings {
                 .into_iter()
                 .map(|name| (name, TypeParamBinding::Unbound))
                 .collect(),
+            named_by_absence: Vec::new(),
         }
     }
 
@@ -143,6 +147,7 @@ impl CalleeTypeParamBindings {
                 .into_iter()
                 .map(|name| (name, TypeParamBinding::Erased))
                 .collect(),
+            named_by_absence: Vec::new(),
         }
     }
 
@@ -166,6 +171,7 @@ impl CalleeTypeParamBindings {
                     (*name, pinned)
                 })
                 .collect(),
+            named_by_absence: Vec::new(),
         }
     }
 
@@ -179,6 +185,27 @@ impl CalleeTypeParamBindings {
         self.bindings
             .iter()
             .all(|(_, binding)| matches!(binding, TypeParamBinding::Concrete(_)))
+    }
+
+    /// The declared parameters no argument said anything about.
+    pub(crate) fn unbound_names(&self) -> Vec<Symbol> {
+        self.bindings
+            .iter()
+            .filter(|(_, binding)| matches!(binding, TypeParamBinding::Unbound))
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    /// Bind `name`, which no argument says anything about, to `ty`: the absent
+    /// optional argument that spells it names it, or rustc cannot infer it.
+    pub(crate) fn bind_absent(&mut self, name: Symbol, ty: TypeId) {
+        self.observe(name, TypeParamBinding::Concrete(ty));
+        self.named_by_absence.push(name);
+    }
+
+    /// Whether only an absent argument names `name` ([`Self::bind_absent`]).
+    pub(crate) fn is_named_by_absence(&self, name: Symbol) -> bool {
+        self.named_by_absence.contains(&name)
     }
 
     /// Record evidence for one declared parameter.
@@ -450,6 +477,7 @@ fn unbound_bindings(type_params: &[Symbol]) -> CalleeTypeParamBindings {
             .iter()
             .map(|name| (*name, TypeParamBinding::Unbound))
             .collect(),
+        named_by_absence: Vec::new(),
     }
 }
 
@@ -463,6 +491,7 @@ fn unsupported_bindings(
             .iter()
             .map(|name| (*name, TypeParamBinding::Unsupported(reason)))
             .collect(),
+        named_by_absence: Vec::new(),
     }
 }
 
@@ -1017,6 +1046,39 @@ fn match_types(
     match_types_in(mir, declared, actual, &scope, bindings);
 }
 
+/// What an argument supplies to a parameter ([`supplied_payload`]).
+pub(crate) enum SuppliedPayload {
+    /// An absent value the parameter's own optional layers hold.
+    Absent,
+    /// A value whose type (second) corresponds to the parameter's type (first),
+    /// past the optional layers the two do not share.
+    Present(TypeId, TypeId),
+}
+
+/// The types to compare for an argument of type `actual` at a parameter
+/// declared `declared`.
+///
+/// A present argument at an optional parameter is its payload, and an absent
+/// one has none. The two absent values stay apart: a `number | null` at
+/// `T | undefined` is a present value whose `T` is `number | null`, so a layer
+/// is taken off both sides only where both mean the same absent value, and a
+/// bare `null` at `T | undefined` is no absence of that parameter.
+pub(crate) fn supplied_payload(mir: &Mir, declared: TypeId, actual: TypeId) -> SuppliedPayload {
+    let Some(&Type::Optional(payload, slot)) = mir.types.get(declared) else {
+        return SuppliedPayload::Present(declared, actual);
+    };
+    match mir.types.get(actual) {
+        Some(&Type::None(absence)) if absence == slot => SuppliedPayload::Absent,
+        Some(&Type::Optional(supplied, absence)) if absence == slot => {
+            supplied_payload(mir, payload, supplied)
+        }
+        Some(Type::None(_)) if !matches!(mir.types.get(payload), Some(Type::Optional(..))) => {
+            SuppliedPayload::Present(declared, actual)
+        }
+        _ => supplied_payload(mir, payload, actual),
+    }
+}
+
 /// Directionally match a declared callee type against one actual caller type.
 fn match_types_in(
     mir: &Mir,
@@ -1054,7 +1116,6 @@ fn match_types_in(
     match (declared_ty, actual_ty) {
         (Type::List(left), Type::List(right))
         | (Type::Set(left), Type::Set(right))
-        | (Type::Optional(left, _), Type::Optional(right, _))
         | (Type::Future(left), Type::Future(right)) => {
             match_types_in(mir, *left, *right, scope, bindings);
         }
@@ -1111,6 +1172,23 @@ fn match_types_in(
         ) => {
             match_types_in(mir, *left_yield, *right_yield, scope, bindings);
             match_types_in(mir, *left_return, *right_return, scope, bindings);
+        }
+        // Any other argument at an optional parameter is matched as the call
+        // site renders it ([`supplied_payload`]).
+        (Type::Optional(..), _)
+            if !matches!(actual_ty, Type::Union(_) | Type::Unknown | Type::Never) =>
+        {
+            match supplied_payload(mir, declared, actual) {
+                SuppliedPayload::Absent => {}
+                SuppliedPayload::Present(payload, supplied) if payload != declared => {
+                    match_types_in(mir, payload, supplied, scope, bindings);
+                }
+                SuppliedPayload::Present(..) => bindings.observe_occurrences(
+                    mir,
+                    declared,
+                    TypeParamBinding::Unsupported(BindingUnsupportedReason::ShapeMismatch),
+                ),
+            }
         }
         (Type::Union(_), _) | (_, Type::Union(_)) => bindings.observe_occurrences(
             mir,

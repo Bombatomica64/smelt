@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::generic_bindings::{
-    CalleeTypeParamBindings, bind_class_type_params, collect_bindings_from_types,
-    substituted_type_id, substitution_matches, type_param_occurs,
+    CalleeTypeParamBindings, SuppliedPayload, TypeParamBinding, bind_class_type_params,
+    collect_bindings_from_types, substituted_type_id, substitution_matches, supplied_payload,
+    type_param_occurs,
 };
 use crate::rust::RustExpr;
 
@@ -287,6 +288,17 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
+        // An optional parameter takes an absent argument as a bare `None`, and
+        // an optional callback at the ABI its declaration gives.
+        if matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+            && let Some(substituted) = crate::generic_bindings::substituted_type_id_interning(
+                self.mir, target_ty, &bindings,
+            )
+        {
+            return self
+                .owned_callback_at_instance(arg, target_ty, substituted, Some(&bindings))
+                .map(Some);
+        }
         let Some(substituted) = substituted_type_id(self.mir, target_ty, &bindings) else {
             return Ok(None);
         };
@@ -330,15 +342,15 @@ impl FunctionEmitter<'_> {
     ///    callback gate still rejects — never reaches the rest of this check;
     /// 2. the callee packs no rest parameter, which would break the positional
     ///    correspondence between parameters and arguments;
-    /// 3. no parameter position that mentions a type parameter is left to the
-    ///    trailing default-argument loop, which renders the *erased* default and
+    /// 3. no required parameter position that mentions a type parameter is left
+    ///    to the trailing default-argument loop, which renders the *erased* default and
     ///    would pin the parameter to `SmeltUnknown`;
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
     ///    is E0282/E0283, so the site demotes instead;
     /// 5. every parameter position mentioning a type parameter is *exactly* its
-    ///    argument's type under the bindings, so rustc reproduces the binding map
+    ///    argument's type under the bindings (an optional one's payload is), so rustc reproduces the binding map
     ///    position by position;
     /// 6. the substituted return type is an interned MIR type, so the call's own
     ///    Rust type can be named rather than guessed.
@@ -389,8 +401,12 @@ impl FunctionEmitter<'_> {
                 .unwrap_or(local_ty);
             let Some(arg) = args.get(index) else {
                 // (3) — an omitted argument in a generic-mentioning position
-                // would be rendered as the erased default.
-                if self.type_mentions_any(target_ty, &own_params) {
+                // would be rendered as the erased default. An optional one is
+                // a bare `None`, which names no type: the other arguments pin
+                // the parameter, or (4) demotes.
+                if self.type_mentions_any(target_ty, &own_params)
+                    && !matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                {
                     return Ok(None);
                 }
                 declared.push(target_ty);
@@ -463,13 +479,22 @@ impl FunctionEmitter<'_> {
                 destination,
             ));
         }
+        self.bind_absent_type_params(function, &return_only, &actual, dest_ty, &mut bindings);
         // (4) — every type parameter pinned, or the site demotes.
         if !bindings.all_concrete() {
             return Ok(None);
         }
         // (5) — each generic-mentioning parameter is exactly its argument.
-        for (target_ty, supplied) in declared.iter().zip(&actual) {
-            let Some(actual_ty) = *supplied else {
+        for (declared_ty, supplied) in declared.iter().zip(&actual) {
+            let Some(supplied_ty) = *supplied else {
+                continue;
+            };
+            // An optional parameter takes an absent argument as `None`, and a
+            // present one as `Some` of its payload, rendered at the
+            // instantiated optional: only the payload has to correspond.
+            let SuppliedPayload::Present(target_ty, actual_ty) =
+                supplied_payload(self.mir, *declared_ty, supplied_ty)
+            else {
                 continue;
             };
             // A callback position is rendered through the call-site adapter,
@@ -485,18 +510,16 @@ impl FunctionEmitter<'_> {
             // TypeScript widens `T` to `unknown` for a callback returning
             // `unknown`, and the adapter would convert that value to the pinned
             // type instead of carrying it.
-            let adapted_callback = callback_return_fits(self.mir, *target_ty, actual_ty, &bindings)
-                && type_params_pinned_by_values(
-                    self.mir, &declared, &actual, *target_ty, &bindings,
-                );
+            let adapted_callback = callback_return_fits(self.mir, target_ty, actual_ty, &bindings)
+                && type_params_pinned_by_values(self.mir, &declared, &actual, target_ty, &bindings);
             // A callback that is exact wherever its slot spells a parameter
             // pins those parameters itself, and the adapter converts the
             // rest (`callback_matches_where_bound`).
-            if self.type_mentions_any(*target_ty, &own_params)
+            if self.type_mentions_any(target_ty, &own_params)
                 && !adapted_callback
-                && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
+                && !substitution_matches(self.mir, target_ty, actual_ty, &bindings)
                 && !crate::generic_bindings::callback_matches_where_bound(
-                    self.mir, *target_ty, actual_ty, &bindings,
+                    self.mir, target_ty, actual_ty, &bindings,
                 )
             {
                 return Ok(None);
@@ -545,6 +568,58 @@ impl FunctionEmitter<'_> {
             bindings,
             return_ty,
         }))
+    }
+
+    /// Bind each type parameter that only absent optional arguments of this
+    /// call spell (the `U` of `mapped(xs, None)`).
+    ///
+    /// No argument says what it is, so the call's destination does (the
+    /// instance the checker resolved), and otherwise it is `unknown`, what
+    /// TypeScript infers for it. The absent argument then names it
+    /// (`FunctionEmitter::absent_argument`), so rustc has it pinned while the
+    /// parameters the values pin stay concrete.
+    fn bind_absent_type_params(
+        &self,
+        function: &MirFunction,
+        return_only: &[Symbol],
+        actual: &[Option<TypeId>],
+        dest_ty: Option<TypeId>,
+        bindings: &mut CalleeTypeParamBindings,
+    ) {
+        for name in bindings.unbound_names() {
+            let absent_optional = |(index, param): (usize, &LocalId)| {
+                self.function_local_decl(function, *param)
+                    .is_ok_and(|local| {
+                        matches!(self.mir.types.get(local.ty), Some(Type::Optional(..)))
+                            && type_param_occurs(self.mir, local.ty, name)
+                    })
+                    && actual
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .is_none_or(|ty| matches!(self.mir.types.get(ty), Some(Type::None(_))))
+            };
+            if return_only.contains(&name)
+                || !function.params.iter().enumerate().any(absent_optional)
+            {
+                continue;
+            }
+            let resolved = dest_ty.and_then(|destination| {
+                let found = crate::generic_lifting::return_only_bindings(
+                    self.mir,
+                    function,
+                    &[name],
+                    destination,
+                );
+                match found.get(name) {
+                    Some(TypeParamBinding::Concrete(ty)) => Some(ty),
+                    _ => None,
+                }
+            });
+            if let Some(ty) = resolved.or_else(|| self.type_id(Type::Unknown).ok()) {
+                bindings.bind_absent(name, ty);
+            }
+        }
     }
 
     /// The type a call site renders an argument at, for a callee parameter
@@ -655,10 +730,7 @@ impl FunctionEmitter<'_> {
                 && self.type_mentions_any(target_ty, class_type_params)
                 && class_type_params.iter().all(|name| {
                     !type_param_occurs(self.mir, target_ty, *name)
-                        || matches!(
-                            bindings.get(*name),
-                            Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
-                        )
+                        || matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
                 })
             {
                 if let Some(adapter) =
@@ -881,9 +953,7 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             match pinned.bindings.get(type_param.name) {
-                Some(crate::generic_bindings::TypeParamBinding::Concrete(ty))
-                    if return_only.contains(&type_param.name) =>
-                {
+                Some(TypeParamBinding::Concrete(ty)) if return_only.contains(&type_param.name) => {
                     parts.push(self.rendered_type(ty)?.into_string());
                 }
                 _ => parts.push("_".to_owned()),
@@ -1035,7 +1105,8 @@ fn type_params_pinned_by_values(
             let Some(actual_ty) = supplied else {
                 return false;
             };
-            !matches!(mir.types.get(*declared_ty), Some(Type::Function(_)))
+            let payload = smelt_hir::type_normalize::peel_optional(&mir.types, *declared_ty).0;
+            !matches!(mir.types.get(payload), Some(Type::Function(_)))
                 && type_param_occurs(mir, *declared_ty, *name)
                 && substitution_matches(mir, *declared_ty, *actual_ty, bindings)
         })

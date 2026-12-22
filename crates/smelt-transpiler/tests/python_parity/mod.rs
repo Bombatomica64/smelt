@@ -6,4 +6,5 @@
 
 mod generic_callables;
 mod generic_union_containers;
+mod optional_callbacks;
 mod union_type_arguments;

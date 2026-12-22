@@ -1,0 +1,24 @@
+2
+null true
+a a
+b
+2.5 true
+undefined null 1 undefined
+3 x
+2 1
+[ '1!', '2!' ] [ 'none' ]
+[ false, true ]
+2 -1
+2 a 4
+2 null
+null true
+5 1
+1 true [ 1 ]
+null
+[ 'x' ]
+1 2 null
+[ '1', '2', '3' ] [ 'q' ] [ false, true, true ]
+2 a a
+[ 2, 0 ]
+true false true
+caught too large: 3

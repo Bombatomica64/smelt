@@ -78,6 +78,41 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The absent value `absence` passed to a parameter declared at the optional
+    /// type `declared`, by a call that binds the callee's type parameters as
+    /// `bindings`.
+    ///
+    /// The callee's signature types a bare `None` (or `Some(None)` when only an
+    /// inner layer admits the absence) once other arguments pin every type
+    /// parameter the slot spells. When only absent arguments spell one
+    /// (`mapped(xs, None)`), the `None` names the slot's type at the call's
+    /// bindings.
+    pub(super) fn absent_argument(
+        &self,
+        declared: TypeId,
+        absence: smelt_hir::Absence,
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Optional(inner, outer)) = self.mir.types.get(declared)
+            && outer != absence
+            && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
+            && self.admits_absence(inner, absence)
+        {
+            let payload = self.absent_argument(inner, absence, bindings)?;
+            return Ok(RustExpr::chain(format!("Some({})", payload.delimited())));
+        }
+        let mut spelled = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, declared, &mut spelled);
+        match bindings {
+            Some(pinned) if spelled.iter().any(|name| pinned.is_named_by_absence(*name)) => {
+                let caller_scope = self.current_function_type_params();
+                let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(pinned);
+                self.default_value_with_scoped_type_params(declared, &slot)
+            }
+            _ => Ok(RustExpr::path("None")),
+        }
+    }
+
     /// Whether a value of `ty` can be the absent value `absence`: its bare
     /// type, an optional with a layer of it, or the erased carrier.
     fn admits_absence(&self, ty: TypeId, absence: smelt_hir::Absence) -> bool {
