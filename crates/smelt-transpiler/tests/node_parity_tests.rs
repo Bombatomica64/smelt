@@ -5672,3 +5672,24 @@ fn promise_continuation_join() -> TestResult {
         "the continuation joins must stay typed",
     )
 }
+
+/// A class value stored where an object type is expected (`const ref:
+/// { version: number } = Config`, a two-field type, an `unknown` cast to a
+/// `Record`) reads the class's static fields, as the same value passed to an
+/// interface-typed parameter already did; a plain object of that type is the
+/// near-miss. Type preservation, on the same source: the locals keep their
+/// typed `SmeltRecord<JsString, f64>` storage.
+#[test]
+fn class_value_as_object_type() -> TestResult {
+    let program = verified_program("class_value_as_object_type", &[])?;
+    for expected in [
+        "let ref_: SmeltRecord<JsString, f64>",
+        "let sides: SmeltRecord<JsString, f64>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
