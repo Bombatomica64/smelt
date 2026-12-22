@@ -945,7 +945,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<StaticArgumentKind>, EmitError> {
         let source_ty = self.operand_ty(arg)?;
         if let Some(Type::TypeParam { name }) = self.mir.types.get(target_ty)
-            && let Some(None) = instance.get(name)
+            && matches!(instance.get(name), Some(None))
         {
             return Ok(Some(StaticArgumentKind::Erased));
         }
