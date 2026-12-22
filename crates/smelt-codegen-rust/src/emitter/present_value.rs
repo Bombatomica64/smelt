@@ -14,18 +14,18 @@ impl FunctionEmitter<'_> {
     pub(super) fn present_value_expr(
         &self,
         value: &Operand,
-        message: &str,
+        message: &smelt_hir::AbsentMessage,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let mut present_ty = self.operand_ty(value)?;
         // A record's entry: the lookup answers whether there is one.
         if let Some(entry) = self.optional_element_read_expr(value, present_ty)? {
-            let mut present = present_or_throw(&entry, message);
-            while let Some(Type::Optional(inner, _)) = self.mir.types.get(present_ty)
+            let mut present = present_or_throw(&entry, message.of(smelt_hir::Absence::Undefined));
+            while let Some(Type::Optional(inner, absence)) = self.mir.types.get(present_ty)
                 && present_ty != dest_ty
             {
                 present_ty = *inner;
-                present = present_or_throw(&present, message);
+                present = present_or_throw(&present, message.of(*absence));
             }
             if present_ty == dest_ty {
                 return Ok(present);
@@ -36,18 +36,19 @@ impl FunctionEmitter<'_> {
             let present = self.carrier_expr(
                 self.carrier()?,
                 &RustExpr::chain(format!(
-                    "smelt_present_erased({}, {message:?})",
-                    self.operand_expr(value)?.cloned_value().delimited()
+                    "smelt_present_erased({}, {:?})",
+                    self.operand_expr(value)?.cloned_value().delimited(),
+                    message.of(smelt_hir::Absence::Undefined)
                 )),
             );
             return self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope());
         }
         let mut present = self.operand_expr(value)?;
-        while let Some(Type::Optional(inner, _)) = self.mir.types.get(present_ty)
+        while let Some(Type::Optional(inner, absence)) = self.mir.types.get(present_ty)
             && present_ty != dest_ty
         {
             present_ty = *inner;
-            present = present_or_throw(&present, message);
+            present = present_or_throw(&present, message.of(*absence));
         }
         if present_ty == dest_ty {
             return Ok(present);

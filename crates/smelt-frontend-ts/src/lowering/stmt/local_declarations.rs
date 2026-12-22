@@ -1238,7 +1238,7 @@ impl ModuleBuilder<'_> {
             target.push_expr(smelt_hir::Expr {
                 kind: smelt_hir::ExprKind::PresentValue {
                     value: read,
-                    message,
+                    message: message.into(),
                 },
                 ty: present,
                 span,

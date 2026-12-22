@@ -622,10 +622,10 @@ macro_rules! op_group_transcribed {
             PresentValue {
                 /// The value that may be absent: an optional, or an erased value.
                 value: one,
-                /// The message of the `TypeError`.
-                message: [String],
+                /// The messages of the `TypeError`.
+                message: [$crate::AbsentMessage],
             }
-                => (format!("present {value} else {message:?}"));
+                => (format!("present {value} else {message}"));
             /// Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
             ///
             /// `base` is the call site's `symbol` constant. The first

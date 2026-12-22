@@ -25,7 +25,9 @@ use oxc::ast::ast::{
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
-use smelt_hir::{Absence, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
+use smelt_hir::{
+    Absence, AbsentMessage, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId,
+};
 use smelt_ts_model::model::TsObjectType;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
@@ -522,7 +524,7 @@ impl ModuleBuilder<'_> {
             }
             if marked && !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
                 let asserted_ty = expr.ty;
-                let present = self.present_layers(inner, object_use, body);
+                let present = self.checked_present(inner, object_use, body);
                 let kind = match body.expr_at(present) {
                     Some(check) if check.ty == asserted_ty => check.kind.clone(),
                     _ => ExprKind::TypeAssert { value: present },
@@ -562,44 +564,41 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         if self.record_read_may_miss(body, value) {
-            self.present_layers(value, object_use, body)
+            self.checked_present(value, object_use, body)
         } else {
             value
         }
     }
 
-    /// `value` without its absent cases, each throwing the `TypeError` of
-    /// `object_use` that names it. An erased value keeps its type.
-    fn present_layers(
+    /// `value` without its absent cases, which throw the `TypeError` of
+    /// `object_use` naming the one found. An erased value keeps its type.
+    fn checked_present(
         &self,
         value: smelt_hir::ExprId,
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let span = Self::body_expr_span(body, value);
-        let check = |value, ty, absence, body: &mut Body| {
-            body.push_expr(Expr {
-                kind: ExprKind::PresentValue {
-                    value,
-                    message: object_use.message(absence),
-                },
-                ty,
-                span,
-            })
-        };
-        let mut present = value;
-        loop {
-            let ty = Self::expr_ty(body, present);
-            match self.ctx.krate.types.get(ty) {
-                Some(Type::Optional(inner, absence)) => {
-                    present = check(present, *inner, *absence, body);
-                }
-                Some(Type::Unknown) if present == value => {
-                    return check(present, ty, Absence::Undefined, body);
-                }
-                _ => return present,
-            }
+        let value_ty = Self::expr_ty(body, value);
+        let (ty, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
+        let erased = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Unknown));
+        if !undefined && !null && !erased {
+            return value;
         }
+        let message = match (undefined, null) {
+            (true, true) => AbsentMessage {
+                message: object_use.message(Absence::Undefined),
+                null: Some(object_use.message(Absence::Null)),
+            },
+            (false, true) => object_use.message(Absence::Null).into(),
+            _ => object_use.message(Absence::Undefined).into(),
+        };
+        let span = Self::body_expr_span(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::PresentValue { value, message },
+            ty,
+            span,
+        })
     }
 }
 

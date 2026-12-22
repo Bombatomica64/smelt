@@ -1388,8 +1388,10 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
-        let drops_absence = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Optional(..)))
-            && !self.is_nullishable_type(target);
+        let drops_absence = matches!(
+            self.ctx.krate.types.get(value_ty),
+            Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
+        ) && !self.is_nullishable_type(target);
         let target = if matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)

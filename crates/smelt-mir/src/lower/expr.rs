@@ -1670,14 +1670,11 @@ impl LoweringCtx<'_> {
             });
             return Ok(local);
         };
-        let checked = self.hir_expr(*value)?.clone();
-        let held = if matches!(checked.kind, ExprKind::PresentValue { .. }) {
-            // `null` and `undefined` are each checked in turn.
-            Place::Local(self.mutated_place_copy(&checked, place)?)
-        } else if self.is_record_entry(place) {
+        let held = if self.is_record_entry(place) {
             place.clone()
         } else {
-            let held = self.push_temp(checked.ty, receiver.span);
+            let held_ty = self.hir_expr(*value)?.ty;
+            let held = self.push_temp(held_ty, receiver.span);
             self.block_mut()?.statements.push(Statement::Assign {
                 dest: held,
                 value: Rvalue::Use(Operand::Copy(place.clone())),

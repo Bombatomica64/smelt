@@ -7,7 +7,7 @@
 //! rest runs, and tested after. Where nothing in between can be observed, the
 //! receiver is tested where it is read, which needs no copy.
 
-use smelt_hir::{ExprId, ExprKind, Span, Type, TypeId};
+use smelt_hir::{AbsentMessage, ExprId, ExprKind, Span, Type, TypeId};
 
 use super::{LowerError, LoweringCtx};
 use crate::{Operand, Place, Rvalue, Statement};
@@ -16,9 +16,12 @@ use crate::{Operand, Place, Rvalue, Statement};
 struct HeldReceiver {
     /// The value read, with its absent cases.
     value: Operand,
-    /// Each test, innermost first: the type it leaves, where, and the message
-    /// of the `TypeError` it throws.
-    checks: Vec<(TypeId, Span, String)>,
+    /// The type of the present value.
+    ty: TypeId,
+    /// Where the receiver is.
+    span: Span,
+    /// The messages of the `TypeError` an absent one throws.
+    message: AbsentMessage,
 }
 
 impl LoweringCtx<'_> {
@@ -110,32 +113,29 @@ impl LoweringCtx<'_> {
     /// Read `receiver` without testing it, when it is a value that has to be
     /// present.
     fn hold_receiver(&mut self, receiver: ExprId) -> Result<Option<HeldReceiver>, LowerError> {
-        let mut checks = Vec::new();
-        let mut held = receiver;
-        while let ExprKind::PresentValue { value, message } = &self.hir_expr(held)?.kind {
-            let (value, message) = (*value, message.clone());
-            let expr = self.hir_expr(held)?;
-            checks.push((expr.ty, expr.span, message));
-            held = value;
-        }
-        if checks.is_empty() {
+        let expr = self.hir_expr(receiver)?.clone();
+        let ExprKind::PresentValue { value, message } = expr.kind else {
             return Ok(None);
-        }
-        checks.reverse();
-        let info = self.hir_expr(held)?;
-        let (ty, span) = (info.ty, info.span);
-        let read = self.lower_expr(held)?;
-        let value = self.assign_temp(ty, span, Rvalue::Use(read))?;
-        Ok(Some(HeldReceiver { value, checks }))
+        };
+        let value_ty = self.hir_expr(value)?.ty;
+        let read = self.lower_expr(value)?;
+        Ok(Some(HeldReceiver {
+            value: self.assign_temp(value_ty, expr.span, Rvalue::Use(read))?,
+            ty: expr.ty,
+            span: expr.span,
+            message,
+        }))
     }
 
     /// The present value of `held`, or the `TypeError` of its absence.
     fn check_held_receiver(&mut self, held: HeldReceiver) -> Result<Operand, LowerError> {
-        let mut value = held.value;
-        for (ty, span, message) in held.checks {
-            value = self.place_callback_op(ty, span, Rvalue::PresentValue { value, message })?;
-        }
-        Ok(value)
+        let HeldReceiver {
+            value,
+            ty,
+            span,
+            message,
+        } = held;
+        self.place_callback_op(ty, span, Rvalue::PresentValue { value, message })
     }
 
     /// Whether nothing can tell when `expr` is evaluated: it calls no source

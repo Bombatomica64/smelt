@@ -27,7 +27,7 @@ impl ModuleBuilder<'_> {
         let kind = if (undefined || null) && present_ty == function_ty {
             ExprKind::PresentValue {
                 value: callee,
-                message: not_a_function_message(&call.callee),
+                message: not_a_function_message(&call.callee).into(),
             }
         } else {
             ExprKind::TypeAssert { value: callee }
