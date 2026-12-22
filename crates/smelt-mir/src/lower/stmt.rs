@@ -263,11 +263,8 @@ impl LoweringCtx<'_> {
                     && let Some((setter, returned)) = self.setter_function_of_field(receiver, field)
                 {
                     let receiver_operand = self.lower_expr(receiver)?;
-                    let assigned = self.lower_expr(*value)?;
-                    let info = self.hir_expr(*value)?;
-                    let (from, span) = (info.ty, info.span);
-                    let to = self.hir_expr(*target)?.ty;
-                    let lowered_value = self.erased_conversion_in_try(assigned, from, to, span)?;
+                    let lowered_value = self.lower_assigned_value(*target, *value)?;
+                    let span = self.hir_expr(*value)?.span;
                     let dest = self.push_temp(returned, span);
                     let next = self.function.push_block(span);
                     self.terminate(Terminator::Call {
@@ -283,12 +280,11 @@ impl LoweringCtx<'_> {
                     self.switch_to(next);
                     return Ok(());
                 }
+                if self.lower_late_checked_assign(*target, *value)? {
+                    return Ok(());
+                }
                 let (place, writebacks) = self.lower_place(*target)?;
-                let assigned = self.lower_expr(*value)?;
-                let info = self.hir_expr(*value)?;
-                let (from, span) = (info.ty, info.span);
-                let to = self.hir_expr(*target)?.ty;
-                let lowered_value = self.erased_conversion_in_try(assigned, from, to, span)?;
+                let lowered_value = self.lower_assigned_value(*target, *value)?;
                 self.block_mut()?.statements.push(Statement::AssignPlace {
                     place,
                     value: Rvalue::Use(lowered_value),

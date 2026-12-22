@@ -33,6 +33,7 @@ mod expr;
 /// Interface field flattening and generic type-parameter substitution.
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
+mod late_check;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;

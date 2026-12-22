@@ -1,0 +1,169 @@
+//! Receivers JavaScript checks late.
+//!
+//! In `x[key()] = value()` an absent `x` throws only at the store: `x` is read,
+//! `key()` and `value()` run, and the write then finds nothing to write to. A
+//! read `x[key()]` runs `key()` first likewise. The frontend marks such a
+//! receiver with [`ExprKind::PresentValue`]; here its value is held while the
+//! rest runs, and tested after. Where nothing in between can be observed, the
+//! receiver is tested where it is read, which needs no copy.
+
+use smelt_hir::{ExprId, ExprKind, Span, Type, TypeId};
+
+use super::{LowerError, LoweringCtx};
+use crate::{Operand, Place, Rvalue, Statement};
+
+/// A receiver that was read and is still to be tested.
+struct HeldReceiver {
+    /// The value read, with its absent cases.
+    value: Operand,
+    /// Each test, innermost first: the type it leaves, where, and the message
+    /// of the `TypeError` it throws.
+    checks: Vec<(TypeId, Span, String)>,
+}
+
+impl LoweringCtx<'_> {
+    /// The value assigned to `target`, converted where a `try` needs to see the
+    /// conversion fail.
+    pub(super) fn lower_assigned_value(
+        &mut self,
+        target: ExprId,
+        value: ExprId,
+    ) -> Result<Operand, LowerError> {
+        let assigned = self.lower_expr(value)?;
+        let info = self.hir_expr(value)?;
+        let (from, span) = (info.ty, info.span);
+        let to = self.hir_expr(target)?.ty;
+        self.erased_conversion_in_try(assigned, from, to, span)
+    }
+
+    /// Lower `target = value` where the object written to may be absent and the
+    /// key or the value runs code. Answers whether it did.
+    ///
+    /// The object is a shared handle (a class written through a field is one,
+    /// and so are a list and a record), so the write reaches it through the
+    /// held copy. Nothing is stored back: the code that ran may have put
+    /// another object in its place (`tail!.next = tail = node`).
+    pub(super) fn lower_late_checked_assign(
+        &mut self,
+        target: ExprId,
+        value: ExprId,
+    ) -> Result<bool, LowerError> {
+        let target_expr = self.hir_expr(target)?.clone();
+        let (receiver, index) = match target_expr.kind {
+            ExprKind::Field { receiver, .. } => (receiver, None),
+            ExprKind::Index { receiver, index } => (receiver, Some(index)),
+            _ => return Ok(false),
+        };
+        let receiver_ty = self.hir_expr(receiver)?.ty;
+        let is_handle = match self.krate.types.get(receiver_ty) {
+            Some(Type::Class { .. }) => index.is_none(),
+            Some(Type::List(_) | Type::Dict(..)) => true,
+            _ => false,
+        };
+        let runs_code = !self.evaluates_silently(value)?
+            || match index {
+                Some(index) => !self.evaluates_silently(index)?,
+                None => false,
+            };
+        if !is_handle || !runs_code {
+            return Ok(false);
+        }
+        let Some(held) = self.hold_receiver(receiver)? else {
+            return Ok(false);
+        };
+        let index_operand = index.map(|index| self.lower_expr(index)).transpose()?;
+        let assigned = self.lower_assigned_value(target, value)?;
+        let present = self.check_held_receiver(held)?;
+        let base = self.materialize_operand_local(present, receiver_ty, target_expr.span)?;
+        let place = match (target_expr.kind, index_operand) {
+            (ExprKind::Field { field, .. }, _) => Place::Field { base, field },
+            (_, Some(index_operand)) => Place::Index {
+                base,
+                index: Box::new(index_operand),
+                negative: self.negative_index_policy(target_expr.span),
+                bounds: crate::IndexBounds::Total,
+            },
+            _ => return Ok(false),
+        };
+        self.block_mut()?.statements.push(Statement::AssignPlace {
+            place,
+            value: Rvalue::Use(assigned),
+        });
+        Ok(true)
+    }
+
+    /// The receiver and the key of a read `receiver[index]`, evaluated in order.
+    pub(super) fn lower_indexed_receiver(
+        &mut self,
+        receiver: ExprId,
+        index: ExprId,
+    ) -> Result<(Operand, Operand), LowerError> {
+        if !self.evaluates_silently(index)?
+            && let Some(held) = self.hold_receiver(receiver)?
+        {
+            let index_operand = self.lower_expr(index)?;
+            return Ok((self.check_held_receiver(held)?, index_operand));
+        }
+        Ok((self.lower_expr(receiver)?, self.lower_expr(index)?))
+    }
+
+    /// Read `receiver` without testing it, when it is a value that has to be
+    /// present.
+    fn hold_receiver(&mut self, receiver: ExprId) -> Result<Option<HeldReceiver>, LowerError> {
+        let mut checks = Vec::new();
+        let mut held = receiver;
+        while let ExprKind::PresentValue { value, message } = &self.hir_expr(held)?.kind {
+            let (value, message) = (*value, message.clone());
+            let expr = self.hir_expr(held)?;
+            checks.push((expr.ty, expr.span, message));
+            held = value;
+        }
+        if checks.is_empty() {
+            return Ok(None);
+        }
+        checks.reverse();
+        let info = self.hir_expr(held)?;
+        let (ty, span) = (info.ty, info.span);
+        let read = self.lower_expr(held)?;
+        let value = self.assign_temp(ty, span, Rvalue::Use(read))?;
+        Ok(Some(HeldReceiver { value, checks }))
+    }
+
+    /// The present value of `held`, or the `TypeError` of its absence.
+    fn check_held_receiver(&mut self, held: HeldReceiver) -> Result<Operand, LowerError> {
+        let mut value = held.value;
+        for (ty, span, message) in held.checks {
+            value = self.place_callback_op(ty, span, Rvalue::PresentValue { value, message })?;
+        }
+        Ok(value)
+    }
+
+    /// Whether nothing can tell when `expr` is evaluated: it calls no source
+    /// code and cannot throw.
+    fn evaluates_silently(&self, expr: ExprId) -> Result<bool, LowerError> {
+        let kind = &self.hir_expr(expr)?.kind;
+        Ok(match kind {
+            ExprKind::ListLit(items) | ExprKind::TupleLit(items) | ExprKind::SetLit(items) => {
+                for item in items {
+                    if !self.evaluates_silently(*item)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            ExprKind::DictLit(entries) => {
+                for (key, value) in entries {
+                    if !self.evaluates_silently(*key)? || !self.evaluates_silently(*value)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            ExprKind::Field { receiver, field } => {
+                self.getter_function_of_field(*receiver, *field).is_none()
+                    && self.evaluates_silently(*receiver)?
+            }
+            _ => self.argument_runs_no_code(expr)?,
+        })
+    }
+}

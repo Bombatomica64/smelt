@@ -19,12 +19,13 @@
 //! or a string.
 
 use oxc::ast::ast::{
-    Argument, ArrayExpression, ArrayExpressionElement, CallExpression, ComputedMemberExpression,
-    Expression, ForOfStatement, Program, StaticMemberExpression,
+    Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
+    AssignmentTarget, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
+    Program, StaticMemberExpression,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
-use smelt_hir::{Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
+use smelt_hir::{Absence, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId};
 use smelt_ts_model::model::TsObjectType;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
@@ -32,7 +33,7 @@ use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
 use super::stdlib::present_callee::not_a_function_message;
-use crate::context::ObjectPosition;
+use crate::context::{ObjectPosition, ObjectUse};
 
 /// What a receiver's source type says about one key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,11 +49,6 @@ enum KeyPresence {
 /// Map-key form of `span`.
 const fn source_span(span: Span) -> (FileId, u32, u32) {
     (span.file, span.start, span.end)
-}
-
-/// The message of the `TypeError` for a read of `member` off `undefined`.
-fn absent_member_message(member: &str) -> String {
-    format!("Cannot read properties of undefined (reading '{member}')")
 }
 
 impl ModuleBuilder<'_> {
@@ -98,6 +94,15 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(value) else {
             return false;
         };
+        if self
+            .ctx
+            .record_reads
+            .asserted_present
+            .contains(&source_span(expr.span))
+            && matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..)))
+        {
+            return true;
+        }
         match &expr.kind {
             ExprKind::Local(local) => self.holds_record_lookup(body, *local),
             ExprKind::Index { receiver, index }
@@ -462,6 +467,20 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Remember that a type assertion gave `value`, which may be absent, a type
+    /// that says it is present.
+    pub(in crate::lowering) fn note_asserted_present(
+        &mut self,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) {
+        let span = Self::body_expr_span(body, value);
+        self.ctx
+            .record_reads
+            .asserted_present
+            .insert(source_span(span));
+    }
+
     /// `value`, the lowering of the expression at `span`: where the source uses
     /// that expression as an object, a value that may be absent is asserted
     /// present, throwing JavaScript's `TypeError` otherwise.
@@ -471,14 +490,54 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        self.object_position_message(span)
-            .map_or(value, |message| self.present_value(value, message, body))
+        let Some(object_use) = self.object_position(span) else {
+            return value;
+        };
+        self.check_asserted_present(value, object_use, body);
+        self.present_value(value, object_use, body)
     }
 
-    /// The message of JavaScript's `TypeError` when the expression at `span`,
-    /// used where an object is needed, is `undefined`; `None` when it is not
-    /// used so.
-    pub(in crate::lowering) fn object_position_message(&self, span: Span) -> Option<String> {
+    /// Where `value` is an optional a source assertion unwrapped (`x!`, `x as
+    /// T`, one inside another), make that unwrapping the check of `object_use`.
+    fn check_asserted_present(
+        &self,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+        body: &mut Body,
+    ) {
+        let mut asserted = value;
+        while let Some(expr) = body.expr_at(asserted) {
+            let ExprKind::TypeAssert { value: inner } = expr.kind else {
+                return;
+            };
+            let inner_ty = Self::expr_ty(body, inner);
+            let marked = self
+                .ctx
+                .record_reads
+                .asserted_present
+                .contains(&source_span(expr.span));
+            if !matches!(self.ctx.krate.types.get(inner_ty), Some(Type::Optional(..))) {
+                asserted = inner;
+                continue;
+            }
+            if marked && !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
+                let asserted_ty = expr.ty;
+                let present = self.present_layers(inner, object_use, body);
+                let kind = match body.expr_at(present) {
+                    Some(check) if check.ty == asserted_ty => check.kind.clone(),
+                    _ => ExprKind::TypeAssert { value: present },
+                };
+                if let Some(assertion) = body.expr_at_mut(asserted) {
+                    assertion.kind = kind;
+                }
+            }
+            return;
+        }
+    }
+
+    /// What the source does with the expression at `span`, when it needs an
+    /// object there.
+    pub(in crate::lowering) fn object_position(&self, span: Span) -> Option<&ObjectUse> {
         let position = self
             .ctx
             .record_reads
@@ -491,39 +550,55 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        Some(position.message.clone())
+        Some(&position.object_use)
     }
 
-    /// `value`, asserted present when it may be absent: the `TypeError`
-    /// `message` is thrown otherwise.
+    /// `value`, asserted present when it may be absent: the `TypeError` of
+    /// `object_use` is thrown otherwise.
     pub(in crate::lowering) fn present_value(
         &self,
         value: smelt_hir::ExprId,
-        message: String,
+        object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let Some(ty) = self.present_type(Self::expr_ty(body, value)) else {
-            return value;
-        };
-        if !self.record_read_may_miss(body, value) {
-            return value;
+        if self.record_read_may_miss(body, value) {
+            self.present_layers(value, object_use, body)
+        } else {
+            value
         }
-        let span = Self::body_expr_span(body, value);
-        body.push_expr(Expr {
-            kind: ExprKind::PresentValue { value, message },
-            ty,
-            span,
-        })
     }
 
-    /// The type of a present value of `ty`, when `ty` can hold an absent one.
-    fn present_type(&self, ty: TypeId) -> Option<TypeId> {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..)) => {
-                Some(smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0)
+    /// `value` without its absent cases, each throwing the `TypeError` of
+    /// `object_use` that names it. An erased value keeps its type.
+    fn present_layers(
+        &self,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let span = Self::body_expr_span(body, value);
+        let check = |value, ty, absence, body: &mut Body| {
+            body.push_expr(Expr {
+                kind: ExprKind::PresentValue {
+                    value,
+                    message: object_use.message(absence),
+                },
+                ty,
+                span,
+            })
+        };
+        let mut present = value;
+        loop {
+            let ty = Self::expr_ty(body, present);
+            match self.ctx.krate.types.get(ty) {
+                Some(Type::Optional(inner, absence)) => {
+                    present = check(present, *inner, *absence, body);
+                }
+                Some(Type::Unknown) if present == value => {
+                    return check(present, ty, Absence::Undefined, body);
+                }
+                _ => return present,
             }
-            Some(Type::Unknown) => Some(ty),
-            _ => None,
         }
     }
 }
@@ -538,10 +613,10 @@ struct ObjectPositions {
 impl ObjectPositions {
     /// Record `expression` as needing an object, unless it is part of an
     /// optional chain: there an absent link short-circuits the whole chain.
-    fn record(&mut self, expression: &Expression<'_>, message: String) {
+    fn record(&mut self, expression: &Expression<'_>, object_use: ObjectUse) {
         if !continues_optional_chain(expression) {
             let position = ObjectPosition {
-                message,
+                object_use,
                 host: None,
             };
             self.positions.push((expression.span(), position));
@@ -550,7 +625,7 @@ impl ObjectPositions {
 
     /// Record `expression` as iterated.
     fn record_iterated(&mut self, expression: &Expression<'_>) {
-        self.record(expression, "undefined is not iterable".to_owned());
+        self.record(expression, ObjectUse::Iterate);
     }
 }
 
@@ -566,6 +641,15 @@ fn continues_optional_chain(expression: &Expression<'_>) -> bool {
         Expression::CallExpression(call) => call.optional || continues_optional_chain(&call.callee),
         Expression::TSNonNullExpression(non_null) => continues_optional_chain(&non_null.expression),
         _ => false,
+    }
+}
+
+/// The key a computed member spells, as Node names it.
+fn spelled_key(key: &Expression<'_>) -> Option<String> {
+    match key {
+        Expression::StringLiteral(key) => Some(js_str_text(key.value).into_owned()),
+        Expression::NumericLiteral(key) => Some(key.value.to_string()),
+        _ => None,
     }
 }
 
@@ -586,12 +670,32 @@ fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
 }
 
 impl<'a> Visit<'a> for ObjectPositions {
+    /// The object of `object.name = value`: an absent one fails the write. (A
+    /// compound assignment reads the member first.)
+    fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
+        walk::walk_assignment_expression(self, assignment);
+        if assignment.operator != AssignmentOperator::Assign {
+            return;
+        }
+        match &assignment.left {
+            AssignmentTarget::StaticMemberExpression(member) => self.record(
+                &member.object,
+                ObjectUse::Write(Some(member.property.name.to_string())),
+            ),
+            AssignmentTarget::ComputedMemberExpression(member) => self.record(
+                &member.object,
+                ObjectUse::Write(spelled_key(&member.expression)),
+            ),
+            _ => {}
+        }
+    }
+
     /// The object of `object.name`.
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
         if !member.optional {
             self.record(
                 &member.object,
-                absent_member_message(member.property.name.as_str()),
+                ObjectUse::Read(Some(member.property.name.to_string())),
             );
         }
         walk::walk_static_member_expression(self, member);
@@ -600,12 +704,10 @@ impl<'a> Visit<'a> for ObjectPositions {
     /// The object of `object[key]`.
     fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
         if !member.optional {
-            let message = match &member.expression {
-                Expression::StringLiteral(key) => absent_member_message(&js_str_text(key.value)),
-                Expression::NumericLiteral(key) => absent_member_message(&key.value.to_string()),
-                _ => "Cannot read properties of undefined".to_owned(),
-            };
-            self.record(&member.object, message);
+            self.record(
+                &member.object,
+                ObjectUse::Read(spelled_key(&member.expression)),
+            );
         }
         walk::walk_computed_member_expression(self, member);
     }
@@ -613,13 +715,18 @@ impl<'a> Visit<'a> for ObjectPositions {
     /// The callee of `callee()`, and the source of `f(...source)`.
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         if !call.optional {
-            self.record(&call.callee, not_a_function_message(&call.callee));
+            self.record(
+                &call.callee,
+                ObjectUse::Other(not_a_function_message(&call.callee)),
+            );
         }
         if let Some(host) = argument_member_reader(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
             let position = ObjectPosition {
-                message: "Cannot convert undefined or null to object".to_owned(),
+                object_use: ObjectUse::Other(
+                    "Cannot convert undefined or null to object".to_owned(),
+                ),
                 host: Some(host.to_owned()),
             };
             self.positions.push((source.span(), position));

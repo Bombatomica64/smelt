@@ -261,8 +261,8 @@ impl LoweringCtx<'_> {
                 })
             }
             ExprKind::Index { receiver, index } => {
-                let receiver_operand = self.lower_expr(*receiver)?;
-                let index_operand = self.lower_expr(*index)?;
+                let (receiver_operand, index_operand) =
+                    self.lower_indexed_receiver(*receiver, *index)?;
                 if matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..))) {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(
@@ -1161,7 +1161,7 @@ impl LoweringCtx<'_> {
     /// cache) is observed twice.
     /// The instance getter function behind `object.field`, when the field is
     /// a getter-backed descriptor of the object's class or one of its bases.
-    fn getter_function_of_field(&self, object: ExprId, field: Symbol) -> Option<FuncId> {
+    pub(super) fn getter_function_of_field(&self, object: ExprId, field: Symbol) -> Option<FuncId> {
         let object_expr = self.hir_expr(object).ok()?;
         let Some(Type::Class { name, .. }) = self.krate.types.get(object_expr.ty) else {
             return None;
@@ -1640,14 +1640,14 @@ impl LoweringCtx<'_> {
         // mutation arms replay the returned entry after the mutation statement.
         self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
-        let place_ty = if let ExprKind::TypeAssert { value }
+        let mut place_expr = &expr;
+        while let ExprKind::TypeAssert { value }
         | ExprKind::UnknownCast { value, .. }
-        | ExprKind::PresentValue { value, .. } = &expr.kind
+        | ExprKind::PresentValue { value, .. } = &place_expr.kind
         {
-            Some(self.hir_expr(*value)?.ty).filter(|ty| *ty != expr.ty)
-        } else {
-            None
-        };
+            place_expr = self.hir_expr(*value)?;
+        }
+        let place_ty = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
         Ok((
             Operand::Copy(Place::Local(local)),
             Some((place, local, place_ty)),
@@ -1670,11 +1670,14 @@ impl LoweringCtx<'_> {
             });
             return Ok(local);
         };
-        let held = if self.is_record_entry(place) {
+        let checked = self.hir_expr(*value)?.clone();
+        let held = if matches!(checked.kind, ExprKind::PresentValue { .. }) {
+            // `null` and `undefined` are each checked in turn.
+            Place::Local(self.mutated_place_copy(&checked, place)?)
+        } else if self.is_record_entry(place) {
             place.clone()
         } else {
-            let held_ty = self.hir_expr(*value)?.ty;
-            let held = self.push_temp(held_ty, receiver.span);
+            let held = self.push_temp(checked.ty, receiver.span);
             self.block_mut()?.statements.push(Statement::Assign {
                 dest: held,
                 value: Rvalue::Use(Operand::Copy(place.clone())),

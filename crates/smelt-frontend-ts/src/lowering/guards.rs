@@ -1388,6 +1388,8 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
+        let drops_absence = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Optional(..)))
+            && !self.is_nullishable_type(target);
         let target = if matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
@@ -1406,14 +1408,19 @@ impl ModuleBuilder<'_> {
         } else {
             target
         };
-        if Self::expr_ty(body, value) == target {
-            return Ok(value);
+        let asserted = if value_ty == target {
+            value
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: target,
+                span: self.span(span.start, span.end),
+            })
+        };
+        if drops_absence {
+            self.note_asserted_present(asserted, body);
         }
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::TypeAssert { value },
-            ty: target,
-            span: self.span(span.start, span.end),
-        }))
+        Ok(asserted)
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.

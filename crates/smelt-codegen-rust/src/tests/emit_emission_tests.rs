@@ -2377,14 +2377,17 @@ console.log(label({}, 'a', 'x'));
     );
 
     let body = emitted_function_body(&source, "fn label(");
-    assert!(
-        body.matches(
-            "slot.unwrap_or_else(|| smelt_throw_absent(\"Cannot read properties of undefined (reading 'label')\"))"
-        )
-        .count()
-            == 2,
-        "the receiver is unwrapped where `tsc` proved it present: {body}"
-    );
+    for message in [
+        "Cannot set properties of undefined (setting 'label')",
+        "Cannot read properties of undefined (reading 'label')",
+    ] {
+        assert_eq!(
+            body.matches(&format!("slot.unwrap_or_else(|| smelt_throw_absent({message:?}))"))
+                .count(),
+            1,
+            "the receiver is unwrapped where `tsc` proved it present: {body}"
+        );
+    }
     assert!(
         body.contains(".0.borrow_mut().label ="),
         "the write goes through the reference class's handle: {body}"
