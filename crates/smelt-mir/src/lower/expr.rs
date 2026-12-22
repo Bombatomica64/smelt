@@ -826,8 +826,10 @@ impl LoweringCtx<'_> {
                     return Ok(result);
                 }
                 let callee_ty = self.hir_expr(*callee)?.ty;
-                let (callee_operand, lowered_args) =
-                    self.lower_callee_and_arguments(*callee, args, expr.span)?;
+                let super::optional_call::CalledValue {
+                    callee: callee_operand,
+                    args: lowered_args,
+                } = self.lower_called_value(*callee, args, expr.span)?;
                 let dest = self.push_temp(expr.ty, expr.span);
                 // A throwing callee is routed through the terminator call path so
                 // its `?`/unwind is modeled. An optional callee (`f?.(..)` typed
