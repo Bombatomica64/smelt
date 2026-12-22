@@ -126,12 +126,10 @@ fn type_params_text(krate: &Crate, params: &[crate::item::TypeParamDef]) -> Stri
             let name = krate.symbols.get(param.name).unwrap_or("<unknown>");
             let constraint = param
                 .constraint
-                .map(|ty| format!(" extends {}", type_ref(krate, ty)))
-                .unwrap_or_default();
+                .map_or_default(|ty| format!(" extends {}", type_ref(krate, ty)));
             let default = param
                 .default
-                .map(|ty| format!(" = {}", type_ref(krate, ty)))
-                .unwrap_or_default();
+                .map_or_default(|ty| format!(" = {}", type_ref(krate, ty)));
             format!("{name}{constraint}{default}")
         })
         .collect::<Vec<_>>()

@@ -166,7 +166,7 @@ fn body_module_names(
             .as_str()
             .to_owned();
         let module_info = BodyModuleInfo {
-            name: rust_module.clone(),
+            name: rust_module,
             source_path: path.clone(),
         };
         if let Some(body) = module.body {

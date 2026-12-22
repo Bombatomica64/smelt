@@ -870,6 +870,9 @@ impl IntoSmeltUnknown for SmeltPyInt {
 //~ value a `number` holding an integer is) and a boolean is `0` or `1`;
 //~ nothing else names an integer.
 impl SmeltFromUnknown for SmeltPyInt {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "number";
+    // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value {
             SmeltUnknown::Number(value) => Self::from_f64(value).unwrap_or_default(),

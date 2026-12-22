@@ -99,7 +99,7 @@ unicode-normalization = { version = "0.1" }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "ioctl", "no_std", "prctl"] }
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["event", "fs", "process"] }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
 zeroize = { version = "1", features = ["derive"] }
 

@@ -1,0 +1,14 @@
+plain rejected
+finally
+maybe rejected
+finally
+absent undefined
+awaited -1
+inner rejected
+inner absent undefined
+false
+finally 1
+finally 2
+null 2 0 2 null 2 null 2 null 2 3
+null 2 null 2
+null 2 null 2

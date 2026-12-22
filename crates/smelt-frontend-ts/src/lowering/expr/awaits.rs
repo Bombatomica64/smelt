@@ -2,9 +2,12 @@
 
 use super::super::ModuleBuilder;
 use crate::SmeltError;
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use oxc::span::GetSpan;
-use smelt_hir::{AsyncOp, Body, ErasureReason, Expr, ExprKind, Literal, Type};
+use smelt_hir::{
+    Absence, AsyncOp, BinOp, Body, ErasureReason, Expr, ExprKind, Literal, Type, type_normalize,
+};
 
 impl ModuleBuilder<'_> {
     /// Lower a JavaScript `await` operand into a HIR await, or into the operand
@@ -43,6 +46,12 @@ impl ModuleBuilder<'_> {
         let awaited_hint = type_hint.map(|hint| self.ctx.krate.types.intern(Type::Future(hint)));
         let awaited = self.expression_with_hint(&await_expr.argument, body, awaited_hint)?;
         let awaited_ty = Self::expr_ty(body, awaited);
+        if self.optional_future(awaited_ty) {
+            let span = self.span(await_expr.span.start, await_expr.span.end);
+            return self.lower_in_place(body, span, |this, arena| {
+                Ok(this.await_optional_future(awaited, span, arena))
+            });
+        }
         let Some(ty) = self.future_inner_type(awaited_ty) else {
             // A union with a promise arm needs the await even when the union
             // itself is not an erased surface: `number | Promise<number>` is a
@@ -83,35 +92,173 @@ impl ModuleBuilder<'_> {
                     span: self.span(await_expr.span.start, await_expr.span.end),
                 }));
             }
-            // `await v` of a value that is not a promise still suspends: it is
-            // `await Promise.resolve(v)`, one job turn, so code queued before
-            // it runs first (Node resumes after the microtasks already queued).
             let span = self.span(await_expr.span.start, await_expr.span.end);
-            let duration = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Float(0.0)),
-                ty: self.ctx.krate.types.intern(Type::Float),
-                span,
-            });
-            let future_ty = self.ctx.krate.types.intern(Type::Future(awaited_ty));
-            let future = body.push_expr(Expr {
-                kind: ExprKind::AsyncOp {
-                    op: AsyncOp::Resolve,
-                    args: vec![duration, awaited],
-                },
-                ty: future_ty,
-                span,
-            });
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Await(future),
-                ty: awaited_ty,
-                span,
-            }));
+            return Ok(self.await_settled(awaited, awaited_ty, span, body));
         };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Await(awaited),
             ty,
             span: self.span(await_expr.span.start, await_expr.span.end),
         }))
+    }
+
+    /// The promise an `async` function answers when its body returns `ty`: of
+    /// what `ty` settles with, as a promise of a promise does not exist.
+    pub(in crate::lowering) fn promise_of(&mut self, ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        let settled = self.settled_type(ty);
+        self.ctx.krate.types.intern(Type::Future(settled))
+    }
+
+    /// What `ty` settles with: `T` for a `Promise<T>`, `T | undefined` for a
+    /// `Promise<T> | undefined`, and `ty` for what is not a promise.
+    pub(in crate::lowering) fn settled_type(&mut self, ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        let types = &mut self.ctx.krate.types;
+        let (present, undefined, null) = type_normalize::peel_optional(types, ty);
+        let Some(&Type::Future(settled)) = types.get(present) else {
+            return ty;
+        };
+        [(null, Absence::Null), (undefined, Absence::Undefined)]
+            .into_iter()
+            .filter(|(admitted, _)| *admitted)
+            .fold(settled, |inner, (_, absence)| {
+                type_normalize::optional_with(types, inner, absence)
+            })
+    }
+
+    /// Whether `ty` is a promise that may be absent (`Promise<T> | undefined`,
+    /// `Promise<T> | null`, or both).
+    fn optional_future(&self, ty: smelt_hir::TypeId) -> bool {
+        let (present, undefined, null) = type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        (undefined || null) && self.future_inner_type(present).is_some()
+    }
+
+    /// `await value` for a promise that may be absent
+    /// ([`Self::optional_future`]): the promise is awaited where there is one.
+    /// An absent value is awaited too, as any value that is not a promise is:
+    /// the function suspends for one job turn on every way.
+    fn await_optional_future(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value_ty = Self::expr_ty(body, value);
+        let types = &mut self.ctx.krate.types;
+        let (future_ty, undefined, null) = type_normalize::peel_optional(types, value_ty);
+        let settled_ty = self.future_inner_type(future_ty).unwrap_or(future_ty);
+        let ty = self.settled_type(value_ty);
+        let local = self.awaited_local(value, span, body);
+        let read = |arena: &mut Body| {
+            arena.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty: value_ty,
+                span,
+            })
+        };
+        let present = read(body);
+        let future = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: present },
+            ty: future_ty,
+            span,
+        });
+        let mut answer = body.push_expr(Expr {
+            kind: ExprKind::Await(future),
+            ty: settled_ty,
+            span,
+        });
+        for (admitted, absence, literal) in [
+            (null, Absence::Null, Literal::None),
+            (undefined, Absence::Undefined, Literal::Undefined),
+        ] {
+            if !admitted {
+                continue;
+            }
+            let none_ty = self.ctx.krate.types.intern(Type::None(absence));
+            let none = |arena: &mut Body| {
+                arena.push_expr(Expr {
+                    kind: ExprKind::Literal(literal.clone()),
+                    ty: none_ty,
+                    span,
+                })
+            };
+            let compared = none(body);
+            let tested = read(body);
+            let cond = body.push_expr(Expr {
+                kind: ExprKind::BinOp {
+                    op: BinOp::JsStrictEq,
+                    lhs: tested,
+                    rhs: compared,
+                },
+                ty: self.ctx.krate.types.intern(Type::Bool),
+                span,
+            });
+            let absent = none(body);
+            let then_expr = self.await_settled(absent, ty, span, body);
+            answer = body.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond,
+                    then_expr,
+                    else_expr: answer,
+                },
+                ty,
+                span,
+            });
+        }
+        answer
+    }
+
+    /// The local an awaited value is read from: its own when it is one already,
+    /// as nothing runs between the reads, else a new one that holds it.
+    fn awaited_local(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::LocalId {
+        if let Some(&ExprKind::Local(local)) = body.expr_at(value).map(|expr| &expr.kind) {
+            return local;
+        }
+        let ty = Self::expr_ty(body, value);
+        let local = body.push_local(smelt_hir::LocalDecl {
+            name: Some(self.intern_synthesized_name("smelt_awaited")),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(smelt_hir::Pattern::Binding(local));
+        let value = Some(value);
+        self.push_stmt_to_sink(body, smelt_hir::Stmt::Let { pat, ty, value });
+        local
+    }
+
+    /// `await value` for a value that is not a promise, answering `ty`: it is
+    /// `await Promise.resolve(value)`, one job turn, so code queued before it
+    /// runs first (Node resumes after the microtasks already queued).
+    fn await_settled(
+        &mut self,
+        value: smelt_hir::ExprId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let duration = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Float(0.0)),
+            ty: self.ctx.krate.types.intern(Type::Float),
+            span,
+        });
+        let future = body.push_expr(Expr {
+            kind: ExprKind::AsyncOp {
+                op: AsyncOp::Resolve,
+                args: vec![duration, value],
+            },
+            ty: self.ctx.krate.types.intern(Type::Future(ty)),
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Await(future),
+            ty,
+            span,
+        })
     }
 
     /// Return the type `await` produces for a union operand.

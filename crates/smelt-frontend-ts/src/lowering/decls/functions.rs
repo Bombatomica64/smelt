@@ -590,7 +590,7 @@ impl ModuleBuilder<'_> {
             self.inferred_generator_type(&body, function.r#async, function)
         } else {
             declared_return_ty
-                .or_else(|| self.last_return_type(&body))
+                .or_else(|| self.last_return_type(&body, function.r#async))
                 .unwrap_or_else(|| self.ctx.krate.types.intern(Type::UNDEFINED))
         };
         if function.r#async

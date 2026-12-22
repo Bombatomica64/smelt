@@ -2050,8 +2050,7 @@ impl FunctionEmitter<'_> {
                 .decode_facts
                 .iter()
                 .find(|facts| facts.name == field.name && !facts.may_be_absent)
-                .map(|facts| facts.literals.as_slice())
-                .unwrap_or_default();
+                .map_or_default(|facts| facts.literals.as_slice());
             let absent_somewhere = siblings
                 .iter()
                 .any(|sibling| !self.union_member_declares_field(*sibling, field.name));
@@ -3387,8 +3386,15 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!(
             "impl{impl_generics} SmeltFromUnknown for {target} {{\n"
         ));
+        output.push_str("    const HOLDS_RECORD: bool = true;\n");
+        if context.demand().has(Need::ListLinks) {
+            output.push_str(&format!(
+                "    const LIST_ITEM_KIND: &'static str = {:?};\n",
+                emitter.js_type_name(type_id)
+            ));
+        }
         output.push_str(
-            "    const HOLDS_RECORD: bool = true;\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
+            "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
         );
         output.push_str("}\n");
         // A union used as a map key needs JavaScript key equality. Both halves

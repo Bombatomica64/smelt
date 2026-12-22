@@ -651,7 +651,7 @@ impl ModuleBuilder<'_> {
             };
             let value_ty = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned();
             let left = flags.contains('-');
-            let precision_text = precision.as_ref().map(|digits| format!(".{digits}")).unwrap_or_default();
+            let precision_text = precision.as_ref().map_or_default(|digits| format!(".{digits}"));
             let formatted = match conversion {
                 'd' | 'i' | 'u' | 'o' | 'x' | 'X' | 'e' | 'E' | 'f' | 'F' | 'g' | 'G' => {
                     let integral = matches!(conversion, 'd' | 'i' | 'u' | 'o' | 'x' | 'X');

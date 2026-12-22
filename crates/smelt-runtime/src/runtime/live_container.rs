@@ -208,7 +208,8 @@ trait SmeltLiveList {
     fn is_hole(&self, index: usize) -> bool;
     // @smelt:if list_links
     //~ The erased buffer linked to the typed list (`smelt_list_sync`), for
-    //~ narrowing the view to an erased-element list.
+    //~ narrowing the view to an erased-element list. Linking asks nothing of
+    //~ the elements, and builds none: a record type has no empty value.
     fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>;
     // @smelt:end
 }
@@ -240,7 +241,7 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_
     fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
     // @smelt:if list_links
-    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { let expected = (self.erase)(smelt_list_hole::<T>()).list_item_kind(); self.list.clone().into_linked_unknown_list(expected, self.erase.clone()).storage() }
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
     // @smelt:end
 }
 

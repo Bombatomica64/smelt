@@ -32,7 +32,7 @@ pub(crate) fn emit_linked_function_impls(
         let extracted =
             host_emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
         output.push_str(&format!(
-            "impl SmeltFromUnknown for {target} {{\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
+            "impl SmeltFromUnknown for {target} {{\n    const LIST_ITEM_KIND: &'static str = \"function\";\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
             extracted = extracted.delimited(),
         ));
     }

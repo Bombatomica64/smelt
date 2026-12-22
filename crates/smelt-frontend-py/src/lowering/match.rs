@@ -357,8 +357,7 @@ impl ModuleBuilder<'_> {
             if matches!(item.kind, ClassKind::DataclassLike { .. }) {
                 let mut names: Vec<String> = item
                     .base
-                    .map(|base| self.class_match_args(base))
-                    .unwrap_or_default();
+                    .map_or_default(|base| self.class_match_args(base));
                 for field in &item.fields {
                     let name = self.ctx.krate.symbols.get(field.name).unwrap_or_default().to_owned();
                     if !names.contains(&name) {

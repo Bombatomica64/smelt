@@ -343,3 +343,32 @@ fn erased_inner_list_identity() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: record lists inside a value an `unknown` parameter
+/// walks are linked where the callee narrows them, empty ones included.
+/// Linking asks only what the element type is called: building an empty record
+/// to find out threw a `TypeError` the program never caused.
+///
+/// Type preservation, on the same source: the caller's list keeps its records.
+#[test]
+fn record_list_mapped_through_unknown() -> TestResult {
+    let program = verified_program("record_list_mapped_through_unknown", &[])?;
+    ensure(
+        program.contains("SMELT_GLOBAL_USERS_0: ::std::cell::RefCell<SmeltList<User>>"),
+        format!("`users` stays a list of `User`:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a record list and a number list handed on in one
+/// `...args: unknown[]` are each linked where they are narrowed, and a
+/// comparator reads the caller's records through them.
+///
+/// Type preservation, on the same source: the caller's list keeps its records.
+#[test]
+fn record_list_compared_through_unknown() -> TestResult {
+    let program = verified_program("record_list_compared_through_unknown", &[])?;
+    ensure(
+        program.contains("source: SmeltList<Person>"),
+        format!("`source` stays a list of `Person`:\n{program}"),
+    )
+}

@@ -197,8 +197,7 @@ fn an_unpredicted_runtime_use_is_refused_by_name() {
     let refused = typed
         .carrier()
         .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
+        .map_or_default(|error| error.to_string());
     assert!(refused.contains("`Unknown` runtime family"), "{refused}");
     assert!(
         RuntimeDemand::closed_over(&[Need::Unknown])

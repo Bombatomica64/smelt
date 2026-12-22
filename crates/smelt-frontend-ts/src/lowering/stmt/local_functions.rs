@@ -612,7 +612,7 @@ impl ModuleBuilder<'_> {
                 this.inferred_generator_type(&closure_body, function.r#async, function)
             } else {
                 declared_return_ty
-                    .or_else(|| this.last_return_type(&closure_body))
+                    .or_else(|| this.last_return_type(&closure_body, function.r#async))
                     .unwrap_or_else(|| this.ctx.krate.types.intern(Type::UNDEFINED))
             };
             // As for a module function: an `async` body's inferred return is the

@@ -779,12 +779,7 @@ impl Analysis<'_> {
         let order = self.reverse_post_order();
         let handlers = self.handler_blocks();
         let predecessors = self.predecessors();
-        let predecessors_of = |block: usize| {
-            predecessors
-                .get(block)
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-        };
+        let predecessors_of = |block: usize| predecessors.get(block).map_or_default(Vec::as_slice);
         let mut entry_states: Vec<State> = vec![None; self.blocks.len()];
         for round in 0..MAX_ROUNDS {
             let mut changed = false;
