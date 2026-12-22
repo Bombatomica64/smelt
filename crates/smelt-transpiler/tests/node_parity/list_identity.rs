@@ -71,3 +71,29 @@ fn list_field_borrowed_mutably() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: every mutator applied to a typed list through a
+/// cast (`(nums as unknown[]).push(7)`), through a generic that keeps its `T`
+/// erased, and through an `unknown[]` parameter, with arguments and
+/// comparators that read the same list; then the same on the list itself. An
+/// argument that reads the list while it is mutably borrowed panics.
+///
+/// Type preservation, on the same source: the caller's list stays
+/// `SmeltList<f64>`, and a comparator that reads no list sorts in place, with
+/// no copy.
+#[test]
+fn list_mutators_through_links() -> TestResult {
+    let program = verified_program("list_mutators_through_links", &[])?;
+    for expected in [
+        "SMELT_GLOBAL_NUMS_0: ::std::cell::RefCell<SmeltList<f64>>",
+        "into_linked_unknown_list(\"number\"",
+        "smelt_sorted.sort_by(",
+        "items.borrow_mut().sort_by(",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

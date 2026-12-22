@@ -2074,7 +2074,10 @@ impl FunctionEmitter<'_> {
                     dest,
                     value: Rvalue::Closure { id, .. },
                 } if *dest == local => Some(*id),
-                _ => None,
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::DictEntryUpdate { .. }
+                | Statement::StorageLive(_) => None,
             })
     }
 
@@ -2082,13 +2085,18 @@ impl FunctionEmitter<'_> {
     /// program: it is not a closure built here, it captures something other
     /// than a scalar, it reads a module binding, or it calls other code.
     pub(super) fn callback_may_read_lists(&self, operand: &Operand) -> bool {
-        let closure = operand
+        let constructed = operand
             .local()
             .map(|local| self.closure_source_local(local))
             .filter(|local| self.local_write_count(*local) <= 1)
             .and_then(|local| self.constructed_closure(local))
-            .and_then(|id| self.mir.closures.iter().find(|closure| closure.id == id));
-        closure.is_none_or(|closure| {
+            .and_then(|id| {
+                self.mir
+                    .closures
+                    .iter()
+                    .find(|candidate| candidate.id == id)
+            });
+        constructed.is_none_or(|closure| {
             closure.captures.iter().any(|capture| {
                 !matches!(
                     self.mir.types.get(capture.ty),

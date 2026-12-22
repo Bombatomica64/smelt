@@ -549,11 +549,8 @@ impl FunctionEmitter<'_> {
             _ => {
                 let items_text = items
                     .iter()
-                    .map(|item| self.operand_expr(item))
-                    .collect::<Result<Vec<_>, _>>()?
-                    .iter()
-                    .map(|item_text| item_text.delimited().to_string())
-                    .collect::<Vec<_>>()
+                    .map(|item| Ok(self.operand_expr(item)?.delimited().to_owned()))
+                    .collect::<Result<Vec<_>, EmitError>>()?
                     .join(", ");
                 format!(
                     "let smelt_unshift_items = [{items_text}]; {list_mut}.splice(0..0, smelt_unshift_items); ",
@@ -876,9 +873,17 @@ impl FunctionEmitter<'_> {
         if let Some(comparator_operand) = comparator {
             // JavaScript sorts a copy of the elements and stores it at the end,
             // so a comparator that reads the array sees the old order. The
-            // copy is only made for a comparator that can: the write borrow
-            // would otherwise still be held when it reads.
-            if !list_text.is_plain_vec() && self.callback_may_read_lists(comparator_operand) {
+            // copy is only made where one can (`keys.slice().sort(compare)`
+            // sorts a list no other code reaches): the write borrow would
+            // otherwise still be held when it reads.
+            let reachable = !self
+                .context
+                .frame_owned_lists(self.mir, self.function.id)
+                .is_some_and(|owned| owned.contains(local));
+            if reachable
+                && !list_text.is_plain_vec()
+                && self.callback_may_read_lists(comparator_operand)
+            {
                 let sorted = self.list_sort_comparator_expr(
                     comparator_operand,
                     element_ty,
