@@ -6210,3 +6210,21 @@ fn union_primitive_arm_recovery() -> TestResult {
     }
     Ok(())
 }
+
+/// A call handing back a function that only TAKES `T` (`(object: T) =>
+/// boolean`), from arguments mentioning no `T`, fabricates no `T` value, so
+/// `countWith` keeps `T`. `firstOr` builds a `() => T` the same way, which
+/// could fabricate a `T` for its caller, so it stays erased.
+#[test]
+fn callable_only_takes() -> TestResult {
+    let program = verified_program("callable_only_takes", &[])?;
+    ensure(
+        program.contains("fn count_with<T: "),
+        format!("`countWith` lost its type parameter:\n{program}"),
+    )?;
+    ensure(
+        program.contains("fn first_or(items: SmeltList<SmeltUnknown>"),
+        format!("`firstOr` builds a `() => T` from no `T` and must stay erased:\n{program}"),
+    )?;
+    Ok(())
+}

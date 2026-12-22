@@ -534,12 +534,36 @@ fn body_only_moves(
             if let smelt_mir::Callee::Op(op, _) = callee {
                 op.reads(|operand| mentioned |= mentions(operand));
             }
-            if !mentioned {
+            if !mentioned && !callable_only_takes(mir, locals, *dest, name) {
                 return false;
             }
         }
     }
     true
+}
+
+/// Whether `local` holds a function whose signature mentions `name` only in
+/// its parameters (`(object: T) => boolean`, a predicate built from a key),
+/// or an optional of one.
+///
+/// A call that fills such a slot from arguments mentioning no `T` fabricates
+/// no `T` value: the function it returns only ever receives `T`s from its
+/// caller, and hands back nothing typed `T`. A function returning a `T`
+/// (`() => T`) could fabricate one, so it keeps the call-destination rule of
+/// [`body_only_moves`].
+fn callable_only_takes(mir: &Mir, locals: &[LocalDecl], local: LocalId, name: Symbol) -> bool {
+    let Some(decl) = id_index(local.0, "local index does not fit usize")
+        .ok()
+        .and_then(|index| locals.get(index))
+    else {
+        return false;
+    };
+    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
+    matches!(
+        mir.types.get(payload),
+        Some(Type::Function(signature))
+            if !generic_bindings::type_param_occurs(mir, signature.return_ty, name)
+    )
 }
 
 /// Whether `place` projects a field or an index off a local whose type is the
