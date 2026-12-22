@@ -28,7 +28,7 @@ fn a_generic_function_tells_null_from_undefined() -> TestResult {
     ensure(
         declared
             .iter()
-            .all(|line| line.contains("TAbsence: SmeltAbsence<T>>(value: T)")),
+            .all(|line| line.contains("SmeltAbsenceT: SmeltAbsence<T>>(value: T)")),
         "`typed` does not take its `T` at its own type with a policy",
     )
 }
@@ -37,8 +37,8 @@ fn a_generic_function_tells_null_from_undefined() -> TestResult {
 fn a_forwarding_call_hands_the_absent_value_on() -> TestResult {
     let program = verified_program("null_type_argument_forwarded", &[])?;
     ensure(
-        program.contains("typed::<_, TAbsence>(value)")
-            && program.contains("typed::<_, SmeltUndefinedAbsence<TAbsence>>("),
+        program.contains("typed::<_, SmeltAbsenceT>(value)")
+            && program.contains("typed::<_, SmeltUndefinedAbsence<SmeltAbsenceT>>("),
         "a generic function does not hand its policy on",
     )
 }

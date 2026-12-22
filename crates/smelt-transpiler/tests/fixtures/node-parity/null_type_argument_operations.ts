@@ -40,3 +40,7 @@ console.log(each(xs, (v) => String(v)), own<number | null>(null, (a, b) => a ===
 function count<T>(xs: T[]): string { const s = new Set<T>(xs); return s.size + [...s].map((x) => String(x)).join(); }
 function keyed<T>(xs: T[]): string { const m = new Map<T, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return m.size + [...m.keys()].map((x) => String(x)).join(); }
 console.log(count<number | null | undefined>([null, undefined, 1, null]), keyed<number | null | undefined>([null, undefined, 1, null]), count<number | null>([null, 1, null]));
+class TAbsence { note = "class"; }
+function noted<T>(value: T): string { return typeof value + new TAbsence().note; }
+function both<T, SmeltAbsenceT>(value: T, other: SmeltAbsenceT): string { return typeof value + typeof other; }
+console.log(noted(n), both(n, n), both(n, u));

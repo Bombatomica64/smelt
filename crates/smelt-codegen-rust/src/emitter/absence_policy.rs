@@ -13,7 +13,7 @@
 //! `HashMap<K, V, S>` is told its hasher:
 //!
 //! ```rust,ignore
-//! fn kind<T: .., TAbsence: SmeltAbsence<T>>(value: T) -> JsString
+//! fn kind<T: .., SmeltAbsenceT: SmeltAbsence<T>>(value: T) -> JsString
 //! kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(value)
 //! ```
 //!
@@ -223,19 +223,20 @@ fn holds_unknown(mir: &Mir, ty: TypeId) -> bool {
     })
 }
 
-/// Whether a value of type parameter `name` keeps its type in a slot of `slot`:
-/// the slot spells a type parameter and has no erased part.
+/// Whether a slot typed `slot` takes a value at a type parameter: it spells one
+/// and has no erased part.
 fn keeps_type_param(mir: &Mir, slot: TypeId) -> bool {
     let mut names = HashSet::new();
     crate::generic_bindings::collect_type_param_occurrences(mir, slot, &mut names);
     !names.is_empty() && !holds_unknown(mir, slot)
 }
 
-/// The Rust name of the policy of the type parameter `name`.
+/// The Rust name of the policy of the type parameter `name`. The emitter's
+/// prefix keeps it apart from every source name.
 fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError> {
     mir.symbols
         .get(name)
-        .map(|text| format!("{}Absence", crate::names::type_param(text)))
+        .map(|text| format!("SmeltAbsence{}", crate::names::type_param(text)))
         .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))
 }
 
@@ -275,12 +276,15 @@ impl FunctionEmitter<'_> {
         value: &RustExpr,
     ) -> Result<Option<RustExpr>, EmitError> {
         if !self.absence_params().contains(&name) {
+            // A closure or a generated item has no parameters of its function's.
+            let own_body = !matches!(self.role, emit_role::EmitRole::Closure(_));
             debug_assert!(
-                !self
-                    .context
-                    .absences
-                    .unobserved
-                    .contains(&(self.function.id, name)),
+                !(own_body
+                    && self
+                        .context
+                        .absences
+                        .unobserved
+                        .contains(&(self.function.id, name))),
                 "a generic body erases a type parameter it was not found to observe"
             );
             return Ok(None);
@@ -531,7 +535,7 @@ impl FunctionEmitter<'_> {
                 .collect()
         };
         let mut observe = |ty: Option<TypeId>| {
-            for name in ty.map(&mentions).unwrap_or_default() {
+            for name in ty.map_or_default(&mentions) {
                 observed.insert((owner, name));
             }
         };

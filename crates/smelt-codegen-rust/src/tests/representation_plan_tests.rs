@@ -124,8 +124,14 @@ fn the_plan_says_which_type_parameters_are_told_their_absent_value() {
         told_their_absent_value(&source("number | null")),
         ["log", "pass"]
     );
-    assert!(told_their_absent_value(&source("number | undefined")).is_empty());
-    assert!(told_their_absent_value(&source("number")).is_empty());
+    assert_eq!(
+        told_their_absent_value(&source("number | undefined")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        told_their_absent_value(&source("number")),
+        Vec::<String>::new()
+    );
 }
 
 /// Codegen settles what the transpiler did not, so MIR straight from lowering
