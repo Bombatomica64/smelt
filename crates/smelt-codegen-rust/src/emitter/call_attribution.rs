@@ -12,7 +12,7 @@
 //! # What it reads
 //!
 //! Settled, optimized MIR and the crate-wide generic decision the emitter uses
-//! ([`EmitContext::populate_generic_functions`]), so trial renders and the
+//! ([`super::plan::RepresentationPlan`]), so trial renders and the
 //! rounds of the settle passes that were thrown away never appear. Every type
 //! is rendered by the emitter that renders it in the generated crate: a
 //! callee's slots in the callee's own scope, an argument in the caller's.
@@ -62,6 +62,7 @@ use smelt_mir::{
 };
 
 use super::call_sites::{CallSite, Callable, for_each_call};
+use super::plan::PlannedContext;
 use super::typedness::{Typedness, body_file, closure_owners, counted_call, for_each_body};
 use super::{EmitContext, FunctionEmitter};
 use crate::EmitError;
@@ -70,6 +71,7 @@ use crate::generic_bindings::{
     CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params,
     collect_bindings_from_types_in_scope, type_param_occurs,
 };
+use crate::prepared::PreparedProgram;
 use crate::type_substitution::TypeSubstitution;
 
 /// The runtime type an erased value is carried in.
@@ -299,11 +301,11 @@ pub struct CallAttributions {
 /// Explain every call of settled, optimized MIR. `erasures` are the decisions
 /// recorded before emission, by the frontends and the settle passes.
 pub(crate) fn attribute(
-    mir: &Mir,
+    program: &PreparedProgram<'_>,
     erasures: &[ErasureRecord],
 ) -> Result<CallAttributions, EmitError> {
-    let context = EmitContext::new(mir)?;
-    context.populate_generic_functions(mir)?;
+    let mir = program.mir();
+    let context = PlannedContext::for_reading(program)?;
     let mut run = Attribution {
         mir,
         context: &context,

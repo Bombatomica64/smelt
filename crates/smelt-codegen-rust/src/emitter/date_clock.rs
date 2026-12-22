@@ -7,15 +7,12 @@ use crate::rust::RustExpr;
 impl FunctionEmitter<'_> {
     /// `Date.now()`.
     pub(super) fn date_now_expr(&self, dest_ty: TypeId) -> Result<RustExpr, EmitError> {
-        // `Date.now()` shares the timer timeline: real wall time plus the
-        // virtual fast-forward accumulated by `sleep`/timer draining
-        // (`SMELT_VIRTUAL_MS`, emitted alongside the date runtime). This
-        // keeps elapsed-time measurements consistent with `setTimeout`
-        // deadlines under the deterministic virtual clock. An explicit
-        // `vi.setSystemTime(...)` override (`SMELT_DATE_NOW`) still wins.
-        let text = RustExpr::chain(
-            "SMELT_DATE_NOW.with(::std::cell::Cell::get).unwrap_or_else(|| chrono::Utc::now().timestamp_millis().saturating_add(SMELT_VIRTUAL_MS.with(::std::cell::Cell::get) as i64))",
-        );
+        // One timeline with the timers, and a `vi.setSystemTime(...)` override
+        // wins (the runtime's `clock.rs`).
+        let text = RustExpr::chain(format!(
+            "{}()",
+            smelt_stdlib::runtime_symbols::timers::DATE_NOW
+        ));
         self.date_timestamp_result_expr(&text, dest_ty)
     }
 

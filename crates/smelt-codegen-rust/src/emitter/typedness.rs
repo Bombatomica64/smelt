@@ -51,9 +51,11 @@ use smelt_mir::{
     Terminator,
 };
 
+use super::FunctionEmitter;
 use super::call_sites::{CallSite, Through, for_each_call};
-use super::{EmitContext, FunctionEmitter};
+use super::plan::PlannedContext;
 use crate::EmitError;
+use crate::prepared::PreparedProgram;
 
 /// How typed one value, read or call is in the generated Rust.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -163,11 +165,10 @@ impl TypednessMeasurement {
 }
 
 /// Measure the typedness of optimized MIR; see the module docs.
-pub(crate) fn measure(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
-    let context = EmitContext::new(mir)?;
-    context.populate_generic_functions(mir)?;
+pub(crate) fn measure(program: &PreparedProgram<'_>) -> Result<TypednessMeasurement, EmitError> {
+    let context = PlannedContext::for_reading(program)?;
     let mut measurement = TypednessMeasurement::default();
-    for_each_body(mir, &context, |emitter, body, file| {
+    for_each_body(program.mir(), &context, |emitter, body, file| {
         let counts = measurement.files.entry(file.to_owned()).or_default();
         measure_body(emitter, body, counts);
         Ok(())
@@ -182,7 +183,7 @@ pub(crate) fn measure(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
 /// visited right after that function, with that function's emitter and file.
 pub(super) fn for_each_body(
     mir: &Mir,
-    context: &EmitContext,
+    context: &PlannedContext,
     mut visit: impl FnMut(&FunctionEmitter<'_>, MirBody<'_>, &str) -> Result<(), EmitError>,
 ) -> Result<(), EmitError> {
     let owners = closure_owners(mir);

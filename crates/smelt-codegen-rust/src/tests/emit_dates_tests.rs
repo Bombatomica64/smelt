@@ -39,7 +39,7 @@ let cleaned: JsString;
 let cleaned_by_call: JsString;
 let cleaned_by_literal: JsString;
 let _smelt_tmp_16: SmeltRegExp;
-let now: i64 = SMELT_DATE_NOW.with(::std::cell::Cell::get).unwrap_or_else(|| chrono::Utc::now().timestamp_millis().saturating_add(SMELT_VIRTUAL_MS.with(::std::cell::Cell::get) as i64));
+let now: i64 = smelt_date_now();
 let _smelt_tmp_8: SmeltDate = SmeltDate::new((now) as f64);
 let iso: JsString = JsString::from((_smelt_tmp_8).to_iso_string());
 let _smelt_tmp_10: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://example.com/a?q=1"), None)?;

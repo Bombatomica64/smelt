@@ -68,7 +68,7 @@ def build():
     f = g.node(SX, 820, SW, 98, [
         H("Codegen  ·  emit_crate_with_modules_reporting"),
         L("module_map::emit_mapped_sources → crate_builder::emit_root"),
-        L("EmitContext::new (RuntimeDemand::of) → CrateBuilder::with_prelude"),
+        L("SettledProgram::prepare → PlannedContext → CrateBuilder::with_prelude"),
         L("→ emit_free_functions → emit_class_impls → emit_bound_traits"),
     ], kind="codegen", href="crates/smelt-codegen-rust/src/crate_writer.rs")
     down(e, f, "&smelt_mir::Mir  (+ &Crate, modules)")

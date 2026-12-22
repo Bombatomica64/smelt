@@ -1,0 +1,61 @@
+//! Whole-crate analyses of a program's bodies, computed on first use.
+//!
+//! Each is a function of the MIR bodies alone: not of the representation
+//! plan, the runtime the crate carries, or what has been rendered. So every
+//! context that reads one settled program shares them
+//! (`super::plan::RepresentationPlan`) instead of computing its own.
+
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
+
+use smelt_mir::list_borrow::ListBorrowFacts;
+use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
+
+/// The analyses of one program; see the module docs.
+#[derive(Default)]
+pub(super) struct BodyAnalyses {
+    /// Which call arguments each callee only reads.
+    read_only_arguments: OnceCell<ReadOnlyArguments>,
+    /// Per function, the list locals `smelt_mir::list_escape` proves the frame
+    /// owns (local, or handed off by a move).
+    frame_owned_lists: OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
+    /// Which list element reads may hold their list's borrow.
+    list_borrow_facts: OnceCell<ListBorrowFacts>,
+}
+
+impl BodyAnalyses {
+    /// See [`super::EmitContext::read_only_arguments`].
+    pub(super) fn read_only_arguments(&self, mir: &Mir) -> &ReadOnlyArguments {
+        self.read_only_arguments
+            .get_or_init(|| ReadOnlyArguments::compute(mir))
+    }
+
+    /// See [`super::EmitContext::frame_owned_lists`].
+    pub(super) fn frame_owned_lists(&self, mir: &Mir, id: FuncId) -> Option<&HashSet<LocalId>> {
+        self.frame_owned_lists
+            .get_or_init(|| {
+                smelt_mir::analyze_list_escapes(mir)
+                    .into_iter()
+                    .filter_map(|body| {
+                        let BodyKey::Function(function) = body.key else {
+                            return None;
+                        };
+                        let owned = body
+                            .locals
+                            .iter()
+                            .filter(|fact| fact.class.is_frame_owned())
+                            .map(|fact| fact.local)
+                            .collect::<HashSet<_>>();
+                        (!owned.is_empty()).then_some((function, owned))
+                    })
+                    .collect()
+            })
+            .get(&id)
+    }
+
+    /// See [`super::EmitContext::list_borrow_facts`].
+    pub(super) fn list_borrow_facts(&self, mir: &Mir) -> &ListBorrowFacts {
+        self.list_borrow_facts
+            .get_or_init(|| ListBorrowFacts::compute(mir))
+    }
+}

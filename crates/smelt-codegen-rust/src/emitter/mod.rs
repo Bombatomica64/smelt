@@ -105,6 +105,7 @@ mod backend_erasure;
 mod bigint;
 mod binary_ops;
 mod binding_storage;
+mod body_analyses;
 mod borrowed_selector;
 pub(crate) mod bound_dispatch;
 mod call;
@@ -191,6 +192,7 @@ mod operand;
 mod optional_access;
 mod place;
 mod place_type;
+pub(crate) mod plan;
 mod polymorphic_cast;
 mod post_dominance;
 mod present_value;
@@ -294,12 +296,6 @@ impl FreeFunctionVisibility {
     }
 }
 
-/// Proof that [`EmitContext::populate_generic_functions`] has run.
-///
-/// Only that method constructs one, and the crate builder cannot start without
-/// it, so no body renders before the generic decision is made.
-pub(crate) struct GenericsDecided(());
-
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -398,16 +394,9 @@ pub(crate) struct EmitContext {
     map_key_bounds: HashSet<(FuncId, Symbol)>,
     /// The functions whose generic status the running trial asked about.
     generic_reads: RefCell<HashSet<FuncId>>,
-    /// Which call arguments each callee only reads, computed on first use by
-    /// the generic-lifting trial ([`EmitContext::read_only_arguments`]).
-    read_only_arguments: ::std::cell::OnceCell<smelt_mir::ReadOnlyArguments>,
-    /// Per function, the list locals `smelt_mir::list_escape` proves the frame
-    /// owns (local, or handed off by a move), computed once per crate; the
-    /// candidates of [`vec_list_locals`].
-    frame_owned_lists: ::std::cell::OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
-    /// Which list element reads may hold their list's borrow, computed on the
-    /// first element read ([`EmitContext::list_borrow_facts`]).
-    list_borrow_facts: ::std::cell::OnceCell<smelt_mir::list_borrow::ListBorrowFacts>,
+    /// The analyses of the program's bodies, shared by every context that
+    /// reads the same prepared program (see [`body_analyses`]).
+    body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
@@ -672,9 +661,7 @@ impl EmitContext {
             generic_demotions: RefCell::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             generic_reads: RefCell::new(HashSet::new()),
-            read_only_arguments: ::std::cell::OnceCell::new(),
-            frame_owned_lists: ::std::cell::OnceCell::new(),
-            list_borrow_facts: ::std::cell::OnceCell::new(),
+            body_analyses: std::rc::Rc::default(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
@@ -1032,10 +1019,9 @@ impl EmitContext {
     /// predicate: a callee's answer changes how its callers render), so the loop
     /// is capped and falls back to the first round's answer if it oscillates. In
     /// practice both compat corpora settle in two rounds.
-    pub(crate) fn populate_generic_functions(
-        &self,
-        mir: &Mir,
-    ) -> Result<GenericsDecided, EmitError> {
+    ///
+    /// Private to the emitter: [`plan`] holds the answer, once per program.
+    fn populate_generic_functions(&self, mir: &Mir) -> Result<(), EmitError> {
         /// Bound on the demotion rounds; each round holds out at least one more
         /// function, so the bound is never reached by a finite crate in
         /// practice and only caps a pathological one.
@@ -1059,7 +1045,7 @@ impl EmitContext {
             self.demote_unforwardable_bounded_callees(mir, &mut settled);
             if settled.len() == before {
                 *self.generic_functions.borrow_mut() = settled;
-                return Ok(GenericsDecided(()));
+                return Ok(());
             }
             // A demoted callee changes how its lifted callers render their
             // calls, so the trials are rerun with it held out.
@@ -1072,7 +1058,7 @@ impl EmitContext {
             );
             *self.generic_functions.borrow_mut() = settled;
         }
-        Ok(GenericsDecided(()))
+        Ok(())
     }
 
     /// The body-cleanliness trial iterated to a fixed point (see
@@ -1245,40 +1231,20 @@ impl EmitContext {
     /// Which call arguments each callee only reads (see
     /// [`smelt_mir::ReadOnlyArguments`]), summarized once per crate.
     pub(crate) fn read_only_arguments(&self, mir: &Mir) -> &smelt_mir::ReadOnlyArguments {
-        self.read_only_arguments
-            .get_or_init(|| smelt_mir::ReadOnlyArguments::compute(mir))
+        self.body_analyses.read_only_arguments(mir)
     }
 
     /// The list locals of function `id` that its own frame owns: classified
     /// `LocalImmutable`, `LocalMutated` or `HandedOff` by
     /// [`smelt_mir::analyze_list_escapes`], which runs once per crate.
     pub(crate) fn frame_owned_lists(&self, mir: &Mir, id: FuncId) -> Option<&HashSet<LocalId>> {
-        self.frame_owned_lists
-            .get_or_init(|| {
-                smelt_mir::analyze_list_escapes(mir)
-                    .into_iter()
-                    .filter_map(|body| {
-                        let smelt_mir::BodyKey::Function(function) = body.key else {
-                            return None;
-                        };
-                        let owned = body
-                            .locals
-                            .iter()
-                            .filter(|fact| fact.class.is_frame_owned())
-                            .map(|fact| fact.local)
-                            .collect::<HashSet<_>>();
-                        (!owned.is_empty()).then_some((function, owned))
-                    })
-                    .collect()
-            })
-            .get(&id)
+        self.body_analyses.frame_owned_lists(mir, id)
     }
 
     /// Which list element reads may hold their list's borrow across their
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
-        self.list_borrow_facts
-            .get_or_init(|| smelt_mir::list_borrow::ListBorrowFacts::compute(mir))
+        self.body_analyses.list_borrow_facts(mir)
     }
 
     /// Return whether the free function with `id` emits real Rust generics.
