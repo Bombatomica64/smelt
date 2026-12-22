@@ -128,48 +128,47 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #96: Dict<String, Float> = %7
     #97: Float = #96.a
     #98: Dict<String, Float> = %7
-    #99: String = "b"
-    #100: Float = #98[#99]
-    #101: Dict<String, Float> = %7
-    #102: String = json_stringify #101
-    #103: None = @34(console_log)
-    #104: None = call #103(#97, #100, #102)
-    #105: String = "lit"
-    #106: fn(String) -> String = @7(echo)<#12 = type 0>
-    #107: String = call #106(#105)
-    #108: String = %8
-    #109: String = string_upper #108
-    #110: Float = 3.0
-    #111: fn(Float) -> Float = @11(keep)<#58 = type 1>
-    #112: Float = call #111(#110)
-    #113: Float = 1.0
-    #114: Float = Add #112, #113
-    #115: None = @35(console_log)
-    #116: None = call #115(#109, #114)
-    #117: String = "hi"
-    #118: fn(String) -> String = @18(shout)<#12 = type 0>
-    #119: String = call #118(#117)
-    #120: Float = 21.0
-    #121: fn(Float) -> Float = @19(double)<#58 = type 1>
-    #122: Float = call #121(#120)
-    #123: Bool = true
-    #124: fn(Bool) -> Bool = @20(negate)<#59 = type 4>
-    #125: Bool = call #124(#123)
-    #126: BigInt = 41n
-    #127: fn(BigInt) -> BigInt = @21(bump)<#65 = type 31>
-    #128: BigInt = call #127(#126)
-    #129: None = @36(console_log)
-    #130: None = call #129(#119, #122, #125, #128)
-    #131: Float = 1.0
-    #132: Float = 2.0
-    #133: List<Float> = [#131, #132]
-    #134: String = "n"
-    #135: fn(List<T>, String) -> List<String> = @22(tag_all)<#67 = type 1, #61 = type 0>
-    #136: List<String> = call #135(#133, #134)
-    #137: String = ","
-    #138: String = string_join #136, #137
-    #139: None = @37(console_log)
-    #140: None = call #139(#138)
+    #99: Float = #98.b
+    #100: Dict<String, Float> = %7
+    #101: String = json_stringify #100
+    #102: None = @34(console_log)
+    #103: None = call #102(#97, #99, #101)
+    #104: String = "lit"
+    #105: fn(String) -> String = @7(echo)<#12 = type 0>
+    #106: String = call #105(#104)
+    #107: String = %8
+    #108: String = string_upper #107
+    #109: Float = 3.0
+    #110: fn(Float) -> Float = @11(keep)<#58 = type 1>
+    #111: Float = call #110(#109)
+    #112: Float = 1.0
+    #113: Float = Add #111, #112
+    #114: None = @35(console_log)
+    #115: None = call #114(#108, #113)
+    #116: String = "hi"
+    #117: fn(String) -> String = @18(shout)<#12 = type 0>
+    #118: String = call #117(#116)
+    #119: Float = 21.0
+    #120: fn(Float) -> Float = @19(double)<#58 = type 1>
+    #121: Float = call #120(#119)
+    #122: Bool = true
+    #123: fn(Bool) -> Bool = @20(negate)<#59 = type 4>
+    #124: Bool = call #123(#122)
+    #125: BigInt = 41n
+    #126: fn(BigInt) -> BigInt = @21(bump)<#66 = type 31>
+    #127: BigInt = call #126(#125)
+    #128: None = @36(console_log)
+    #129: None = call #128(#118, #121, #124, #127)
+    #130: Float = 1.0
+    #131: Float = 2.0
+    #132: List<Float> = [#130, #131]
+    #133: String = "n"
+    #134: fn(List<T>, String) -> List<String> = @22(tag_all)<#68 = type 1, #61 = type 0>
+    #135: List<String> = call #134(#132, #133)
+    #136: String = ","
+    #137: String = string_join #135, #136
+    #138: None = @37(console_log)
+    #139: None = call #138(#137)
   stmts
     s0: let %0: String = #0
     s1: let %1: String = #3
@@ -189,11 +188,11 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     s15: #83
     s16: #90
     s17: let %7: Dict<String, Float> = #95
-    s18: #104
-    s19: let %8: String = #107
-    s20: #116
-    s21: #130
-    s22: #140
+    s18: #103
+    s19: let %8: String = #106
+    s20: #115
+    s21: #129
+    s22: #139
 
 interned types
   t0 = String

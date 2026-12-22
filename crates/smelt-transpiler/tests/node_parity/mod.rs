@@ -7,6 +7,7 @@
 mod absent_callees;
 mod absent_values;
 mod async_functions;
+mod bracket_keys;
 mod call_arguments;
 mod call_attribution;
 mod control_flow;
