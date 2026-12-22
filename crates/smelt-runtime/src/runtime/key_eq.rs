@@ -37,10 +37,11 @@ impl SmeltJsKeyEq for f64 { fn js_integer_key(&self) -> Option<i32> { self.smelt
 //~ a concrete `SmeltRecord` resolve `SmeltJsKeyEq` without erasing to
 //~ `SmeltUnknown`.
 impl<K, V> SmeltJsKeyEq for SmeltRecord<K, V> { fn same_js_key(&self, other: &Self) -> bool { self.id == other.id } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
-//~ A typed function (`Rc<dyn Fn(..)>`) used as a collection key compares by
-//~ reference identity, the identity typed `===` compares (`Rc::ptr_eq`), as
-//~ a `Map` keyed by functions does in JavaScript, without erasing either key.
-impl<F: ?Sized> SmeltJsKeyEq for ::std::rc::Rc<F> { fn same_js_key(&self, other: &Self) -> bool { Self::ptr_eq(self, other) } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(Self::as_ptr(self).cast::<()>() as usize))) } }
+//~ A typed function (`Rc<dyn Fn(..)>`) used as a collection key is the
+//~ JavaScript function it denotes: an adapter of it (a throwing closure
+//~ stored at a non-throwing key type) is the same key. The hash is the
+//~ canonical identity, minted on first use so it never changes after.
+impl<F: ?Sized + 'static> SmeltJsKeyEq for ::std::rc::Rc<F> { fn same_js_key(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) } }
 
 //~ The fourth equality kind: JavaScript strict equality (`===`/`!==`).
 //~ Distinct from the other three — objects/arrays/functions compare by

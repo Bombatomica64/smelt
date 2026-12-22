@@ -250,6 +250,7 @@ pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use core::terminator_successors;
 pub(crate) use json_decode::emit_json_decoders;
+pub(crate) use list_link::emit_linked_function_impls;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -297,6 +298,15 @@ impl FreeFunctionVisibility {
     }
 }
 
+/// A call returning its callee's own generic unions, while the result converts.
+#[derive(Debug, Clone)]
+pub(crate) struct UnionReturn {
+    /// The callee's declared return, which says where its unions are.
+    pub(crate) declared: TypeId,
+    /// What the call binds the callee's type parameters to.
+    pub(crate) bindings: CalleeTypeParamBindings,
+}
+
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -322,10 +332,10 @@ pub(crate) struct EmitContext {
     /// Every (subclass, ancestor method) pair a `super` call reaches, found
     /// once per crate; see [`Self::super_calls`].
     super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
-    /// The bindings of the generic call whose union-typed result is being
-    /// converted to its destination (`FunctionEmitter::call_result_at`): the
-    /// callee's own type-parameter arms resolve through them.
-    pub(crate) union_return_bindings: RefCell<Option<CalleeTypeParamBindings>>,
+    /// The generic call whose union-typed result is being converted to its
+    /// destination (`FunctionEmitter::call_result_at`): the callee's own
+    /// type-parameter arms resolve through its bindings.
+    pub(crate) union_return: RefCell<Option<UnionReturn>>,
     /// The function type parameters that lift to Rust generics
     /// (`crate::generic_lifting::liftable_type_params`), computed on first
     /// use: a union arm of one of them is a generic enum's parameter
@@ -342,6 +352,8 @@ pub(crate) struct EmitContext {
     erased_arguments: crate::generic_lifting::ErasedArgumentMemo,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
+    /// See [`Self::linked_functions`].
+    linked_functions: HashSet<TypeId>,
     /// Which frames must discard the `this` channel's receiver at entry
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
@@ -656,9 +668,10 @@ impl EmitContext {
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
             class_type_names: std::cell::OnceCell::new(),
             super_calls: std::cell::OnceCell::new(),
-            union_return_bindings: ::std::cell::RefCell::default(),
+            union_return: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
+            linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
@@ -722,6 +735,12 @@ impl EmitContext {
     /// What this program demands of the runtime.
     pub(crate) const fn demand(&self) -> &RuntimeDemand {
         &self.demand
+    }
+
+    /// The function types the program converts both ways because a linked list
+    /// holds them (`crate::list_links::SettledLinks`).
+    pub(crate) const fn linked_functions(&self) -> &HashSet<TypeId> {
+        &self.linked_functions
     }
 
     /// Capture everything a body render writes into this shared context, so a
