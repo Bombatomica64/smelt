@@ -425,6 +425,9 @@ impl ModuleBuilder<'_> {
         } else if let Some(answered) = body_answered_return {
             answered
         } else if let Some((_, function_ty)) = &hint_function
+            // An erased contextual result is no hint, as for an arrow
+            // (`closure_contextual_return`): the checker reads the body's.
+            && !self.type_contains_unknown(function_ty.return_ty)
             && (!function.generator
                 || matches!(
                     self.ctx.krate.types.get(function_ty.return_ty),

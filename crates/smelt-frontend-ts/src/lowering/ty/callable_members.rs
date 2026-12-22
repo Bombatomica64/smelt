@@ -39,6 +39,9 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .filter_map(|item| self.function_member_type(*item))
                 .collect::<Vec<_>>();
+            if let Some(signature) = self.closure_signature_of_differing_results(&members) {
+                return Some(signature);
+            }
             return self.union_call_signature(&members, false);
         }
         if let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(resolved).cloned()
@@ -50,6 +53,37 @@ impl ModuleBuilder<'_> {
             return None;
         }
         self.function_member_type(ty)
+    }
+
+    /// The contextual signature of a union of functions that take the same
+    /// parameters but answer different results (`S | ((x: number) => string)`).
+    ///
+    /// As in TypeScript, the shared parameters type the closure's parameters,
+    /// and its result is its own: the closure is one arm, and what its body
+    /// returns says which. Typing it by the first arm's result read
+    /// `(x: number) => "z" + x` as a `number` closure and answered `NaN`. The
+    /// returned signature's result is the no-hint sentinel, so the closure's
+    /// result is inferred from its body. `None` when the arms' results agree,
+    /// or their parameters differ.
+    fn closure_signature_of_differing_results(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+    ) -> Option<smelt_hir::TypeId> {
+        let shared = self.shared_parameters_call_signature(members)?;
+        let Some(Type::Function(mut function)) = self.ctx.krate.types.get(shared).cloned() else {
+            return None;
+        };
+        let results_differ = members.iter().any(|member| {
+            matches!(
+                self.ctx.krate.types.get(*member),
+                Some(Type::Function(arm)) if arm.return_ty != function.return_ty
+            )
+        });
+        if !results_differ {
+            return None;
+        }
+        function.return_ty = self.unknown_type(NotNewErasure::NoHint);
+        Some(self.ctx.krate.types.intern(Type::Function(function)))
     }
 
     /// Extract a callable member matching a supplied argument count when available.
@@ -111,9 +145,10 @@ impl ModuleBuilder<'_> {
     /// With `merge_results`, arms that take the same parameters answer the
     /// union of their results ([`Self::shared_parameters_call_signature`]), the
     /// signature a CALL through the union uses. A closure written against the
-    /// union passes `false` and keeps the first arm: its own result is
-    /// inferred from its body only when it has no contextual one, and a
-    /// union result would type every such closure as no single arm.
+    /// union passes `false`: arms with differing results were already given
+    /// their shared parameters ([`Self::closure_signature_of_differing_results`]),
+    /// so the arms left share one signature, and a union result would type
+    /// every such closure as no single arm.
     fn union_call_signature(
         &mut self,
         members: &[smelt_hir::TypeId],
