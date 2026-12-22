@@ -3,18 +3,18 @@
   "total": {
     "values": {
       "concrete": 14925,
-      "generic": 513,
-      "erased": 6584
+      "generic": 522,
+      "erased": 6575
     },
     "reads": {
       "concrete": 335,
-      "generic": 30,
-      "erased": 785
+      "generic": 33,
+      "erased": 782
     },
     "calls": {
       "concrete": 2840,
-      "generic": 63,
-      "erased": 1687
+      "generic": 65,
+      "erased": 1685
     }
   },
   "test_files": [
@@ -5943,18 +5943,18 @@
     "packages/remeda/src/sumBy.ts": {
       "values": {
         "concrete": 8,
-        "generic": 0,
-        "erased": 14
+        "generic": 9,
+        "erased": 5
       },
       "reads": {
         "concrete": 1,
-        "generic": 0,
-        "erased": 3
+        "generic": 3,
+        "erased": 0
       },
       "calls": {
         "concrete": 1,
-        "generic": 0,
-        "erased": 3
+        "generic": 2,
+        "erased": 1
       }
     },
     "packages/remeda/src/swapIndices.test.ts": {

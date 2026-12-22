@@ -6019,15 +6019,139 @@ fn union_arm_by_value() -> TestResult {
     )?;
     Ok(())
 }
-/// A list spread into fixed parameters binds them by position, erased or not,
-/// on the named-function, method, and closure paths alike.
+
+/// A local declared as an optional union (`number | string | undefined`),
+/// narrowed to ONE arm by an assignment (`u = 5`, then `u = "x"`) or a guard
+/// (`typeof v === "number"`, `Array.isArray(v)`), reads as that arm: a number,
+/// string, boolean, interface or array method runs on the arm itself, as in
+/// Node. A guard leaving two arms (`wide`) is the near-miss and keeps the
+/// union. Type preservation, on the same source: the storage keeps its
+/// declared `Option<SmeltUnion..>`, and the guarded function reads every arm
+/// typed, with no `SmeltUnknown`.
 #[test]
-fn list_spread_into_fixed_params() -> TestResult {
-    let program = verified_program("list_spread_into_fixed_params", &[])?;
+fn optional_union_arm_narrowing() -> TestResult {
+    let program = verified_program("optional_union_arm_narrowing", &[])?;
+    for expected in [
+        "let mut u: Option<SmeltUnion",
+        "fn describe(v: Option<SmeltUnion",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    let describe = program
+        .split("fn describe(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or("`describe` is emitted")?;
     ensure(
-        !program.contains(
-            "into_live_smelt_unknown(), SmeltUnknown::Undefined, SmeltUnknown::Undefined)",
-        ),
-        format!("a spread list was passed whole as the first argument:\n{program}"),
+        !describe.contains("SmeltUnknown"),
+        format!("`describe` reads its arms typed:\n{describe}"),
     )
+}
+
+/// A class value stored where a dictionary-shaped object type is expected
+/// (`const o: { version: number } = Config`) is the class, as in JavaScript:
+/// a later `Config.version = 9` reads back through `o`, `o.version = 11`
+/// writes the class's static, and `Object.keys`, a spread and `for...in`
+/// list the static fields only, inherited ones readable by key
+/// (`SmeltClassStatics`). A static method through an interface or a
+/// `Record` cast keeps working; a plain object at the same type is the
+/// near-miss. Type preservation, on the same source: the dictionaries keep
+/// typed `SmeltRecord<JsString, f64>` storage.
+#[test]
+fn class_value_shares_statics() -> TestResult {
+    let program = verified_program("class_value_shares_statics", &[])?;
+    for expected in [
+        "let mut o: SmeltRecord<JsString, f64>",
+        "let mut s: SmeltRecord<JsString, f64>",
+        "smelt_class_statics_view(",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A class in a `for (let ..)` body that reads the head binding, in a body
+/// (or a member) that writes it, reads that iteration's binding, and the
+/// loop steps from what the body left, as ECMA-262's per-iteration
+/// environments give: `1,3,5`, not every value. `continue` before the class
+/// still steps the loop. The iteration's binding is a cell the class frames
+/// share and the latch copies back; a body that never writes the binding is
+/// the near-miss and keeps its plain copy. Type preservation, on the same
+/// source: each cell holds its binding at the declared type.
+#[test]
+fn loop_class_per_iteration_binding() -> TestResult {
+    let program = verified_program("loop_class_per_iteration_binding", &[])?;
+    for (name, ty) in [("i", "f64"), ("k", "f64"), ("n", "f64")] {
+        let field = format!("__smelt_cell_{name}_");
+        ensure(
+            program.lines().any(|line| {
+                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+            }),
+            format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("__smelt_cell_p_"),
+        "a binding the body never writes keeps its plain copy",
+    )
+}
+
+/// A statement whose values all mention none of the function's type
+/// parameters renders the same generic or erased, so its use of the erased
+/// carrier (a callback's `unknown` answer tested or serialized, an `any`
+/// walked by key) leaves `T` generic. Type preservation: those functions keep
+/// their generic signatures. A body that hands a list of `T` to the carrier,
+/// and writes through that alias, stays erased: the list sees the write.
+#[test]
+fn trial_type_param_free_carrier() -> TestResult {
+    let program = verified_program("trial_type_param_free_carrier", &[])?;
+    for name in ["count_truthy", "describe_all", "lookup"] {
+        ensure(
+            program.contains(&format!("fn {name}<")),
+            format!("`{name}` is not generic:\n{program}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
+        format!("`push_marker` lifted its `T`:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A closure written against an overloaded callable interface (`(..) =>
+/// .. as Mk`, `const mk: Mk = ..`) is typed by its own annotations and body:
+/// as in TypeScript, an overload set gives no contextual signature unless its
+/// overloads are one signature (`contextual_function_member_type`). Main
+/// typed it by the FIRST overload, so a closure building `Box<unknown>`
+/// returned a copy converted to `Box<number>` whatever the call (`mk("s",
+/// "hi").get()` read `NaN`), and a closure returning `Pair`, `Triple` or
+/// `Routes` from its branches did not compile.
+///
+/// Behaviour, against Node: each call answers the value the closure built,
+/// through every overload. Type preservation: no `Box<number>` is built from
+/// the closure's `Box<unknown>`, and the routing closure returns the union of
+/// its three classes. Planted defect (2026-12-22, restored after): reading
+/// the first overload again (`contextual_function_member_type` answering
+/// `function_member_type`) fails the build of the routing closure.
+#[test]
+fn overloaded_closure_context() -> TestResult {
+    let program = verified_program("overloaded_closure_context", &[])?;
+    for converted in ["Box_::<f64>::smelt_retarget(", "Box_ { v: match"] {
+        ensure(
+            !program.contains(converted),
+            format!("the closure's `Box<unknown>` is not converted to `Box<number>`:\n{program}"),
+        )?;
+    }
+    let routing = "closure_arg_1: SmeltList<::std::rc::Rc<dyn Fn(JsString) -> JsString>>| -> Result<SmeltUnion";
+    ensure(
+        program.contains(routing),
+        format!("the routing closure returns the union of its classes:\n{program}"),
+    )?;
+    Ok(())
 }

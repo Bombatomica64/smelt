@@ -117,6 +117,24 @@ impl FunctionEmitter<'_> {
             // owned, so a regex match's captures are not copied twice per
             // request in Hono's router), and a `move` — the optional's last
             // use (`MoveOnLastUse`) — unwraps the place itself with no copy.
+            //
+            // An optional PARAMETER read at a type parameter the function
+            // carries as a real `T` is where the lifted render and the erased
+            // one part: the caller may omit the argument, and the erased
+            // carrier hands that absence on as `undefined` (above), which no
+            // `T` can hold (`defaultValue as TDefault`). MIR does not say
+            // whether the read was narrowed by a presence test or asserted,
+            // so the function stays erased whatever else its render touched.
+            // An optional LOCAL is the function's own state, filled before
+            // the source asserts it (`let result: R | undefined` of a
+            // memoizing wrapper), and unwraps as a hand port would.
+            if matches!(self.mir.types.get(dest_ty), Some(Type::TypeParam { .. }))
+                && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
+                    operand
+                && matches!(self.local_decl(*local)?.kind, LocalKind::Param { .. })
+            {
+                self.context.request_trial_demotion();
+            }
             return Ok(self
                 .operand_expr(operand)?
                 .postfix(".expect(\"optional value was absent after narrowing\")"));

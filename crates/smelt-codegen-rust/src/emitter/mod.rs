@@ -803,9 +803,11 @@ impl EmitContext {
 
     /// Record that the render under trial needs its function erased whole:
     /// a `&mut` call argument whose caller and callee renderings disagree,
-    /// with no bridge that keeps the callee's writes. The MIR-level lifting
-    /// fallback (`generic_lifting::type_params_stay_opaque`) must not override
-    /// that answer the way it overrides an ordinary carrier touch.
+    /// with no bridge that keeps the callee's writes, or an optional `T`
+    /// parameter read at `T`, whose absence only the erased carrier can keep. Neither
+    /// a clean render nor the MIR-level lifting fallback
+    /// (`generic_lifting::type_params_stay_opaque`) overrides that answer the
+    /// way they override an ordinary carrier touch.
     pub(crate) fn request_trial_demotion(&self) {
         self.demotion_requested.set(true);
     }
@@ -1116,6 +1118,8 @@ impl EmitContext {
                         // function keeps its generics.
                         let fallback = if emitter.stores_null_at_own_optional() {
                             Some("stores null at an own `T | null`")
+                        } else if demotion_requested {
+                            Some("demotion requested by the render")
                         } else if render.clean && !render.bound_conversions {
                             None
                         } else if render.clean {
@@ -1124,8 +1128,6 @@ impl EmitContext {
                             // container of `T` may be rebuilt at an erased seam.
                             (!emitter.erased_seams_keep_identity()?)
                                 .then_some("an element of a container of `T` is erased (a rebuild)")
-                        } else if demotion_requested {
-                            Some("demotion requested by the render")
                         } else if !crate::generic_lifting::type_params_stay_opaque(mir, function) {
                             Some("a type parameter is inspected or constrained (MIR)")
                         } else if !emitter.signature_spells_own_type_params()? {

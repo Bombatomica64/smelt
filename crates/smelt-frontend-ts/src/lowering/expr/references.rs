@@ -561,7 +561,7 @@ impl ModuleBuilder<'_> {
         // through a type-directed coercion (`value_at_type`) that unwraps the
         // payload itself, and their extra temporary would just hold an erased
         // value. A list method also takes its receiver as it
-        // stands, and asks for the arm itself ([`Self::narrowed_list_receiver`]).
+        // stands, and asks for the arm itself ([`Self::narrowed_receiver`]).
         if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
             && ty != inner
             && ty != base_ty
@@ -637,13 +637,21 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The list a method reads: `receiver`, or the arm a narrowing proved when
-    /// the local itself is still an optional union or optional `unknown`.
+    /// The value a builtin member or method reads as its receiver: `receiver`,
+    /// or the arm a narrowing proved when the local itself is still an
+    /// optional union.
     ///
-    /// `chars.flatMap(..)` after `Array.isArray(chars)` on `string | string[] |
-    /// undefined` iterates its receiver directly, so a read that only carries
-    /// the narrowed type would hand it the `Option`.
-    pub(in crate::lowering) fn narrowed_list_receiver(
+    /// A builtin member takes its receiver as it stands, never through a
+    /// type-directed coercion: `u.toFixed(1)` after `u = 5` on `number | string
+    /// | undefined` formats it directly, and `v.length` after
+    /// `Array.isArray(v)` measures it directly, so a read that only carries the
+    /// narrowed type would hand either the `Option`. Only an arm of a real
+    /// union is projected, whose payload has a concrete Rust type; an erased
+    /// payload already has an erased reader for every member, and projecting
+    /// it would only add a temporary holding the erased value. A plain read of
+    /// the same local is left alone: whatever consumes it unwraps the payload
+    /// at its own type.
+    pub(in crate::lowering) fn narrowed_receiver(
         &self,
         receiver: smelt_hir::ExprId,
         body: &mut Body,
@@ -654,15 +662,80 @@ impl ModuleBuilder<'_> {
         }) else {
             return receiver;
         };
+        if let Some(Type::Optional(inner, _)) = self
+            .ctx
+            .krate
+            .types
+            .get(Self::local_ty(body, local))
+            .cloned()
+            && ty != inner
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(arms)) if arms.contains(&ty))
+            && self.union_payload_is_concrete(inner)
+        {
+            return Self::projected_optional_arm(local, inner, ty, span, body);
+        }
+        receiver
+    }
+
+    /// Whether every part of the union payload `ty` has a statically known
+    /// shape, so the backend carries the union as its own enum and the
+    /// projected arm is a concrete value. This is the structural half of the
+    /// backend's `union_member_is_concrete`: a part that is `unknown`, a type
+    /// parameter, a mapped or indexed-access type, `never` or nullish answers
+    /// `false` here, even where the backend could still lift it to a generic
+    /// (the projection is then left out and the read keeps its erased reader).
+    fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(
+                Type::Unknown
+                | Type::TypeParam { .. }
+                | Type::Mapped(_)
+                | Type::IndexedAccess { .. }
+                | Type::Never
+                | Type::None(_)
+                | Type::Optional(..),
+            )
+            | None => false,
+            Some(other) => other
+                .children()
+                .all(|child| self.union_payload_is_concrete(child)),
+        }
+    }
+
+    /// The list an `Array.prototype` method reads: the [`Self::narrowed_receiver`],
+    /// or a list cast out of a value a narrowing proved to be one.
+    ///
+    /// `chars.flatMap(..)` after `Array.isArray(chars)` iterates its receiver
+    /// directly, so it needs a list even when the narrowed list is not an arm
+    /// of the declared union, or the local is an optional `unknown` or a type
+    /// parameter: unlike a member read, the method has no erased form to fall
+    /// back on.
+    pub(in crate::lowering) fn narrowed_list_receiver(
+        &self,
+        receiver: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let narrowed = self.narrowed_receiver(receiver, body);
+        if narrowed != receiver {
+            return narrowed;
+        }
+        let Some((local, ty, span)) = body.expr_at(receiver).and_then(|expr| match expr.kind {
+            ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
+            _ => None,
+        }) else {
+            return receiver;
+        };
+        if !matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::List(_) | Type::Tuple(_))
+        ) {
+            return receiver;
+        }
         let base_ty = Self::local_ty(body, local);
         if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
             && matches!(
                 self.ctx.krate.types.get(inner),
                 Some(Type::Union(_) | Type::Unknown)
-            )
-            && matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::List(_) | Type::Tuple(_))
             )
         {
             return Self::projected_optional_arm(local, inner, ty, span, body);
@@ -671,9 +744,6 @@ impl ModuleBuilder<'_> {
         if matches!(
             self.ctx.krate.types.get(base_ty),
             Some(Type::TypeParam { .. } | Type::Mapped(_))
-        ) && matches!(
-            self.ctx.krate.types.get(ty),
-            Some(Type::List(_) | Type::Tuple(_))
         ) {
             return body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {

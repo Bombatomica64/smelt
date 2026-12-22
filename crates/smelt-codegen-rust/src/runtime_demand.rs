@@ -765,6 +765,13 @@ impl RuntimeDemand {
                 closure.return_ty,
             );
         }
+        // A class value converted to a typed dictionary is a live view of the
+        // class (`SmeltClassStatics`), which the live-view runtime runs.
+        if demand.has(Need::ClassValue)
+            && crate::emitter::live_view::program_reads_erased_as_dicts(mir)
+        {
+            demand.add(Need::LiveDicts);
+        }
         // A record value at a `Record<K, V>` slot crosses through its erasure
         // (`FunctionEmitter::rendered_at_type`: the dictionary is read off
         // the record's erased object, or is a view of it), so the conversion
