@@ -5622,6 +5622,8 @@ fn erased_alias_record_literal() -> TestResult {
         format!("no options literal is typed `SmeltUnknown`:\n{program}"),
     )?;
     Ok(())
+}
+
 /// Module bindings an `async` initializer assigns, read once its promise is
 /// awaited, before its first `await` when it is not, and after
 /// `await Promise.all([...])`.
