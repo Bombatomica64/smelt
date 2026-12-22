@@ -1169,14 +1169,13 @@ fn scan_value_flows(
                         usize::try_from(function.0)
                             .ok()
                             .and_then(|index| mir.functions.get(index))
-                            .map(|target| {
+                            .map_or_default(|target| {
                                 target
                                     .params
                                     .iter()
                                     .filter_map(|param| local_ty(&target.locals, *param))
                                     .collect()
                             })
-                            .unwrap_or_default()
                     };
                     // `(arguments, parameter types)`: a base initializer's
                     // first argument is the derived receiver, and the rest are

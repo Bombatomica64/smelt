@@ -62,7 +62,7 @@ fn emitted_for_every_spelling(
             None => reference = Some((import, source)),
         }
     }
-    reference.map(|(_, source)| source).unwrap_or_default()
+    reference.map_or_default(|(_, source)| source)
 }
 
 #[test]

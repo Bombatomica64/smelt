@@ -840,7 +840,7 @@ impl ModuleGraph {
                         {
                             found
                                 .absent_members
-                                .entry(reader.clone())
+                                .entry(reader)
                                 .or_default()
                                 .insert(read.start, read.path.clone());
                         }

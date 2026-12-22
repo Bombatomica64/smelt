@@ -115,15 +115,12 @@ pub fn check_tropical(inst: &TropicalInstance, out: &TropicalResult) -> Result<(
         }
     }
     for i in (0..inst.n).filter(|&i| out.x[i] == TropEntry::NegInf) {
-        let tau: BTreeMap<usize, usize> = out
-            .certificates
-            .get(&i.to_string())
-            .map(|m| {
+        let tau: BTreeMap<usize, usize> =
+            out.certificates.get(&i.to_string()).map_or_default(|m| {
                 m.iter()
                     .filter_map(|(key, v)| key.parse().ok().map(|k| (k, *v)))
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         match certificate_graph(inst, &tau, i) {
             Ok(weights) if has_nonnegative_cycle(&weights) => {
                 errors.push(format!("cert {i}: nonnegative cycle"));

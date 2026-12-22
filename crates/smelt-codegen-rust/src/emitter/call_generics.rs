@@ -190,8 +190,7 @@ impl FunctionEmitter<'_> {
             HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => return Vec::new(),
         };
         crate::classes::find_class(self.mir, class_name)
-            .map(|class| class.type_params.iter().map(|param| param.name).collect())
-            .unwrap_or_default()
+            .map_or_default(|class| class.type_params.iter().map(|param| param.name).collect())
     }
 
     /// Render a bare class-type-parameter method argument at the type the

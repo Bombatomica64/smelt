@@ -70,8 +70,7 @@ impl ModuleBuilder<'_> {
         let frozen: Vec<&ruff_python_ast::ParameterWithDefault> = lambda
             .parameters
             .as_ref()
-            .map(|params| params.posonlyargs.iter().chain(&params.args).skip(expected_param_tys.len()).collect())
-            .unwrap_or_default();
+            .map_or_default(|params| params.posonlyargs.iter().chain(&params.args).skip(expected_param_tys.len()).collect());
         if frozen.is_empty() || frozen.iter().any(|param| param.default.is_none()) {
             let closure = self.lambda_spec(lambda, expected_param_tys, expected_return)?;
             return self.python_closure(&closure, body);
@@ -139,8 +138,7 @@ impl ModuleBuilder<'_> {
         let params: HashSet<&str> = lambda
             .parameters
             .as_ref()
-            .map(|params| params.posonlyargs.iter().chain(&params.args).map(|param| param.parameter.name.as_str()).collect())
-            .unwrap_or_default();
+            .map_or_default(|params| params.posonlyargs.iter().chain(&params.args).map(|param| param.parameter.name.as_str()).collect());
         let mut reads = Vec::new();
         Self::collect_name_reads(&lambda.body, &mut reads);
         let mut free_names: Vec<(String, Option<smelt_hir::LocalId>)> = Vec::new();

@@ -116,10 +116,9 @@ impl ModuleBuilder<'_> {
         let outputs: Vec<OutputReplay> = self
             .specialization
             .as_ref()
-            .map(|specialization| {
+            .map_or_default(|specialization| {
                 specialization.outputs.iter().filter(|output| output.offset.is_none()).cloned().collect()
-            })
-            .unwrap_or_default();
+            });
         for output in outputs {
             self.push_output_replay(output, body);
         }
@@ -139,15 +138,14 @@ impl ModuleBuilder<'_> {
         let outputs: Vec<OutputReplay> = self
             .specialization
             .as_ref()
-            .map(|specialization| {
+            .map_or_default(|specialization| {
                 specialization
                     .outputs
                     .iter()
                     .filter(|output| output.offset.is_some_and(|offset| offset >= start && offset < end))
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         for output in outputs {
             self.push_output_replay(output, body);
         }

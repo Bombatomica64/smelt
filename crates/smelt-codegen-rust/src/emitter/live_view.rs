@@ -393,8 +393,7 @@ impl FunctionEmitter<'_> {
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
             let guard = erased_value_fits(self.mir, field.ty)
-                .map(|fits| format!("if !{fits} {{ return Err(value); }} "))
-                .unwrap_or_default();
+                .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
             set_arms.push_str(&format!(
                 "        if key == {key:?} {{ {guard}let smelt_field_value = {converted}; {place} = smelt_field_value; return Ok(()); }}\n",
                 converted = converted.delimited()

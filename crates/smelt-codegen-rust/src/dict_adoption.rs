@@ -192,7 +192,7 @@ impl Flows<'_> {
                 usize::try_from(function.0)
                     .ok()
                     .and_then(|index| self.mir.functions.get(index))
-                    .map(|target| {
+                    .map_or_default(|target| {
                         target
                             .params
                             .iter()
@@ -204,7 +204,6 @@ impl Flows<'_> {
                             })
                             .collect()
                     })
-                    .unwrap_or_default()
             }
             smelt_mir::Callee::Indirect(operand) => {
                 match self
@@ -375,8 +374,7 @@ fn record_fields(mir: &Mir, name: Symbol) -> Vec<smelt_mir::MirField> {
     mir.interfaces
         .iter()
         .find(|interface| interface.name == name)
-        .map(|interface| crate::classes::effective_interface_fields(mir, interface))
-        .unwrap_or_default()
+        .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
 }
 
 /// `ty` with every `Optional` around it removed.

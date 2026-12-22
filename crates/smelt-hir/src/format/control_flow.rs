@@ -9,9 +9,7 @@ use super::{expr_ref, literal_text, local_ref, pattern_text, type_ref};
 pub(super) fn stmt_text(krate: &Crate, body: &Body, stmt: &Stmt) -> String {
     match stmt {
         Stmt::Let { pat, ty, value } => {
-            let value_suffix = value
-                .map(|expr_id| format!(" = {}", expr_ref(expr_id)))
-                .unwrap_or_default();
+            let value_suffix = value.map_or_default(|expr_id| format!(" = {}", expr_ref(expr_id)));
             format!(
                 "let {}: {}{}",
                 pattern_text(body, *pat),
@@ -50,9 +48,7 @@ fn control_stmt_text(body: &Body, stmt: &Stmt) -> String {
             then_block,
             else_block,
         } => {
-            let else_text = else_block
-                .map(|block| format!(" else {block:?}"))
-                .unwrap_or_default();
+            let else_text = else_block.map_or_default(|block| format!(" else {block:?}"));
             format!("if {} then {:?}{}", expr_ref(*cond), then_block, else_text)
         }
         Stmt::While {
@@ -124,9 +120,7 @@ fn match_stmt_text(stmt: &Stmt) -> String {
         .map(|arm| format!("{} => {:?}", literal_text(&arm.label), arm.body))
         .collect::<Vec<_>>()
         .join(", ");
-    let default_text = default
-        .map(|block| format!(" default {block:?}"))
-        .unwrap_or_default();
+    let default_text = default.map_or_default(|block| format!(" default {block:?}"));
     format!(
         "match {} {{{}}}{}",
         expr_ref(*scrutinee),
@@ -146,16 +140,10 @@ fn try_catch_stmt_text(stmt: &Stmt) -> String {
     else {
         return "invalid try/catch".to_owned();
     };
-    let catch = catch_body
-        .map(|block| {
-            let binding = catch_binding
-                .map(|local| format!(" {}", local_ref(local)))
-                .unwrap_or_default();
-            format!(" catch{binding} {block:?}")
-        })
-        .unwrap_or_default();
-    let finally = finally_body
-        .map(|block| format!(" finally {block:?}"))
-        .unwrap_or_default();
+    let catch = catch_body.map_or_default(|block| {
+        let binding = catch_binding.map_or_default(|local| format!(" {}", local_ref(local)));
+        format!(" catch{binding} {block:?}")
+    });
+    let finally = finally_body.map_or_default(|block| format!(" finally {block:?}"));
     format!("try {body:?}{catch}{finally}")
 }

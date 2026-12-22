@@ -471,7 +471,7 @@ impl ModuleBuilder<'_> {
     /// The list-typed rest parameter of `function`, when it has one.
     pub(in crate::lowering) fn list_rest_param(
         &self,
-        function: &smelt_hir::FunctionType,
+        function: &FunctionType,
     ) -> Option<RestParam> {
         function.rest.and_then(|index| {
             let param = self.type_param_constraint_or_self(*function.params.get(index)?);
@@ -493,7 +493,7 @@ impl ModuleBuilder<'_> {
     /// arguments as they are.
     pub(in crate::lowering) fn pack_value_call_arguments(
         &self,
-        function: &smelt_hir::FunctionType,
+        function: &FunctionType,
         args: Vec<smelt_hir::ExprId>,
         spread_positions: &[bool],
         span: Span,
@@ -2141,8 +2141,7 @@ impl ModuleBuilder<'_> {
             .type_argument_substitution(
                 &self
                     .class_by_symbol(name)
-                    .map(|class| class.type_params.clone())
-                    .unwrap_or_default(),
+                    .map_or_default(|class| class.type_params.clone()),
                 &args,
                 self.span(0, 0),
             )
