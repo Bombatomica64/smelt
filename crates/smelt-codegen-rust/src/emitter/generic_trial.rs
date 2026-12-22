@@ -23,12 +23,26 @@ pub(crate) struct TrialRender {
 }
 
 /// Why the crate-wide decision left a generic function erased, for the
-/// `SMELT_GENERIC_TRIAL_TRACE` report.
+/// `SMELT_GENERIC_TRIAL_TRACE` report and the call attribution.
+#[derive(Clone, Copy)]
 pub(crate) struct GenericDemotion {
     /// The emitter site that first touched the carrier in the trial render.
     pub(crate) first_touch: Option<&'static std::panic::Location<'static>>,
     /// The first MIR-level fallback condition that failed.
     pub(crate) fallback: &'static str,
+}
+
+/// How the crate-wide generic decision ended, kept to explain it.
+///
+/// Read only by the call attribution (`super::call_attribution`); the decision
+/// itself is [`EmitContext::is_generic_function`].
+#[derive(Clone, Default)]
+pub(crate) struct GenericDemotions {
+    /// Whether the last trial fixed point settled; otherwise its first round's
+    /// answer was kept.
+    pub(crate) converged: bool,
+    /// The functions the trials of that fixed point demoted.
+    pub(crate) by_trial: HashMap<FuncId, GenericDemotion>,
 }
 
 impl<'mir> FunctionEmitter<'mir> {
@@ -960,6 +974,23 @@ fn whole_erased_slot(mir: &Mir, ty: TypeId) -> bool {
 
 /// The generic-lifting gate, answered from the context's own tables.
 impl EmitContext {
+    /// Keep why the trials of the fixed point that just ended demoted each
+    /// function, replacing what an earlier fixed point recorded.
+    pub(super) fn record_trial_demotions(
+        &self,
+        converged: bool,
+        trials: &HashMap<FuncId, TrialOutcome>,
+    ) {
+        let by_trial = trials
+            .iter()
+            .filter_map(|(id, outcome)| Some((*id, outcome.demotion?)))
+            .collect();
+        self.generic_demotions.replace(GenericDemotions {
+            converged,
+            by_trial,
+        });
+    }
+
     /// The type parameters of `function` that lift to real Rust generics
     /// (see [`crate::generic_lifting::liftable_type_params`]).
     pub(crate) fn liftable_type_params(

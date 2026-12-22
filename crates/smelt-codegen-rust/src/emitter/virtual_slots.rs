@@ -155,7 +155,10 @@ impl FunctionEmitter<'_> {
         if names.is_empty() {
             return declared;
         }
-        let bindings = crate::generic_bindings::bind_class_type_params(self.mir, &names, source);
+        let bindings =
+            crate::generic_bindings::bind_class_type_params(self.mir, &names, source, &|name| {
+                self.is_union_arm_param(name)
+            });
         crate::generic_bindings::substituted_type_id(self.mir, declared, &bindings)
             .unwrap_or(declared)
     }

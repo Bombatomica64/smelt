@@ -6,6 +6,9 @@ struct SmeltTimer {
     //~ re-armed for its next period gets a new one, and an entry whose sequence
     //~ number is not this one is stale and skipped.
     seq: u64,
+    //~ When it is due, exactly. The heap orders by whole milliseconds, as Node
+    //~ does; the clock reaches this instant before the callback runs.
+    due: ::std::time::Duration,
     callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -> Result<(), Box<dyn std::error::Error>>>>,
     //~ `Some(period)` marks a repeating `setInterval` timer that re-arms
     //~ itself `period` ms after each fire; `None` is a one-shot `setTimeout`.
@@ -54,11 +57,12 @@ fn smelt_retain_handle() { SMELT_LIVE_HANDLES.with(|handles| handles.set(handles
 #[allow(dead_code)]
 fn smelt_release_handle() { SMELT_LIVE_HANDLES.with(|handles| handles.set(handles.get().saturating_sub(1))); }
 
-//~ Schedule timer `id` to fire at `due_ms`.
-fn smelt_schedule_timer(id: u64, due_ms: u64, callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -> Result<(), Box<dyn std::error::Error>>>>, period_ms: Option<u64>) {
+//~ Schedule timer `id` to fire `delay_ms` after the instant `from`.
+fn smelt_schedule_timer(id: u64, from: ::std::time::Duration, delay_ms: u64, callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -> Result<(), Box<dyn std::error::Error>>>>, period_ms: Option<u64>) {
     let seq = SMELT_NEXT_TIMER_SEQ.with(|next| { let seq = next.get(); next.set(seq.saturating_add(1)); seq });
-    SMELT_TIMERS.with(|timers| timers.borrow_mut().insert(id, SmeltTimer { seq, callback, period_ms }));
-    SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().push(::std::cmp::Reverse((due_ms, seq, id))));
+    let due = from.saturating_add(::std::time::Duration::from_millis(delay_ms));
+    SMELT_TIMERS.with(|timers| timers.borrow_mut().insert(id, SmeltTimer { seq, due, callback, period_ms }));
+    SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().push(::std::cmp::Reverse((u64::try_from(due.as_millis()).unwrap_or(u64::MAX), seq, id))));
 }
 
 fn smelt_next_timer_id() -> u64 { SMELT_NEXT_TIMER_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id }) }
@@ -66,7 +70,7 @@ fn smelt_next_timer_id() -> u64 { SMELT_NEXT_TIMER_ID.with(|next| { let id = nex
 fn smelt_set_timeout(callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -> Result<(), Box<dyn std::error::Error>>>>, delay_ms: f64) -> SmeltUnknown {
     let id = smelt_next_timer_id();
     let delay_ms = if delay_ms.is_finite() && delay_ms > 0.0 { delay_ms as u64 } else { 0 };
-    smelt_schedule_timer(id, smelt_mono_ms().saturating_add(delay_ms), callback, None);
+    smelt_schedule_timer(id, smelt_mono_now(), delay_ms, callback, None);
     SmeltUnknown::Number(id as f64)
 }
 
@@ -75,7 +79,7 @@ fn smelt_set_interval(callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -
     //~ Clamp non-positive periods to 1 ms so an interval still advances virtual
     //~ time and cannot fire again at the instant it fired.
     let period_ms = if period_ms.is_finite() && period_ms > 0.0 { period_ms as u64 } else { 1 };
-    smelt_schedule_timer(id, smelt_mono_ms().saturating_add(period_ms), callback, Some(period_ms));
+    smelt_schedule_timer(id, smelt_mono_now(), period_ms, callback, Some(period_ms));
     SmeltUnknown::Number(id as f64)
 }
 
@@ -122,25 +126,29 @@ fn smelt_peek_timer() -> Option<(u64, u64, u64)> {
 //~ callback as Node does. A timer a callback schedules waits for a later
 //~ phase, even at the same instant. Answers whether any timer is pending.
 fn smelt_fire_next_timers() -> bool {
-    let Some((earliest, _, _)) = smelt_peek_timer() else { return false };
-    smelt_virtual_advance_to(earliest);
-    let now = smelt_mono_ms();
+    let Some((_, _, first)) = smelt_peek_timer() else { return false };
+    if let Some(due) = SMELT_TIMERS.with(|timers| timers.borrow().get(&first).map(|timer| timer.due)) { smelt_virtual_advance_to(due); }
+    let now = smelt_mono_now();
     let barrier = SMELT_NEXT_TIMER_SEQ.with(::std::cell::Cell::get);
     while let Some((due, seq, id)) = smelt_peek_timer() {
-        if due > now || seq >= barrier { break; }
+        if u128::from(due) > now.as_millis() || seq >= barrier { break; }
         SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().pop());
         let fired = SMELT_TIMERS.with(|timers| {
             let mut timers = timers.borrow_mut();
             let timer = timers.get(&id)?;
             let callback = timer.callback.clone();
-            let period = timer.period_ms;
+            let (period, exact_due) = (timer.period_ms, timer.due);
             if period.is_none() { timers.remove(&id); }
-            Some((callback, period))
+            Some((callback, period, exact_due))
         });
-        let Some((callback, period)) = fired else { continue };
+        let Some((callback, period, exact_due)) = fired else { continue };
+        //~ A timer due later in the millisecond the phase began in.
+        smelt_virtual_advance_to(exact_due);
         //~ Re-armed before the callback runs, so a `clearInterval` from inside
-        //~ it finds the timer; the next fire is a period after this instant.
-        if let Some(period_ms) = period { smelt_schedule_timer(id, now.saturating_add(period_ms), callback.clone(), Some(period_ms)); }
+        //~ it finds the timer; the next fire is a period after this instant (the due one,
+        //~ when it fires in its millisecond: running callbacks must not shift
+        //~ an interval against the other timers).
+        if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
         smelt_run_jobs();
         smelt_check_rejections();
@@ -158,7 +166,7 @@ async fn smelt_sleep_ms(delay_ms: f64) {
     let delay_ms = if delay_ms.is_finite() && delay_ms > 0.0 { delay_ms as u64 } else { 0 };
     let (on_fire, wake_on_fire) = (fired.clone(), waker.clone());
     let callback: ::std::rc::Rc<::std::cell::RefCell<dyn FnMut() -> Result<(), Box<dyn std::error::Error>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(move || { on_fire.set(true); if let Some(waker) = wake_on_fire.borrow_mut().take() { waker.wake(); } Ok(()) }));
-    smelt_schedule_timer(smelt_next_timer_id(), smelt_mono_ms().saturating_add(delay_ms), callback, None);
+    smelt_schedule_timer(smelt_next_timer_id(), smelt_mono_now(), delay_ms, callback, None);
     if !smelt_in_job() {
         //~ Outside every job, the sleeper runs the event loop to its deadline.
         let _ = smelt_run_until(&|| fired.get()).await;

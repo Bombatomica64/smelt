@@ -126,7 +126,7 @@ the object, never the view: the trait's erasure method hands out the concrete re
      is the typed list itself.
    A `&mut` list argument is linked instead of copied in and written back, except a plain `Vec` local, which
    nothing shares. Whether a callee keeps `T` erased is known after `populate_generic_functions`, so
-   `EmitContext::settle_list_links` adds the demand there, before any body renders.
+   the representation plan (`emitter/plan.rs`) decides the demand there, before any body renders.
    An element converts back when each part does. A function does: its erasure records the typed callable it
    wraps, and the program implements `SmeltFromUnknown` for each callable type inside a linked element
    (`emit_linked_function_impls`), which answers that same `Rc`; a function erased code wrote gets an adapter.

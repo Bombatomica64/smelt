@@ -246,17 +246,13 @@ impl FunctionEmitter<'_> {
         let Type::Union(items) = self.mir.types.get(ty)? else {
             return None;
         };
-        let concrete = self.context.concrete_unions.borrow().get(&ty).copied();
-        let concrete = concrete.unwrap_or_else(|| {
-            let concrete = items.len() >= 2
-                && items
-                    .iter()
-                    .all(|item| self.union_member_is_concrete(*item));
-            self.context
-                .concrete_unions
-                .borrow_mut()
-                .insert(ty, concrete);
-            concrete
+        let cached = self.context.concrete_unions.borrow().get(&ty).copied();
+        let concrete = cached.unwrap_or_else(|| {
+            let answer = crate::union_storage::union_is_concrete(self.mir, ty, &|name| {
+                self.is_union_arm_param(name)
+            });
+            self.context.concrete_unions.borrow_mut().insert(ty, answer);
+            answer
         });
         concrete.then_some(items)
     }
@@ -351,7 +347,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a union may hold the type parameter `name` as a generic arm:
     /// it is one `crate::generic_lifting::liftable_type_params` lifts.
-    fn is_union_arm_param(&self, name: Symbol) -> bool {
+    pub(super) fn is_union_arm_param(&self, name: Symbol) -> bool {
         if self.context.union_arm_params.borrow().is_none() {
             let lifted = self
                 .mir
@@ -369,67 +365,6 @@ impl FunctionEmitter<'_> {
             .borrow()
             .as_ref()
             .is_some_and(|params| params.contains(&name))
-    }
-
-    /// Determine whether a union member can be stored without runtime erasure.
-    fn union_member_is_concrete(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            // A mapped type is stored and rendered as its base.
-            Some(Type::Mapped(base)) => self.union_member_is_concrete(*base),
-            Some(Type::Unknown | Type::IndexedAccess { .. } | Type::Never) | None => false,
-            // A type parameter of a function that lifts it to a Rust generic
-            // is an arm like any other: the union is a generic enum over it
-            // (`SmeltUnionN<T>`), which the function spells with its own `T`
-            // and a call site at its bindings (`call_result_at`). A parameter
-            // that stays erased keeps the union erased, as before
-            // (`docs/design/record-identity.md`, generic unions).
-            Some(Type::TypeParam { name }) => self.is_union_arm_param(*name),
-            // A union nested under a container arm (`number | (number |
-            // number[])[]`, the element type of `[1, [2, [3]]]`) is stored as
-            // its own generated enum when that union is concrete too. A bare
-            // union directly in a union is flattened away by normalization.
-            Some(Type::Union(_)) => self.concrete_union_members(ty).is_some(),
-            Some(Type::Class { .. }) => !self.is_erased_class_type(ty),
-            Some(
-                container @ (Type::List(_)
-                | Type::Set(_)
-                | Type::Future(_)
-                | Type::Dict(_, _)
-                | Type::JsMap(_, _)
-                | Type::Tuple(_)
-                | Type::Function(_)
-                | Type::GeneratorResult { .. }),
-            ) => container
-                .children()
-                .all(|child| self.union_member_is_concrete(child)),
-            Some(Type::Generator {
-                yield_ty,
-                return_ty,
-                ..
-            }) => {
-                self.union_member_is_concrete(*yield_ty)
-                    && self.union_member_is_concrete(*return_ty)
-                // The caller-provided `.next(value)` type is not stored in the
-                // generated wrapper, so a dynamic next-input boundary does not
-                // make the generator value itself an erased runtime object.
-            }
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::PyInt
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::Float
-                | Type::String
-                | Type::PyStr
-                | Type::Symbol
-                | Type::PropKey,
-            ) => true,
-            // Nullish unions remain `Option`/erased-boundary work. Keeping them
-            // out of tagged unions preserves missing-property/default semantics;
-            // the concrete-union feature targets distinct value-bearing arms.
-            Some(Type::None(_) | Type::Optional(..)) => false,
-        }
     }
 
     /// Erase `value_text` to `SmeltUnknown` when its type is a concrete union.
@@ -3066,6 +3001,44 @@ fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId, inside_nominal: boo
     }
 }
 
+/// The `SmeltToPropKey` impl of the union enum `target`, whose arms all name a
+/// property key: the key of the arm it holds.
+///
+/// A key-bounded parameter (`K extends PropertyKey`) bound to `string | number`
+/// is instantiated at the enum, which therefore has to satisfy the bound. An
+/// arm that is one of the enum's own parameters is a key only where that
+/// parameter is, so the impl carries the bound for each of `params`.
+fn prop_key_impl(
+    emitter: &FunctionEmitter<'_>,
+    params: &[Symbol],
+    target: &str,
+    arms: usize,
+) -> Result<String, EmitError> {
+    let bounded = params
+        .iter()
+        .map(|param| {
+            Ok(format!(
+                "{}: SmeltToPropKey + {}",
+                emitter.union_type_param_name(*param)?,
+                crate::classes::generated_type_param_bounds(emitter.context.demand())
+            ))
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?
+        .join(", ");
+    let generics = if bounded.is_empty() {
+        String::new()
+    } else {
+        format!("<{bounded}>")
+    };
+    let matches = (0..arms)
+        .map(|index| format!("Self::M{index}(value) => value.smelt_to_prop_key()"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(format!(
+        "impl{generics} SmeltToPropKey for {target} {{\n    fn smelt_to_prop_key(&self) -> SmeltPropKey {{ match self {{ {matches} }} }}\n}}\n"
+    ))
+}
+
 /// Emit every canonical concrete union enum used by the MIR type table.
 pub(crate) fn emit_union_definitions(
     mir: &Mir,
@@ -3080,6 +3053,15 @@ pub(crate) fn emit_union_definitions(
         return Ok(String::new());
     }
     let emitter = FunctionEmitter::new(mir, context, function)?;
+    // The type parameters some function bounds by a key space: the ones a
+    // union enum can be bound to, and the only ones an arm can be a key as.
+    let key_params: HashSet<Symbol> = mir
+        .functions
+        .iter()
+        .flat_map(|candidate| &candidate.type_params)
+        .filter(|param| crate::bound_traits::constraint_is_property_key(mir, param.constraint))
+        .map(|param| param.name)
+        .collect();
     let mut output = String::new();
     for (index, _) in mir.types.all().iter().enumerate() {
         let type_id = TypeId(compact_index(index, "union type index does not fit u32")?);
@@ -3269,6 +3251,14 @@ pub(crate) fn emit_union_definitions(
             "    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n",
         );
         output.push_str("}\n");
+        if !key_params.is_empty()
+            && members.iter().all(|member| match mir.types.get(*member) {
+                Some(Type::TypeParam { name: param }) => key_params.contains(param),
+                _ => emitter.converts_to_prop_key_directly(*member),
+            })
+        {
+            output.push_str(&prop_key_impl(emitter, &params, &target, members.len())?);
+        }
         // Concrete unions surface as fields of generated classes, which derive
         // `Debug` and `Default`. A data-carrying enum can derive neither, and a
         // `#[derive(Debug)]` would additionally demand that every member type be

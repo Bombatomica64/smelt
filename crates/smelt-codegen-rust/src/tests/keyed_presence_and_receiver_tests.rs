@@ -501,7 +501,7 @@ export async function run(): Promise<string> {
         "{source}"
     );
     assert!(
-        source.contains("smelt_schedule_timer(smelt_next_timer_id(), smelt_mono_ms().saturating_add(delay_ms), callback, None);"),
+        source.contains("smelt_schedule_timer(smelt_next_timer_id(), smelt_mono_now(), delay_ms, callback, None);"),
         "{source}"
     );
 }

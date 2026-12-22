@@ -29,15 +29,50 @@
 //! [`smelt_hir::normalize_erasures`].
 
 use smelt_hir::{ErasureReason, ErasureRecord, Span, Symbol};
+use smelt_mir::{Mir, MirFunction};
 
 use crate::type_substitution::TypeSubstitution;
 
+use super::call_attribution::CauseStage;
 use super::{EmitContext, FunctionEmitter};
 
 impl EmitContext {
     /// Take every backend erasure recorded so far.
     pub(crate) fn take_backend_erasures(&self) -> Vec<ErasureRecord> {
         std::mem::take(&mut *self.minted.backend_erasures.borrow_mut())
+    }
+
+    /// Which stage kept `function` from declaring its own type parameter
+    /// `name` as a Rust generic, and why: the lift gate's refusal, else what
+    /// the body trial found, else the caller that forwards it a bounded
+    /// parameter it does not lift.
+    ///
+    /// More precise than the `erased-generic` record's detail
+    /// ([`FunctionEmitter::erased_generic_detail`]), whose text the erasure
+    /// sidecar keeps stable.
+    pub(super) fn own_param_demotion(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+        name: Symbol,
+    ) -> (CauseStage, String) {
+        if let Some(refusal) = self.type_param_refusal(mir, function, name) {
+            return (CauseStage::LiftGate, refusal.to_owned());
+        }
+        let demotions = self.generic_demotions.borrow();
+        if let Some(demotion) = demotions.by_trial.get(&function.id) {
+            return (CauseStage::BodyTrial, demotion.fallback.to_owned());
+        }
+        if !demotions.converged {
+            return (
+                CauseStage::BodyTrial,
+                "the trials did not settle and their first answer was kept".to_owned(),
+            );
+        }
+        (
+            CauseStage::Forwarding,
+            "a caller forwards it a bounded parameter that caller does not lift".to_owned(),
+        )
     }
 }
 

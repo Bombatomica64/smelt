@@ -281,7 +281,9 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty);
+        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, &|name| {
+            self.is_union_arm_param(name)
+        });
         if !bindings.all_concrete() {
             return Ok(None);
         }
@@ -442,6 +444,7 @@ impl FunctionEmitter<'_> {
             &declared,
             &actual,
             &self.current_function_type_params(),
+            &|name| self.is_union_arm_param(name),
         );
         // A lifted parameter only the return spells is bound from the call's
         // destination, which holds the instance the checker resolved; the call
@@ -630,6 +633,7 @@ impl FunctionEmitter<'_> {
                 declared_evidence,
                 actual_evidence,
                 &self.current_function_type_params(),
+                &|name| self.is_union_arm_param(name),
             );
             // A callback is adapted at this site, and the adapter DECLARES the
             // callee's parameter types: they are rendered through the bindings
@@ -656,8 +660,9 @@ impl FunctionEmitter<'_> {
                 // generic method) has no shape of its own: it is extracted at
                 // the parameter's type under this site's bindings.
                 let arg_ty = self.operand_ty(arg)?;
-                if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty)
-                    && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
+                if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty, &|name| {
+                    self.is_union_arm_param(name)
+                }) && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
                 {
                     let owned_function = declared_function.clone();
                     // Rendered as the erased value it is. A method read
@@ -776,7 +781,9 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty);
+        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, &|name| {
+            self.is_union_arm_param(name)
+        });
         if !bindings.all_concrete() {
             return Ok(None);
         }
@@ -795,7 +802,7 @@ impl FunctionEmitter<'_> {
     /// would have given `T = string`). A copy returning its receiver returns
     /// `Self`, i.e. the receiver's own type. `None` when a composed type is not
     /// interned.
-    fn declaring_class_instantiation(
+    pub(super) fn declaring_class_instantiation(
         &self,
         function: &MirFunction,
         receiver_ty: TypeId,

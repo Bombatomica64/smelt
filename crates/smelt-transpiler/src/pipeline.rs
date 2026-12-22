@@ -113,19 +113,23 @@ pub(crate) fn build_rust_crate_with_erasure(
         settled: settled_erasures,
         bounds,
     } = lowering::lower_to_emittable_mir(&krate, options)?;
+    let settled = smelt_codegen_rust::SettledProgram::of(&mir)?;
+    // The one representation decision of the build: the sidecar measures it,
+    // the crate is emitted from it.
+    let program = timing::measure("rust.representation_plan", || settled.prepare())?;
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     // Measured before emitting: a failure here must not leave a fresh crate
     // beside the previous build's typedness sidecar.
     let files = file_sections::source_files(&krate, &sources, manifest_dir);
+    let measured = timing::measure("typedness.measure", || program.measure_typedness())?;
     let typedness = typedness_report::TypednessReport::from_programs(
-        typedness_report::programs_of(&smelt_codegen_rust::measure_typedness(&mir)?, manifest_dir),
+        typedness_report::programs_of(&measured, manifest_dir),
         Some(typedness_report::test_programs(&files)),
     );
     let output_dir = resolve_manifest_path(manifest_dir, config.output_target());
     let crate_name = config.generated_crate_name();
     let mut backend_erasures = timing::measure("rust.emit_crate", || {
-        smelt_codegen_rust::emit_crate_with_modules_reporting(
-            &mir,
+        program.emit_crate_with_modules(
             &krate,
             &modules,
             &output_dir,

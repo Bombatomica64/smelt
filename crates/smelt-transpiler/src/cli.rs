@@ -17,7 +17,7 @@ use crate::scaffold;
 use crate::ts7_parity_report;
 use crate::type_gate::TypeErrorPolicy;
 use crate::{
-    CliResult,
+    CliResult, call_attribution_report,
     cli_parser::{Args, Command, GateArgs, HirMode, MessageFormat, ReportArgs},
     config::Config,
     config_parser, diagnostics, erasure, list_escape_report, pipeline, probe,
@@ -119,8 +119,23 @@ pub fn run() -> CliResult<()> {
                 },
             retire_program,
             group,
+            call_attribution,
+            function,
         } => {
             let input_paths = paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+            if call_attribution {
+                let attribution = call_attribution_report::call_attribution_report(
+                    &call_attribution_report::CallAttributionOptions {
+                        paths: &input_paths,
+                        defines: &define.values,
+                        format,
+                        functions: &function,
+                        groups: &group.groups,
+                    },
+                )?;
+                write_report(output.as_deref(), &attribution)?;
+                return Ok(());
+            }
             let outcome =
                 typedness_report::typedness_report(&typedness_report::TypednessReportOptions {
                     paths: &input_paths,

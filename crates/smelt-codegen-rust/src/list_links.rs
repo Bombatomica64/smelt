@@ -32,7 +32,8 @@
 //! `SmeltList<SmeltUnknown>` as an `unknown[]`, and a typed list passed to it
 //! is linked the same way. Which callees keep their `T` erased is decided by
 //! `EmitContext::populate_generic_functions`, after the scan and before any
-//! body renders, so [`settle`] adds the need then:
+//! body renders, so the representation plan asks [`settle`] then and holds the
+//! answer ([`SettledLinks`]):
 //! every rendering choice reads one demand, and a program that writes no link
 //! renders its lists exactly as before. An erased list narrowed back to a
 //! typed element is the typed list it is linked to
@@ -192,7 +193,9 @@ fn collect_erased_generic_elements(
     }
 }
 
-/// What the program's links need once the generics are decided.
+/// What the program's links need once the generics are decided. Part of the
+/// representation plan (`emitter::plan`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SettledLinks {
     /// Whether some list at an erased-element slot is linked.
     pub(crate) links: bool,

@@ -442,19 +442,33 @@ fn erased_type_classification_matches_the_safety_scan_truth_table() {
     let string = types.intern(Type::String);
     let unknown = types.intern(Type::Unknown);
     let never = types.intern(Type::Never);
+    let py_int = types.intern(Type::PyInt);
     let union = types.intern(Type::Union(vec![float, string]));
     let type_param = types.intern(Type::TypeParam { name: Symbol(0) });
+    let numbers = types.intern(Type::Union(vec![py_int, float]));
+    let erased_arm = types.intern(Type::Union(vec![float, unknown]));
+    let generic_arm = types.intern(Type::Union(vec![float, type_param]));
+    let list_of_erased = types.intern(Type::List(unknown));
+    let nested_erased = types.intern(Type::Union(vec![float, list_of_erased]));
     let past_end = TypeId(u32::try_from(types.all().len()).expect("test type count"));
     let mir = mir_with_types(types);
 
-    assert!(actual_type_is_erased(&mir, unknown));
-    assert!(actual_type_is_erased(&mir, never));
-    assert!(actual_type_is_erased(&mir, union));
-    assert!(actual_type_is_erased(&mir, type_param));
-    assert!(!actual_type_is_erased(&mir, float));
-    assert!(!actual_type_is_erased(&mir, string));
+    let no_generics = |_: Symbol| false;
+
+    assert!(actual_type_is_erased(&mir, unknown, &no_generics));
+    assert!(actual_type_is_erased(&mir, never, &no_generics));
+    // A union is erased exactly when it is not stored as its own enum.
+    assert!(!actual_type_is_erased(&mir, union, &no_generics));
+    assert!(!actual_type_is_erased(&mir, numbers, &no_generics));
+    assert!(actual_type_is_erased(&mir, erased_arm, &no_generics));
+    assert!(actual_type_is_erased(&mir, nested_erased, &no_generics));
+    assert!(actual_type_is_erased(&mir, generic_arm, &no_generics));
+    assert!(!actual_type_is_erased(&mir, generic_arm, &|name| name == Symbol(0)));
+    assert!(actual_type_is_erased(&mir, type_param, &no_generics));
+    assert!(!actual_type_is_erased(&mir, float, &no_generics));
+    assert!(!actual_type_is_erased(&mir, string, &no_generics));
     // Fails closed; unreachable for an interned `LocalDecl::ty`.
-    assert!(actual_type_is_erased(&mir, past_end));
+    assert!(actual_type_is_erased(&mir, past_end, &no_generics));
 }
 
 #[test]
@@ -880,7 +894,7 @@ fn class_type_params_bind_from_the_receiver() {
     });
     let mir = mir_with_types(types);
 
-    let bound = bind_class_type_params(&mir, &[Symbol(0)], receiver);
+    let bound = bind_class_type_params(&mir, &[Symbol(0)], receiver, &|_| false);
     assert_eq!(
         bound.get(Symbol(0)),
         Some(TypeParamBinding::Concrete(float))
@@ -888,11 +902,11 @@ fn class_type_params_bind_from_the_receiver() {
     assert!(bound.all_concrete());
 
     assert_eq!(
-        bind_class_type_params(&mir, &[Symbol(0)], erased_receiver).get(Symbol(0)),
+        bind_class_type_params(&mir, &[Symbol(0)], erased_receiver, &|_| false).get(Symbol(0)),
         Some(TypeParamBinding::Erased)
     );
-    assert!(!bind_class_type_params(&mir, &[Symbol(0)], wrong_arity).all_concrete());
-    assert!(!bind_class_type_params(&mir, &[Symbol(0)], float).all_concrete());
+    assert!(!bind_class_type_params(&mir, &[Symbol(0)], wrong_arity, &|_| false).all_concrete());
+    assert!(!bind_class_type_params(&mir, &[Symbol(0)], float, &|_| false).all_concrete());
 }
 
 #[test]
