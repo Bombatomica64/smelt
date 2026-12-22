@@ -734,6 +734,7 @@ impl FunctionEmitter<'_> {
         // successor, not a `Goto`; tested only on `Goto`, the walker ran through
         // the stop into a second copy of the loop body.
         if block.id == stop {
+            self.end_region_at_stop(stop, exit, out);
             return Ok(());
         }
         // A region whose stop lies past the innermost open loop (the join of a
@@ -778,6 +779,16 @@ impl FunctionEmitter<'_> {
             self.emit_statement(statement, out)?;
         }
         self.emit_until_goto_terminator(block, stop, exit, out, visited)
+    }
+
+    /// Ends a region that reached its `stop`. Falling off the end of a loop
+    /// body starts the next iteration, so its back edge needs no jump, unless
+    /// more of the body is written after the region: the `catch` block of an
+    /// open `try`, or a pending join, would then run first.
+    fn end_region_at_stop(&self, stop: smelt_mir::BlockId, exit: RegionExit, out: &mut String) {
+        if matches!(exit, RegionExit::LoopBody { .. }) && self.flow.body_continues_after(stop) {
+            out.push_str(&self.flow.innermost_continue());
+        }
     }
 
     /// Emits the terminator of `block`, whose statements are written, and the
@@ -2027,6 +2038,7 @@ impl FunctionEmitter<'_> {
         visited: &mut BlockIdSet,
     ) -> Result<(), EmitError> {
         if exit_block == stop {
+            self.end_region_at_stop(stop, exit, out);
             return Ok(());
         }
         if Some(exit_block) == exit.break_target() {

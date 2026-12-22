@@ -503,6 +503,19 @@ impl ControlFlowState {
             .any(|open| open.loops == Some(loops))
     }
 
+    /// Whether text of the innermost loop's body, which iterates at
+    /// `continue_target`, follows the region being written: it is inside the
+    /// labelled blocks of a `try` opened in that body, or ahead of a join
+    /// pending there.
+    pub(crate) fn body_continues_after(&self, continue_target: smelt_mir::BlockId) -> bool {
+        self.innermost_loop_needs_label(self.open_loops.borrow().len())
+            || self
+                .loop_join_stops
+                .borrow()
+                .iter()
+                .any(|stop| stop.loop_context == continue_target)
+    }
+
     /// The jump that ends an iteration of the innermost loop (`continue;`).
     pub(crate) fn innermost_continue(&self) -> String {
         self.innermost_jump("continue")
