@@ -144,8 +144,9 @@ impl TypeArguments {
     /// These arguments for an item declaring `params`: one entry per parameter, in
     /// its order. The source names its arguments by the parameters it declares,
     /// as they are spelled: a parameter's symbol says which item declares it,
-    /// which a use of the item does not know. A parameter the source does not
-    /// name is one the compiler added, or another signature's.
+    /// which a use of the item does not know. A parameter the compiler added is
+    /// never one the source names, however it is spelled; any other the source
+    /// does not name is another signature's.
     #[must_use]
     pub fn for_params(
         &self,
@@ -173,14 +174,15 @@ impl TypeArguments {
             params
                 .iter()
                 .map(|param| {
-                    let value = named(param.name).unwrap_or_else(|| {
-                        let added = param.implicit_param.is_some() || parts.contains(&param.name);
-                        TypeArgumentValue::Unresolved(match self {
-                            _ if added => UnresolvedTypeArgument::SynthesizedParameter,
+                    let added = param.implicit_param.is_some() || parts.contains(&param.name);
+                    let value = if added {
+                        TypeArgumentValue::Unresolved(UnresolvedTypeArgument::SynthesizedParameter)
+                    } else {
+                        named(param.name).unwrap_or(TypeArgumentValue::Unresolved(match self {
                             Self::Unresolved(reason) => *reason,
                             Self::Each(_) => UnresolvedTypeArgument::OtherSignature,
-                        })
-                    });
+                        }))
+                    };
                     TypeArgument {
                         param: param.name,
                         value: match value {
@@ -339,6 +341,14 @@ mod tests {
         );
         assert!(aligned.fit(&params) && !said.fit(&params));
         assert_eq!(aligned.for_params(&params, &types, &symbols), aligned);
+        // A source parameter spelled like an added one answers for itself only.
+        let said_any = TypeArguments::Each(vec![resolved(symbols.intern("Any0"), float)]);
+        assert_eq!(
+            said_any.for_params(&params, &types, &symbols).of(any),
+            Some(TypeArgumentValue::Unresolved(
+                UnresolvedTypeArgument::SynthesizedParameter
+            ))
+        );
 
         let unknown = TypeArguments::NOT_ASKED.for_params(&params[..1], &types, &symbols);
         assert_eq!(

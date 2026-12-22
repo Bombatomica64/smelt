@@ -7,7 +7,9 @@
 //! lowered arguments: in `fill<T, U>(xs: (T | U)[], u: U)` they do not say
 //! which part of the list is `T`.
 
-use std::collections::{HashMap, HashSet};
+mod checker_parts;
+
+use std::collections::HashMap;
 
 use smelt_hir::{
     Item, ItemId, Span, Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId,
@@ -16,7 +18,7 @@ use smelt_hir::{
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
-use super::checker_types::checker_type_children;
+use checker_parts::type_param_parts;
 
 impl ModuleBuilder<'_> {
     /// The type arguments of the call or `new` at `span`.
@@ -107,10 +109,29 @@ impl ModuleBuilder<'_> {
             bindings = self.instance_bindings(&declared, slot_ty);
         }
         self.ctx.krate.types.set_mentioning(before);
-        // Both `any` and `unknown` lower to the erased type; only `unknown` is
-        // something the source says `T` is.
-        let says_any = slot.is_some_and(|slot| self.checker_type_mentions_any(slot));
-        let types = &self.ctx.krate.types;
+        // Both `any` and `unknown` lower to the erased type, and only `unknown`
+        // is something the source says `T` is: the part of the slot that
+        // stands for `T` tells which.
+        let parts = self
+            .ts_facts
+            .zip(slot)
+            .and_then(|(facts, slot)| {
+                let declared = facts.type_id_at(&self.path, span.start, span.end)?;
+                Some(type_param_parts(facts, declared, slot))
+            })
+            .unwrap_or_default();
+        let erased = |this: &mut Self, param: Symbol| {
+            let part = this
+                .ctx
+                .krate
+                .symbols
+                .get(param)
+                .and_then(|name| parts.get(name).copied());
+            part.map_or(
+                TypeArgumentValue::Unresolved(UnresolvedTypeArgument::NotInstantiated),
+                |part| this.type_argument(part),
+            )
+        };
         TypeArguments::Each(
             names
                 .into_iter()
@@ -120,8 +141,10 @@ impl ModuleBuilder<'_> {
                         None => {
                             TypeArgumentValue::Unresolved(UnresolvedTypeArgument::NotInstantiated)
                         }
-                        Some(ty) if says_any && matches!(types.get(*ty), Some(Type::Unknown)) => {
-                            TypeArgumentValue::Unresolved(UnresolvedTypeArgument::AnyType)
+                        Some(ty)
+                            if matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)) =>
+                        {
+                            erased(self, param)
                         }
                         Some(ty) => TypeArgumentValue::Resolved(*ty),
                     },
@@ -158,31 +181,5 @@ impl ModuleBuilder<'_> {
             }
         }
         bindings
-    }
-
-    /// Whether the checker's function type `slot` has an `any` in it.
-    fn checker_type_mentions_any(&self, slot: TsTypeId) -> bool {
-        let Some(facts) = self.ts_facts else {
-            return false;
-        };
-        let mut pending = vec![slot];
-        let mut seen = HashSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            match facts.types.get(id).map(|ty| &ty.kind) {
-                Some(TsTypeKind::Any) => return true,
-                Some(TsTypeKind::Object(object)) => {
-                    for signature in &object.call_signatures {
-                        pending.push(signature.return_type);
-                        pending.extend(signature.parameters.iter().map(|param| param.ty));
-                    }
-                }
-                _ => {}
-            }
-            pending.extend(checker_type_children(facts, id));
-        }
-        false
     }
 }

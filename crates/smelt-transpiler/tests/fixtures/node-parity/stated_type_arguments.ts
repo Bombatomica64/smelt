@@ -64,6 +64,15 @@ function shape(held: string | boolean | Shape): number {
   return measure(held);
 }
 
+function both<A, B>(first: A, second: B): string {
+  return String(first) + String(second);
+}
+
+// One slot gives `both` an `unknown` and an `any`: only the first is a type.
+function join(step: (first: unknown, second: any) => string): string {
+  return step("left", 1);
+}
+
 const mixed: (number | string)[] = ["b", 2];
 console.log(same("a"), same<number>(1));
 console.log(either<number | string>(1, mixed), either<number | string>(1, []));
@@ -72,3 +81,4 @@ console.log(tagged(3), sized([1, 2, 3]), sized("four"));
 console.log(twice(2, same), twice("c", same<string>), loose(5));
 console.log(new Box(2.5).held, new Box("k").paired(true).join(","));
 console.log(record("four"), record({ count: 2 }), shape("one"), shape(new Square()), shape(new Circle()));
+console.log(join(both));

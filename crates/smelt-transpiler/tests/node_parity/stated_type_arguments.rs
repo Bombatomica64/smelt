@@ -66,7 +66,8 @@ fn stated_union(report: &Value, owner: &str) -> TestResult<String> {
 /// Behaviour, against Node: the program prints what Node prints. Type
 /// preservation: the argument is the checker's, so `either<number | string>(1,
 /// mixed)` states the union although the call enters `either` erased today, and
-/// an `any` is said to be one instead of passing for `unknown`. A type only a
+/// an `any` is said to be one instead of passing for `unknown`, also beside a
+/// real `unknown` (`both`). A type only a
 /// type argument names gets no definition, also once a pass has rewritten it
 /// (`shape`, whose abstract member becomes its subclasses).
 #[test]
@@ -92,6 +93,8 @@ fn stated_type_arguments() -> TestResult {
     }
     let actual = stated(&report)?;
     let expected: Vec<String> = [
+        "both#2 in main -> both A = SmeltUnknown",
+        "both#2 in main -> both B = (any-type)",
         "loose -> same T = (any-type)",
         "main -> Box.paired U = bool",
         "main -> either T = <union>",

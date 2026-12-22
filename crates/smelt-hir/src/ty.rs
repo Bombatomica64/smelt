@@ -567,6 +567,9 @@ pub struct TypeInterner {
     /// id of `types`, so stating an argument changes no decision and no name.
     #[serde(default)]
     mentioned: Vec<Type>,
+    /// `mentioned` by type, as `index` is for `types`.
+    #[serde(skip)]
+    mentioned_index: std::collections::HashMap<Type, TypeId>,
     /// Whether a type not in the table yet is mentioned rather than spelled.
     #[serde(skip)]
     mentioning: bool,
@@ -639,15 +642,19 @@ impl TypeInterner {
 
     /// The id of `ty` among the mentioned types, adding it if needed.
     fn mention(&mut self, ty: Type) -> TypeId {
-        let index = self
-            .mentioned
-            .iter()
-            .position(|existing| *existing == ty)
-            .unwrap_or_else(|| {
-                self.mentioned.push(ty);
-                self.mentioned.len() - 1
-            });
-        TypeId(MENTIONED | id_index(index))
+        let id_at = |index| TypeId(MENTIONED | id_index(index));
+        if self.mentioned_index.len() != self.mentioned.len() {
+            // Never holds a duplicate: this function is its only writer.
+            let known = self.mentioned.iter().cloned().enumerate();
+            self.mentioned_index = known.map(|(index, ty)| (ty, id_at(index))).collect();
+        }
+        if let Some(id) = self.mentioned_index.get(&ty) {
+            return *id;
+        }
+        let id = id_at(self.mentioned.len());
+        self.mentioned_index.insert(ty.clone(), id);
+        self.mentioned.push(ty);
+        id
     }
 
     /// Whether types interned from here on are mentioned by a type argument
