@@ -4284,7 +4284,7 @@ fn smelt_schedule_timer(id: u64, from: ::std::time::Duration, delay_ms: u64, cal
     let seq = SMELT_NEXT_TIMER_SEQ.with(|next| { let seq = next.get(); next.set(seq.saturating_add(1)); seq });
     let due = from.saturating_add(::std::time::Duration::from_millis(delay_ms));
     SMELT_TIMERS.with(|timers| timers.borrow_mut().insert(id, SmeltTimer { seq, due, callback, period_ms }));
-    SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().push(::std::cmp::Reverse((due.as_millis() as u64, seq, id))));
+    SMELT_TIMER_HEAP.with(|heap| heap.borrow_mut().push(::std::cmp::Reverse((u64::try_from(due.as_millis()).unwrap_or(u64::MAX), seq, id))));
 }
 
 fn smelt_next_timer_id() -> u64 { SMELT_NEXT_TIMER_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id }) }

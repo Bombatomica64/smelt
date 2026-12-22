@@ -48,7 +48,7 @@ thread_local! {
 /// `Date.now()`: the wall clock plus the virtual fast-forward, or the time a
 /// test pinned.
 fn smelt_date_now() -> i64 {
-    SMELT_DATE_NOW.with(::std::cell::Cell::get).unwrap_or_else(|| ::std::time::SystemTime::now().duration_since(::std::time::UNIX_EPOCH).unwrap_or_default().saturating_add(SMELT_VIRTUAL_TIME.with(::std::cell::Cell::get)).as_millis() as i64)
+    SMELT_DATE_NOW.with(::std::cell::Cell::get).unwrap_or_else(|| i64::try_from(::std::time::SystemTime::now().duration_since(::std::time::UNIX_EPOCH).unwrap_or_default().saturating_add(SMELT_VIRTUAL_TIME.with(::std::cell::Cell::get)).as_millis()).unwrap_or(i64::MAX))
 }
 
 // @smelt:item-end
