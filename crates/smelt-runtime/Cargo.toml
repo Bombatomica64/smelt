@@ -2,7 +2,9 @@
 name = "smelt-runtime"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The floor of generated crates, not of the compiler: the marked regions of
+# `src/**` are emitted into them. `extract_if` needs 1.88.
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

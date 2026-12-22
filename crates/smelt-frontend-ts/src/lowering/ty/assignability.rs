@@ -329,15 +329,11 @@ impl ModuleBuilder<'_> {
         }
         // A string-keyed record takes a symbol key too: it stores it under
         // the symbol's reserved string spelling.
-        if self.ctx.krate.types.get(expected) == Some(&Type::String)
+        self.ctx.krate.types.get(expected) == Some(&Type::String)
             && matches!(
                 self.ctx.krate.types.get(actual),
                 Some(Type::Symbol | Type::PropKey)
             )
-        {
-            return true;
-        }
-        false
     }
 
     /// Return whether numeric literal widening makes two map value types compatible.

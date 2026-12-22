@@ -352,7 +352,7 @@ fn field_view_members(
             &crate::type_substitution::TypeSubstitution::lexical(&HashSet::new()),
         )?;
         let (get, get_mut) = field_accessor_names(&text);
-        if !accessors.insert(get.clone()) || !accessors.insert(get_mut) {
+        if !accessors.insert(get) || !accessors.insert(get_mut) {
             return Err(crate::EmitError::new(format!(
                 "the field accessors of `{text}` collide with another field's in a multiple-inheritance hierarchy"
             )));

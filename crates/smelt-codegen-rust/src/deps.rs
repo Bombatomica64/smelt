@@ -330,13 +330,12 @@ mod tests {
             );
             let features = field("features")
                 .and_then(toml::Value::as_array)
-                .map(|features| {
+                .map_or_default(|features| {
                     features
                         .iter()
                         .filter_map(toml::Value::as_str)
                         .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+                });
             assert_eq!(
                 features, requirement.features,
                 "`{}` features",

@@ -86,8 +86,7 @@ impl ModuleBuilder<'_> {
         }
         let bases_of = |class: Symbol| {
             self.class_item_named(class)
-                .map(Class::program_bases)
-                .unwrap_or_default()
+                .map_or_default(Class::program_bases)
         };
         smelt_hir::mro::linearize(class_sym, &bases_of).unwrap_or_else(|_| vec![class_sym])
     }
@@ -158,8 +157,7 @@ impl ModuleBuilder<'_> {
                 return bases.to_vec();
             }
             self.class_item_named(class)
-                .map(Class::program_bases)
-                .unwrap_or_default()
+                .map_or_default(Class::program_bases)
         };
         match smelt_hir::mro::linearize(own, &bases_of) {
             Err(smelt_hir::mro::MroError::Inconsistent(_)) => refuse(

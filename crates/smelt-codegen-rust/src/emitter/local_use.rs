@@ -229,10 +229,7 @@ impl FunctionEmitter<'_> {
         );
         let statement_names_local = |statement: &Statement| {
             let inlined = if is_function {
-                statement
-                    .value()
-                    .map(inlined_callback_operands)
-                    .unwrap_or_default()
+                statement.value().map_or_default(inlined_callback_operands)
             } else {
                 Vec::new()
             };

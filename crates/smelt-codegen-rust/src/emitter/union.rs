@@ -2050,8 +2050,7 @@ impl FunctionEmitter<'_> {
                 .decode_facts
                 .iter()
                 .find(|facts| facts.name == field.name && !facts.may_be_absent)
-                .map(|facts| facts.literals.as_slice())
-                .unwrap_or_default();
+                .map_or_default(|facts| facts.literals.as_slice());
             let absent_somewhere = siblings
                 .iter()
                 .any(|sibling| !self.union_member_declares_field(*sibling, field.name));
