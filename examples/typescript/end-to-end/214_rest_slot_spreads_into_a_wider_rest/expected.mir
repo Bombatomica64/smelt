@@ -101,7 +101,7 @@ fn main (FuncId(2)) -> None throws
     %22 = closure ClosureId(3) []
     %1 = {"k": move %22}
     %2 = move %1?.["k"]
-    %25 = present move %2 else "undefined is not a function"
+    %25 = present move %2 else "fromRecord is not a function"
     %26 = move %25
     %27 = [4.0, 5.0, 6.0]
     %28 = closure_call move %26("rec", move %27)

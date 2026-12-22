@@ -311,10 +311,44 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
+    /// The callee and arguments of a call, evaluated in JavaScript's order: a
+    /// callee that has to be present ([`smelt_hir::ExprKind::PresentValue`]) is
+    /// read first and tested last, so the arguments of an absent one still run.
+    pub(super) fn lower_callee_and_arguments(
+        &mut self,
+        callee: ExprId,
+        args: &[ExprId],
+        span: Span,
+    ) -> Result<(Operand, Vec<Operand>), LowerError> {
+        let callee_expr = self.hir_expr(callee)?.clone();
+        let mut runs_code = false;
+        for arg in args {
+            runs_code |= !self.argument_runs_no_code(*arg)?;
+        }
+        let (value, message) = match callee_expr.kind {
+            smelt_hir::ExprKind::PresentValue { value, message } if runs_code => (value, message),
+            _ => return Ok((self.lower_expr(callee)?, self.lower_arguments(args)?)),
+        };
+        let value_ty = self.hir_expr(value)?.ty;
+        let read = self.lower_expr(value)?;
+        let held = self.assign_temp(value_ty, span, Rvalue::Use(read))?;
+        let args = self.lower_arguments(args)?;
+        let present = Rvalue::PresentValue {
+            value: held,
+            message,
+        };
+        Ok((self.place_callback_op(callee_expr.ty, span, present)?, args))
+    }
+
+    /// The values of `args`, evaluated in order.
+    fn lower_arguments(&mut self, args: &[ExprId]) -> Result<Vec<Operand>, LowerError> {
+        args.iter().map(|arg| self.lower_expr(*arg)).collect()
+    }
+
     /// Whether evaluating `expr` runs no source code: a literal, a read of a
     /// binding or item, or a type-level cast of one (`key as string` is erased
     /// in JavaScript). A member read is not one, since it may run a getter.
-    fn argument_runs_no_code(&self, expr: ExprId) -> Result<bool, LowerError> {
+    pub(super) fn argument_runs_no_code(&self, expr: ExprId) -> Result<bool, LowerError> {
         let kind = &self.hir_expr(expr)?.kind;
         if let smelt_hir::ExprKind::TypeAssert { value }
         | smelt_hir::ExprKind::UnknownCast { value, .. } = kind
