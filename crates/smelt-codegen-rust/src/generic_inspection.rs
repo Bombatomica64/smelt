@@ -131,6 +131,44 @@ pub(crate) fn union_kind_reads_arm_copies(
     })
 }
 
+/// Whether `rvalue` is a kind-narrowed read of a union holding `name` at a
+/// type whose every arm is a primitive (`case "number": case "string":` on
+/// `PropertyKey | Partial<T> | ..`, read at `number | string | symbol`).
+///
+/// Codegen projects the union arm by arm (`project_union_value`): an arm the
+/// target names moves into it, an arm the guard excluded is unreachable, and
+/// an arm holding a `T`'s value (the bare `T`, or `Partial<T>`, which
+/// `Partial<number>` makes a number at run time) is recovered at the target
+/// from `value.into_smelt_unknown()`, its run-time tag picking the arm
+/// (`arm_read_by_value`). That recovery reads one erased copy, as the module
+/// docs' questions do, and what leaves it is a primitive, which has no
+/// identity a copy could lose. The arms that mention `name` must therefore be
+/// the bare or mapped `T`, or arms whose kind is fixed (the guard excluded
+/// them), exactly as [`union_kind_reads_arm_copies`] asks.
+pub(crate) fn recovers_primitive_arm(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    rvalue: &Rvalue,
+    name: Symbol,
+) -> bool {
+    let Rvalue::UnknownCast { value, target } = rvalue else {
+        return false;
+    };
+    let primitive = |ty: smelt_hir::TypeId| {
+        matches!(
+            mir.types.get(ty),
+            Some(
+                Type::Float | Type::Int | Type::String | Type::Bool | Type::BigInt | Type::Symbol
+            )
+        )
+    };
+    let target_is_primitive = match mir.types.get(*target) {
+        Some(Type::Union(arms)) => arms.iter().copied().all(primitive),
+        _ => primitive(*target),
+    };
+    target_is_primitive && union_kind_reads_arm_copies(mir, locals, value, name)
+}
+
 /// Whether `rvalue` moves a bare `T` value into a callable slot (`obj: T`
 /// narrowed by `typeof obj === "function"`, then bound or called).
 ///

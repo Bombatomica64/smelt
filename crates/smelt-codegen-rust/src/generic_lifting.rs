@@ -390,7 +390,8 @@ fn body_only_moves(
                 value,
                 name,
                 &absent_only,
-            ) {
+            ) || crate::generic_inspection::recovers_primitive_arm(mir, locals, value, name)
+            {
                 continue;
             }
             // An operation ON a bare `T` value reads into the `T`: `u.length`

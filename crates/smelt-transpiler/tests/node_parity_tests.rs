@@ -6192,3 +6192,21 @@ fn union_kind_arm_copies() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A union holding `PropertyKey | Partial<T>`, narrowed by `typeof` to a
+/// primitive, recovers the primitive from the arm holding it; a `Partial<T>`
+/// arm holding a number (`Partial<number>`) answers by its value. What leaves
+/// the erased copy is a primitive, with no identity a copy could lose, so
+/// `keyOf` keeps `T`, and `forward` passing its `Partial<T>` through keeps it
+/// too.
+#[test]
+fn union_primitive_arm_recovery() -> TestResult {
+    let program = verified_program("union_primitive_arm_recovery", &[])?;
+    for name in ["key_of", "forward"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` lost its type parameter:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
