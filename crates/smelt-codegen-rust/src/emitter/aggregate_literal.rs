@@ -475,13 +475,13 @@ impl FunctionEmitter<'_> {
                 )));
             }
             if self.dict_uses_js_key_map(key_ty) {
-                return Ok(RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
+                return Ok(RustExpr::atom(self.js_map_dict_text(
+                    key_ty,
                     format_args!(
                         "SmeltJsMap::from([{entries_text}])",
                         entries_text = entries_text.delimited()
                     ),
-                )));
+                )?));
             }
         }
         Ok(RustExpr::loose(format!(

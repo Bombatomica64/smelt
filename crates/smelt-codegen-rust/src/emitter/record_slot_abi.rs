@@ -558,7 +558,7 @@ impl FunctionEmitter<'_> {
         // `prototype`), as for every other function-shape adapter: it shares
         // the source's identity when the source is a shared callable.
         let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
-        let link_identity = self.context.demand().has(Need::Unknown)
+        let link_identity = self.context.demand().has(Need::FunctionIdentity)
             && from_text.starts_with("::std::rc::Rc<dyn Fn")
             && !from_text.contains('\'');
         let (identity_source, identity_link) = if link_identity {

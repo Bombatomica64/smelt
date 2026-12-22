@@ -51,7 +51,7 @@
 // replaced and the writes it lost. Members are read by owned snapshot
 // (`iter()`, the set-algebra helpers), because a borrow out of the `RefCell`
 // cannot outlive its guard.
-// @smelt:item SmeltJsSet when unknown
+// @smelt:item SmeltJsSet when js_keyed
 //~ How a `Set` tests membership: SameValueZero between two members, the
 //~ hash-index key consistent with it, and an optional lossless integer key.
 //~ A value that erases (`IntoSmeltUnknown`) tests through its erasure's
@@ -64,15 +64,19 @@ pub trait SmeltJsMember: Clone {
     fn js_member_hash_key(&self) -> Option<u64>;
     fn js_member_integer_key(&self) -> Option<i32> { None }
 }
+// @smelt:if unknown
 impl<T: Clone + IntoSmeltUnknown> SmeltJsMember for T {
     fn js_same_member(&self, other: &Self) -> bool { self.smelt_same_member(other) }
     fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
     fn js_member_integer_key(&self) -> Option<i32> { self.smelt_integer_key() }
 }
+// @smelt:end
+// @smelt:if function_identity
 impl<F: ?Sized + 'static> SmeltJsMember for ::std::rc::Rc<F> {
     fn js_same_member(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) }
     fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) }
 }
+// @smelt:end
 pub struct SmeltJsSet<T> {
     id: usize,
     //~ Whether this is a `WeakSet` (see `SmeltJsMap::weak`): an instance of
@@ -369,6 +373,7 @@ impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) 
 
 /// Take the members out of a set store, reusing them when this is the last handle.
 fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries, Err(shared) => shared.borrow().entries.clone() } }
+// @smelt:if unknown
 //~ Erase a `Set` to a marker-bearing object: `{ __smelt_set: [members...] }`
 //~ stamped with the set's stable `id`. This is the dynamic boundary adapter
 //~ — the only place a typed `SmeltJsSet` becomes a shapeless `SmeltUnknown`
@@ -388,6 +393,7 @@ impl<T: Clone> SmeltJsSet<T> {
     fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakset" } else { "__smelt_set" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
+// @smelt:end
 //~ The hash side of `SmeltJsKeyEq::same_js_key`, used to bucket `SmeltJsSet`
 //~ members. The contract a hash index needs is one-directional: whenever two
 //~ erased values are `same_js_key`-equal they MUST hash the same. Per variant:
