@@ -22,6 +22,7 @@ import random
 import socket
 import subprocess
 import sys
+import sysconfig
 import time
 import traceback
 import types
@@ -1015,6 +1016,30 @@ def reject_operation(name: str) -> typing.NoReturn:
     )
 
 
+# Extension modules of CPython that run native code a program gives them
+# (`ctypes`), poke the interpreter's internals (its own test modules), or read
+# another process's memory: a Python-level guard means nothing past them.
+UNGUARDABLE_EXTENSIONS = ("_ctypes", "_test", "_xxtestfuzz", "_remote_debugging")
+
+
+def rejecting_new_sockets(cls: type) -> type:
+    """A subclass of `cls` that refuses to open a socket.
+
+    `socket(fileno=...)` wraps a descriptor that is already open, as
+    `socket.socketpair` does with the two local ends an event loop wakes itself
+    through, and opens nothing.
+    """
+
+    class Guarded(cls):
+        def __init__(self, family: int = -1, type: int = -1, proto: int = -1, fileno: int | None = None) -> None:
+            if fileno is None:
+                reject_operation("network")
+            super().__init__(family, type, proto, fileno)
+
+    Guarded.__name__ = cls.__name__
+    return Guarded
+
+
 def rejecting_subclass(cls: type, operation: str) -> type:
     """A subclass of `cls` whose construction is rejected as `operation`.
 
@@ -1051,12 +1076,24 @@ def install_guards(allowed_environment: set[str], allowed_extensions: set[str]) 
     random.random = lambda: reject_operation("random.random")
     random.randrange = lambda *args, **kwargs: reject_operation("random.randrange")
     random.randint = lambda *args, **kwargs: reject_operation("random.randint")
-    socket.socket = rejecting_subclass(socket.socket, "network")
+    socket.socket = rejecting_new_sockets(socket.socket)
     subprocess.Popen = rejecting_subclass(subprocess.Popen, "subprocess")
     os.system = lambda *args, **kwargs: reject_operation("subprocess")
 
+    own_extensions = pathlib.Path(sysconfig.get_config_var("DESTSHARED") or os.devnull)
+
     def audit(event: str, arguments: tuple[object, ...]) -> None:
-        """Reject dynamically loaded native extensions not on the allowlist."""
+        """Reject dynamically loaded native extensions not on the allowlist.
+
+        The interpreter's own extension modules are part of CPython, whether a
+        distribution links them in or ships them as files, and `asyncio` loads
+        some; only `UNGUARDABLE_EXTENSIONS` still need the allowlist.
+
+        One of them, `_interpreters`, gives code a second interpreter, which has
+        none of these guards. They catch what a definition does by accident;
+        what holds against code that goes around them is the operating-system
+        sandbox the guest runs in.
+        """
         if event != "import" or len(arguments) < 2:
             return
         filename = arguments[1]
@@ -1064,7 +1101,8 @@ def install_guards(allowed_environment: set[str], allowed_extensions: set[str]) 
             return
         if filename.endswith((".so", ".pyd", ".dylib")):
             identity = pathlib.Path(filename).name
-            if identity not in allowed_extensions:
+            own = pathlib.Path(filename).parent == own_extensions and not identity.startswith(UNGUARDABLE_EXTENSIONS)
+            if not own and identity not in allowed_extensions:
                 reject_operation(f"native-extension:{identity}")
 
     sys.addaudithook(audit)

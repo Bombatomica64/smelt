@@ -232,7 +232,9 @@ mod truthiness;
 mod tuple;
 mod type_facts;
 mod typed_array;
-pub(crate) use type_facts::{dict_key_uses_smelt_record, dict_renders_as_index_map};
+pub(crate) use type_facts::{
+    dict_key_uses_js_key_map, dict_key_uses_smelt_record, dict_renders_as_index_map,
+};
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
@@ -1415,7 +1417,8 @@ fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: L
     }
 }
 
-/// Whether the callback parameter `local` is an operand of an equality.
+/// Whether the callback parameter `local` is an operand of an equality or of
+/// a search by identity (`fs.includes(f)`, Python's `f in fs`, `names[f]`).
 ///
 /// `a === b` asks for the callers' function identities, which only an owned
 /// handle carries: a borrowed parameter is whatever adapter the call site
@@ -1425,14 +1428,14 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
     function
         .blocks
         .iter()
-        .flat_map(|block| &block.statements)
-        .any(|statement| {
-            matches!(
-                statement,
-                Statement::Assign { value: Rvalue::Binary { op, lhs, rhs }, .. }
-                    if op.is_equality() && (lhs.reads_local(local) || rhs.reads_local(local))
-            )
+        .flat_map(crate::function_identity::block_operations)
+        .flat_map(|value| {
+            crate::function_identity::identity_operands(value)
+                .into_iter()
+                .flatten()
+                .chain(crate::function_identity::looked_up_key(value))
         })
+        .any(|operand| operand.reads_local(local))
 }
 
 /// Whether the callback parameter `local` has its `length` read.

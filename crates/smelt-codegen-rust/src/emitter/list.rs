@@ -2,6 +2,7 @@
 
 use super::union::union_name;
 use super::*;
+use crate::emitter::binary_ops::FunctionKeyForm;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -63,6 +64,14 @@ impl FunctionEmitter<'_> {
         // so the elements are read out of the list's shared buffer.
         let list_text = list_read_expr(&receiver_text);
         let needle_ty = self.operand_ty(item)?;
+        if let Some((needle, matches)) =
+            self.function_member_search(&RustExpr::path("smelt_item"), item_ty, item)?
+        {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {matches}) }}",
+                list_text = list_text.tight()
+            )));
+        }
         if needle_ty != item_ty {
             // A `T | undefined` needle (e.g. `array.includes(sample(array))`)
             // still checks containment against a `Vec<T>`: unwrap the optional
@@ -128,16 +137,6 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::path("false"));
         }
         let item_text = self.operand_expr(item)?;
-        // A function is found by identity: `Rc<dyn Fn>` has no `PartialEq`,
-        // and two representations of one function (a typed `Rc`, an erased
-        // wrapper) are linked rather than equal allocations.
-        if let Some(compare) = self.function_identity_compare(item_ty) {
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| {compare}(smelt_item, &smelt_needle)) }}",
-                item_text = item_text.delimited(),
-                list_text = list_text.tight()
-            )));
-        }
         if self.list_item_uses_same_value_zero(item_ty) {
             if self.mir.types.get(item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(
@@ -156,18 +155,53 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// How two values of the function type `ty` compare by JavaScript
-    /// identity, or `None` when `ty` is not a function type. Identity links
-    /// live in the erased runtime; without it pointer identity is the answer.
-    pub(super) fn function_identity_compare(&self, ty: TypeId) -> Option<&'static str> {
-        if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
-            return None;
+    /// The search for the function `needle` among members of type
+    /// `member_ty`: the identity key to bind as `smelt_needle`, and the test
+    /// that `member`, a reference to one of them, is that function. `None`
+    /// when `member_ty` is not a function type, or the needle is neither one
+    /// nor an optional one.
+    ///
+    /// JavaScript and Python both find a function by identity: `Rc<dyn Fn>`
+    /// has no `PartialEq`, and two representations of one function (a typed
+    /// `Rc`, an erased wrapper) are linked in the erased runtime rather than
+    /// equal allocations. Comparing keys borrows the needle, so a name is
+    /// searched for as often as the source does, and takes a borrowed
+    /// `&dyn Fn` parameter too. The needle may be of another callable type
+    /// (a function that raises searched among ones whose type says they do
+    /// not): the members were adapted from it and share its identity. An
+    /// absent needle is never a member.
+    pub(super) fn function_member_search(
+        &self,
+        member: &RustExpr,
+        member_ty: TypeId,
+        needle: &Operand,
+    ) -> Result<Option<(String, String)>, EmitError> {
+        if !matches!(self.mir.types.get(member_ty), Some(Type::Function(_))) {
+            return Ok(None);
         }
-        Some(if self.context.demand().has(Need::Unknown) {
-            "smelt_same_function_identity"
+        let Some((_, optional)) = self.function_slot(needle)? else {
+            return Ok(None);
+        };
+        let pointer = self.function_reference_key(member, member_ty)?;
+        let member_key = if self.context.demand().has(Need::Unknown) {
+            format!("smelt_function_identity_of({pointer})")
         } else {
-            "::std::rc::Rc::ptr_eq"
-        })
+            pointer
+        };
+        Ok(Some(if optional {
+            (
+                self.optional_function_key(needle)?,
+                format!("smelt_needle == Some({member_key})"),
+            )
+        } else {
+            let key = self.function_identity_key_text(needle, FunctionKeyForm::Key)?;
+            let needle_key = if self.context.demand().has(Need::Unknown) {
+                format!("smelt_function_identity_of({key})")
+            } else {
+                key
+            };
+            (needle_key, format!("smelt_needle == {member_key}"))
+        }))
     }
 
     /// Whether `union` is a union type with `member` among its members.
@@ -247,24 +281,17 @@ impl FunctionEmitter<'_> {
     /// Mirrors the direct-needle containment comparison so an optional-needle
     /// containment check (`list.includes(sample(list))`) reuses the same
     /// SameValueZero / float-NaN / structural-identity semantics after the
-    /// optional has been narrowed to `smelt_needle`. `item` is the closure
+    /// optional has been narrowed to `smelt_needle`. `smelt_item` is the closure
     /// binding for each `&element`.
     fn list_element_match_predicate(&self, item_ty: TypeId) -> &'static str {
-        if matches!(self.mir.types.get(item_ty), Some(Type::Function(_))) {
-            return if self.context.demand().has(Need::Unknown) {
-                "smelt_same_function_identity(item, &smelt_needle)"
-            } else {
-                "::std::rc::Rc::ptr_eq(item, &smelt_needle)"
-            };
-        }
         if self.list_item_uses_same_value_zero(item_ty) {
             if self.mir.types.get(item_ty) == Some(&Type::Float) {
-                "*item == smelt_needle || (item.is_nan() && smelt_needle.is_nan())"
+                "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
             } else {
-                "item.same_js_key(&smelt_needle)"
+                "smelt_item.same_js_key(&smelt_needle)"
             }
         } else {
-            "*item == smelt_needle"
+            "*smelt_item == smelt_needle"
         }
     }
 

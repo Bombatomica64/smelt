@@ -992,7 +992,11 @@ pub(crate) fn for_each_value_flow_into_parts(
 
 /// The declared type of the field `field` of the record type named `record`
 /// (a class, heritage included, or an object shape).
-fn record_field_type(mir: &Mir, record: Symbol, field: Symbol) -> Option<smelt_hir::TypeId> {
+pub(crate) fn record_field_type(
+    mir: &Mir,
+    record: Symbol,
+    field: Symbol,
+) -> Option<smelt_hir::TypeId> {
     let fields = match crate::classes::find_class(mir, record) {
         Some(class) => crate::classes::effective_class_fields(mir, class),
         None => crate::classes::effective_interface_fields(

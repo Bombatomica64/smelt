@@ -285,6 +285,9 @@ struct FnScope {
     /// The generator function being lowered, if it is one
     /// (`lowering/generators.rs`).
     generator: Option<GeneratorScope>,
+    /// What a `return` of this function or method is expected to be, as an
+    /// annotated assignment's value is of its annotation.
+    returned: Option<TypeId>,
     /// Unannotated lambdas bound to a name of this scope, lowered at each
     /// call (`lowering/closure.rs`, `lambda_template_call`).
     lambda_templates: HashMap<String, LambdaTemplate>,

@@ -107,7 +107,7 @@ fn prerequisite_outcome(required: bool, test: &str, requirement: &str) -> Result
     clippy::print_stderr,
     reason = "a skip notice must reach the test log; an invisible skip is the defect this module exists to remove"
 )]
-fn report_skip(notice: &str) {
+pub(crate) fn report_skip(notice: &str) {
     eprintln!("{notice}");
 }
 
