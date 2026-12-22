@@ -155,11 +155,25 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         param: &str,
     ) -> Result<Option<String>, EmitError> {
-        if !self.holds_null_absent(ty) {
+        if !self.holds_null_absent(ty) && !self.holds_bare_function(ty) {
             return Ok(None);
         }
         let erased = self.erase_rendered(&RustExpr::path(param), ty)?;
         Ok(Some(format!("|{param}| {}", erased.delimited())))
+    }
+
+    /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`)
+    /// outside a type that erases by its own impl (a class, a union enum). A
+    /// callable has no `IntoSmeltUnknown`: a `Set` compares it by its `Rc`
+    /// (`SmeltJsMember`), and its erasure is the adapter the emitter writes.
+    pub(super) fn holds_bare_function(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Function(_)) => true,
+            Some(Type::Class { .. } | Type::Union(_)) | None => false,
+            Some(other) => other
+                .children()
+                .any(|child| self.holds_bare_function(child)),
+        }
     }
 
     /// The adapter-taking form of a container erasure `method`

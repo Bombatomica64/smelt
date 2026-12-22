@@ -471,7 +471,10 @@ impl FunctionEmitter<'_> {
         // the local it reads), so take an owned copy rather than deep-copying it a
         // second time.
         let smelt_owned_value = value_text.cloned_value();
-        if source == target && !matches!(self.mir.types.get(target), Some(Type::Function(_))) {
+        if source == target
+            && !matches!(self.mir.types.get(target), Some(Type::Function(_)))
+            && !self.call_rebinds(source)
+        {
             return Ok(value_text.to_owned());
         }
         // A value of a type parameter that renders as a real Rust generic (a

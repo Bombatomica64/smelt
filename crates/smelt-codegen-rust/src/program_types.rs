@@ -58,6 +58,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         }
     }
 
+    for line in emitter::emit_linked_function_impls(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     // Strict JSON entry decoders (`emitter::json_decode`): boundary adapters
     // from the parsed JSON value into each source-declared target's concrete
     // type. Emitted beside the union definitions they construct.
