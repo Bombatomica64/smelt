@@ -2226,6 +2226,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// borrowed parameters lets such a call pass the binding straight through,
     /// which is what a hand-writing Rust team would spell.
     by_reference_param_locals: HashSet<LocalId>,
+    /// Whether returning a promise settles this body's own promise with it
+    /// ([`smelt_mir::Terminator::Return`]): an `async` function, or a closure
+    /// emitted as an `async` block. A function whose declared result is a
+    /// promise inside a promise (Python's coroutines) hands it out instead.
+    settles_returns: bool,
     /// The type ID of the None type.
     none_ty: TypeId,
     /// Synthetic unknown local used when malformed MIR references a missing local.
