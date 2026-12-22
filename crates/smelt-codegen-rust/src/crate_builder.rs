@@ -505,6 +505,19 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     repr_method,
                 )?);
             }
+            if context.demand().has(Need::PyValue)
+                && let Some(host) = mir.functions.first()
+            {
+                out.push_str(&emitter::python_value::python_typed_class_impl_text(
+                    mir,
+                    context,
+                    class,
+                    &name,
+                    &impl_generics,
+                    &type_args,
+                    host,
+                )?);
+            }
             for protocol in &class.protocols {
                 match protocol {
                     MirClassProtocol::Str { .. } | MirClassProtocol::Repr { .. } => {}

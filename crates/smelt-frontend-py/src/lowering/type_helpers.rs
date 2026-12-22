@@ -287,6 +287,16 @@ return_ty: none_ty,
         self.intern_type(Type::Unknown)
     }
 
+    /// The type of a value whose static type the source declines to give
+    /// ([`Type::PyValue`]), recording why at `span`.
+    fn python_value(&mut self, reason: smelt_hir::ErasureReason, span: Span, detail: &str) -> TypeId {
+        self.ctx
+            .krate
+            .erasures
+            .push(smelt_hir::ErasureRecord::new(reason, span, detail));
+        self.intern_type(Type::PyValue)
+    }
+
     // -----------------------------------------------------------------------
     // Span helpers
     // -----------------------------------------------------------------------

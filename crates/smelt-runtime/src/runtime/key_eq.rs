@@ -63,7 +63,7 @@ pub trait SmeltJsStrictEq {
     fn js_strict_eq(&self, other: &Self) -> bool;
 }
 impl SmeltJsStrictEq for SmeltUnknown {
-    fn js_strict_eq(&self, other: &Self) -> bool { match (self, other) { (SmeltUnknown::Null, SmeltUnknown::Null) => true, (SmeltUnknown::Undefined, SmeltUnknown::Undefined) => true, (SmeltUnknown::Bool(left), SmeltUnknown::Bool(right)) => left == right, (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) => left == right, /*@if bigint*/(SmeltUnknown::BigInt(left), SmeltUnknown::BigInt(right)) => left == right, /*@end*/(SmeltUnknown::String(left), SmeltUnknown::String(right)) => left == right, (SmeltUnknown::Symbol(left), SmeltUnknown::Symbol(right)) => left == right, (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id() == right.id(), (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => left.id == right.id, (SmeltUnknown::Function(left), SmeltUnknown::Function(right)) => smelt_same_erased_function(left, right), (SmeltUnknown::Promise(left), SmeltUnknown::Promise(right)) => left.id == right.id, _ => false } }
+    fn js_strict_eq(&self, other: &Self) -> bool { match (self, other) { (SmeltUnknown::Null, SmeltUnknown::Null) => true, (SmeltUnknown::Undefined, SmeltUnknown::Undefined) => true, (SmeltUnknown::Bool(left), SmeltUnknown::Bool(right)) => left == right, (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) => left == right, /*@if bigint*/(SmeltUnknown::BigInt(left), SmeltUnknown::BigInt(right)) => left == right, /*@end*//*@if py_value*/(SmeltUnknown::Python(value), other) | (other, SmeltUnknown::Python(value)) => **value == smelt_py_value_from_erased(other.clone()), /*@end*/(SmeltUnknown::String(left), SmeltUnknown::String(right)) => left == right, (SmeltUnknown::Symbol(left), SmeltUnknown::Symbol(right)) => left == right, (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id() == right.id(), (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => left.id == right.id, (SmeltUnknown::Function(left), SmeltUnknown::Function(right)) => smelt_same_erased_function(left, right), (SmeltUnknown::Promise(left), SmeltUnknown::Promise(right)) => left.id == right.id, _ => false } }
 }
 impl SmeltJsStrictEq for String { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for JsString { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
@@ -94,6 +94,9 @@ fn smelt_js_same_value(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
     use SmeltUnknown as U;
     match (left, right) {
+        // @smelt:if py_value
+        (U::Python(_), _) | (_, U::Python(_)) => left.js_strict_eq(right),
+        // @smelt:end
         (U::Null | U::Undefined, U::Null | U::Undefined) => true,
         (U::Null | U::Undefined, _) | (_, U::Null | U::Undefined) => false,
         (U::Number(_), U::Number(_)) | (U::String(_), U::String(_)) | (U::Bool(_), U::Bool(_)) | (U::Symbol(_), U::Symbol(_)) | (U::Array(_) | U::Object(_) | U::Function(_) | U::Promise(_), U::Array(_) | U::Object(_) | U::Function(_) | U::Promise(_)) /*@if bigint*/| (U::BigInt(_), U::BigInt(_))/*@end*/ => left.js_strict_eq(right),

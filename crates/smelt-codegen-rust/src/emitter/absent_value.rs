@@ -180,6 +180,7 @@ impl FunctionEmitter<'_> {
                 | Type::None(_)
                 | Type::Never
                 | Type::Unknown
+                | Type::PyValue
                 | Type::IndexedAccess { .. }
                 | Type::Function(_)
                 | Type::Future(_)
@@ -379,6 +380,7 @@ impl FunctionEmitter<'_> {
                 | Type::None(_)
                 | Type::Never
                 | Type::Unknown
+                | Type::PyValue
                 | Type::IndexedAccess { .. }
                 | Type::Function(_)
                 | Type::Future(_)

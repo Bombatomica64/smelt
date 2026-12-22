@@ -3335,6 +3335,9 @@ pub(crate) fn emit_union_definitions(
         ));
         output.push_str("    fn into_smelt_unknown(self) -> SmeltUnknown {\n");
         output.push_str("        match self {\n");
+        // The adapter a generic bound asks for.
+        let _python_crossing =
+            emitter.python_crossing_because(smelt_hir::ErasureReason::ErasedGeneric);
         for (member_index, member) in members.iter().enumerate() {
             let erased = emitter.erase_rendered(&RustExpr::path("value"), *member)?;
             output.push_str(&format!(
@@ -3373,6 +3376,19 @@ pub(crate) fn emit_union_definitions(
                 output.push_str("        }\n    }\n");
             }
             output.push_str("}\n");
+        }
+        if context.demand().has(Need::PyValue) {
+            let params_text = params
+                .iter()
+                .map(|param| emitter.union_type_param_name(*param))
+                .collect::<Result<Vec<_>, _>>()?;
+            output.push_str(&python_value::python_typed_union_impl_text(
+                mir,
+                members,
+                &impl_generics,
+                target.as_str(),
+                &params_text,
+            ));
         }
         // `SmeltFromUnknown` is the trait form of the inherent
         // `from_smelt_unknown` emitted just above. Without it a union cannot be

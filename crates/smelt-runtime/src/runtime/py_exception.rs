@@ -174,6 +174,16 @@ impl SmeltPyRepr for SmeltPyExceptionArgs {
     }
 }
 
+// @smelt:if unknown
+//~ The erased view of a user exception class lists its `args`, each as its
+//~ text, which is all an argument keeps.
+impl IntoSmeltUnknown for SmeltPyExceptionArgs {
+    fn into_smelt_unknown(self) -> SmeltUnknown {
+        self.0.iter().map(|arg| SmeltUnknown::String(arg.text.as_str().into())).collect::<Vec<SmeltUnknown>>().into_smelt_unknown()
+    }
+}
+
+// @smelt:end
 impl ::std::fmt::Display for SmeltPyExceptionArgs {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         formatter.write_str(&self.py_repr())

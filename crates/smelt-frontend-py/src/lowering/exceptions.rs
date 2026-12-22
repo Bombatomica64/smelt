@@ -557,7 +557,7 @@ impl ModuleBuilder<'_> {
     /// `str()`, `repr()` and an f-string interpolation.
     fn has_python_text(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::None(_)) => true,
+            Some(Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::PyValue | Type::None(_)) => true,
             Some(Type::Optional(item, _) | Type::List(item)) => self.has_python_text(*item),
             // A union of such members writes its live member's text (the
             // emitter's `union_has_py_repr` holds the same condition).
@@ -574,10 +574,10 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::Set(item)) => matches!(
                 self.ctx.krate.types.get(*item),
-                Some(Type::PyInt | Type::Bool | Type::PyStr)
+                Some(Type::PyInt | Type::Bool | Type::PyStr | Type::PyValue)
             ),
             Some(Type::Dict(key, value)) => {
-                matches!(self.ctx.krate.types.get(*key), Some(Type::PyInt | Type::Bool | Type::PyStr))
+                matches!(self.ctx.krate.types.get(*key), Some(Type::PyInt | Type::Bool | Type::PyStr | Type::PyValue))
                     && self.has_python_text(*value)
             }
             // A class instance shows its `__repr__` inside a container; a

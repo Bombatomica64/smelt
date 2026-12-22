@@ -1294,6 +1294,10 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
+            if self.holds_python_value(*expected) || self.holds_python_value(supplied) {
+                *arg = self.at_dynamic_slot(*arg, *expected, body);
+                continue;
+            }
             // An argument for a parameter that mentions `T` enters the call at
             // the type this call gives it (a `Dog` for `T = Animal` is an
             // `Animal`), so that every argument agrees on what `T` is.

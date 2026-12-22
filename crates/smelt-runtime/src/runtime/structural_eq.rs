@@ -12,6 +12,9 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 // @smelt:if bigint
         (SmeltUnknown::BigInt(left), SmeltUnknown::BigInt(right)) => left == right,
 // @smelt:end
+// @smelt:if unknown & py_value
+        (SmeltUnknown::Python(value), other) | (other, SmeltUnknown::Python(value)) => **value == smelt_py_value_from_erased(other.clone()),
+// @smelt:end
 // @smelt:if unknown
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => left == right,
         (SmeltUnknown::Symbol(left), SmeltUnknown::Symbol(right)) => left == right,
@@ -77,6 +80,9 @@ fn smelt_unknown_structural_hash<H: ::std::hash::Hasher>(value: &SmeltUnknown, s
 // @smelt:end
 // @smelt:if bigint
         SmeltUnknown::BigInt(value) => { 10_u8.hash(state); value.hash(state); }
+// @smelt:end
+// @smelt:if unknown & py_value
+        SmeltUnknown::Python(value) => { 11_u8.hash(state); value.hash(state); }
 // @smelt:end
 // @smelt:if unknown
         SmeltUnknown::String(value) => { 3_u8.hash(state); value.hash(state); }

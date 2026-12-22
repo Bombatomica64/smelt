@@ -81,3 +81,27 @@ pub const WIDENED_VIEW_MARKERS: [&str; 4] = [
     "fn smelt_root(&self)",
     "fn smelt_may_view()",
 ];
+
+/// The Rust type of a Python value of no static type (`Any`, `object`).
+///
+/// It is as erased as a `SmeltUnknown`: the report counts it, and typedness
+/// calls a type that spells it erased.
+pub const PYTHON_VALUE_TYPE: &str = "SmeltPyValue";
+
+/// The conversion that stores a typed value as a [`PYTHON_VALUE_TYPE`]. The
+/// report counts each as the erased value it makes.
+pub const PYTHON_VALUE_STORE_FN: &str = "SmeltPyTyped::into_py_value";
+
+/// The checked read of a [`PYTHON_VALUE_TYPE`] at a declared type: a runtime
+/// check of a value that is already dynamic, so a boundary.
+pub const PYTHON_VALUE_READ_FN: &str = "smelt_py_value_read";
+
+/// The crossing of a Python value into the erased runtime, as itself.
+pub const PYTHON_VALUE_INTO_ERASED_FN: &str = "smelt_py_value_into_erased";
+
+/// The crossing of a Python value to TypeScript, as the JavaScript value of
+/// its kind.
+pub const PYTHON_VALUE_INTO_JS_FN: &str = "smelt_py_value_into_js";
+
+/// The crossing back from the erased runtime to a Python value.
+pub const PYTHON_VALUE_FROM_ERASED_FN: &str = "smelt_py_value_from_erased";

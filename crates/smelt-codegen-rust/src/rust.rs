@@ -932,6 +932,15 @@ impl RustType {
         Self::with_shape(text, RustShape::Concrete)
     }
 
+    /// A Python value of no static type. It is its own concrete type to every
+    /// representation decision, and an erased value to every measure.
+    #[must_use]
+    pub fn python_value() -> Self {
+        let mut rendered = Self::raw(crate::contract::PYTHON_VALUE_TYPE);
+        rendered.spells_erased = true;
+        rendered
+    }
+
     /// `text`, of the given shape.
     #[must_use]
     pub fn with_shape(text: impl Into<String>, shape: RustShape) -> Self {
@@ -1035,8 +1044,8 @@ impl RustType {
         self.holds_carrier
     }
 
-    /// Whether the type spells an erased value anywhere inside it: the carrier
-    /// or the erased callable. A type built on the carrier, such as a runtime
+    /// Whether the type spells an erased value anywhere inside it: the carrier,
+    /// the erased callable, or a Python value of no static type. A type built on the carrier, such as a runtime
     /// container that uses it internally, does not.
     #[must_use]
     pub fn spells_erased(&self) -> bool {

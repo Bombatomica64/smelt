@@ -4,7 +4,7 @@
 use super::classify::{
     AdapterBody, LineSite, PreludeBoundary, classify_occurrences, classify_program_occurrences,
 };
-use super::scope::erased_token_spans;
+use super::scope::{erased_token_spans, is_python_token};
 use super::{Category, ShapeGroup, UnknownReport, display_path};
 use crate::{
     CliResult,
@@ -40,6 +40,7 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
     let mut avoidable_by_file: BTreeMap<String, usize> = BTreeMap::new();
     let mut source_by_file: BTreeMap<String, String> = BTreeMap::new();
     let mut total = 0usize;
+    let mut python_totals: BTreeMap<String, usize> = BTreeMap::new();
 
     // Resolve the current directory once so `file:line` examples are recorded
     // relative to it, keeping committed baselines portable across machines.
@@ -67,6 +68,11 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
             }
             let erased = strip_annotation_spellings(line);
             let categories = line_categories(site, in_adapter, &erased);
+            for (span, category) in erased_token_spans(&erased).iter().zip(&categories) {
+                if is_python_token(&erased, span) {
+                    bump(&mut python_totals, category.as_str().to_owned(), 1);
+                }
+            }
             let shape = normalize_line(line);
             for category in Category::ALL {
                 let count = categories.iter().filter(|&&each| each == category).count();
@@ -119,6 +125,7 @@ pub(super) fn scan_files(files: &[PathBuf]) -> CliResult<ScanResult> {
             files_scanned: files.len(),
             total,
             category_totals,
+            python_totals,
             shapes,
             erasure: None,
         },

@@ -2485,6 +2485,9 @@ impl FunctionEmitter<'_> {
         rhs: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(text) = self.python_value_equality(op, lhs, rhs)? {
+            return Ok(text);
+        }
         if let Some(text) = self.number_hole_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }

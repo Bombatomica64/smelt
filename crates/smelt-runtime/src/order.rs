@@ -44,6 +44,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyDefaultDict"),
     Entry::Item("SmeltPyOrderedDict"),
     Entry::Item("SmeltPyCache"),
+    Entry::Item("SmeltPyValue"),
+    Entry::Item("SmeltPyArithmetic"),
     Entry::Item("SmeltPyLruCache"),
     Entry::Item("smelt_py_json_loads"),
     Entry::Item("smelt_py_json_indent"),

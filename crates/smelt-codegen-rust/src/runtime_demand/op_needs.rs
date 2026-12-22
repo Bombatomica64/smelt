@@ -469,6 +469,14 @@ impl RuntimeDemand {
             Rvalue::PythonDictRead { .. } => {
                 self.add(Need::PythonDictRead);
             }
+            Rvalue::PyValueRead { .. }
+            | Rvalue::PyValueTypeName { .. }
+            | Rvalue::PyValueInstance { .. } => {
+                self.add(Need::PyValue);
+            }
+            Rvalue::PyValueCall { .. } => {
+                self.add(Need::PyValueOps);
+            }
             Rvalue::BindingCheck { unbound, .. } => {
                 self.add(Need::Binding);
                 match unbound {

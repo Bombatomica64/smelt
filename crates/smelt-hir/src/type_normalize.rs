@@ -46,6 +46,10 @@ pub fn optional_of(types: &mut TypeInterner, inner: TypeId) -> TypeId {
 /// at `V = number | undefined` the same type as the source's
 /// `number | null | undefined`.
 pub fn optional_with(types: &mut TypeInterner, inner: TypeId, absence: Absence) -> TypeId {
+    // A Python value of no static type can already be `None`.
+    if matches!(types.get(inner), Some(Type::PyValue)) {
+        return inner;
+    }
     let normalized_inner = normalize_type(types, inner, NormalizeOptions::default());
     let (base, undefined, null) = peel_optional(types, normalized_inner);
     let undefined = undefined || absence == Absence::Undefined;
@@ -267,6 +271,7 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
         | Type::Symbol
         | Type::PropKey
         | Type::Unknown
+        | Type::PyValue
         | Type::Never
         | Type::TypeParam { .. }
         | Type::None(_) => ty,
@@ -280,6 +285,9 @@ fn normalize_optional_type(
     absence: Absence,
     options: NormalizeOptions,
 ) -> TypeId {
+    if matches!(types.get(inner), Some(Type::PyValue)) {
+        return inner;
+    }
     let normalized_inner = normalize_type(types, inner, options);
     if options.flatten_optional
         && !options.preserve_observable_absence
@@ -312,6 +320,13 @@ fn normalize_union_type(
     items: Vec<TypeId>,
     options: NormalizeOptions,
 ) -> TypeId {
+    // A union with a member of no static type has none either.
+    if let Some(dynamic) = items
+        .iter()
+        .find(|item| matches!(types.get(**item), Some(Type::PyValue)))
+    {
+        return *dynamic;
+    }
     let none_ty = types.intern(Type::UNDEFINED);
     let mut normalized = Vec::new();
     let mut has_none = false;

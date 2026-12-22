@@ -407,7 +407,11 @@ impl FunctionEmitter<'_> {
         Ok(Some(match kind {
             StaticArgumentKind::Surplus => return Ok(None),
             StaticArgumentKind::AsIs => self.operand_expr(arg)?,
-            StaticArgumentKind::Erased => self.erase(arg)?,
+            StaticArgumentKind::Erased => {
+                let _python_crossing =
+                    self.python_crossing_because(smelt_hir::ErasureReason::ErasedGeneric);
+                self.erase(arg)?
+            }
             StaticArgumentKind::AtType(ty)
             | StaticArgumentKind::CalleeGeneric { source_ty: ty }
             | StaticArgumentKind::MonomorphizingPassthrough { source_ty: ty } => {

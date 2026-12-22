@@ -268,6 +268,7 @@ pub(super) fn substitute_type_id(
             | Type::Symbol
             | Type::PropKey
             | Type::Unknown
+            | Type::PyValue
             | Type::Never
             | Type::None(_),
         )

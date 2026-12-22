@@ -440,6 +440,11 @@ fn smelt_js_member_hash_key(value: &SmeltUnknown) -> Option<u64> {
 // @smelt:if bigint
         SmeltUnknown::BigInt(value) => { 9_u8.hash(&mut hasher); value.hash(&mut hasher); },
 // @smelt:end
+// @smelt:if unknown & py_value
+        //~ It may equal a value of another tag (`1` a `Number`), so no hash
+        //~ of its own tells it apart.
+        SmeltUnknown::Python(_) => return None,
+// @smelt:end
 // @smelt:if unknown
         SmeltUnknown::String(value) => { 4_u8.hash(&mut hasher); value.hash(&mut hasher); },
         SmeltUnknown::Symbol(value) => { 5_u8.hash(&mut hasher); value.hash(&mut hasher); },

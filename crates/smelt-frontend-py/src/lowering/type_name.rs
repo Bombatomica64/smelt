@@ -12,6 +12,9 @@
 //   (`ClassAttributeStores::class_bases`), so a base-class method lowered
 //   before its subclasses still names them.
 //
+// * A value of no static type (`Any`) answers with the class of what it holds
+//   when it runs.
+//
 // `x` is evaluated once (bound to a temporary unless it is a local). Any other
 // static type (a union, a callable) is refused.
 
@@ -44,6 +47,10 @@ impl ModuleBuilder<'_> {
         let str_ty = self.intern_type(Type::PyStr);
         let value = self.expression(subject, body)?;
         let value_ty = Self::expr_ty(body, value);
+        if self.is_python_value(value_ty) {
+            let kind = ExprKind::PyValueTypeName { value };
+            return Ok(Some(body.push_expr(HirExpr { kind, ty: str_ty, span })));
+        }
         let fixed = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt) => Some("int"),
             Some(Type::Float) => Some("float"),

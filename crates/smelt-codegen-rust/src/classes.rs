@@ -36,16 +36,27 @@ const GENERATED_TYPE_PARAM_BOUNDS: &str =
 /// (`runtime_demand::GenericsCarrier::Speculative` checks the emitted text).
 const CARRIER_FREE_TYPE_PARAM_BOUNDS: &str = "Clone + Default + 'static";
 
+/// [`GENERATED_TYPE_PARAM_BOUNDS`] in a program where a generic body stores a
+/// value of its type parameter in a Python slot of no static type
+/// (`runtime_demand::Need::PyTypedParams`).
+const PY_TYPED_PARAM_BOUNDS: &str =
+    "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + SmeltPyTyped + 'static";
+
+/// [`PY_TYPED_PARAM_BOUNDS`] in a program without the erased carrier.
+const CARRIER_FREE_PY_TYPED_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyTyped + 'static";
+
 /// The bounds every generated type parameter of the program `demand` describes
 /// carries: [`GENERATED_TYPE_PARAM_BOUNDS`] with the carrier, else
 /// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`].
 pub(crate) const fn generated_type_param_bounds(
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> &'static str {
-    if demand.has(crate::runtime_demand::Need::Unknown) {
-        GENERATED_TYPE_PARAM_BOUNDS
-    } else {
-        CARRIER_FREE_TYPE_PARAM_BOUNDS
+    use crate::runtime_demand::Need;
+    match (demand.has(Need::Unknown), demand.has(Need::PyTypedParams)) {
+        (true, false) => GENERATED_TYPE_PARAM_BOUNDS,
+        (false, false) => CARRIER_FREE_TYPE_PARAM_BOUNDS,
+        (true, true) => PY_TYPED_PARAM_BOUNDS,
+        (false, true) => CARRIER_FREE_PY_TYPED_PARAM_BOUNDS,
     }
 }
 
@@ -79,7 +90,7 @@ pub(crate) fn class_type_params_text(
 ///
 /// `owner_kind` names the declaring item (`class`, `interface`) in the error a
 /// parameter with no interned name produces.
-fn type_param_idents(
+pub(crate) fn type_param_idents(
     mir: &Mir,
     type_params: &[smelt_hir::TypeParamDef],
     owner_kind: &str,

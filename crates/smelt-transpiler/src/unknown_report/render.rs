@@ -41,6 +41,19 @@ pub(super) fn render_markdown(report: &UnknownReport, baseline: Option<&UnknownR
     }
     out.push('\n');
 
+    if !report.python_totals.is_empty() {
+        push_fmt(
+            &mut out,
+            format_args!("Of these, Python values of no static type (`SmeltPyValue`):\n\n"),
+        );
+        push_fmt(&mut out, format_args!("| Category | Occurrences |\n"));
+        push_fmt(&mut out, format_args!("| --- | ---: |\n"));
+        for (category, count) in &report.python_totals {
+            push_fmt(&mut out, format_args!("| {category} | {count} |\n"));
+        }
+        out.push('\n');
+    }
+
     if let Some(baseline_report) = baseline {
         render_baseline_delta(&mut out, report, baseline_report);
     }

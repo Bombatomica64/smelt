@@ -1,0 +1,44 @@
+3 3 3 3 False
+3.0 3.0 3.0 3.0 False
+True True True True False
+3 3 3 '3' False
+None None None None True
+1180591620717411303424 1180591620717411303424 1180591620717411303424 1180591620717411303424 False
+-0.5 -0.5 -0.5 -0.5 False
+True False True False True
+False True True True
+[3, 3.0, True, '3', None, 1180591620717411303424, -0.5]
+9.0 6 49 3.5 8 3 abc cab abab
+[1, 2, 3] True True False True True
+8 4.0
+[1, 2, 3] [1, 2, 3]
+TypeError: unsupported operand type(s) for +: 'int' and 'str'
+TypeError: can only concatenate str (not "int") to str
+TypeError: can only concatenate list (not "int") to list
+TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
+TypeError: '<' not supported between instances of 'str' and 'int'
+ZeroDivisionError
+[     3] [       3] [     3]
+3.00
+[   2.5] [     2.5] [   2.5]
+2.50
+[     1] [       1] [  True]
+1.00
+[    ab] [ab      ] [  'ab']
+ValueError: Unknown format code 'f' for object of type 'str'
+TypeError: unsupported format string passed to NoneType.__format__
+TypeError: unsupported format string passed to list.__format__
+[1, 2, 3] True True False
+[1, 2, 3, 4] [1, 2, 3, 4]
+(1, 'a') {'k': [1.0, None]} True
+{'a': 1, 'b': 2.0, 'c': True} True None 4
+a 1
+b 2.0
+c True
+Point(5) 5 True False
+<derived> derived derived
+Item(name='n', value=2.0) True 1
+2 True True
+5 4 4
+not an int
+1 None True
