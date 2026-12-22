@@ -194,7 +194,7 @@ impl ModuleBuilder<'_> {
             for fixture in this.pytest_fixtures.values().copied() {
                 if fixture.autouse {
                     let callee = fn_body.push_expr(HirExpr {
-                        kind: ExprKind::Item(fixture.item),
+                        kind: ExprKind::Item(fixture.item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                         ty: fixture.ty,
                         span: func_span,
                     });

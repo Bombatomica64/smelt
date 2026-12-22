@@ -17,7 +17,7 @@ pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
         .flat_map(|closure| &closure.blocks)
         .filter_map(|block| {
             if let Some(Terminator::Call {
-                callee: Callee::Static(target),
+                callee: Callee::Static(target, _),
                 ..
             }) = &block.terminator
             {
@@ -67,7 +67,7 @@ fn key_chain(
             let scope = caller.type_params.iter().map(|p| p.name).collect();
             for block in &caller.blocks {
                 let Some(Terminator::Call {
-                    callee: Callee::Static(target),
+                    callee: Callee::Static(target, _),
                     args,
                     ..
                 }) = &block.terminator

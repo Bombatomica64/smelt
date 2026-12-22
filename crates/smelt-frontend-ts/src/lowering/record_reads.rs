@@ -31,6 +31,7 @@ use smelt_ts_model::{TsTypeId, TsTypeKind};
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
+use super::stdlib::present_callee::not_a_function_message;
 use crate::context::ObjectPosition;
 
 /// What a receiver's source type says about one key.
@@ -612,7 +613,7 @@ impl<'a> Visit<'a> for ObjectPositions {
     /// The callee of `callee()`, and the source of `f(...source)`.
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         if !call.optional {
-            self.record(&call.callee, "undefined is not a function".to_owned());
+            self.record(&call.callee, not_a_function_message(&call.callee));
         }
         if let Some(host) = argument_member_reader(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)

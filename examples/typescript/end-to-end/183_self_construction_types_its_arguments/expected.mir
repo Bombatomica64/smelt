@@ -48,7 +48,7 @@ fn new (FuncId(3)) -> App<E>
   bb0:
     %0 = struct8 {}
     %2 = copy %1.field11
-    %3 = call fn2() -> bb1
+    %3 = call fn2<#1 = type 2>() -> bb1
   bb1:
     %4 = move %2 ?? move %3
     %0.field11 = move %4
@@ -64,7 +64,7 @@ fn clone (FuncId(4)) -> App<E>
     %2 temp: App<E>
   bb0:
     %1 = {"router": copy %0.field11, "getPath": copy %0.field13}
-    %2 = call fn3(move %1) -> bb1
+    %2 = call fn3<#9 = type 6>(move %1) -> bb1
   bb1:
     return move %2
 
@@ -84,7 +84,7 @@ fn main (FuncId(5)) -> None throws
     %11 temp: String
     %12 temp: None
   bb0:
-    %2 = call fn3() -> bb1
+    %2 = call fn3<#9 = type 2>() -> bb1
   bb1:
     %0 = move %2
     %3 = call fn4(copy %0) -> bb2

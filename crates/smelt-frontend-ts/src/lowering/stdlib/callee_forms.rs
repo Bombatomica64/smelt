@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
         let callee_item =
             self.ensure_console_log_item(self.span(member.span.start, member.span.end));
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee_item),
+            kind: ExprKind::Item(callee_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty,
             span: self.span(member.span.start, member.span.end),
         });
@@ -385,11 +385,7 @@ impl ModuleBuilder<'_> {
         let mut callee = if callee_ty == function_ty {
             callee
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: callee },
-                ty: function_ty,
-                span: self.span(callee_call.span.start, callee_call.span.end),
-            })
+            self.callee_as_function(callee, function_ty, call, body)
         };
         // Optional and rest parameters relax the required arity:
         // `negate(fn)()` calls a `(...args: any[]) => boolean` value with
@@ -506,13 +502,11 @@ impl ModuleBuilder<'_> {
                 callee_ty = asserted_ty;
             }
         }
-        if let Some(&Type::Optional(inner, _)) = self.ctx.krate.types.get(callee_ty) {
-            callee = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: callee },
-                ty: inner,
-                span: self.span(call.span.start, call.span.end),
-            });
-            callee_ty = inner;
+        let present_ty =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, callee_ty).0;
+        if present_ty != callee_ty {
+            callee = self.callee_as_function(callee, present_ty, call, body);
+            callee_ty = present_ty;
         }
         // A callee asserted out of a wider type (`(x as Fn)(..)` over a union)
         // is the assertion's type, so the cast itself is the callee.
@@ -536,7 +530,7 @@ impl ModuleBuilder<'_> {
         // typed closure view (`function_item`).
         let callee_expr = body.expr_at(callee);
         let item = match callee_expr.map(|expr| &expr.kind) {
-            Some(ExprKind::Item(item)) => Some(*item),
+            Some(ExprKind::Item(item, _)) => Some(*item),
             Some(ExprKind::Closure(closure)) => closure.function_item,
             _ => None,
         };

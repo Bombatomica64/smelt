@@ -32,7 +32,7 @@ fn main (FuncId(2)) -> None throws
     %4 temp: Float
     %5 temp: None
   bb0:
-    %0 = call fn1("x") -> bb1
+    %0 = call fn1<#1 = type 8>("x") -> bb1
   bb1:
     %2 = closure_call copy %0.field2()
     %3 = call @console_log(move %2) -> bb2

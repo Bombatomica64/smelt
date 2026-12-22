@@ -145,7 +145,7 @@ impl FunctionEmitter<'_> {
                 index.mutated.insert(root);
             }
             if let Some(Terminator::Call {
-                callee: Callee::Static(function_id),
+                callee: Callee::Static(function_id, _),
                 args,
                 ..
             }) = &block.terminator
@@ -392,7 +392,7 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .find_map(|block| match &block.terminator {
                     Some(Terminator::Call {
-                        callee: static_call @ Callee::Static(func_id),
+                        callee: static_call @ Callee::Static(func_id, _),
                         args,
                         dest,
                         ..

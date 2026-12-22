@@ -432,7 +432,7 @@ impl<'mir> BodyFacts<'mir> {
             }
             match terminator {
                 Some(Terminator::Call {
-                    callee: Callee::Static(func),
+                    callee: Callee::Static(func, _),
                     dest,
                     ..
                 }) if resolves(*func) => insert(&mut origins, *dest, Origin::Returned(site)),
@@ -516,7 +516,7 @@ impl<'mir> BodyFacts<'mir> {
     /// The static call terminating the block at `site`: callee and arguments.
     fn call_at(&self, site: Site) -> Option<StaticCall<'mir>> {
         if let Terminator::Call {
-            callee: Callee::Static(func),
+            callee: Callee::Static(func, _),
             args,
             ..
         } = self.at(site).1?
@@ -1112,7 +1112,7 @@ impl<'mir> Analysis<'mir> {
             terminator.reads(|operand| self.getter_read(frame.body, operand, &mut effect));
             match terminator {
                 Terminator::Call { callee, args, .. } => match callee {
-                    Callee::Static(func) => self.static_call(frame, *func, args, &mut effect),
+                    Callee::Static(func, _) => self.static_call(frame, *func, args, &mut effect),
                     Callee::Indirect(value) => {
                         self.invoke(
                             frame,
@@ -1620,7 +1620,7 @@ impl<'mir> Analysis<'mir> {
                     let mut failure = None;
                     for_each_site(caller.blocks, |_, _, terminator| {
                         let Some(Terminator::Call {
-                            callee: Callee::Static(callee),
+                            callee: Callee::Static(callee, _),
                             args,
                             ..
                         }) = terminator
@@ -1732,7 +1732,7 @@ impl<'mir> Analysis<'mir> {
             if let Some(terminator) = terminator_at {
                 match terminator {
                     Terminator::Call {
-                        callee: Callee::Static(func),
+                        callee: Callee::Static(func, _),
                         args,
                         ..
                     } => {
@@ -1818,7 +1818,7 @@ fn site_runs_code(statement: Option<&Statement>, terminator: Option<&Terminator>
         Some(Terminator::Call { callee, .. }) => match callee {
             Callee::Builtin(_) => false,
             Callee::Op(value, _) => rvalue_runs_source_code(value),
-            Callee::Static(_) | Callee::Indirect(_) | Callee::BaseInit(_) => true,
+            Callee::Static(_, _) | Callee::Indirect(_) | Callee::BaseInit(_) => true,
         },
         Some(Terminator::Await { .. }) => true,
         _ => false,

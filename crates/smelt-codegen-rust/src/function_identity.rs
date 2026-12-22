@@ -126,7 +126,7 @@ pub(crate) fn token_records(mir: &Mir) -> HashSet<Symbol> {
             }
             match &block.terminator {
                 Some(Terminator::Call {
-                    callee: Callee::Static(function),
+                    callee: Callee::Static(function, _),
                     args,
                     ..
                 }) => {

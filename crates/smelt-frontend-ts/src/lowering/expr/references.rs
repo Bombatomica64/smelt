@@ -2107,9 +2107,11 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
+        let item_ty = self.item_expr_type(item, span)?;
+        let type_args = self.value_type_args(item, item_ty, span);
         let callee = closure_body.push_expr(Expr {
-            kind: ExprKind::Item(item),
-            ty: self.item_expr_type(item, span)?,
+            kind: ExprKind::Item(item, type_args),
+            ty: item_ty,
             span,
         });
         let call = closure_body.push_expr(Expr {
@@ -2281,9 +2283,11 @@ impl ModuleBuilder<'_> {
             };
             call_args.push(arg);
         }
+        let item_ty = self.item_expr_type(item, span)?;
+        let type_args = self.value_type_args(item, item_ty, span);
         let callee = closure_body.push_expr(Expr {
-            kind: ExprKind::Item(item),
-            ty: self.item_expr_type(item, span)?,
+            kind: ExprKind::Item(item, type_args),
+            ty: item_ty,
             span,
         });
         let call = closure_body.push_expr(Expr {

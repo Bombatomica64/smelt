@@ -163,7 +163,7 @@ impl ModuleBuilder<'_> {
         };
         let item = self.ensure_specialization_output_item(symbol, span);
         let callee = body.push_expr(HirExpr {
-            kind: ExprKind::Item(item),
+            kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
             ty: none_ty,
             span,
         });

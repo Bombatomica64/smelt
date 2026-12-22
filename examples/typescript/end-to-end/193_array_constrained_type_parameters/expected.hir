@@ -19,7 +19,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #4: Float = 4.0
     #5: List<Float> = [#0, #1, #2, #3, #4]
     #6: fn(Float) -> Bool = closure BodyId(2) captures 0 -> Bool
-    #7: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)
+    #7: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 2147483648>
     #8: List<Float> = call #7(#5, #6)
     #9: List<Float> = %0
     #10: String = ","
@@ -36,7 +36,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #21: String = "ccc"
     #22: List<String> = [#19, #20, #21]
     #23: fn(String, Float) -> Bool = closure BodyId(3) captures 0 -> Bool
-    #24: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)
+    #24: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 2147483649>
     #25: List<String> = call #24(#22, #23)
     #26: List<String> = %1
     #27: fn(String, Int, List<String>) -> String = closure BodyId(4) captures 0 -> String
@@ -50,7 +50,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #35: Float = 7.0
     #36: List<Float> = [#33, #34, #35]
     #37: fn(Float) -> Bool = closure BodyId(5) captures 0 -> Bool
-    #38: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)
+    #38: fn(List<T>, fn(T, Float, List<T>) -> Bool) -> List<T> = @8(drop_while)<#13 = type 21>
     #39: List<Float> = call #38(#36, #37)
     #40: List<Float> = %2
     #41: Float = len #40
@@ -70,7 +70,7 @@ module examples/typescript/end-to-end/193_array_constrained_type_parameters/inpu
     #55: String = "x"
     #56: String = "y"
     #57: List<String> = [#55, #56]
-    #58: fn(List<T>) -> Optional<T> = @9(first_item)
+    #58: fn(List<T>) -> Optional<T> = @9(first_item)<#13 = type 2147483650>
     #59: Optional<String> = call #58(#57)
     #60: Optional<String> = %4
     #61: None = undefined

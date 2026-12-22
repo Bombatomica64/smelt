@@ -812,7 +812,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<String> {
         let expr = body.expr_at(pattern)?;
         match &expr.kind {
-            ExprKind::New { class, args }
+            ExprKind::New { class, args, .. }
                 if self.stdlib_class_of_symbol(*class)
                     == Some(smelt_stdlib::StdlibClass::RegExp) =>
             {
@@ -1004,6 +1004,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: self.intern_type_name("RegExp"),
                 args: vec![pattern, flags],
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: self.regexp_type(),
             span: self.span(construction_span.start, construction_span.end),
@@ -1159,6 +1160,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: self.intern_type_name("RegExp"),
                 args: vec![pattern, flags],
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: self.regexp_type(),
             span,

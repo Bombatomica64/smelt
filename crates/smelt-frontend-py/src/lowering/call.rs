@@ -292,8 +292,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Method {
                 receiver,
                 method: alias,
-                args,
-            },
+                args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
             ty: return_ty,
             span,
         }))
@@ -611,7 +610,7 @@ impl ModuleBuilder<'_> {
                 let print_item = self.ensure_print_item(span);
                 let none_ty = self.intern_type(Type::UNDEFINED);
                 let callee = body.push_expr(HirExpr {
-                    kind: ExprKind::Item(print_item),
+                    kind: ExprKind::Item(print_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty: none_ty,
                     span,
                 });
@@ -773,8 +772,7 @@ impl ModuleBuilder<'_> {
                         return Ok(Some(body.push_expr(HirExpr {
                             kind: ExprKind::New {
                                 class: class_sym,
-                                args,
-                            },
+                                args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                             ty: class_ty,
                             span,
                         })));
@@ -783,7 +781,7 @@ impl ModuleBuilder<'_> {
                         let function = f.clone();
                         let return_ty = function.return_ty;
                         let callee = body.push_expr(HirExpr {
-                            kind: ExprKind::Item(item_id),
+                            kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
                             ty: self.function_item_type(&function),
                             span,
                         });
@@ -1311,7 +1309,7 @@ impl ModuleBuilder<'_> {
     fn module_function_argument(&self, arg: smelt_hir::ExprId, body: &Body) -> Option<ItemId> {
         let index = usize::try_from(arg.0).unwrap_or(usize::MAX);
         match body.exprs.get(index)?.kind {
-            ExprKind::Item(item) if matches!(self.item_ref(item), Item::Function(_)) => Some(item),
+            ExprKind::Item(item, _) if matches!(self.item_ref(item), Item::Function(_)) => Some(item),
             _ => None,
         }
     }
@@ -1511,8 +1509,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::Method {
                     receiver,
                     method: method_sym,
-                    args,
-                },
+                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                 ty: return_ty,
                 span: self.span(call.range()),
             })));
@@ -1663,8 +1660,7 @@ impl ModuleBuilder<'_> {
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: class_sym,
-                    args,
-                },
+                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                 ty: class_ty,
                 span,
             })));
@@ -1710,7 +1706,7 @@ impl ModuleBuilder<'_> {
             // Classmethod/staticmethod: drop the receiver and call the
             // associated function directly (`Class::method(args)`).
             let callee = body.push_expr(HirExpr {
-                kind: ExprKind::Item(dispatch.item),
+                kind: ExprKind::Item(dispatch.item, smelt_hir::TypeArguments::NOT_ASKED),
                 ty: self.item_expr_type(dispatch.item),
                 span,
             });
@@ -1728,8 +1724,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Method {
                 receiver,
                 method: method_sym,
-                args: call.args,
-            },
+                args: call.args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
             ty: return_ty,
             span,
         }))

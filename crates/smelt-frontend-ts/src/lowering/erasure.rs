@@ -49,6 +49,9 @@ pub(in crate::lowering) enum NotNewErasure {
     /// The "no hint" sentinel handed to a lowering that takes a type hint:
     /// it steers inference and is never a value's type.
     NoHint,
+    /// Names what the source instantiates a type parameter with. A value of that
+    /// type is erased, and recorded, where the program makes one.
+    TypeArgument,
 }
 
 impl ModuleBuilder<'_> {

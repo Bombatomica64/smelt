@@ -1185,7 +1185,7 @@ fn scan_value_flows(
                     // first argument is the derived receiver, and the rest are
                     // the base constructor's own arguments (`super(record)`).
                     let (handed, params): (&[Operand], Vec<smelt_hir::TypeId>) = match callee {
-                        smelt_mir::Callee::Static(function) => (args, static_params(function)),
+                        smelt_mir::Callee::Static(function, _) => (args, static_params(function)),
                         smelt_mir::Callee::BaseInit(function) => {
                             (args.get(1..).unwrap_or_default(), static_params(function))
                         }

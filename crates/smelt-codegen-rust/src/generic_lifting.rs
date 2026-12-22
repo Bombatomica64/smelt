@@ -510,7 +510,7 @@ fn body_only_moves(
             let subject = match callee {
                 smelt_mir::Callee::Indirect(operand) => Some(operand),
                 smelt_mir::Callee::Op(op, _) => operation_subject(op),
-                smelt_mir::Callee::Static(_)
+                smelt_mir::Callee::Static(_, _)
                 | smelt_mir::Callee::Builtin(_)
                 | smelt_mir::Callee::BaseInit(_) => None,
             };
@@ -1007,7 +1007,7 @@ fn return_only_params_bound_at_every_call_site(
     mir.bodies().all(|body| {
         body.blocks.iter().all(|block| match &block.terminator {
             Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 dest,
                 ..
             }) if *target == function.id => body.local_decl(*dest).is_some_and(|local| {
@@ -1237,7 +1237,7 @@ fn callback_only_params_are_pinned_at_every_call_site(
     for caller in &mir.functions {
         for block in &caller.blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 args,
                 ..
             }) = &block.terminator
@@ -1529,7 +1529,7 @@ fn bounded_type_param_liftable(
     for (caller, locals, blocks) in callers {
         for block in blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 args,
                 ..
             }) = &block.terminator
@@ -1805,7 +1805,7 @@ pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec
         }
         for block in &caller.blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 args,
                 ..
             }) = &block.terminator
@@ -1914,7 +1914,7 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     for caller in mir.static_callers(function.id) {
         for block in &caller.blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 args,
                 ..
             }) = &block.terminator

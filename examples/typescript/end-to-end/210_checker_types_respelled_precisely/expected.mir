@@ -103,29 +103,29 @@ fn run (FuncId(5)) -> None
     %24 temp: None
   bb0:
     %2 = [3.0, 4.0]
-    %3 = call fn0(move %2, 9.0) -> bb1
+    %3 = call fn0<#0 = type 7>(move %2, 9.0) -> bb1
   bb1:
     %4 = []
-    %5 = call fn0(move %4, 9.0) -> bb2
+    %5 = call fn0<#0 = type 7>(move %4, 9.0) -> bb2
   bb2:
     %6 = ["a"]
-    %7 = call fn0(move %6, "z") -> bb3
+    %7 = call fn0<#0 = type 4>(move %6, "z") -> bb3
   bb3:
     %8 = call @console_log(move %3, move %5, move %7) -> bb4
   bb4:
     %9 = closure ClosureId(0) []
-    %10 = call fn1(41.0, move %9) -> bb5
+    %10 = call fn1<#2 = type 7>(41.0, move %9) -> bb5
   bb5:
     %11 = call @console_log(move %10) -> bb6
   bb6:
     %12 = call fn2(7.0) -> bb7
   bb7:
-    %13 = call fn3("hi") -> bb8
+    %13 = call fn3<#5 = type 4>("hi") -> bb8
   bb8:
     %0 = {"label": move %12, "loud": move %13, "size": 2.0}
-    %15 = copy %0.field24 + 1.0
-    %0.field24 = move %15
-    %16 = call @console_log(copy %0.field22, copy %0.field23, copy %0.field24) -> bb9
+    %15 = copy %0.field25 + 1.0
+    %0.field25 = move %15
+    %16 = call @console_log(copy %0.field23, copy %0.field24, copy %0.field25) -> bb9
   bb9:
     %17 = ["x", "y", "x"]
     %18 = call fn4(move %17) -> bb10

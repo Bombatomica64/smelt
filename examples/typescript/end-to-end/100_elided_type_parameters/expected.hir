@@ -12,7 +12,7 @@ module examples/typescript/end-to-end/100_elided_type_parameters/input.ts (Modul
     %3 const pair: Pair<Float, String>
   exprs
     #0: String = "/users"
-    #1: Route<String> = new Route(#0)
+    #1: Route<String> = new Route<#19 = type 1>(#0)
     #2: Route<String> = %0
     #3: fn() -> String = #2.describe
     #4: Route<String> = %0
@@ -20,7 +20,7 @@ module examples/typescript/end-to-end/100_elided_type_parameters/input.ts (Modul
     #6: None = @12(console_log)
     #7: None = call #6(#5)
     #8: String = "s1"
-    #9: Session<Float> = new Session(#8)
+    #9: Session<Float> = new Session<#20 = type 16>(#8)
     #10: Session<Float> = %1
     #11: Nullable<fn(Session<Float>) -> String> = #10.renew
     #12: fn(Session<Float>) -> String = closure BodyId(8) captures 0 -> String
@@ -34,12 +34,12 @@ module examples/typescript/end-to-end/100_elided_type_parameters/input.ts (Modul
     #20: Nullable<fn(Session<Float>) -> String> = #19.renew
     #21: Session<Float> = %1
     #22: Session<Float> = %1
-    #23: fn(Session<Float>) -> String = assert_type #20
+    #23: fn(Session<Float>) -> String = present #20 else "session.renew is not a function"
     #24: String = closure_call #23(#22)
     #25: None = @14(console_log)
     #26: None = call #25(#24)
     #27: String = "held"
-    #28: Cell<String> = new Cell(#27)
+    #28: Cell<String> = new Cell<#21 = type 1>(#27)
     #29: Cell<String> = %2
     #30: fn() -> String = #29.get
     #31: Cell<String> = %2
@@ -48,7 +48,7 @@ module examples/typescript/end-to-end/100_elided_type_parameters/input.ts (Modul
     #34: None = call #33(#32)
     #35: Float = 41.0
     #36: String = "/posts"
-    #37: Pair<Float, String> = new Pair(#35, #36)
+    #37: Pair<Float, String> = new Pair<#22 = type 16, #23 = type 1>(#35, #36)
     #38: Pair<Float, String> = %3
     #39: fn() -> Float = #38.carried
     #40: Pair<Float, String> = %3

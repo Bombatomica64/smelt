@@ -122,7 +122,7 @@ macro_rules! define_try_map_child_exprs {
                     // reference body-local arenas that this shallow mapper preserves.
                     kind @ (Self::Literal(_)
                     | Self::Local(_)
-                    | Self::Item(_)
+                    | Self::Item(..)
                     | Self::GlobalGet { .. }
                     | Self::Closure(_)
                     | Self::Block(_)
@@ -141,10 +141,12 @@ macro_rules! define_try_map_child_exprs {
                     Self::Method {
                         receiver,
                         method,
+                        type_args,
                         args,
                     } => Self::Method {
                         receiver: f(receiver)?,
                         method,
+                        type_args,
                         args: map_vec(args, f)?,
                     },
                     Self::Field { receiver, field } => Self::Field {
@@ -187,8 +189,13 @@ macro_rules! define_try_map_child_exprs {
                             .collect::<Result<Vec<_>, E>>()?,
                     ),
                     Self::TupleLit(items) => Self::TupleLit(map_vec(items, f)?),
-                    Self::New { class, args } => Self::New {
+                    Self::New {
                         class,
+                        type_args,
+                        args,
+                    } => Self::New {
+                        class,
+                        type_args,
                         args: map_vec(args, f)?,
                     },
                     Self::BaseConstructorInit {
