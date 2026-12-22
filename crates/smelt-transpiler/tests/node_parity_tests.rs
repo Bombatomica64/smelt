@@ -5812,6 +5812,19 @@ fn rest_signature_direct_calls() -> TestResult {
     Ok(())
 }
 
+/// `typeof` on a value whose static type is a mapped type over a type
+/// parameter (`Partial<T>`, `Readonly<T>`) answers what JavaScript answers for
+/// the value `T` was instantiated with: a function, a number, a string, an
+/// array or an object, alone or as an arm of es-toolkit's `dropRightWhile`
+/// predicate union, whose `switch (typeof ..)` cases narrow the mapped arm as
+/// TypeScript does (an object) while its run-time value still takes the case
+/// of its own kind.
+#[test]
+fn mapped_typeof_narrowing() -> TestResult {
+    verified_program("mapped_typeof_narrowing", &[])?;
+    Ok(())
+}
+
 /// A literal a callee merges declared keys of other types into is typed for
 /// both: its record struct's field holds what the literal declares and what
 /// the merge writes (`{ a: null }` merged with `{ a: number[] }` is
@@ -5917,4 +5930,27 @@ fn union_arm_typed_assignment_throws() -> TestResult {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         "threw true Smelt union cast: expected string, got number\n",
     )
+}
+
+/// Behaviour, against Node: a union arm no guard rules out statically (a free
+/// type parameter, or one a call binds to an erased value) is read back by its
+/// run-time value when a `typeof` or `Array.isArray` guard narrows past it, so
+/// `describe(4)` holding the number in its `U` arm takes the `number` branch;
+/// inside a `try`, that read never throws.
+///
+/// Type preservation, on the same source: `either` stays the typed union of
+/// `U` and `number`, and the by-value arm is converted, never sent to the
+/// union-cast `TypeError` ahead of its conversion.
+#[test]
+fn union_arm_by_value() -> TestResult {
+    let program = verified_program("union_arm_by_value", &[])?;
+    ensure(
+        program.contains("SmeltUnion") && program.contains("smelt_into_shared_unknown"),
+        format!("the `U | number` union should be read by value:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("smelt_throw_union_arm(\"number\", \"value\")"),
+        format!("the by-value arm throws before its conversion:\n{program}"),
+    )?;
+    Ok(())
 }

@@ -1043,7 +1043,9 @@ impl FunctionEmitter<'_> {
         let fallback = self.excluded_union_arms(
             &source_name,
             &source_members,
-            |index| matching.contains(&index) || widened.contains(&index) || erased.contains(&index),
+            |index| {
+                matching.contains(&index) || widened.contains(&index) || erased.contains(&index)
+            },
             target,
         );
         Ok(Some(RustExpr::atom(format!(

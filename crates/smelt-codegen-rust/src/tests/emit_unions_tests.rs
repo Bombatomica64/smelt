@@ -21,10 +21,7 @@ function resolvePath(path: string | (() => string)): string {
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
     assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
-    assert!(
-        source.contains("(_) => smelt_throw_union_arm("),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]
@@ -55,10 +52,7 @@ function read(value: Left | Right): string {
         source.matches("pub enum SmeltUnion").count() >= 3,
         "{source}"
     );
-    assert!(
-        source.contains("(_) => smelt_throw_union_arm("),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
     assert!(
         source.contains("matches!(value.clone(), SmeltUnion"),
         "{source}"
@@ -363,10 +357,7 @@ function describe(shape: Circle | Square): number {
         "structural `in` on a concrete union must not erase to an object lookup: {source}"
     );
     // The narrowed read projects into the concrete arm.
-    assert!(
-        source.contains("(_) => smelt_throw_union_arm("),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]
@@ -393,10 +384,7 @@ function resolve(path: string | (() => string)): string {
         source.contains("path = SmeltUnion"),
         "assignment of a narrowed-compatible value should re-inject the arm: {source}"
     );
-    assert!(
-        source.contains("(_) => smelt_throw_union_arm("),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]

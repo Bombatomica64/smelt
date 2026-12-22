@@ -245,8 +245,8 @@ impl LoweringCtx<'_> {
         to: TypeId,
         span: Span,
     ) -> Result<Operand, LowerError> {
-        let erased_record = self.krate.types.get(from) == Some(&Type::Unknown)
-            && self.type_holds_record(to);
+        let erased_record =
+            self.krate.types.get(from) == Some(&Type::Unknown) && self.type_holds_record(to);
         let union_narrowed =
             from != to && matches!(self.krate.types.get(from), Some(Type::Union(_)));
         if self.current_exception_handler().is_none() || !(erased_record || union_narrowed) {

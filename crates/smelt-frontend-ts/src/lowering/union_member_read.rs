@@ -148,7 +148,9 @@ impl ModuleBuilder<'_> {
         // existing lowering; the dispatch is for an arm that has none (a
         // number held where TypeScript declares a string), which answers
         // `undefined`.
-        if plans.iter().any(|(_, _, read)| matches!(read, ArmRead::Len(_)))
+        if plans
+            .iter()
+            .any(|(_, _, read)| matches!(read, ArmRead::Len(_)))
             && !plans
                 .iter()
                 .any(|(_, _, read)| matches!(read, ArmRead::Absent))
