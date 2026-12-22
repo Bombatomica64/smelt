@@ -34,6 +34,13 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(item, _)) => *item,
             _ => resolved,
         };
+        if let Some(Type::Union(items)) = self.ctx.krate.types.get(resolved).cloned() {
+            let members = items
+                .iter()
+                .filter_map(|item| self.function_member_type(*item))
+                .collect::<Vec<_>>();
+            return self.union_call_signature(&members, false);
+        }
         if let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(resolved).cloned()
             && let Some(signatures) = self.interfaces.call_signatures(name).cloned()
             && let Some((first, rest)) = signatures.split_first()
@@ -82,7 +89,7 @@ impl ModuleBuilder<'_> {
                     .copied()
                     .filter_map(|item| self.function_member_type_for_args(item, arg_count, arg_tys))
                     .collect::<Vec<_>>();
-                self.union_call_signature(&members)
+                self.union_call_signature(&members, true)
             }
             Some(Type::Class { name, args }) => {
                 self.interface_call_signature_type_for_args(name, &args, arg_count, arg_tys)
@@ -100,7 +107,18 @@ impl ModuleBuilder<'_> {
     /// argument the call wrote. Taking the first arm dropped the arguments the
     /// others read. The call is the variadic erased one instead, exactly as a
     /// union annotation of mismatched callables lowers (`ts_type_shape_to_hir`).
-    fn union_call_signature(&mut self, members: &[smelt_hir::TypeId]) -> Option<smelt_hir::TypeId> {
+    ///
+    /// With `merge_results`, arms that take the same parameters answer the
+    /// union of their results ([`Self::shared_parameters_call_signature`]), the
+    /// signature a CALL through the union uses. A closure written against the
+    /// union passes `false` and keeps the first arm: its own result is
+    /// inferred from its body only when it has no contextual one, and a
+    /// union result would type every such closure as no single arm.
+    fn union_call_signature(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+        merge_results: bool,
+    ) -> Option<smelt_hir::TypeId> {
         let first = *members.first()?;
         let shape = |this: &Self, ty: smelt_hir::TypeId| match this.ctx.krate.types.get(ty) {
             Some(Type::Function(function)) => {
@@ -113,7 +131,13 @@ impl ModuleBuilder<'_> {
             .iter()
             .all(|member| shape(self, *member) == first_shape)
         {
-            return Some(first);
+            if !merge_results {
+                return Some(first);
+            }
+            return Some(
+                self.shared_parameters_call_signature(members)
+                    .unwrap_or(first),
+            );
         }
         let item_ty = self.erase(ErasureReason::TypeLevel);
         let rest_list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
@@ -128,6 +152,59 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: false,
         })))
+    }
+
+    /// The call shape of arms that take the same parameters but answer
+    /// different results (`Sync | Later`, `(input: string) => string` and
+    /// `(input: string) => Promise<string>`): those parameters, and the union
+    /// of the results. The value at run time is whichever arm it is, and the
+    /// call answers what THAT arm answers; taking the first arm's signature
+    /// typed every answer as the first arm's and dropped the others. `None`
+    /// unless every arm is a function with the first arm's parameters.
+    fn shared_parameters_call_signature(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+    ) -> Option<smelt_hir::TypeId> {
+        let functions = members
+            .iter()
+            .map(|member| match self.ctx.krate.types.get(*member) {
+                Some(Type::Function(function)) => Some(function.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let (first, rest) = functions.split_first()?;
+        if rest.iter().all(|function| function == first) {
+            return None;
+        }
+        if rest
+            .iter()
+            .any(|function| function.params != first.params || function.rest != first.rest)
+        {
+            return None;
+        }
+        let mut returns = functions
+            .iter()
+            .map(|function| function.return_ty)
+            .collect::<Vec<_>>();
+        returns.dedup();
+        let return_ty = match returns.as_slice() {
+            [single] => *single,
+            _ => self.union_of_member_types(&returns),
+        };
+        Some(
+            self.ctx.krate.types.intern(Type::Function(FunctionType {
+                params: first.params.clone(),
+                rest: first.rest,
+                required_params: functions
+                    .iter()
+                    .map(|function| function.required_params.unwrap_or(function.params.len()))
+                    .max(),
+                mutable_params: Vec::new(),
+                return_ty,
+                is_async: false,
+                may_throw: functions.iter().any(|function| function.may_throw),
+            })),
+        )
     }
 
     /// Read an argument's type without lowering it into the body.
