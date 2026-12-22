@@ -33,7 +33,7 @@
 //! An optional holding both absences (`T | null | undefined`) is two optionals
 //! deep, and its reads at the payload are not of the shape above.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use smelt_hir::{Absence, BinOp, Language, PrimitiveCastOp, Type, UnaryOp};
 
@@ -63,29 +63,7 @@ impl AssertedOptionals {
                 continue;
             }
             let shared = computed.get_or_insert_with(|| SharedLocals::of(mir));
-            let (writable, language) = match body.owner {
-                BodyOwner::Function(id) => (
-                    shared.of_function(id.index()),
-                    mir.function(id)
-                        .map_or(Language::TypeScript, |function| function.language),
-                ),
-                BodyOwner::Closure(id) => (
-                    shared.of_closure(id.index()),
-                    mir.closure(id)
-                        .map_or(Language::TypeScript, |closure| closure.language),
-                ),
-            };
-            let tests = Tests {
-                mir,
-                body,
-                language,
-                tracked: candidates
-                    .iter()
-                    .copied()
-                    .filter(|local| !writable.is_some_and(|written| written.contains(local)))
-                    .collect(),
-                absent_temps: absent_temps(body.view(), language),
-            };
+            let tests = Tests::of(mir, body, &candidates, shared);
             let asserted = tests.asserted(&candidates);
             if !asserted.is_empty() {
                 by_body.insert(body.owner, asserted);
@@ -102,6 +80,61 @@ impl AssertedOptionals {
             .get(&owner)
             .is_some_and(|locals| locals.contains(&local))
     }
+}
+
+/// The reads of one optional that a presence test proves, in one body.
+pub(crate) struct ProvenReads {
+    /// Where each read is, by block and statement.
+    pub(crate) at: Vec<(BlockId, usize)>,
+    /// The blocks the optional is known present on entry to.
+    pub(crate) present_in: HashSet<BlockId>,
+}
+
+/// The proven payload reads of `body`, by the optional they read.
+pub(crate) fn proven_reads(
+    mir: &Mir,
+    body: MirBody<'_>,
+    shared: &SharedLocals,
+) -> BTreeMap<LocalId, ProvenReads> {
+    let candidates = payload_reads(mir, body.view());
+    if candidates.is_empty() {
+        return BTreeMap::new();
+    }
+    let tests = Tests::of(mir, body, &candidates, shared);
+    let entry = tests.at_entry();
+    let mut proven: BTreeMap<LocalId, ProvenReads> = BTreeMap::new();
+    for (block, reached) in body.blocks.iter().zip(&entry) {
+        let Some(at_entry) = reached else { continue };
+        let mut position = 0_usize;
+        tests.step(
+            block,
+            at_entry.clone(),
+            &mut |statement, facts| {
+                if let Some(local) = payload_read(mir, body.view(), statement)
+                    && facts.present.contains(&local)
+                {
+                    proven
+                        .entry(local)
+                        .or_insert_with(|| ProvenReads {
+                            at: Vec::new(),
+                            present_in: HashSet::new(),
+                        })
+                        .at
+                        .push((block.id, position));
+                }
+                position = position.saturating_add(1);
+            },
+            &mut |_, _| {},
+        );
+    }
+    for (block, reached) in body.blocks.iter().zip(&entry) {
+        for local in reached.iter().flat_map(|facts| &facts.present) {
+            if let Some(reads) = proven.get_mut(local) {
+                reads.present_in.insert(block.id);
+            }
+        }
+    }
+    proven
 }
 
 /// The optional a statement reads at its payload type, if it does.
@@ -255,9 +288,41 @@ struct Tests<'mir> {
     absent_temps: HashMap<LocalId, Absence>,
 }
 
-impl Tests<'_> {
-    /// The locals among `candidates` with an unproven payload read.
-    fn asserted(&self, candidates: &HashSet<LocalId>) -> HashSet<LocalId> {
+impl<'mir> Tests<'mir> {
+    /// The tests of `body` on the optionals `candidates`.
+    fn of(
+        mir: &'mir Mir,
+        body: MirBody<'mir>,
+        candidates: &HashSet<LocalId>,
+        shared: &SharedLocals,
+    ) -> Self {
+        let (writable, language) = match body.owner {
+            BodyOwner::Function(id) => (
+                shared.of_function(id.index()),
+                mir.function(id)
+                    .map_or(Language::TypeScript, |function| function.language),
+            ),
+            BodyOwner::Closure(id) => (
+                shared.of_closure(id.index()),
+                mir.closure(id)
+                    .map_or(Language::TypeScript, |closure| closure.language),
+            ),
+        };
+        Self {
+            mir,
+            body,
+            language,
+            tracked: candidates
+                .iter()
+                .copied()
+                .filter(|local| !writable.is_some_and(|written| written.contains(local)))
+                .collect(),
+            absent_temps: absent_temps(body.view(), language),
+        }
+    }
+
+    /// What is known on entry to each block, `None` for one no edge reaches.
+    fn at_entry(&self) -> Vec<Option<Facts>> {
         let blocks = self.body.blocks;
         let mut entry: Vec<Option<Facts>> = vec![None; blocks.len()];
         if let Some(slot) = entry.get_mut(self.body.entry.index()) {
@@ -285,6 +350,13 @@ impl Tests<'_> {
                 }
             });
         }
+        entry
+    }
+
+    /// The locals among `candidates` with an unproven payload read.
+    fn asserted(&self, candidates: &HashSet<LocalId>) -> HashSet<LocalId> {
+        let blocks = self.body.blocks;
+        let entry = self.at_entry();
         let mut asserted: HashSet<LocalId> =
             candidates.difference(&self.tracked).copied().collect();
         for (block, reached) in blocks.iter().zip(entry) {

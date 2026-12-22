@@ -785,7 +785,10 @@ impl ModuleBuilder<'_> {
         let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
             return ty;
         };
-        if !self.presence_widened_bindings.contains_key(&binding.span.start) {
+        if !self
+            .presence_widened_bindings
+            .contains_key(&binding.span.start)
+        {
             return ty;
         }
         // The name of an alias that already admits `null` is not a record item.
