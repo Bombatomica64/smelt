@@ -10,12 +10,12 @@
 
 use crate::classes::{NominalStorage, type_holds_function};
 use crate::generic_bindings::CalleeTypeParamBindings;
-use call_decision::StaticCall;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
 use crate::type_substitution::{Resolved, TypeSubstitution};
 use crate::{EmitError, compact_index, id_index};
+use call_decision::StaticCall;
 use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};

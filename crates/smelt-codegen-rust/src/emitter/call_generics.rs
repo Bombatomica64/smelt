@@ -232,7 +232,9 @@ impl FunctionEmitter<'_> {
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
-    ///    is E0282/E0283, so the site demotes instead;
+    ///    is E0282/E0283, so the site demotes instead. No `T | null` of the
+    ///    signature is bound to a type that has `undefined` outside
+    ///    ([`crate::generic_bindings::moves_absence`]);
     /// 5. every parameter position mentioning a type parameter is its argument's
     ///    type under the bindings, or takes the argument converted to it
     ///    (above);
@@ -480,7 +482,10 @@ impl FunctionEmitter<'_> {
             .emitted_function_return_type(&key)
             .unwrap_or(function.return_ty);
         let slots = function.params.iter().enumerate().map(|(slot, param)| {
-            match emitted.as_ref().and_then(|params| params.get(slot).copied()) {
+            match emitted
+                .as_ref()
+                .and_then(|params| params.get(slot).copied())
+            {
                 Some(ty) => Ok((slot, ty)),
                 None => Ok((slot, self.function_local_decl(function, *param)?.ty)),
             }
@@ -508,8 +513,12 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
             return Ok(true);
         }
+        // Two spellings to compare, neither of them emitted: what they record
+        // (the parameter erased in the second) is not in the program.
+        let mark = self.context.minted.mark();
         let with = self.rust_type(ty, false, &TypeSubstitution::callee_emission(generics))?;
         let without = self.rust_type(ty, false, &TypeSubstitution::callee_emission(others))?;
+        self.context.minted.rollback_to(&mark);
         Ok(with.as_str() != without.as_str())
     }
 
@@ -545,6 +554,18 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
+        // (4b) — the instantiated signature keeps each absent value in the
+        // layer its type says.
+        let declared_return = self
+            .emitted_function_return_type(&self.emitted_signature_key(function)?)
+            .unwrap_or(function.return_ty);
+        if declared
+            .iter()
+            .chain([&declared_return])
+            .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
+        {
+            return Ok(None);
+        }
         // (5) — each generic-mentioning parameter takes its argument.
         for (target_ty, supplied) in declared.iter().zip(actual) {
             let Some(actual_ty) = *supplied else {
@@ -564,9 +585,7 @@ impl FunctionEmitter<'_> {
             // `unknown`, and the adapter would convert that value to the pinned
             // type instead of carrying it.
             let adapted_callback = callback_return_fits(self.mir, *target_ty, actual_ty, &bindings)
-                && type_params_pinned_by_values(
-                    self.mir, declared, actual, *target_ty, &bindings,
-                );
+                && type_params_pinned_by_values(self.mir, declared, actual, *target_ty, &bindings);
             // A callback that is exact wherever its slot spells a parameter
             // pins those parameters itself, and the adapter converts the
             // rest (`callback_matches_where_bound`).
@@ -582,9 +601,6 @@ impl FunctionEmitter<'_> {
             }
         }
         // (6) — the call's own Rust type must be nameable.
-        let declared_return = self
-            .emitted_function_return_type(&self.emitted_signature_key(function)?)
-            .unwrap_or(function.return_ty);
         // A union whose arms the bindings change, returned bare (`pick<T>(..):
         // T | string` called at `T = number`) or inside a container (`(T |
         // string)[]`), is the callee's generic enum at the bound arguments
@@ -636,12 +652,7 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
             .is_some_and(|target| {
-                crate::generic_bindings::injects(
-                    self.mir,
-                    self.function.language,
-                    actual,
-                    target,
-                )
+                crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
             })
     }
 
@@ -865,17 +876,15 @@ impl FunctionEmitter<'_> {
         args.iter()
             .enumerate()
             .map(|(index, arg)| match declared.get(index) {
-                Some(target_ty) => {
-                    match self.built_argument_kind(arg, *target_ty, &instance)? {
-                        Some(kind) => Ok(kind),
-                        None => self.class_argument_kind_with(
-                            arg,
-                            *target_ty,
-                            &class_type_params,
-                            (&declared, &actual),
-                        ),
-                    }
-                }
+                Some(target_ty) => match self.built_argument_kind(arg, *target_ty, &instance)? {
+                    Some(kind) => Ok(kind),
+                    None => self.class_argument_kind_with(
+                        arg,
+                        *target_ty,
+                        &class_type_params,
+                        (&declared, &actual),
+                    ),
+                },
                 None => Ok(StaticArgumentKind::AsIs),
             })
             .collect()
@@ -938,9 +947,8 @@ impl FunctionEmitter<'_> {
                 bindings.state(*name, *ty);
             }
         }
-        let bound_ty = crate::generic_bindings::substituted_type_id_interning(
-            self.mir, target_ty, &bindings,
-        );
+        let bound_ty =
+            crate::generic_bindings::substituted_type_id_interning(self.mir, target_ty, &bindings);
         Ok(bound_ty
             .filter(|ty| {
                 *ty != target_ty

@@ -37,8 +37,7 @@ impl FunctionEmitter<'_> {
             // callee's: the callee mutates the erased temporary and those
             // mutations must be written back through the reference even though
             // the returned value is dropped.
-            if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, local.ty)?
-            {
+            if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, local.ty)? {
                 out.push_str(&format!(
                     "    let _ = {adapter};\n",
                     adapter = adapter.delimited()

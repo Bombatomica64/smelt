@@ -278,11 +278,17 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(StaticArgumentKind::AtType(bound));
             }
-            let pins_a_type = callee_bindings.is_none()
+            // A parameter the callee does not lift is erased in its signature,
+            // whatever the call pins for the others.
+            let lifted = self
+                .context
+                .liftable_type_params(self.mir, function)
+                .contains(name);
+            let pins_a_type = (callee_bindings.is_none() || !lifted)
                 && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|name| {
                     self.is_union_arm_param(name)
                 })
-                && !self.argument_binds_alone(function, index, *name)?;
+                && !(lifted && self.argument_binds_alone(function, index, *name)?);
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
             } else {
@@ -527,9 +533,9 @@ impl FunctionEmitter<'_> {
             kinds,
         };
         match function.origin {
-            HirOrigin::ClassConstructor { .. } => self
-                .constructor_argument_kinds(call)
-                .map(positional),
+            HirOrigin::ClassConstructor { .. } => {
+                self.constructor_argument_kinds(call).map(positional)
+            }
             HirOrigin::ClassMethod { .. } => {
                 let (receiver, rest) = args
                     .split_first()

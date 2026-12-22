@@ -60,7 +60,11 @@ impl FunctionEmitter<'_> {
                 let Some(index) = args.iter().position(|arg| arg.local() == Some(local)) else {
                     return Ok(None);
                 };
-                if reads != 1 || call.replace((callee, *target, args, *dest, index)).is_some() {
+                if reads != 1
+                    || call
+                        .replace((callee, *target, args, *dest, index))
+                        .is_some()
+                {
                     return Ok(None);
                 }
             }

@@ -530,10 +530,7 @@ impl FunctionEmitter<'_> {
                         .and_then(|found| found.constructor)
                         .and_then(|id| self.function_by_id(id))
                         .ok_or_else(|| EmitError::new("`new this()` needs a constructor"))?;
-                    Ok((
-                        self.static_call(site(constructor))?,
-                        constructor.return_ty,
-                    ))
+                    Ok((self.static_call(site(constructor))?, constructor.return_ty))
                 }
                 StaticMember::Get(_) | StaticMember::Set(_) | StaticMember::ClassValue => {
                     Err(EmitError::new(

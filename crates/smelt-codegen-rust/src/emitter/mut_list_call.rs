@@ -112,9 +112,7 @@ impl FunctionEmitter<'_> {
         let mut writebacks = String::new();
         for (index, arg) in args.iter().enumerate() {
             let target_ty = target_tys[index];
-            if let Some((place, kind)) =
-                self.mut_list_adapter_arg(&site, index, arg, target_ty)?
-            {
+            if let Some((place, kind)) = self.mut_list_adapter_arg(&site, index, arg, target_ty)? {
                 let access = self.mut_list_place_access(&place)?;
                 let place_ty = self.place_ty(&place)?;
                 let temp = format!("smelt_mut_arg_{index}");

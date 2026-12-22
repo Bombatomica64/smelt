@@ -608,17 +608,46 @@ pub(crate) fn injects(
             absent == absence && injects(mir, language, *held, *present) || enters(*present)
         }
         (_, Type::Optional(present, _)) => enters(*present),
-        (Type::Union(arms), Type::Union(_)) => arms
-            .iter()
-            .all(|arm| injects(mir, language, *arm, target)),
+        (Type::Union(arms), Type::Union(_)) => {
+            arms.iter().all(|arm| injects(mir, language, *arm, target))
+        }
         (_, Type::Union(arms)) => arms.iter().any(|arm| enters(*arm)),
         // One JavaScript `number`, in two Rust types. A Python `int` and
         // `float` are two types, and print differently.
-        (Type::Int | Type::FixedInt(_), Type::Float) => {
-            language == smelt_hir::Language::TypeScript
-        }
+        (Type::Int | Type::FixedInt(_), Type::Float) => language == smelt_hir::Language::TypeScript,
         _ => false,
     }
+}
+
+/// Whether `declared` at `bindings` is a type whose absent values sit in other
+/// layers than in the Rust type the callee is instantiated at.
+///
+/// A callee's `T | null` is an `Option<T>` whose `None` is `null`. At `T =
+/// number | undefined` that is an `Option<Option<f64>>` with `null` outside,
+/// and the type `number | null | undefined` has `undefined` outside
+/// (`docs/null-and-undefined.md`): a value of one read as the other swaps the
+/// two.
+pub(crate) fn moves_absence(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+) -> bool {
+    use smelt_hir::Absence;
+    let Some(kind) = mir.types.get(declared) else {
+        return false;
+    };
+    if let Type::Optional(inner, Absence::Null) = kind
+        && let Some(Type::TypeParam { name }) = mir.types.get(*inner)
+        && let Some(TypeParamBinding::Concrete(bound)) = bindings.get(*name)
+        && matches!(
+            mir.types.get(bound),
+            Some(Type::Optional(_, Absence::Undefined))
+        )
+    {
+        return true;
+    }
+    kind.children()
+        .any(|child| moves_absence(mir, child, bindings))
 }
 
 /// The type a call at `bindings` returns, for a callee declared to return

@@ -430,8 +430,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(call_text);
         }
-        if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, dest_ty)?
-        {
+        if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, dest_ty)? {
             return Ok(adapter);
         }
         // Seam 2 (`emitter::seam_assertions`): the argument half of this call
@@ -1052,12 +1051,8 @@ impl FunctionEmitter<'_> {
         let method_name = static_method_rust_name(self.context, function.id)?;
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
-        let mut rendered_args = self.render_call_arguments(
-            &self.call_arguments(call)?,
-            function,
-            args,
-            None,
-        )?;
+        let mut rendered_args =
+            self.render_call_arguments(&self.call_arguments(call)?, function, args, None)?;
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
             rendered_args.push(self.missing_argument_value(target_ty)?);

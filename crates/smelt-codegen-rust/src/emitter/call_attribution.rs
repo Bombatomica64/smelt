@@ -54,8 +54,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
-use serde::{Deserialize, Serialize};
 use super::call_decision::StaticCall;
+use serde::{Deserialize, Serialize};
 use smelt_hir::{ErasureRecord, Span, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, ClosureId, FuncId, HirOrigin, LocalId, LocalKind, Mir, MirBody, MirClosure,
