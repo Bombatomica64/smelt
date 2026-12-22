@@ -5596,3 +5596,30 @@ fn rest_signature_slots() -> TestResult {
     )?;
     Ok(())
 }
+
+/// An object literal at an alias whose body erased (`type Options<A, R> = {
+/// reducer?: (acc: R | undefined, ...params: A) => R } & Gate`, `Gate` a
+/// union of records) keeps its own record type (`alias_body_erased`): the
+/// alias still records its object arm's fields, but building the literal
+/// "as" it builds a `SmeltUnknown` object. Main typed every such literal
+/// `SmeltUnknown` once all its entries were assignable to the arm's fields;
+/// with function values assignable to a rest signature by position, the
+/// `reducer` entries qualified too. Type preservation: each literal is a
+/// `SmeltRecord<JsString, SmeltUnknown>` converted at the call, as any value
+/// reaching an erased parameter; none is typed `SmeltUnknown` itself.
+#[test]
+fn erased_alias_record_literal() -> TestResult {
+    let program = verified_program("erased_alias_record_literal", &[])?;
+    ensure(
+        program
+            .matches("= collect(SmeltUnknown::Object(SmeltObject::from_unknown_record(")
+            .count()
+            == 4,
+        format!("every options literal is built as its record:\n{program}"),
+    )?;
+    ensure(
+        !program.contains(": SmeltUnknown = SmeltUnknown::Object(SmeltObject::new("),
+        format!("no options literal is typed `SmeltUnknown`:\n{program}"),
+    )?;
+    Ok(())
+}
