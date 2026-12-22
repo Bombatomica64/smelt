@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 13259,
+      "concrete": 13655,
       "generic": 335,
-      "erased": 4430
+      "erased": 4034
     },
     "reads": {
       "concrete": 2174,
@@ -268,9 +268,9 @@
     },
     "src/middleware/cors/index.test.ts": {
       "values": {
-        "concrete": 2694,
+        "concrete": 2923,
         "generic": 0,
-        "erased": 1539
+        "erased": 1310
       },
       "reads": {
         "concrete": 676,
@@ -302,9 +302,9 @@
     },
     "src/middleware/mount/index.test.ts": {
       "values": {
-        "concrete": 562,
+        "concrete": 596,
         "generic": 0,
-        "erased": 134
+        "erased": 100
       },
       "reads": {
         "concrete": 85,
@@ -336,9 +336,9 @@
     },
     "src/middleware/powered-by/index.test.ts": {
       "values": {
-        "concrete": 87,
+        "concrete": 96,
         "generic": 0,
-        "erased": 42
+        "erased": 33
       },
       "reads": {
         "concrete": 33,
@@ -370,9 +370,9 @@
     },
     "src/middleware/pretty-json/index.test.ts": {
       "values": {
-        "concrete": 247,
+        "concrete": 261,
         "generic": 0,
-        "erased": 62
+        "erased": 48
       },
       "reads": {
         "concrete": 57,
@@ -438,9 +438,9 @@
     },
     "src/middleware/timeout/index.test.ts": {
       "values": {
-        "concrete": 188,
+        "concrete": 204,
         "generic": 0,
-        "erased": 80
+        "erased": 64
       },
       "reads": {
         "concrete": 60,
@@ -472,9 +472,9 @@
     },
     "src/middleware/trailing-slash/index.test.ts": {
       "values": {
-        "concrete": 890,
+        "concrete": 982,
         "generic": 0,
-        "erased": 338
+        "erased": 246
       },
       "reads": {
         "concrete": 262,
@@ -506,9 +506,9 @@
     },
     "src/preset/tiny.test.ts": {
       "values": {
-        "concrete": 17,
+        "concrete": 19,
         "generic": 0,
-        "erased": 4
+        "erased": 2
       },
       "reads": {
         "concrete": 4,

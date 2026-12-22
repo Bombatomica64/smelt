@@ -5844,6 +5844,43 @@ fn function_collection_members() -> TestResult {
             program.contains(spelling),
             format!("missing `{spelling}`:\n{program}"),
         )?;
+/// Calls of an overloaded callable interface pick their signature when a
+/// signature's rest parameter is a fixed tuple, through three general rules:
+/// `(...args: [string]) =>` takes exactly one argument, as TypeScript
+/// requires a tuple rest's leading required elements
+/// (`formal_parameters_required_count`); in a call signature that reads its
+/// type parameters at their constraints, a constraint naming a sibling
+/// (`M extends HandlerOf<In>`) reads the sibling at its constraint too
+/// (`push_constraint_resolving_scope`); and `X & X` is `X`, so
+/// `HandlerOf<In> & M` is `HandlerOf<string>` and the tuple signature
+/// `[HandlerOf<In> & M, HandlerOf<In>]` no longer accepts a path string.
+/// Main counted no tuple element as required and erased the intersection, so
+/// `route("/a", upper)` and `tag("solo")` matched two signatures and their
+/// results were erased.
+///
+/// Behaviour, against Node: each call reaches the implementation with its
+/// arguments and prints the fields of the class it returns. Type
+/// preservation: every result is a local of the class its signature returns.
+/// Planted defects (2026-12-22, each restored after): dropping the tuple
+/// elements from the required count types `one` and `single` as
+/// `SmeltUnknown`; skipping the sibling substitution, or the idempotent
+/// intersection, types `one` as `SmeltUnknown`. The declaration check fails
+/// for each.
+#[test]
+fn tuple_rest_overload_calls() -> TestResult {
+    let program = verified_program("tuple_rest_overload_calls", &[])?;
+    for (local, class) in [
+        ("one", "Routes"),
+        ("pair", "Pair"),
+        ("triple", "Triple"),
+        ("single", "Single"),
+        ("counted", "Counted"),
+    ] {
+        let declared = format!("let {local}: {class}");
+        let typed = program
+            .lines()
+            .any(|line| line.trim_start().starts_with(&declared));
+        ensure(typed, format!("missing `{declared}`:\n{program}"))?;
     }
     Ok(())
 }

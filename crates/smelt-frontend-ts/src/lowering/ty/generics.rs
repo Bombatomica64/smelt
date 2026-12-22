@@ -318,10 +318,36 @@ impl ModuleBuilder<'_> {
             return Ok(defs);
         }
         self.pop_type_parameter_scope();
+        // A constraint may name a sibling (`<E2 extends Env, M extends H<E2>>`).
+        // Lowered while every name was still a parameter, `M`'s bound reads
+        // `H<E2>`; in this scope `E2` itself is read at `Env`, so `M` is read
+        // at `H<Env>`, the same type a sibling's own `H<E2>` lowers to here.
+        // TypeScript rejects circular constraints, so each pass resolves at
+        // least one more level and `defs.len()` passes reach the fixpoint.
+        let mut resolved: HashMap<smelt_hir::Symbol, smelt_hir::TypeId> = defs
+            .iter()
+            .filter_map(|def| Some((def.name, def.constraint?)))
+            .collect();
+        for _ in 0..defs.len() {
+            let mut changed = false;
+            for def in &defs {
+                let Some(&bound) = resolved.get(&def.name) else {
+                    continue;
+                };
+                let substituted = self.substitute_type_params(bound, &resolved);
+                if substituted != bound {
+                    resolved.insert(def.name, substituted);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
         let mut scope = HashMap::new();
         let mut constraints = HashMap::new();
         for (param, def) in params.params.iter().zip(&defs) {
-            let ty = match def.constraint {
+            let ty = match resolved.get(&def.name).copied() {
                 Some(constraint) => {
                     constraints.insert(def.name, constraint);
                     constraint
