@@ -5878,3 +5878,28 @@ fn optional_union_arm_narrowing() -> TestResult {
         format!("`describe` reads its arms typed:\n{describe}"),
     )
 }
+
+/// A class value stored where a dictionary-shaped object type is expected
+/// (`const o: { version: number } = Config`) is the class, as in JavaScript:
+/// a later `Config.version = 9` reads back through `o`, `o.version = 11`
+/// writes the class's static, and `Object.keys`, a spread and `for...in`
+/// list the static fields only, inherited ones readable by key
+/// (`SmeltClassStatics`). A static method through an interface or a
+/// `Record` cast keeps working; a plain object at the same type is the
+/// near-miss. Type preservation, on the same source: the dictionaries keep
+/// typed `SmeltRecord<JsString, f64>` storage.
+#[test]
+fn class_value_shares_statics() -> TestResult {
+    let program = verified_program("class_value_shares_statics", &[])?;
+    for expected in [
+        "let mut o: SmeltRecord<JsString, f64>",
+        "let mut s: SmeltRecord<JsString, f64>",
+        "smelt_class_statics_view(",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

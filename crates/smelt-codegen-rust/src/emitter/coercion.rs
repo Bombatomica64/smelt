@@ -1079,13 +1079,24 @@ impl FunctionEmitter<'_> {
                 // own store and is copied entry by entry, as before.
                 let copied = self.erased_object_entries_copy("(smelt_key, {item_text})")
                     .replace("{item_text}", item_text);
+                // A class value is likewise read as a dictionary VIEW of the
+                // class (`SmeltClassStatics`): its statics stay the class's
+                // own storage, read and written through the dictionary.
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
-                    format!(
+                    let typed_view = format!(
                         "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {copied} }}",
                         erased_item = erased_item.delimited()
-                    )
+                    );
+                    if self.context.demand().has(Need::ClassValue) {
+                        format!(
+                            "match smelt_values.smelt_class_statics_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {typed_view} }}",
+                            erased_item = erased_item.delimited()
+                        )
+                    } else {
+                        typed_view
+                    }
                 } else {
                     copied
                 };

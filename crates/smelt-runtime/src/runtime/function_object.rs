@@ -438,3 +438,57 @@ fn smelt_object_property_record(object: SmeltObject) -> SmeltRecord<JsString, Sm
 /// Forward a property write on a class value to the class's live static storage.
 fn smelt_class_static_write(map: &SmeltObject, key: &str, value: &SmeltUnknown) { let stored = matches!(map.get("__smelt_method:__smelt_static_set"), Some(SmeltUnknown::Function(setter)) if matches!(setter(vec![SmeltUnknown::String(key.into()), value.clone()]), Ok(SmeltUnknown::Bool(true)))); if stored { map.remove(key); } }
 // @smelt:item-end
+
+// @smelt:item SmeltClassStatics when class_value & live_views & unknown
+//~ A class value seen as a typed dictionary (`const o: { version: number } =
+//~ Config`) is the class itself, as in JavaScript: a read of `o.version` is
+//~ `Config.version` now, and a write `o.version = 11` writes the class's
+//~ static storage. The dictionary is a live view (`live_view.rs`) whose
+//~ object is the class value: a read of one key goes through the class's
+//~ static getter (`smelt_get_object_field`), a write through the property
+//~ write that reaches its static setter (`smelt_index_assign`), and an
+//~ enumeration lists the class's enumerable own properties, its static
+//~ fields (`smelt_class_value_view`), not its `name`, static methods or
+//~ `__smelt` markers, which stay readable by key.
+/// A class value as the object behind its typed dictionary views.
+struct SmeltClassStatics(SmeltObject);
+
+impl SmeltLiveObject for SmeltClassStatics {
+    fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {
+        let key = key.to_js_string();
+        let text = key.to_string_lossy();
+        if text.starts_with("__smelt") { return None; }
+        //~ An inherited static is a property too, read through the
+        //~ prototype chain (`Sub.version` is `Config.version`) though it is
+        //~ not an own key.
+        let present = self.0.contains_key(&*text) || smelt_class_value_view(&self.0).is_some_and(|view| view.contains_key(&key) || view.contains_key(&JsString::from(format!("__smelt_proto:{text}"))));
+        present.then(|| smelt_get_object_field(&self.0, &*text))
+    }
+    fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+        smelt_index_assign(&mut SmeltUnknown::Object(self.0.clone()), key.to_js_string(), value);
+        Ok(())
+    }
+    fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> {
+        Some(smelt_class_value_view(&self.0).map(|view| view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).collect()).unwrap_or_default())
+    }
+    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.0.remove(&*key.to_js_string().to_string_lossy())); true }
+    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.store.clone() }
+    fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0.store).cast::<()>() as usize }
+    fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.0 }
+}
+
+impl SmeltObject {
+    //~ A typed dictionary view of this object when it is a class value (see
+    //~ `SmeltClassStatics`), converting by `wrap`/`unwrap` at each access;
+    //~ `None` for any other object.
+    fn smelt_class_statics_view<V: 'static>(&self, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) -> Option<SmeltRecord<JsString, V>> {
+        smelt_class_value_view(self)?;
+        let object: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(SmeltClassStatics(self.clone()));
+        let record = SmeltRecord { id: self.id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
+        *record.store.live.borrow_mut() = Some(SmeltLiveLink { object, key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false });
+        Some(record)
+    }
+}
+// @smelt:item-end
