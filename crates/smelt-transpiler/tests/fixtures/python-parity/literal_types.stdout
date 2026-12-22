@@ -1,0 +1,7 @@
+2
+0.5
+NEG
+none
+log:r log:w
+-10 10 1 one
+yes None RED ['a', 'b']
