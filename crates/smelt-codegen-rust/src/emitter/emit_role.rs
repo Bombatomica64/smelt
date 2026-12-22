@@ -88,6 +88,9 @@ pub(crate) struct ClosureScope {
     pub(crate) inherited_type_args: HashMap<Symbol, TypeId>,
     /// The base-initializer receiver, when the closure is inside such a copy.
     pub(crate) base_initializer: Option<BaseInitializerReceiver>,
+    /// The captured receiver of an inherited copy: declared at the base, an
+    /// instance of the class the copy is for.
+    pub(crate) copied_receiver: Option<BaseInitializerReceiver>,
 }
 
 /// What a [`FunctionEmitter`] is rendering; see the module docs.

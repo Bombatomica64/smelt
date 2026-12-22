@@ -151,6 +151,12 @@ impl RepresentationPlan {
         self.carrier
     }
 
+    /// The type parameters told which absent value their `None` is.
+    #[cfg(test)]
+    pub(crate) fn absences(&self) -> &AbsencePolicies {
+        &self.absences
+    }
+
     /// The free functions that emit real Rust generics.
     #[cfg(test)]
     pub(crate) const fn generic_functions(&self) -> &HashSet<FuncId> {

@@ -1265,44 +1265,43 @@ impl FunctionEmitter<'_> {
         function: &MirFunction,
         monomorphization: Option<&CallMonomorphization>,
     ) -> Result<String, EmitError> {
-        let absences = self.absence_arguments(function, monomorphization)?;
-        if !absences.is_empty() {
-            return self.turbofish(function, monomorphization, absences);
+        let given = CallMonomorphization::given(monomorphization, function);
+        let absences = self.absence_arguments(function, &given)?;
+        if absences.is_empty() {
+            if monomorphization.is_none() {
+                return Ok(String::new());
+            }
+            let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
+            let liftable = self.context.liftable_type_params(self.mir, function);
+            if !return_only.iter().any(|name| liftable.contains(name)) {
+                return Ok(String::new());
+            }
         }
-        if monomorphization.is_none() {
-            return Ok(String::new());
-        }
-        let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
-        let liftable = self.context.liftable_type_params(self.mir, function);
-        if !return_only.iter().any(|name| liftable.contains(name)) {
-            return Ok(String::new());
-        }
-        self.turbofish(function, monomorphization, absences)
+        self.turbofish(function, &given, absences)
     }
 
-    /// The type arguments of a call of `function`: `_` for each the arguments
-    /// decide, the pinned type for one only the return spells, then `absences`.
-    fn turbofish(
+    /// The type arguments of a call that enters `function`, given `given` for
+    /// each type parameter in declaration order: `_` for one the arguments
+    /// decide, the type itself for one only the return spells, then `absences`.
+    pub(super) fn turbofish(
         &self,
         function: &MirFunction,
-        monomorphization: Option<&CallMonomorphization>,
+        given: &[Option<TypeId>],
         absences: Vec<String>,
     ) -> Result<String, EmitError> {
         let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
         let liftable = self.context.liftable_type_params(self.mir, function);
         let mut parts = Vec::new();
-        for type_param in &function.type_params {
+        for (index, type_param) in function.type_params.iter().enumerate() {
             if !liftable.contains(&type_param.name) {
                 continue;
             }
-            match monomorphization.and_then(|pinned| pinned.bindings.get(type_param.name)) {
-                Some(crate::generic_bindings::TypeParamBinding::Concrete(ty))
-                    if return_only.contains(&type_param.name) =>
-                {
-                    parts.push(self.rendered_type(ty)?.into_string());
+            parts.push(match given.get(index) {
+                Some(Some(ty)) if return_only.contains(&type_param.name) => {
+                    self.rendered_type(*ty)?.into_string()
                 }
-                _ => parts.push("_".to_owned()),
-            }
+                _ => "_".to_owned(),
+            });
         }
         parts.extend(
             self.context
@@ -1430,6 +1429,23 @@ pub(super) struct CallMonomorphization {
     /// undefined` called on a `number[][]` produces `Option<SmeltList<f64>>`
     /// into a `SmeltList<f64>` destination).
     pub(super) return_ty: TypeId,
+}
+
+impl CallMonomorphization {
+    /// The type `pinned` gives each type parameter of `function`, in
+    /// declaration order.
+    pub(super) fn given(pinned: Option<&Self>, function: &MirFunction) -> Vec<Option<TypeId>> {
+        function
+            .type_params
+            .iter()
+            .map(
+                |param| match pinned.and_then(|call| call.bindings.get(param.name)) {
+                    Some(crate::generic_bindings::TypeParamBinding::Concrete(ty)) => Some(ty),
+                    _ => None,
+                },
+            )
+            .collect()
+    }
 }
 
 /// The call [`FunctionEmitter::pin_call`] instantiates.

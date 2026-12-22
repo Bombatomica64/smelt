@@ -458,9 +458,21 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            // The override answers for the absent values this method was told.
+            let absences = match self.function_by_id(implementation) {
+                Some(target) => {
+                    let given: Vec<_> = target
+                        .type_params
+                        .iter()
+                        .map(|param| substitution.get(&param.name).copied())
+                        .collect();
+                    self.absence_turbofish(target, &given)?
+                }
+                None => String::new(),
+            };
             let Some(forward) = self.override_forward_expr(
                 implementation,
-                &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}"),
+                &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
                 own_throws,
                 &substitution,
                 &scope,

@@ -427,7 +427,11 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&item, unknown_ty, param_ty, &self.render_scope())
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        let call = RustExpr::chain(format!("smelt_receiver.{method_name}({})", args.join(", ")));
+        let turbofish = self.absence_turbofish(function, &[])?;
+        let call = RustExpr::chain(format!(
+            "smelt_receiver.{method_name}{turbofish}({})",
+            args.join(", ")
+        ));
         // Rule (as `class_proto::erased_callable_adapter`): an async method's
         // MIR return is what its promise settles with, while the Rust method
         // hands back the `SmeltFuture` of it, so the value crosses as an

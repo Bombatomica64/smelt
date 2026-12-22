@@ -307,6 +307,63 @@ pub(crate) fn class_bodies<'mir>(
 }
 
 impl<'mir> FunctionEmitter<'mir> {
+    /// The class `local` is an instance of when it is the receiver of a body
+    /// copied into a subclass: the subclass, where its type names the base.
+    fn copied_receiver_class(&self, local: LocalId) -> Option<Symbol> {
+        if let Some(copy) = self.role.inherited_impl_owner() {
+            return self.is_method_receiver(local).then_some(copy);
+        }
+        let captured = match &self.role {
+            emit_role::EmitRole::Closure(scope) => scope.copied_receiver.as_ref(),
+            _ => None,
+        };
+        captured
+            .or_else(|| self.role.base_initializer())
+            .filter(|receiver| receiver.receivers.contains(&local))
+            .map(|receiver| receiver.owner)
+    }
+
+    /// The receiver of this copied body as a closure with `captures` holds it.
+    pub(super) fn captured_copied_receiver(
+        &self,
+        captures: &[smelt_mir::MirClosureCapture],
+    ) -> Option<emit_role::BaseInitializerReceiver> {
+        let mut held = captures.iter().filter_map(|capture| {
+            let owner = self.copied_receiver_class(capture.source_local)?;
+            Some((owner, capture.target_local?))
+        });
+        let (owner, first) = held.next()?;
+        Some(emit_role::BaseInitializerReceiver {
+            owner,
+            receivers: std::iter::once(first)
+                .chain(held.map(|(_, local)| local))
+                .collect(),
+        })
+    }
+
+    /// The method a call of `function` on `receiver` enters in the emitted
+    /// crate: in a body copied into a subclass, `this.m()` is the subclass's.
+    pub(super) fn entered_method<'f>(
+        &'f self,
+        function: &'f MirFunction,
+        receiver: &Operand,
+    ) -> &'f MirFunction {
+        let (HirOrigin::ClassMethod { method, .. }, Operand::Copy(place) | Operand::Move(place)) =
+            (&function.origin, receiver)
+        else {
+            return function;
+        };
+        let Place::Local(local) = place else {
+            return function;
+        };
+        self.copied_receiver_class(*local)
+            .and_then(|class| {
+                crate::class_polymorphism::implementing_method(self.mir, class, *method)
+            })
+            .and_then(|id| self.function_by_id(id))
+            .unwrap_or(function)
+    }
+
     /// An emitter for `body`, one of the instance bodies of the class `owner`.
     pub(crate) fn for_class_body(
         mir: &'mir Mir,

@@ -169,6 +169,7 @@ impl<'mir> FunctionEmitter<'mir> {
             trial_function: self.trial_generic_function(),
             inherited_type_args: self.role.closure_inherited_type_args().clone(),
             base_initializer,
+            copied_receiver: self.captured_copied_receiver(captures),
         };
         let mut child = FunctionEmitter::new(self.mir, self.context, function)?;
         child.role = emit_role::EmitRole::Closure(scope);
@@ -201,6 +202,7 @@ impl<'mir> FunctionEmitter<'mir> {
             trial_function: None,
             inherited_type_args: HashMap::new(),
             base_initializer: None,
+            copied_receiver: None,
         });
         Ok(emitter)
     }

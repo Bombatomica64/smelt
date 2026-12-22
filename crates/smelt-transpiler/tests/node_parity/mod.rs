@@ -18,6 +18,7 @@ mod generic_union_containers;
 mod instance_printing;
 mod list_identity;
 mod narrowed_optionals;
+mod null_type_arguments;
 mod one_type_argument_per_call;
 mod optional_calls;
 mod overloaded_callables;

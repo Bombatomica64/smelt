@@ -758,7 +758,7 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .map(|_| "_".to_owned()),
         );
-        parts.extend(self.absence_arguments(self.function, None)?);
+        parts.extend(self.absence_arguments(self.function, &[])?);
         Ok(format!("::<{}>", parts.join(", ")))
     }
 

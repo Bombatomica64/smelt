@@ -737,6 +737,11 @@ impl ModuleBuilder<'_> {
                     for (param, resolved_arg) in type_params.iter().zip(resolved_args) {
                         if let Some(bound) = inferred.get_mut(&param.name) {
                             *bound = self.widened_call_type(Some(resolved_arg), *bound);
+                        } else if self.settles_open_type_param(resolved_arg, type_params) {
+                            // No argument reached it: a union argument matched
+                            // on an arm that does not spell it.
+                            let bound = self.inferred_tuple_as_list(resolved_arg, false);
+                            inferred.insert(param.name, bound);
                         }
                     }
                 }

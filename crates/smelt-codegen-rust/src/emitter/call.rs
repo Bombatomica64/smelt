@@ -1,5 +1,6 @@
 //! Rendering a call: the callee shape decides the call form and its arguments.
 
+use super::call_generics::CallMonomorphization;
 use super::static_call_args::ArgumentLayout;
 use super::*;
 use crate::rust::RustExpr;
@@ -1004,7 +1005,14 @@ impl FunctionEmitter<'_> {
             let arg_values = rendered_args.join(", ");
             let invoked = receiver_text.postfix(format!(
                 ".{method_name}{turbofish}({arg_values})",
-                turbofish = self.absence_turbofish(function, pinned.as_ref())?
+                turbofish = self.absence_turbofish(
+                    if super_copy.is_some() {
+                        function
+                    } else {
+                        self.entered_method(function, receiver)
+                    },
+                    &CallMonomorphization::given(pinned.as_ref(), function),
+                )?
             ));
             let rendered = if prebound.is_empty() {
                 invoked
@@ -1076,8 +1084,13 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
-                turbofish =
-                    self.absence_turbofish(function, self.call_monomorphization(call)?.as_ref())?
+                turbofish = self.absence_turbofish(
+                    function,
+                    &CallMonomorphization::given(
+                        self.call_monomorphization(call)?.as_ref(),
+                        function,
+                    ),
+                )?
             )),
             self.call_is_throwing(function),
         ))
