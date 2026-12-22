@@ -397,17 +397,7 @@ impl ModuleBuilder<'_> {
         let mut single = None;
         for item_argument in &call.arguments {
             let piece = if let Argument::SpreadElement(spread) = item_argument {
-                let other = self.expression(&spread.argument, body)?;
-                let other_ty = Self::expr_ty(body, other);
-                if matches!(self.ctx.krate.types.get(other_ty), Some(Type::List(_))) {
-                    other
-                } else {
-                    body.push_expr(Expr {
-                        kind: ExprKind::TypeAssert { value: other },
-                        ty: list_value_ty,
-                        span: self.span(spread.span.start, spread.span.end),
-                    })
-                }
+                self.spread_list_argument(spread, list_value_ty, body)?
             } else {
                 // Lower the pushed value with the array's element type as a
                 // contextual hint. This lets a bare literal argument adopt the
@@ -508,29 +498,8 @@ impl ModuleBuilder<'_> {
                 } else {
                     rest
                 };
-                let mut items = Vec::with_capacity(item_args.len());
-                for argument in item_args {
-                    let (item, spread) = match argument {
-                        Argument::SpreadElement(spread) => {
-                            let item = self.expression(&spread.argument, body)?;
-                            if Self::expr_ty(body, item) != list_ty {
-                                return Err(SmeltError::unsupported(
-                                    self.span(argument.span().start, argument.span().end),
-                                    "array splice replacement items must match the array element type",
-                                ));
-                            }
-                            (item, true)
-                        }
-                        _ => (
-                            self.list_element_argument(argument, element_ty, "splice", body)?,
-                            false,
-                        ),
-                    };
-                    items.push(ListSpliceItem {
-                        value: item,
-                        spread,
-                    });
-                }
+                let items =
+                    self.list_insert_arguments(item_args, list_ty, element_ty, method, body)?;
                 Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::ListSplice {
                         list,
@@ -989,13 +958,42 @@ impl ModuleBuilder<'_> {
         // The per-method wording, which diagnostics are matched on.
         let message = match method {
             "unshift" => "array unshift arguments must match the array element type",
-            "splice" => "array splice replacement items must match the array element type",
+            "splice" | "toSpliced" => {
+                "array splice replacement items must match the array element type"
+            }
             _ => "array push argument must match the array element type",
         };
         Err(SmeltError::unsupported(
             self.span(argument.span().start, argument.span().end),
             message,
         ))
+    }
+
+    /// Lower the items `splice`, `toSpliced` and `unshift` insert, in order:
+    /// each argument is one element, or a spread of any number of them.
+    fn list_insert_arguments(
+        &mut self,
+        arguments: &[Argument<'_>],
+        list_ty: smelt_hir::TypeId,
+        element_ty: smelt_hir::TypeId,
+        method: &str,
+        body: &mut Body,
+    ) -> Result<Vec<ListSpliceItem>, SmeltError> {
+        arguments
+            .iter()
+            .map(|argument| {
+                Ok(match argument {
+                    Argument::SpreadElement(spread) => ListSpliceItem {
+                        value: self.spread_list_argument(spread, list_ty, body)?,
+                        spread: true,
+                    },
+                    _ => ListSpliceItem {
+                        value: self.list_element_argument(argument, element_ty, method, body)?,
+                        spread: false,
+                    },
+                })
+            })
+            .collect()
     }
 
     /// Lower direct TypeScript `Array.prototype.unshift` calls.
@@ -1010,22 +1008,14 @@ impl ModuleBuilder<'_> {
         if member.property.name != "unshift" {
             return Ok(None);
         }
-        let Expression::Identifier(_) = &member.object else {
-            return Err(SmeltError::unsupported(
-                self.span(member.object.span().start, member.object.span().end),
-                "array unshift currently requires a local array receiver",
-            ));
-        };
         let list = self.present_list_receiver(&member.object, body)?;
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        let mut items = Vec::with_capacity(call.arguments.len());
-        for argument in &call.arguments {
-            items.push(self.list_element_argument(argument, element_ty, "unshift", body)?);
-        }
+        let items =
+            self.list_insert_arguments(&call.arguments, list_ty, element_ty, "unshift", body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ListUnshift { list, items },

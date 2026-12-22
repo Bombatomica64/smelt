@@ -11,5 +11,6 @@ mod function_keys;
 mod function_unions;
 mod generic_union_containers;
 mod list_identity;
+mod optional_calls;
 mod overloaded_callables;
 mod union_type_arguments;
