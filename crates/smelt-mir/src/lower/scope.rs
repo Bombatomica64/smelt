@@ -281,7 +281,7 @@ impl LoweringCtx<'_> {
             return Ok(());
         }
         match ty {
-            Some(ty) => self.leave_with(value, ty),
+            Some(returned) => self.leave_with(value, returned),
             None => self.terminate(Terminator::Return(value)),
         }
     }
