@@ -2093,40 +2093,93 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// Whether calling the callback `operand` may read a list of this frame or
-    /// program: it is not a closure built here, it captures something other
-    /// than a scalar, it reads a module binding, or it calls other code.
-    pub(super) fn callback_may_read_lists(&self, operand: &Operand) -> bool {
+    /// Whether calling the callback `operand` may read a list that exists
+    /// outside it.
+    ///
+    /// It cannot when it is a closure built here that calls no other code and
+    /// only computes with scalars: a list is read through an operand that holds
+    /// it (`a.children.length`, `(a as unknown[]).length`), as an element
+    /// (`order[a]`), or inside a value that is read whole (`${a}`), wherever
+    /// the closure got it: a capture, a module binding or its own parameters.
+    pub(super) fn callback_may_read_lists(&self, operand: &Operand) -> Result<bool, EmitError> {
         let constructed = operand
             .local()
             .map(|local| self.closure_source_local(local))
             .filter(|local| self.local_write_count(*local) <= 1)
-            .and_then(|local| self.constructed_closure(local))
-            .and_then(|id| {
-                self.mir
-                    .closures
-                    .iter()
-                    .find(|candidate| candidate.id == id)
-            });
-        constructed.is_none_or(|closure| {
-            closure.captures.iter().any(|capture| {
-                !matches!(
-                    self.mir.types.get(capture.ty),
-                    Some(Type::Bool | Type::Int | Type::Float | Type::String)
-                )
-            }) || closure.blocks.iter().any(|block| {
-                matches!(block.terminator, Some(Terminator::Call { .. }))
-                    || block.statements.iter().any(|statement| {
-                        matches!(
-                            statement,
-                            Statement::Assign {
-                                value: Rvalue::GlobalGet { .. } | Rvalue::Closure { .. },
-                                ..
-                            }
-                        )
-                    })
+            .and_then(|local| self.constructed_closure(local));
+        let Some(id) = constructed else {
+            return Ok(true);
+        };
+        let closure = self.mir_closure(id)?;
+        let function = Self::closure_function(self.mir, closure, None)?;
+        let body = self.child_for_closure(&function, &closure.captures)?;
+        let is_scalar = |read: &Operand| -> Result<bool, EmitError> {
+            Ok(match read.place() {
+                None => true,
+                Some(Place::Index { .. } | Place::Global { .. }) => false,
+                Some(Place::Local(_) | Place::Field { .. }) => {
+                    body.type_is_scalar(body.operand_ty(read)?)
+                }
             })
-        })
+        };
+        for block in &function.blocks {
+            if matches!(block.terminator, Some(Terminator::Call { .. })) {
+                return Ok(true);
+            }
+            for statement in &block.statements {
+                let (value, stored_ty) = match statement {
+                    Statement::Assign { dest, value } => (value, body.local_decl(*dest)?.ty),
+                    Statement::AssignPlace {
+                        place: place @ (Place::Local(_) | Place::Field { .. }),
+                        value,
+                    } => (value, body.place_ty(place)?),
+                    Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. } => {
+                        return Ok(true);
+                    }
+                    Statement::StorageLive(_) => continue,
+                };
+                // Passing a value on at its own type reads nothing inside it.
+                if let Rvalue::Use(moved) = value
+                    && matches!(
+                        moved.place(),
+                        Some(Place::Local(_) | Place::Field { .. }) | None
+                    )
+                    && body.operand_ty(moved)? == stored_ty
+                {
+                    continue;
+                }
+                let mut operands = Vec::new();
+                value.reads(|read| operands.push(read.clone()));
+                for read in &operands {
+                    if !is_scalar(read)? {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a value of `ty` holds no other value: a primitive, or one of
+    /// several.
+    fn type_is_scalar(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::Float
+                | Type::BigInt
+                | Type::String
+                | Type::PyStr
+                | Type::Symbol
+                | Type::None(_)
+                | Type::Never,
+            ) => true,
+            Some(Type::Optional(inner, _)) => self.type_is_scalar(*inner),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.type_is_scalar(*arm)),
+            _ => false,
+        }
     }
 }
 

@@ -457,16 +457,21 @@ impl LoweringCtx<'_> {
             }
             ExprKind::ListUnshift { list, items } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
-                let item_operands = items
+                let inserted = items
                     .iter()
-                    .map(|item| self.lower_expr(*item))
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .map(|item| {
+                        Ok(crate::MirListSpliceItem {
+                            value: self.lower_expr(item.value)?,
+                            spread: item.spread,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, LowerError>>()?;
                 self.assign_temp_with_writeback(
                     expr.ty,
                     expr.span,
                     Rvalue::ListUnshift {
                         list: list_operand,
-                        items: item_operands,
+                        items: inserted,
                     },
                     writeback,
                 )?
