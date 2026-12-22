@@ -155,10 +155,15 @@ fn destination_instances_kept() -> TestResult {
             format!("`{callee}` in `{owner}`: {argument:#}"),
         )?;
     }
-    for owner in ["same", "read", "twice"] {
+    for (owner, own) in [
+        ("same", "f64"),
+        ("read", "f64"),
+        ("twice", "f64"),
+        ("asserted", "SmeltUnknown"),
+    ] {
         let argument = type_argument(&report, owner, "boxed", "T")?;
         ensure(
-            argument["rust"] == "f64" && argument["destination"].is_null(),
+            argument["rust"] == own && argument["destination"].is_null(),
             format!("`{owner}` asks for nothing wider: {argument:#}"),
         )?;
     }

@@ -31,3 +31,4 @@ export function boundUnion(): Box<number | string | boolean> { return limited(3)
 export function boundFlag(): Box<boolean | string> { return flagged(true); }
 export function boundSized(): Box<string | number> { return sized("abc"); }
 export function boundSizedOk(): Box<string | undefined> { return sized("abc"); }
+export function asserted(value: unknown): Box<number> { return boxed(value) as Box<number>; }

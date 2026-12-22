@@ -46,8 +46,10 @@ use crate::{
     settle_class_getter_slots, settle_destination_instances,
 };
 
-/// A program whose types are settled for emission: its implicit type
-/// parameters and argument lists (`implicit_generics`) decided, its class
+/// A program whose types are settled for emission.
+///
+/// Its implicit type parameters and argument lists (`implicit_generics`) are
+/// decided, its class
 /// getter slots stored as accessors (`class_getter_slots`), its generic calls'
 /// results at their destination's type (`destination_instances`).
 pub struct SettledProgram<'mir> {

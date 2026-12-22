@@ -1203,7 +1203,7 @@ pub(crate) fn for_each_operand_flow(
                 }
             }
             Some(smelt_mir::Terminator::Return(operand)) => {
-                hand(operand, return_ty, SlotOwner::Body)
+                hand(operand, return_ty, SlotOwner::Body);
             }
             _ => {}
         }
