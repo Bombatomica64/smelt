@@ -451,7 +451,7 @@ impl FunctionEmitter<'_> {
     /// `callee_bindings` is the concrete instantiation this call site pinned for
     /// the callee's own type parameters, or `None` when the site did not
     /// monomorphize (see
-    /// `crate::emitter::call::FunctionEmitter::static_call_monomorphization`).
+    /// `crate::emitter::call_decision::FunctionEmitter::call_monomorphization`).
     /// It selects the environment the callee's declared callback type renders
     /// in, and it must be the SAME decision the sibling value arguments used: a
     /// site that passes `SmeltList<f64>` through concretely instantiates the
