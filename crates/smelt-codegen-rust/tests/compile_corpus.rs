@@ -1749,12 +1749,6 @@ const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
                 forEach statement receiver must be an array\"",
     },
     ExpectedFailure {
-        name: "optional_callback_parameter",
-        errors: 0,
-        cause: "rejected during emission: \"indirect call has too many arguments\" for a \
-                `cb?:` parameter called at both arities",
-    },
-    ExpectedFailure {
         name: "callback_sunk_into_erased_parameter",
         errors: 1,
         cause: "a borrowed callback also passed to an `unknown` parameter loses its lifetime \
