@@ -313,9 +313,10 @@ impl<'mir> FunctionEmitter<'mir> {
         if let Some(copy) = self.role.inherited_impl_owner() {
             return self.is_method_receiver(local).then_some(copy);
         }
-        let captured = match &self.role {
-            emit_role::EmitRole::Closure(scope) => scope.copied_receiver.as_ref(),
-            _ => None,
+        let captured = if let emit_role::EmitRole::Closure(scope) = &self.role {
+            scope.copied_receiver.as_ref()
+        } else {
+            None
         };
         captured
             .or_else(|| self.role.base_initializer())

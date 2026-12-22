@@ -101,19 +101,19 @@ impl RepresentationPlan {
         // arguments a call pins are read from the MIR's types, the emitted
         // signatures and the generic functions decided above
         // (`decide_call_monomorphization`), so the links stay settled.
-        let mut calls = call_decision::decide_calls(mir, &context)?;
-        let list_links = list_links::settle(mir, &context, &calls)?;
+        let mut decided_calls = call_decision::decide_calls(mir, &context)?;
+        let list_links = list_links::settle(mir, &context, &decided_calls)?;
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
             debug_assert!(
-                call_decision::erase_the_same_calls(&calls, &linked),
+                call_decision::erase_the_same_calls(&decided_calls, &linked),
                 "linking the program's lists changes which calls erase"
             );
-            calls = linked;
+            decided_calls = linked;
         }
-        let calls = Rc::new(calls);
+        let calls = Rc::new(decided_calls);
         context.call_decisions = Some(Rc::clone(&calls));
         context.absences = Rc::new(AbsencePolicies::decide(mir, &context)?);
         if !context.absences.is_empty() {

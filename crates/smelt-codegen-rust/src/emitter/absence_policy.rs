@@ -100,16 +100,16 @@ fn reached(mut from: HashSet<Param>, edges: &[(Param, Param)]) -> HashSet<Param>
 fn shared_with_overrides(mir: &Mir) -> Vec<(Param, Param)> {
     let mut shared = Vec::new();
     for class in &mir.classes {
-        for own in class.methods.iter().chain(&class.static_methods) {
-            let Some(own) = mir.function(*own) else {
+        for own_id in class.methods.iter().chain(&class.static_methods) {
+            let Some(own) = mir.function(*own_id) else {
                 continue;
             };
-            for base in mir.class_mro(class.name).into_iter().skip(1) {
-                let Some(base) = crate::classes::find_class(mir, base) else {
+            for ancestor in mir.class_mro(class.name).into_iter().skip(1) {
+                let Some(base) = crate::classes::find_class(mir, ancestor) else {
                     continue;
                 };
-                for overridden in base.methods.iter().chain(&base.static_methods) {
-                    let Some(overridden) = mir.function(*overridden) else {
+                for overridden_id in base.methods.iter().chain(&base.static_methods) {
+                    let Some(overridden) = mir.function(*overridden_id) else {
                         continue;
                     };
                     if !overrides(own, overridden) {
@@ -130,11 +130,11 @@ fn shared_with_overrides(mir: &Mir) -> Vec<(Param, Param)> {
 /// base's, on the same side of the class.
 fn overrides(own: &MirFunction, base: &MirFunction) -> bool {
     match (&own.origin, &base.origin) {
-        (HirOrigin::ClassMethod { method: own, .. }, HirOrigin::ClassMethod { method, .. })
+        (HirOrigin::ClassMethod { method: key, .. }, HirOrigin::ClassMethod { method, .. })
         | (
-            HirOrigin::ClassStaticMethod { method: own, .. },
+            HirOrigin::ClassStaticMethod { method: key, .. },
             HirOrigin::ClassStaticMethod { method, .. },
-        ) => own == method,
+        ) => key == method,
         _ => false,
     }
 }
@@ -203,7 +203,7 @@ impl AbsencePolicies {
                 let pinned = emitter.call_monomorphization(call)?;
                 for name in context.absences.carried_by(call.function.id) {
                     if let Some(TypeParamBinding::Concrete(ty)) =
-                        pinned.as_ref().and_then(|call| call.bindings.get(*name))
+                        pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
                     {
                         emitter.absence_policy(ty, &mut defined)?;
                     }
@@ -448,10 +448,10 @@ impl FunctionEmitter<'_> {
     /// in it as another than the source type says: it holds a `T | null`, or a
     /// type parameter that carries a policy here.
     fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
-        self.holds_null_absent_in(ty, depth, &|nominal, depth| {
+        self.holds_null_absent_in(ty, depth, &|nominal, level| {
             if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
                 return match self.role.closure_inherited_type_args().get(name) {
-                    Some(given) => self.own_reading_differs(*given, depth.saturating_add(1)),
+                    Some(given) => self.own_reading_differs(*given, level.saturating_add(1)),
                     None => self.absence_params().contains(name),
                 };
             }
@@ -459,7 +459,7 @@ impl FunctionEmitter<'_> {
                 || self
                     .carried_type_args(nominal)
                     .into_iter()
-                    .any(|arg| self.own_reading_differs(arg, depth.saturating_add(1)))
+                    .any(|arg| self.own_reading_differs(arg, level.saturating_add(1)))
         })
     }
 
@@ -473,7 +473,7 @@ impl FunctionEmitter<'_> {
         pinned: Option<&call_generics::CallMonomorphization>,
         slot: TypeId,
     ) -> bool {
-        let settled = |ty: Option<TypeId>| ty.is_some_and(|ty| !holds_unknown(self.mir, ty));
+        let settled = |ty: Option<TypeId>| ty.is_some_and(|known| !holds_unknown(self.mir, known));
         if !keeps_type_param(self.mir, slot) {
             return false;
         }
@@ -482,7 +482,7 @@ impl FunctionEmitter<'_> {
             return settled(call.dest);
         }
         self.params_of(slot).into_iter().all(|name| {
-            match pinned.and_then(|call| call.bindings.get(name)) {
+            match pinned.and_then(|pins| pins.bindings.get(name)) {
                 Some(TypeParamBinding::Concrete(ty)) => settled(Some(ty)),
                 Some(_) => false,
                 None => {
@@ -544,13 +544,17 @@ impl FunctionEmitter<'_> {
             let lifted = self.callee_free_function_type_params(call.function);
             for name in &lifted {
                 if let Some(TypeParamBinding::Concrete(ty)) =
-                    pinned.as_ref().and_then(|call| call.bindings.get(*name))
+                    pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
                 {
                     let target = (call.function.id, *name);
                     if self.own_reading_differs(ty, 0) {
                         given_null.insert(target);
                     }
-                    handed.extend(mentions(ty).into_iter().map(|name| ((owner, name), target)));
+                    handed.extend(
+                        mentions(ty)
+                            .into_iter()
+                            .map(|given| ((owner, given), target)),
+                    );
                 }
             }
             for (index, arg) in call.args.iter().enumerate() {
@@ -559,7 +563,7 @@ impl FunctionEmitter<'_> {
                     .params
                     .get(index)
                     .and_then(|param| self.function_local_decl(call.function, *param).ok());
-                if !slot.is_some_and(|slot| self.call_keeps(call, pinned.as_ref(), slot.ty)) {
+                if !slot.is_some_and(|decl| self.call_keeps(call, pinned.as_ref(), decl.ty)) {
                     observe(self.operand_ty(arg).ok());
                 }
             }
