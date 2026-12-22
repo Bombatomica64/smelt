@@ -572,7 +572,7 @@ impl Search<'_> {
             }
         }
         let (_, decided) = call(&types);
-        let widened = decided.ok().filter(|wider| !wider.is_empty())?;
+        let widened = decided.ok().filter(|arguments| !arguments.is_empty())?;
         let mut all = bound_to(&widened);
         for param in self.mir.own_type_params(function) {
             if let (None, Some(TypeArgumentValue::Resolved(ty))) = (
