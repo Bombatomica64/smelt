@@ -290,8 +290,7 @@ pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResul
     };
     let worsened = baseline
         .as_ref()
-        .map(|baseline| compare(&measured, baseline, options.retired))
-        .unwrap_or_default();
+        .map_or_default(|baseline| compare(&measured, baseline, options.retired));
     if options.update_baseline
         && let Some(path) = &options.baseline
     {

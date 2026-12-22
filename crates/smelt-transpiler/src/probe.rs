@@ -245,9 +245,7 @@ fn run_probe(options: &ProbeOptions<'_>) -> CliResult<ProbeResult> {
             let key = (category, code.clone(), shape.clone());
             let file_count = file_sets.get(&key).copied().unwrap_or(0);
             let example = examples.get(&key);
-            let example_file = example
-                .map(|sample| sample.file.clone())
-                .unwrap_or_default();
+            let example_file = example.map_or_default(|sample| sample.file.clone());
             // Keep the raw message only when bracket elision actually hid an
             // AST dump or type payload (the shape carries the `…` marker). A
             // quote-only collapse (`` `window` `` -> `` `X` ``) loses nothing

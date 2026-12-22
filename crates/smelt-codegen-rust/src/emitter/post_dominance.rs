@@ -121,8 +121,7 @@ fn immediate_post_dominators_with(
             let all = block
                 .terminator
                 .as_ref()
-                .map(control_flow::control_flow_successors)
-                .unwrap_or_default();
+                .map_or_default(control_flow::control_flow_successors);
             let raises = !all.is_empty() && all.iter().all(|id| open_catches.contains(id));
             let mut next = all
                 .into_iter()
@@ -327,8 +326,7 @@ impl FunctionEmitter<'_> {
             self.block(block_id)
                 .ok()
                 .and_then(|block| block.terminator.as_ref())
-                .map(|terminator| self.continuing_successors(terminator))
-                .unwrap_or_default()
+                .map_or_default(|terminator| self.continuing_successors(terminator))
         };
         let is_exit = |block_id: smelt_mir::BlockId| {
             self.block(block_id).is_ok_and(|block| {

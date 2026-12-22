@@ -137,8 +137,7 @@ impl ModuleBuilder<'_> {
     /// The names a PEP 695 parameter list (`[T, U]`) declares, in order.
     fn declared_type_param_names(params: Option<&ruff_python_ast::TypeParams>) -> Vec<String> {
         params
-            .map(|list| list.iter().map(|param| param.name().as_str().to_owned()).collect())
-            .unwrap_or_default()
+            .map_or_default(|list| list.iter().map(|param| param.name().as_str().to_owned()).collect())
     }
 
     /// The type parameters of `func`: its PEP 695 list, then every module

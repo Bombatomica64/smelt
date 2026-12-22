@@ -111,8 +111,7 @@ impl crate::lowering::ModuleBuilder<'_> {
             .ctx
             .module_graph
             .module(&self.module_key)
-            .map(|record| record.js_names().clone())
-            .unwrap_or_default();
+            .map_or_default(|record| record.js_names().clone());
         for (declared, name) in names {
             let Some(item) = self
                 .items

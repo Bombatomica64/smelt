@@ -377,8 +377,7 @@ fn reconcile(
         let counted = measured
             .files
             .get(file)
-            .map(|counts| counts.calls)
-            .unwrap_or_default();
+            .map_or_default(|counts| counts.calls);
         if attributed != counted {
             return Err(format!(
                 "the attributed calls of `{file}` do not add up to its typedness counts: \
