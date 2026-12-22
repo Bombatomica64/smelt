@@ -238,7 +238,7 @@ impl ModuleBuilder<'_> {
                         self.callback_function_item_closure(item, ty, closure_body, span)?;
                     ExprKind::ClosureCall { callee, args }
                 } else {
-                    let type_args = self.value_type_args(item, ty);
+                    let type_args = self.value_type_args(item, ty, span);
                     let callee = closure_body.push_expr(Expr {
                         kind: ExprKind::Item(item, type_args),
                         ty,
@@ -416,7 +416,7 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        let type_args = self.value_type_args(item, function_ty);
+        let type_args = self.value_type_args(item, function_ty, span);
         let callee = closure_body.push_expr(Expr {
             kind: ExprKind::Item(item, type_args),
             ty: function_ty,

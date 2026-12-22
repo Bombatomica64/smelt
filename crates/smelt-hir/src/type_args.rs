@@ -278,3 +278,70 @@ impl OpFieldTypes for TypeArguments {
 
     fn map_types(&mut self, _map: &mut dyn FnMut(TypeId) -> TypeId) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{FileId, Span};
+
+    /// A type parameter `name`, implicit when `added`.
+    fn param(name: Symbol, added: bool) -> TypeParamDef {
+        TypeParamDef {
+            name,
+            constraint: None,
+            default: None,
+            span: Span::new(FileId(0), 0, 0),
+            implicit_param: added.then_some(0),
+            callable_view: None,
+        }
+    }
+
+    /// The source names a parameter by its spelling and in its signature's
+    /// order; the callee's list has its own symbols, its own order, and a
+    /// reason for each parameter the source has none for.
+    #[test]
+    fn arguments_are_written_for_the_parameters_the_callee_declares() {
+        let mut types = TypeInterner::default();
+        let mut symbols = SymbolInterner::default();
+        let [float, string] = [Type::Float, Type::String].map(|ty| types.intern(ty));
+        let [said_t, said_u] = ["T", "U"].map(|name| symbols.intern(name));
+        let [own_t, own_u, own_v, any] = [("t", "T"), ("u", "U"), ("v", "V"), ("a", "Any0")]
+            .map(|(key, spelling)| symbols.intern_rendered(key, spelling));
+        let resolved = |param, ty| TypeArgument {
+            param,
+            value: TypeArgumentValue::Resolved(ty),
+        };
+        let absent = |param, reason| TypeArgument {
+            param,
+            value: TypeArgumentValue::Unresolved(reason),
+        };
+        let params = [
+            param(own_u, false),
+            param(own_t, false),
+            param(own_v, false),
+            param(any, true),
+        ];
+
+        let said = TypeArguments::Each(vec![resolved(said_t, float), resolved(said_u, string)]);
+        let aligned = said.for_params(&params, &types, &symbols);
+        assert_eq!(
+            aligned,
+            TypeArguments::Each(vec![
+                resolved(own_u, string),
+                resolved(own_t, float),
+                absent(own_v, UnresolvedTypeArgument::OtherSignature),
+                absent(any, UnresolvedTypeArgument::SynthesizedParameter),
+            ])
+        );
+        assert!(aligned.fit(&params) && !said.fit(&params));
+        assert_eq!(aligned.for_params(&params, &types, &symbols), aligned);
+
+        let unknown = TypeArguments::NOT_ASKED.for_params(&params[..1], &types, &symbols);
+        assert_eq!(
+            unknown.of(own_u),
+            Some(TypeArgumentValue::Unresolved(
+                UnresolvedTypeArgument::NotAsked
+            ))
+        );
+    }
+}

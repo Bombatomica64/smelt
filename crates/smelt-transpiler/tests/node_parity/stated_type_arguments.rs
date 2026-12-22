@@ -1,0 +1,90 @@
+//! The type arguments the checker resolves, carried to the call that uses them.
+
+use crate::common::{TestResult, ensure, ensure_eq, smelt_in, workspace_root};
+use crate::verified_program;
+use serde_json::Value;
+
+/// One line per stated type argument: `<owner> -> <callee> <parameter> =
+/// <type, or why it is not known>`.
+fn stated(report: &Value) -> TestResult<Vec<String>> {
+    let text = |value: &Value| value.as_str().unwrap_or("?").to_owned();
+    let mut lines = Vec::new();
+    for call in report["calls"].as_array().ok_or("no calls")? {
+        let target = &call["target"];
+        for argument in target["type_arguments"].as_array().into_iter().flatten() {
+            let stated = &argument["stated"];
+            if stated.is_null() {
+                continue;
+            }
+            let value = match stated.pointer("/type/rust") {
+                // The number says when it was interned, not what it is.
+                Some(rust) if text(rust).starts_with("SmeltUnion") => "<union>".to_owned(),
+                Some(rust) if text(rust).starts_with("SmeltRecord") => "<record>".to_owned(),
+                Some(rust) => text(rust),
+                None => format!("({})", text(&stated["unresolved"])),
+            };
+            lines.push(format!(
+                "{} -> {} {} = {value}",
+                text(&call["owner"]),
+                text(&target["name"]),
+                text(&argument["parameter"]),
+            ));
+        }
+    }
+    lines.sort();
+    Ok(lines)
+}
+
+/// Every generic call, construction and generic function used as a value
+/// states what each type parameter is: the checker's answer, or why there is
+/// none.
+///
+/// Behaviour, against Node: the program prints what Node prints. Type
+/// preservation: the argument is the checker's, so `either<number | string>(1,
+/// mixed)` states the union although the call enters `either` erased today, and
+/// an `any` is said to be one instead of passing for `unknown`. A type only a
+/// type argument names gets no definition.
+#[test]
+fn stated_type_arguments() -> TestResult {
+    let program = verified_program("stated_type_arguments", &[])?;
+    ensure(
+        !program.contains("unheld"),
+        "the crate defines a type only a type argument names",
+    )?;
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let report: Value = serde_json::from_str(&smelt_in(
+        &fixtures,
+        &[
+            "typedness-report",
+            "stated_type_arguments.ts",
+            "--call-attribution",
+            "--format",
+            "json",
+        ],
+    )?)?;
+    let actual = stated(&report)?;
+    let expected: Vec<String> = [
+        "loose -> same T = (any-type)",
+        "main -> Box.paired U = bool",
+        "main -> either T = <union>",
+        "main -> either T = <union>",
+        "main -> loose Any0 = (synthesized-parameter)",
+        "main -> new Box T = JsString",
+        "main -> new Box T = f64",
+        "main -> same T = JsString",
+        "main -> same T = f64",
+        "main -> sized T = (not-instantiated)",
+        "main -> sized T = (other-signature)",
+        "main -> tagged T = f64",
+        "main -> tagged T = f64",
+        "main -> tagged Tag = <record>",
+        "main -> tagged Tag = JsString",
+        "main -> twice T = JsString",
+        "main -> twice T = f64",
+        "same#0 in main -> same T = f64",
+        "same#1 in main -> same T = JsString",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    ensure_eq(&actual, &expected, format!("{actual:#?}"))
+}

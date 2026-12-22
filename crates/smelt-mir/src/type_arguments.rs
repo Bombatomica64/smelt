@@ -56,12 +56,12 @@ impl Rvalue {
     }
 }
 
-/// Give `rewrite` every list of type arguments stated in `blocks`, with the
-/// callee where the call names one function.
-fn for_each_stated(
-    blocks: &mut [BasicBlock],
-    rewrite: &mut dyn FnMut(&mut TypeArguments, Option<FuncId>),
-) {
+/// What rewrites one list of type arguments, told the callee where the call
+/// names one function.
+type RewriteStated<'run> = &'run mut dyn FnMut(&mut TypeArguments, Option<FuncId>);
+
+/// Give `rewrite` every list of type arguments stated in `blocks`.
+fn for_each_stated(blocks: &mut [BasicBlock], rewrite: RewriteStated<'_>) {
     for block in blocks {
         for value in block
             .statements

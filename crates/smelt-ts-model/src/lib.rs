@@ -83,6 +83,9 @@ pub struct TsTypeFacts {
     consumed_instances: HashMap<String, FileTypes>,
     /// Per input path, the type arguments of each generic call and `new`.
     instantiations: HashMap<String, FileInstantiations>,
+    /// By input path, the slots of generic function values (see
+    /// [`Self::generic_value_slot`]).
+    generic_value_slots: HashMap<String, FileTypes>,
 }
 
 /// The type arguments the checker resolved for each generic call or `new` of a
@@ -144,6 +147,7 @@ impl TsTypeFacts {
             overload_calls: HashMap::new(),
             consumed_instances: HashMap::new(),
             instantiations: HashMap::new(),
+            generic_value_slots: HashMap::new(),
         }
     }
 
@@ -159,6 +163,25 @@ impl TsTypeFacts {
     #[must_use]
     pub fn instantiation(&self, path: &str, start: u32, end: u32) -> Option<&Instantiation> {
         self.instantiations.get(path)?.get(&(start, end))
+    }
+
+    /// Adds the slots of generic function values (see
+    /// [`Self::generic_value_slot`]).
+    #[must_use]
+    pub fn with_generic_value_slots(mut self, slots: HashMap<String, FileTypes>) -> Self {
+        self.generic_value_slots = slots;
+        self
+    }
+
+    /// The function type of the slot that takes the generic function named at
+    /// `start..end` in `path` as a value (`identity` in `twice(2, identity)`:
+    /// `(value: number) => number`); `None` where nothing instantiates it.
+    #[must_use]
+    pub fn generic_value_slot(&self, path: &str, start: u32, end: u32) -> Option<TsTypeId> {
+        self.generic_value_slots
+            .get(path)?
+            .get(&(start, end))
+            .copied()
     }
 
     /// Adds the resolved calls of overloaded functions (see

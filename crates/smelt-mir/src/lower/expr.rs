@@ -1052,7 +1052,7 @@ impl LoweringCtx<'_> {
         } else if name == smelt_hir::PANIC_THROW_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::PanicThrow))
         } else if let Some(function_id) = self.item_functions.get(&item_id).copied() {
-            Ok(Callee::Static(function_id, type_args.clone()))
+            Ok(Callee::Static(function_id, type_args))
         } else {
             Err(self.error(
                 format!("function `{name}` is not resolvable to MIR yet"),

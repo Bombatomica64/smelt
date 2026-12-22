@@ -2198,7 +2198,10 @@ impl Respeller<'_, '_> {
 
 /// The checker types a value or slot holds, one level down: union members,
 /// array and tuple elements, object properties, type arguments.
-fn checker_type_children(facts: &TsTypeFacts, id: TsTypeId) -> Vec<TsTypeId> {
+pub(in crate::lowering) fn checker_type_children(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+) -> Vec<TsTypeId> {
     match facts.types.get(id).map(|ty| &ty.kind) {
         Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => {
             members.clone()

@@ -919,3 +919,92 @@ fn overload_calls_carry_their_instantiated_signature() -> Result<(), String> {
     assert!(call("plain(1)")?.is_none(), "`plain` has no overloads");
     Ok(())
 }
+
+/// A generic call or `new` states each type parameter of the signature it
+/// resolved to: explicit, inferred, a default, the source's own `unknown`, and
+/// a class's at its constructor. The answer is the checker's, so a `T` only a
+/// union explains (`either`) is that union, not one argument's type.
+#[test]
+fn a_generic_call_states_each_type_argument() -> Result<(), String> {
+    let source = r#"
+declare function same<T>(value: T): T;
+declare function either<T>(first: T, others: T[]): T;
+declare function tagged<T, Tag = string>(value: T, tag?: Tag): T;
+declare function plain(value: number): number;
+declare function pick<K>(key: K, all: true): K[];
+declare function pick(key: string): string;
+declare const mixed: (number | string)[];
+declare const opaque: unknown;
+class Box<T> { held: T; constructor(held: T) { this.held = held; } }
+same("a" as string); same<number>(1); either(1, mixed); tagged(3);
+same(opaque); same(JSON.parse("1")); plain(4); pick(true, true); pick("k"); new Box(2.5);
+"#;
+    let facts = facts(source)?;
+    let stated = |needle: &str| -> Result<Option<(Vec<String>, bool)>, String> {
+        let (start, end) = span_of(source, needle, 0)?;
+        Ok(facts.instantiation(FILE, start, end).map(|found| {
+            let arguments = found
+                .arguments
+                .iter()
+                .map(|(name, ty)| {
+                    let display = facts.types.get(*ty).and_then(|ty| ty.display.as_deref());
+                    format!("{name} = {}", display.unwrap_or("?"))
+                })
+                .collect();
+            (arguments, found.overload)
+        }))
+    };
+    let own = |arguments: &[&str]| {
+        let arguments = arguments.iter().map(|text| (*text).to_owned()).collect();
+        Some((arguments, false))
+    };
+    assert_eq!(stated("same(\"a\" as string)")?, own(&["T = string"]));
+    assert_eq!(stated("same<number>(1)")?, own(&["T = number"]));
+    assert_eq!(stated("either(1, mixed)")?, own(&["T = string | number"]));
+    assert_eq!(stated("tagged(3)")?, own(&["T = 3", "Tag = string"]));
+    assert_eq!(stated("same(opaque)")?, own(&["T = unknown"]));
+    assert_eq!(stated("same(JSON.parse(\"1\"))")?, own(&["T = any"]));
+    assert_eq!(stated("new Box(2.5)")?, own(&["T = number"]));
+    assert_eq!(stated("plain(4)")?, None, "`plain` is not generic");
+    assert_eq!(
+        stated("pick(true, true)")?,
+        Some((vec!["K = boolean".to_owned()], true)),
+        "an overload's parameters are not its implementation's"
+    );
+    assert_eq!(stated("pick(\"k\")")?, None, "this overload is not generic");
+    Ok(())
+}
+
+/// A generic function used as a value is instantiated by the slot that takes
+/// it; a callee is not a value, and a slot that is generic instantiates
+/// nothing.
+#[test]
+fn a_generic_function_value_has_the_slot_that_instantiates_it() -> Result<(), String> {
+    let source = r#"
+declare function twice<T>(value: T, step: (value: T) => T): T;
+declare function either(step?: (value: string) => string): void;
+declare function keep(step: <U>(value: U) => U): void;
+declare function same<T>(value: T): T;
+twice(2, /*a*/same); either(/*b*/same); keep(/*c*/same); /*d*/same(1);
+const typed: (value: boolean) => boolean = /*e*/same;
+const free = /*f*/same;
+const spelled = /*g*/same<string>;
+"#;
+    let facts = facts(source)?;
+    let slot = |mark: &str| -> Result<Option<String>, String> {
+        let (_, start) = span_of(source, mark, 0)?;
+        let found = facts.generic_value_slot(FILE, start, start.saturating_add(4));
+        Ok(found
+            .and_then(|id| facts.types.get(id))
+            .and_then(|ty| ty.display.clone()))
+    };
+    let at = |text: &str| Some(text.to_owned());
+    assert_eq!(slot("/*a*/")?, at("(value: number) => number"));
+    assert_eq!(slot("/*b*/")?, at("(value: string) => string"));
+    assert_eq!(slot("/*c*/")?, None, "the slot is itself generic");
+    assert_eq!(slot("/*d*/")?, None, "a callee");
+    assert_eq!(slot("/*e*/")?, at("(value: boolean) => boolean"));
+    assert_eq!(slot("/*f*/")?, None, "no context");
+    assert_eq!(slot("/*g*/")?, at("(value: string) => string"));
+    Ok(())
+}
