@@ -272,7 +272,7 @@ impl SmeltFromUnknown for i64 {
     const LIST_ITEM_KIND: &'static str = "number";
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        match value { SmeltUnknown::Number(value) => value as i64, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value as i64, _ => 0_i64 }, /*@if bigint*/SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value) as i64, /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_js_number() as i64, /*@end*/SmeltUnknown::String(value) => smelt_js_string_to_number(&value) as i64, SmeltUnknown::Bool(value) => if value { 1_i64 } else { 0_i64 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }
+        match value { SmeltUnknown::Number(value) => value as i64, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value as i64, _ => 0_i64 }, /*@if bigint*/SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value) as i64, /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_js_number() as Self, /*@end*/SmeltUnknown::String(value) => smelt_js_string_to_number(&value) as i64, SmeltUnknown::Bool(value) => if value { 1_i64 } else { 0_i64 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }
     }
 }
 

@@ -1579,15 +1579,17 @@ fn python_values_are_counted_as_erased() {
         std::process::id()
     ));
     drop(std::fs::remove_dir_all(&dir));
-    std::fs::create_dir_all(&dir).unwrap();
+    assert!(std::fs::create_dir_all(&dir).is_ok(), "directory created");
     let file = dir.join("gen.rs");
-    std::fs::write(
-        &file,
-        format!("// source: src/main.py\n{storage}\n    let b: SmeltUnknown;\n"),
-    )
-    .unwrap();
-    let report = scan_files(&[file]).unwrap().report;
-    assert_eq!(report.category_total(Category::AvoidableErasure), 3);
-    assert_eq!(report.python_totals.get("avoidable-erasure"), Some(&2));
-    std::fs::remove_dir_all(dir).unwrap();
+    let source = format!("// source: src/main.py\n{storage}\n    let b: SmeltUnknown;\n");
+    assert!(std::fs::write(&file, source).is_ok(), "file written");
+    let totals = scan_files(&[file]).ok().map(|scan| {
+        let python = scan.report.python_totals.get("avoidable-erasure").copied();
+        (
+            scan.report.category_total(Category::AvoidableErasure),
+            python,
+        )
+    });
+    assert_eq!(totals, Some((3, Some(2))));
+    drop(std::fs::remove_dir_all(&dir));
 }

@@ -14,7 +14,7 @@
 /// A Python value whose type is only known at run time.
 #[derive(Clone, Default)]
 #[allow(dead_code)]
-enum SmeltPyValue {
+pub enum SmeltPyValue {
     #[default]
     None,
     Bool(bool),
@@ -28,7 +28,7 @@ enum SmeltPyValue {
 
 /// A typed value held behind a [`SmeltPyValue`].
 #[allow(dead_code)]
-trait SmeltPyObject {
+pub trait SmeltPyObject {
     // @smelt:if unknown
     //~ The object as JavaScript sees it, for a TypeScript reader.
     fn js_value(&self) -> SmeltUnknown;
@@ -64,7 +64,7 @@ enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
-enum SmeltPyParts {
+pub enum SmeltPyParts {
     List(Vec<SmeltPyValue>),
     Tuple(Vec<SmeltPyValue>),
     Set(Vec<SmeltPyValue>),
@@ -154,7 +154,7 @@ impl<T: 'static> SmeltPyObject for SmeltPyContainer<T> {
 /// type reaches it through.
 #[derive(Clone)]
 #[allow(dead_code)]
-struct SmeltPyCallable {
+pub struct SmeltPyCallable {
     //~ The typed handle, `Rc<dyn Fn(..)>` behind `Any`.
     typed: ::std::rc::Rc<dyn ::std::any::Any>,
     //~ The address of the function, which is its identity.
