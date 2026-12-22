@@ -167,11 +167,30 @@ impl TypeArguments {
                     });
                     TypeArgument {
                         param: param.name,
-                        value,
+                        value: match value {
+                            TypeArgumentValue::Resolved(ty) => {
+                                TypeArgumentValue::Resolved(types.settled(ty))
+                            }
+                            TypeArgumentValue::Unresolved(_) => value,
+                        },
                     }
                 })
                 .collect(),
         )
+    }
+
+    /// The types these arguments name.
+    pub fn types(&self) -> impl Iterator<Item = TypeId> + '_ {
+        let arguments: &[TypeArgument] = match self {
+            Self::Each(arguments) => arguments,
+            Self::Unresolved(_) => &[],
+        };
+        arguments
+            .iter()
+            .filter_map(|argument| match argument.value {
+                TypeArgumentValue::Resolved(ty) => Some(ty),
+                TypeArgumentValue::Unresolved(_) => None,
+            })
     }
 
     /// Whether these are arguments of an item declaring `params`: one entry per
@@ -214,7 +233,9 @@ impl fmt::Display for TypeArguments {
             let open = if index == 0 { "<" } else { ", " };
             write!(formatter, "{open}#{} = ", argument.param.0)?;
             match argument.value {
-                TypeArgumentValue::Resolved(ty) => write!(formatter, "type {}", ty.0)?,
+                TypeArgumentValue::Resolved(ty) => {
+                    write!(formatter, "type {}", ty.0)?;
+                }
                 TypeArgumentValue::Unresolved(reason) => formatter.write_str(reason.name())?,
             }
         }
@@ -227,15 +248,9 @@ impl fmt::Display for TypeArguments {
 }
 
 impl OpFieldTypes for TypeArguments {
-    fn visit_types(&self, visit: &mut dyn FnMut(TypeId)) {
-        if let Self::Each(arguments) = self {
-            for argument in arguments {
-                if let TypeArgumentValue::Resolved(ty) = argument.value {
-                    visit(ty);
-                }
-            }
-        }
-    }
+    /// None: a type argument says what a parameter stands for, and no value is
+    /// held at it. What the program spells must not depend on it.
+    fn visit_types(&self, _visit: &mut dyn FnMut(TypeId)) {}
 
     fn map_types(&mut self, map: &mut dyn FnMut(TypeId) -> TypeId) {
         if let Self::Each(arguments) = self {

@@ -130,6 +130,14 @@ pub(super) fn validate_callee_exists(
                         owner_name(mir, BodyOwner::Function(*func)),
                     )));
                 }
+                for ty in type_args.types() {
+                    if mir.types.get(ty).is_none() {
+                        errors.push(error(format!(
+                            "a type argument of {} references unknown type {ty:?}",
+                            owner_name(mir, BodyOwner::Function(*func)),
+                        )));
+                    }
+                }
             }
             None => errors.push(error(format!("call references unknown function {func:?}"))),
         },

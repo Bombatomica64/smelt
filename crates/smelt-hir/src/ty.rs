@@ -558,7 +558,22 @@ pub struct TypeInterner {
     /// decisions about it must not depend on the order it renders in.
     #[serde(skip)]
     late: LateTypes,
+    /// Types only a type argument names ([`Self::mentioning`]), with ids from
+    /// [`MENTIONED`] up.
+    ///
+    /// The checker says what `T` is at a call whether or not the program holds
+    /// a value of that type, and a type no value has is not one the program
+    /// spells: [`Self::all`] and [`Self::lookup`] do not see it, and it takes no
+    /// id of `types`, so stating an argument changes no decision and no name.
+    #[serde(default)]
+    mentioned: Vec<Type>,
+    /// Whether a type not in the table yet is mentioned rather than spelled.
+    #[serde(skip)]
+    mentioning: bool,
 }
+
+/// The first id of a mentioned type; ids of `types` and `late` stay below it.
+const MENTIONED: u32 = 1 << 31;
 
 /// The append-only tail of a [`TypeInterner`].
 #[derive(Default, Clone)]
@@ -611,10 +626,60 @@ impl TypeInterner {
         if let Some(id) = self.index.get(&ty) {
             return *id;
         }
+        // A type built from a mentioned one is mentioned too: a spelled type
+        // has only spelled parts.
+        if self.mentioning || ty.children().any(Self::is_mentioned) {
+            return self.mention(ty);
+        }
         let id = TypeId(id_index(self.types.len()));
         self.index.insert(ty.clone(), id);
         self.types.push(ty);
         id
+    }
+
+    /// The id of `ty` among the mentioned types, adding it if needed.
+    fn mention(&mut self, ty: Type) -> TypeId {
+        let index = self
+            .mentioned
+            .iter()
+            .position(|existing| *existing == ty)
+            .unwrap_or_else(|| {
+                self.mentioned.push(ty);
+                self.mentioned.len() - 1
+            });
+        TypeId(MENTIONED | id_index(index))
+    }
+
+    /// Whether types interned from here on are mentioned by a type argument
+    /// instead of spelled by the program. Returns the previous answer, for the
+    /// caller to put back.
+    pub const fn set_mentioning(&mut self, mentioning: bool) -> bool {
+        std::mem::replace(&mut self.mentioning, mentioning)
+    }
+
+    /// Whether types are being mentioned ([`Self::set_mentioning`]).
+    #[must_use]
+    pub const fn is_mentioning(&self) -> bool {
+        self.mentioning
+    }
+
+    /// Whether `id` is a type only a type argument names.
+    #[must_use]
+    pub const fn is_mentioned(id: TypeId) -> bool {
+        id.0 & MENTIONED != 0
+    }
+
+    /// `id`, or the spelled type equal to it when the program came to spell
+    /// the type after an argument mentioned it.
+    #[must_use]
+    pub fn settled(&self, id: TypeId) -> TypeId {
+        if !Self::is_mentioned(id) {
+            return id;
+        }
+        self.get(id)
+            .and_then(|ty| ty.try_map_children(|child| Some(self.settled(child))))
+            .and_then(|ty| self.lookup(&ty))
+            .unwrap_or(id)
     }
 
     /// The base a mapped type resolves to, when it is no longer deferred.
@@ -728,6 +793,9 @@ impl TypeInterner {
     #[must_use]
     /// Looks up a type by ID.
     pub fn get(&self, id: TypeId) -> Option<&Type> {
+        if Self::is_mentioned(id) {
+            return self.mentioned.get((id.0 & !MENTIONED) as usize);
+        }
         let index = id.0 as usize;
         self.types
             .get(index)
@@ -744,6 +812,29 @@ impl TypeInterner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mentioned_type_leaves_what_the_program_spells_unchanged() {
+        let mut types = TypeInterner::default();
+        let string = types.intern(Type::String);
+        types.set_mentioning(true);
+        assert_eq!(types.intern(Type::String), string);
+        let float = types.intern(Type::Float);
+        types.set_mentioning(false);
+        // Built from a mentioned type, so mentioned.
+        let floats = types.intern(Type::List(float));
+        assert!(TypeInterner::is_mentioned(float) && TypeInterner::is_mentioned(floats));
+        assert_eq!(types.get(floats), Some(&Type::List(float)));
+        assert_eq!(types.all(), [Type::String].as_slice());
+        assert_eq!(types.lookup(&Type::Float), None);
+        assert_eq!(types.settled(floats), floats);
+
+        // Once the program spells the type, the argument names that one.
+        let spelled = types.intern(Type::Float);
+        assert_eq!(spelled, TypeId(1));
+        let list = types.intern(Type::List(spelled));
+        assert_eq!(types.settled(floats), list);
+    }
 
     #[test]
     fn a_late_type_extends_the_table_without_changing_what_it_spells() {

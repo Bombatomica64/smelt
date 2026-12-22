@@ -40,8 +40,18 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// The checker's type argument `id`, in this scope's terms.
+    /// The checker's type argument `id`, in this scope's terms. It names a
+    /// type without the program holding a value of it, so a type nothing else
+    /// spells is only mentioned.
     fn type_argument(&mut self, id: TsTypeId) -> TypeArgumentValue {
+        let before = self.ctx.krate.types.set_mentioning(true);
+        let value = self.type_argument_value(id);
+        self.ctx.krate.types.set_mentioning(before);
+        value
+    }
+
+    /// [`Self::type_argument`], interning as the caller set it up to.
+    fn type_argument_value(&mut self, id: TsTypeId) -> TypeArgumentValue {
         let kind = self
             .ts_facts
             .and_then(|facts| facts.types.get(id))
