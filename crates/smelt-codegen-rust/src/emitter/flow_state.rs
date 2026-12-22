@@ -33,6 +33,14 @@
 //! `continue`/`break` written inside a labelled block to name its loop, so
 //! those jumps are labelled even for the innermost loop when such a block was
 //! opened inside it ([`ControlFlowState::innermost_loop_needs_label`]).
+//!
+//! **Falling off the end.** A `catch` block or a join is written once, after
+//! the body whose paths share it, so whatever falls off the end of that body
+//! runs it. A path may therefore fall off only when that text is what it runs
+//! next; every other path has to leave by a jump. The end of a loop's body is
+//! the one place where the next iteration needs no jump, and it is the end only
+//! while nothing is still to be written after it in that body
+//! ([`ControlFlowState::body_continues_after`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -501,6 +509,19 @@ impl ControlFlowState {
             .borrow()
             .iter()
             .any(|open| open.loops == Some(loops))
+    }
+
+    /// Whether text of the innermost loop's body, which iterates at
+    /// `continue_target`, follows the region being written: it is inside the
+    /// labelled blocks of a `try` opened in that body, or ahead of a join
+    /// pending there.
+    pub(crate) fn body_continues_after(&self, continue_target: smelt_mir::BlockId) -> bool {
+        self.innermost_loop_needs_label(self.open_loops.borrow().len())
+            || self
+                .loop_join_stops
+                .borrow()
+                .iter()
+                .any(|stop| stop.loop_context == continue_target)
     }
 
     /// The jump that ends an iteration of the innermost loop (`continue;`).
