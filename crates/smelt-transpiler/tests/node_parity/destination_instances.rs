@@ -5,22 +5,29 @@ use crate::verified_program;
 use serde_json::Value;
 
 /// The type parameter `parameter` of `callee`, at the first call `owner` makes
-/// of it, in the attribution report of `fixture`.
+/// of it, in an attribution report.
 fn type_argument(report: &Value, owner: &str, callee: &str, parameter: &str) -> TestResult<Value> {
-    report["calls"]
-        .as_array()
+    let text =
+        |value: &Value, at: &str| value.pointer(at).and_then(Value::as_str).map(str::to_owned);
+    report
+        .pointer("/calls")
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|call| call["owner"] == owner && call["target"]["name"] == callee)
-        .flat_map(|call| {
-            call["target"]["type_arguments"]
-                .as_array()
-                .into_iter()
-                .flatten()
+        .filter(|call| {
+            text(call, "/owner").as_deref() == Some(owner)
+                && text(call, "/target/name").as_deref() == Some(callee)
         })
-        .find(|argument| argument["parameter"] == parameter)
+        .filter_map(|call| call.pointer("/target/type_arguments")?.as_array())
+        .flatten()
+        .find(|argument| text(argument, "/parameter").as_deref() == Some(parameter))
         .cloned()
         .ok_or_else(|| format!("no `{parameter}` of `{callee}` in `{owner}`: {report:#}").into())
+}
+
+/// The Rust type a call enters `argument` at.
+fn entered_at(argument: &Value) -> Option<&str> {
+    argument.get("rust").and_then(Value::as_str)
 }
 
 /// The call attribution of `fixture`.
@@ -74,7 +81,7 @@ fn enters_at_the_destination(report: &Value) -> TestResult {
             .and_then(Value::as_str)
             .ok_or_else(|| format!("`{callee}` in `{owner}` is not widened: {argument:#}"))?;
         ensure(
-            wider.starts_with("SmeltUnion") && argument["rust"] == wider,
+            wider.starts_with("SmeltUnion") && entered_at(&argument) == Some(wider),
             format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
         )?;
     }
@@ -120,10 +127,10 @@ fn destination_instances() -> TestResult {
 
     let report = attribution("destination_instances.ts")?;
     enters_at_the_destination(&report)?;
-    let own = type_argument(&report, "own", "boxed", "T")?;
+    let unasked = type_argument(&report, "own", "boxed", "T")?;
     ensure(
-        own["rust"] == "f64" && own["destination"].is_null(),
-        format!("nothing wider is asked of `own`: {own:#}"),
+        entered_at(&unasked) == Some("f64") && unasked.get("destination").is_none(),
+        format!("nothing wider is asked of `own`: {unasked:#}"),
     )
 }
 
@@ -170,7 +177,7 @@ fn destination_instances_kept() -> TestResult {
     ] {
         let argument = type_argument(&report, owner, "boxed", "T")?;
         ensure(
-            argument["rust"] == own && argument["destination"].is_null(),
+            entered_at(&argument) == Some(own) && argument.get("destination").is_none(),
             format!("`{owner}` asks for nothing wider: {argument:#}"),
         )?;
     }

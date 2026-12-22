@@ -1064,10 +1064,11 @@ pub(crate) enum SlotOwner {
     Declaration,
 }
 
-/// Call `hand(operand, slot, owner)` for every operand one body hands to a slot, with
-/// the slot's declared type: the operands [`for_each_value_flow_into_parts`]
-/// reads the types of, or those of [`for_each_value_flow`] with `parts` off.
+/// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
+/// with the slot's declared type.
 ///
+/// These are the operands [`for_each_value_flow_into_parts`] reads the types
+/// of, or those of [`for_each_value_flow`] with `parts` off.
 pub(crate) fn for_each_operand_flow(
     mir: &Mir,
     (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),

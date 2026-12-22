@@ -175,7 +175,7 @@ pub(crate) fn instance_at_destination(
         if !is_plain_value(mir, *arg) {
             return Err(KeptInstance::ObjectArgument);
         }
-        if !slot.is_some_and(|slot| injects(mir, call.language, *arg, slot)) {
+        if !slot.is_some_and(|wanted| injects(mir, call.language, *arg, wanted)) {
             return Err(KeptInstance::DoesNotEnter);
         }
         if mentioned.iter().any(|(_, wide)| holds_null(mir, *wide)) && holds_null(mir, *arg) {
@@ -224,7 +224,7 @@ pub(crate) fn wider_arguments(
         return Vec::new();
     }
     let own = substituted_type_id_interning(mir, declared, &bound_to(&narrow));
-    if own.is_none_or(|own| injects(mir, call.language, own, destination)) {
+    if own.is_none_or(|instance| injects(mir, call.language, instance, destination)) {
         return Vec::new();
     }
     let mut instances = instances_in(mir, destination)
@@ -242,7 +242,10 @@ pub(crate) fn wider_arguments(
                 .iter()
                 .map(|name| match bindings.get(*name)? {
                     TypeParamBinding::Concrete(ty) => Some((*name, ty)),
-                    _ => None,
+                    TypeParamBinding::Unbound
+                    | TypeParamBinding::Erased
+                    | TypeParamBinding::Conflict { .. }
+                    | TypeParamBinding::Unsupported(_) => None,
                 })
                 .collect::<Option<Vec<_>>>()?;
             (substituted_type_id_interning(mir, declared, &bindings) == Some(candidate))
@@ -256,7 +259,7 @@ pub(crate) fn wider_arguments(
         .filter(|(name, ty)| {
             !narrow
                 .iter()
-                .any(|(stated, own)| stated == name && own == ty)
+                .any(|(param, resolved)| param == name && resolved == ty)
         })
         .collect()
 }
@@ -336,15 +339,14 @@ fn holds_null(mir: &Mir, ty: TypeId) -> bool {
 
 /// Whether some part of `ty` is erased in a body that spells `spelled`.
 fn holds_erased(mir: &Mir, ty: TypeId, spelled: &HashSet<Symbol>) -> bool {
-    let Some(kind) = mir.types.get(ty) else {
-        return true;
-    };
-    match kind {
-        Type::Unknown | Type::Never | Type::IndexedAccess { .. } => true,
-        Type::TypeParam { name } => !spelled.contains(name),
-        Type::Union(_) => !crate::union_storage::union_is_concrete(mir, ty, &|_| false),
-        Type::Class { name, .. } if crate::classes::class_name_renders_erased(mir, *name) => true,
-        _ => kind
+    match mir.types.get(ty) {
+        None | Some(Type::Unknown | Type::Never | Type::IndexedAccess { .. }) => true,
+        Some(Type::TypeParam { name }) => !spelled.contains(name),
+        Some(Type::Union(_)) => !crate::union_storage::union_is_concrete(mir, ty, &|_| false),
+        Some(Type::Class { name, .. }) if crate::classes::class_name_renders_erased(mir, *name) => {
+            true
+        }
+        Some(kind) => kind
             .children()
             .any(|child| holds_erased(mir, child, spelled)),
     }
@@ -437,9 +439,9 @@ fn destinations(mir: &Mir, body: MirBody<'_>, return_ty: TypeId) -> HashMap<Loca
     let reads = body.view().read_counts();
     slots
         .into_iter()
-        .filter_map(|(local, slots)| {
-            let (first, rest) = slots.split_first()?;
-            (reads.get(&local) == Some(&slots.len()) && rest.iter().all(|slot| slot == first))
+        .filter_map(|(local, handed)| {
+            let (first, rest) = handed.split_first()?;
+            (reads.get(&local) == Some(&handed.len()) && rest.iter().all(|slot| slot == first))
                 .then_some((local, *first))
         })
         .collect()
@@ -535,10 +537,10 @@ impl Search<'_> {
             .iter()
             .map(|arg| operand_type_in(self.mir, self.body.locals, self.language, arg).ok())
             .collect();
-        let call = |types: &[Option<TypeId>]| {
+        let call = |known: &[Option<TypeId>]| {
             let destined = DestinedCall {
                 function,
-                args: types,
+                args: known,
                 stated,
                 language: self.language,
                 spelled: self.spelled,
@@ -569,8 +571,8 @@ impl Search<'_> {
                 found.extend(inner);
             }
         }
-        let (_, widened) = call(&types);
-        let widened = widened.ok().filter(|widened| !widened.is_empty())?;
+        let (_, decided) = call(&types);
+        let widened = decided.ok().filter(|wider| !wider.is_empty())?;
         let mut all = bound_to(&widened);
         for param in self.mir.own_type_params(function) {
             if let (None, Some(TypeArgumentValue::Resolved(ty))) = (
@@ -640,12 +642,12 @@ fn spelled_in(mir: &Mir, function: &MirFunction) -> HashSet<Symbol> {
         HirOrigin::ClassMethod { class, .. } | HirOrigin::ClassConstructor { class, .. } => {
             crate::classes::find_class(mir, class)
         }
-        _ => None,
+        HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => None,
     };
     function
         .type_params
         .iter()
-        .chain(class.into_iter().flat_map(|class| &class.type_params))
+        .chain(class.into_iter().flat_map(|declared| &declared.type_params))
         .map(|param| param.name)
         .collect()
 }
@@ -665,7 +667,7 @@ pub fn settle_destination_instances(mir: &mut Mir) {
                 .map(|closure| &mut closure.locals),
         };
         if let Some(decl) =
-            locals.and_then(|locals| locals.get_mut(usize::try_from(local.0).unwrap_or(usize::MAX)))
+            locals.and_then(|decls| decls.get_mut(usize::try_from(local.0).unwrap_or(usize::MAX)))
         {
             decl.ty = ty;
         }

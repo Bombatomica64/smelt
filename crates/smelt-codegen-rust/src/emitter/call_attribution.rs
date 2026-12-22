@@ -174,6 +174,20 @@ pub enum DestinationArgument {
     },
 }
 
+impl DestinationArgument {
+    /// This answer for a call that enters its implementation at `entered`: an
+    /// implementation that is not generic over the parameter takes no type.
+    fn entered_at(self, entered: &TypeView) -> Self {
+        match self {
+            Self::Taken(wider) if wider.rust != entered.rust => Self::Kept {
+                wider,
+                reason: "the implementation is not generic over all it returns".to_owned(),
+            },
+            Self::Taken(_) | Self::Kept { .. } => self,
+        }
+    }
+}
+
 /// One type parameter of a callee at one call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -946,8 +960,8 @@ impl Attribution<'_> {
                 });
                 continue;
             }
-            let binding = if let Some(call) = &pinned {
-                call.bindings.get(name)
+            let binding = if let Some(answer) = &pinned {
+                answer.bindings.get(name)
             } else {
                 // A call that does not pin the callee erases every argument. One
                 // at a bare `T` that is erased already keeps its own spelling
@@ -987,18 +1001,9 @@ impl Attribution<'_> {
             }
         }
         for (name, asked) in self.destination_arguments(caller, body, call, site.dest) {
-            let name = symbol(self.mir, name);
-            if let Some(argument) = found.iter_mut().find(|found| found.parameter == name) {
-                argument.destination = Some(match asked {
-                    DestinationArgument::Taken(wider) if wider.rust != argument.ty.rust => {
-                        DestinationArgument::Kept {
-                            wider,
-                            reason: "the implementation is not generic over all it returns"
-                                .to_owned(),
-                        }
-                    }
-                    asked => asked,
-                });
+            let parameter = symbol(self.mir, name);
+            if let Some(argument) = found.iter_mut().find(|known| known.parameter == parameter) {
+                argument.destination = Some(asked.entered_at(&argument.ty));
             }
         }
         found
@@ -1026,22 +1031,22 @@ impl Attribution<'_> {
                     )
                 })
             };
-            let Some((wider, kept)) = call
+            let Some((asked_for, kept)) = call
                 .dest
                 .and_then(asked)
                 .or_else(|| handed_to().and_then(asked))
             else {
                 return Vec::new();
             };
-            wider
+            asked_for
                 .into_iter()
                 .map(|(name, ty)| {
-                    let wider = caller.type_view(ty);
+                    let view = caller.type_view(ty);
                     let argument = match kept {
-                        None => DestinationArgument::Taken(wider),
-                        Some(kept) => DestinationArgument::Kept {
-                            wider,
-                            reason: kept.reason().to_owned(),
+                        None => DestinationArgument::Taken(view),
+                        Some(why) => DestinationArgument::Kept {
+                            wider: view,
+                            reason: why.reason().to_owned(),
                         },
                     };
                     (name, argument)
@@ -1080,15 +1085,15 @@ impl Attribution<'_> {
         // What the instance's Rust type is spelled at, a type parameter of the
         // caller included (`Box_<T>`): `type_argument` reads what is erased.
         let passed = instance.and_then(|ty| match self.mir.types.get(ty) {
-            Some(Type::Class { args, .. }) if args.len() == names.len() => Some(args),
+            Some(Type::Class { args: given, .. }) if given.len() == names.len() => Some(given),
             _ => None,
         });
         names
             .into_iter()
             .enumerate()
             .map(|(index, name)| {
-                let ty = passed.and_then(|args| args.get(index));
-                (name, ty.map(|ty| TypeParamBinding::Concrete(*ty)))
+                let binding = passed.and_then(|given| given.get(index));
+                (name, binding.map(|ty| TypeParamBinding::Concrete(*ty)))
             })
             .collect()
     }
