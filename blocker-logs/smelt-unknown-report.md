@@ -358,9 +358,9 @@ view, `into_smelt_unknown`, `smelt_from_unknown`), 15 more `__smelt_from_unknown
 `into_smelt_unknown` and give it back through the record's `smelt_from_unknown`, where they took
 and gave an erased dictionary counted avoidable; (c) real new erasure is zero: no new value is
 typed `SmeltUnknown`. The typedness report agrees: erased values 6,506 -> 6,456 (-50), erased
-reads 940 -> 935. Total: 42,100 -> 43,240. Remeda's avoidable count falls from 12,473 to 12,436 (-37,
-`evolve`, `setPath`, `mergeDeep`, `swapProps` tests) and legitimate from 48,905 to 48,592 (-313).
-Hono's avoidable count is unchanged at 9,110; legitimate rises from 33,869 to 33,891 (+22): the
+reads 940 -> 935. Total: 42,100 -> 43,240. Remeda's avoidable count falls from 12,469 to 12,432 (-37,
+`evolve`, `setPath`, `mergeDeep`, `swapProps` tests) and legitimate from 48,906 to 48,593 (-313).
+Hono's avoidable count is unchanged at 7,526; legitimate rises from 33,077 to 33,099 (+22): the
 records held by a viewed record's fields are now references, which re-shapes their generated
 erased views. Remeda's `hasProp.test.ts` keeps one erased value more than before #691 (23, not 22):
 the `Object.assign` result is the `Record<string, unknown>` target itself; the 22 came from a cast
@@ -381,7 +381,8 @@ JavaScript's `TypeError` through the panic route (`smelt_throw_union_arm`, messa
 cast: expected <type>, got <type>`) where it aborted with `unreachable!`. It adds no `SmeltUnknown`:
 the corpora's counts are unchanged by it, and their generated code differs from main only in the
 excluded arms' text (`_ => unreachable!(..)` becomes one `M<i>(_) => smelt_throw_union_arm(..)`
-per excluded arm), the runtime item, and inside `try` the one conversion that drops an arm in
+per excluded arm), the runtime item (only in a crate that writes such an arm: the emitter records
+the need as it writes one, and the prelude is settled after the last body), and inside `try` the one conversion that drops an arm in
 es-toolkit's `unset` (`path as PropertyKey`, in three files), which now runs on the handler's unwind
 edge so that its throw reaches the `catch`, beside the merged-record change above.
 

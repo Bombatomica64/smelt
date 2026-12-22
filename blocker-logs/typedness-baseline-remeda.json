@@ -4,7 +4,7 @@
     "values": {
       "concrete": 14925,
       "generic": 513,
-      "erased": 6623
+      "erased": 6584
     },
     "reads": {
       "concrete": 335,
@@ -470,7 +470,7 @@
       "values": {
         "concrete": 259,
         "generic": 0,
-        "erased": 129
+        "erased": 127
       },
       "reads": {
         "concrete": 126,
@@ -1082,7 +1082,7 @@
       "values": {
         "concrete": 166,
         "generic": 0,
-        "erased": 78
+        "erased": 66
       },
       "reads": {
         "concrete": 0,
@@ -1830,7 +1830,7 @@
       "values": {
         "concrete": 50,
         "generic": 0,
-        "erased": 24
+        "erased": 23
       },
       "reads": {
         "concrete": 0,
@@ -4295,7 +4295,7 @@
       "values": {
         "concrete": 87,
         "generic": 0,
-        "erased": 31
+        "erased": 27
       },
       "reads": {
         "concrete": 0,
@@ -5315,7 +5315,7 @@
       "values": {
         "concrete": 110,
         "generic": 0,
-        "erased": 34
+        "erased": 16
       },
       "reads": {
         "concrete": 20,
@@ -5995,7 +5995,7 @@
       "values": {
         "concrete": 12,
         "generic": 0,
-        "erased": 7
+        "erased": 5
       },
       "reads": {
         "concrete": 0,
