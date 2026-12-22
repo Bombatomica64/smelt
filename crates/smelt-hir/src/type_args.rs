@@ -90,6 +90,10 @@ impl UnresolvedTypeArgument {
 
 /// What one type parameter is at one use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[expect(
+    variant_size_differences,
+    reason = "a type id beside a one-byte reason, eight bytes in all: nothing to box"
+)]
 pub enum TypeArgumentValue {
     /// The type the source's checker resolved, explicit or inferred.
     Resolved(TypeId),
