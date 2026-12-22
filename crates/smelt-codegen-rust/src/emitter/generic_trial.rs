@@ -36,7 +36,7 @@ pub(crate) struct GenericDemotion {
 ///
 /// Read only by the call attribution (`super::call_attribution`); the decision
 /// itself is [`EmitContext::is_generic_function`].
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct GenericDemotions {
     /// Whether the last trial fixed point settled; otherwise its first round's
     /// answer was kept.

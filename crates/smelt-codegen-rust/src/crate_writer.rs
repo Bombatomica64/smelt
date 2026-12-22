@@ -10,6 +10,7 @@ use smelt_mir::Mir;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::gates::assert_runtime_symbols_defined;
 use crate::module_map::emit_mapped_sources;
+use crate::prepared::{PreparedProgram, SettledProgram};
 use crate::{CrateKind, EmitOptions, deps};
 
 /// Emits a complete Rust crate from the given MIR.
@@ -24,9 +25,9 @@ pub fn emit_crate(
     let src_dir = output_dir.join("src");
     fs::create_dir_all(&src_dir)?;
     let allocator = options.effective_allocator();
-    let settled_mir = crate::settled(mir)?;
+    let settled = SettledProgram::of(mir)?;
     let root = emit_root(
-        &settled_mir,
+        &settled.prepare()?,
         allocator,
         Vec::new(),
         |_function, _context| FreeFunctionHome::Root,
@@ -71,34 +72,53 @@ pub fn emit_crate_with_modules_reporting(
     output_path: impl AsRef<Path>,
     options: &EmitOptions,
 ) -> Result<Vec<smelt_hir::ErasureRecord>, Box<dyn std::error::Error>> {
-    let output_dir = output_path.as_ref();
-    let src_dir = output_dir.join("src");
-    fs::create_dir_all(&src_dir)?;
-    let allocator = options.effective_allocator();
-    let settled_mir = crate::settled(mir)?;
-    let mapped = emit_mapped_sources(&settled_mir, krate, modules, allocator)?;
-    assert_runtime_symbols_defined(
-        std::iter::once(mapped.root.as_str())
-            .chain(mapped.modules.iter().map(|module| module.source.as_str())),
-    )?;
-    write_if_changed(
-        output_dir.join("Cargo.toml"),
-        &deps::cargo_toml(
-            &options.crate_name,
-            &mapped.dependencies,
-            allocator,
-            options,
-        ),
-    )?;
-    write_crate_root(&src_dir, options.crate_kind, &mapped.root)?;
-    let mut written = Vec::with_capacity(mapped.modules.len());
-    for module in mapped.modules {
-        let file_name = format!("{}.rs", module.name);
-        write_if_changed(src_dir.join(&file_name), &module.source)?;
-        written.push(file_name);
+    let settled = SettledProgram::of(mir)?;
+    settled
+        .prepare()?
+        .emit_crate_with_modules(krate, modules, output_path, options)
+}
+
+impl PreparedProgram<'_> {
+    /// Write the program's crate; see [`emit_crate_with_modules_reporting`].
+    ///
+    /// # Errors
+    ///
+    /// An [`crate::EmitError`] from rendering, or an I/O error from writing.
+    pub fn emit_crate_with_modules(
+        &self,
+        krate: &smelt_hir::Crate,
+        modules: &[(String, smelt_hir::ModuleId)],
+        output_path: impl AsRef<Path>,
+        options: &EmitOptions,
+    ) -> Result<Vec<smelt_hir::ErasureRecord>, Box<dyn std::error::Error>> {
+        let output_dir = output_path.as_ref();
+        let src_dir = output_dir.join("src");
+        fs::create_dir_all(&src_dir)?;
+        let allocator = options.effective_allocator();
+        let mapped = emit_mapped_sources(self, krate, modules, allocator)?;
+        assert_runtime_symbols_defined(
+            std::iter::once(mapped.root.as_str())
+                .chain(mapped.modules.iter().map(|module| module.source.as_str())),
+        )?;
+        write_if_changed(
+            output_dir.join("Cargo.toml"),
+            &deps::cargo_toml(
+                &options.crate_name,
+                &mapped.dependencies,
+                allocator,
+                options,
+            ),
+        )?;
+        write_crate_root(&src_dir, options.crate_kind, &mapped.root)?;
+        let mut written = Vec::with_capacity(mapped.modules.len());
+        for module in mapped.modules {
+            let file_name = format!("{}.rs", module.name);
+            write_if_changed(src_dir.join(&file_name), &module.source)?;
+            written.push(file_name);
+        }
+        remove_stale_modules(&src_dir, options.crate_kind, &written)?;
+        Ok(mapped.erasures)
     }
-    remove_stale_modules(&src_dir, options.crate_kind, &written)?;
-    Ok(mapped.erasures)
 }
 
 /// The first line of every file the emitter writes, which marks a file in

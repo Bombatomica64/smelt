@@ -12,7 +12,7 @@
 //!
 //! So whether an argument list lifts is decided here, once, before any emitter
 //! or measurement reads the program, by the crate's own lifting decision
-//! ([`EmitContext::populate_generic_functions`]): each argument list its
+//! ([`ProvisionalPlan`]): each argument list its
 //! declaring function does not keep as a real generic is rewritten, in every
 //! type of the program, to the erased rest list, and dropped from the
 //! function's type parameters. Rewriting can change the decision for another
@@ -52,7 +52,7 @@ use smelt_hir::{ErasureReason, ErasureRecord, Symbol, Type, TypeId, TypeInterner
 use smelt_mir::Mir;
 
 use crate::EmitError;
-use crate::emitter::EmitContext;
+use crate::emitter::plan::ProvisionalPlan;
 
 /// Settle every argument-list type parameter and callable view of `mir` (see
 /// the module docs).
@@ -221,8 +221,7 @@ fn unlifted_type_params(
     view_parts: &HashMap<Symbol, Symbol>,
     records: &mut Vec<ErasureRecord>,
 ) -> Result<HashSet<Symbol>, EmitError> {
-    let context = EmitContext::new(mir)?;
-    context.populate_generic_functions(mir)?;
+    let plan = ProvisionalPlan::decide(mir)?;
     let mut declared = HashSet::new();
     let mut erased = HashSet::new();
     for function in &mir.functions {
@@ -234,11 +233,7 @@ fn unlifted_type_params(
         if own.is_empty() {
             continue;
         }
-        let lifted = if context.is_generic_function(function.id) {
-            context.liftable_type_params(mir, function)
-        } else {
-            HashSet::new()
-        };
+        let lifted = plan.lifted_type_params(function);
         for param in own {
             declared.insert(param.name);
             if lifted.contains(&param.name) {
@@ -250,8 +245,8 @@ fn unlifted_type_params(
             }
             let name = mir.symbols.get(param.name).unwrap_or("?");
             let owner = mir.symbols.get(function.name).unwrap_or("<anonymous>");
-            let reason = context
-                .type_param_refusal(mir, function, param.name)
+            let reason = plan
+                .type_param_refusal(function, param.name)
                 .unwrap_or("the body-cleanliness trial demoted the function");
             records.push(ErasureRecord::new(
                 ErasureReason::ErasedGeneric,
