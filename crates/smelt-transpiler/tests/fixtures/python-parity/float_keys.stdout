@@ -1,0 +1,7 @@
+c b zero 3 False
+1.5 c
+2.0 b
+0.0 zero
+none b 2 1.5
+False ['zero']
+7.5

@@ -255,10 +255,10 @@ fn operand_ty(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<Type
 /// A function handed to a slot of another callable type (one whose type says
 /// it cannot raise, one with other parameters) is wrapped in an adapter, and
 /// the adapter is still the same function: `checked in steps` must find it.
-/// Two allocations are told to be one function by the identity links of the
-/// erased runtime. While the program's functions all have one type, no adapter
+/// Two allocations are told to be one function by the identity links
+/// (`Need::FunctionIdentity`). While the program's functions all have one type, no adapter
 /// between two of them exists and the pointer alone is the answer, so such a
-/// program does not carry the runtime for its comparisons.
+/// program does not carry the links for its comparisons.
 ///
 /// Both sides have to hold a function: `handler is None` and
 /// `handler === undefined` ask whether there is one, not which one it is.

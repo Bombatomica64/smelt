@@ -1073,7 +1073,7 @@ impl FunctionEmitter<'_> {
             self.operand_ty(operand)
                 .is_ok_and(|ty| matches!(self.mir.types.get(ty), Some(Type::Function(_))))
         });
-        let with_runtime = self.context.demand().has(Need::Unknown);
+        let with_runtime = self.context.demand().has(Need::FunctionIdentity);
         // Two function values of DIFFERENT static types can still be one
         // JavaScript function: an adapter between the two shares its
         // source's identity (`function_adapter`, `erased_rest_function_value`),
@@ -1195,7 +1195,7 @@ impl FunctionEmitter<'_> {
                 self.function_identity_key_text(operand, FunctionKeyForm::Key)?
             ),
         };
-        Ok(if self.context.demand().has(Need::Unknown) {
+        Ok(if self.context.demand().has(Need::FunctionIdentity) {
             format!("{key}.map(smelt_function_identity_of)")
         } else {
             key
@@ -1514,7 +1514,7 @@ impl FunctionEmitter<'_> {
         // `SmeltUnknown` runtime. A program without that runtime has no erased
         // callables to link, so pointer identity of the shared `Rc` is the
         // whole answer.
-        let compare = if self.context.demand().has(Need::Unknown) {
+        let compare = if self.context.demand().has(Need::FunctionIdentity) {
             RustExpr::path("smelt_same_function_identity")
         } else {
             RustExpr::loose("::std::rc::Rc::ptr_eq")

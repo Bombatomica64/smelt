@@ -11,7 +11,8 @@ use crate::verified_program;
 /// function.
 ///
 /// Type preservation, on the same source: a container keeps its callable type
-/// and a searched parameter is that callable.
+/// and a searched parameter is that callable. The program carries the identity
+/// links and no erased value.
 ///
 /// Planted defects (2026-12-22, restored after): the demand scan not asking for
 /// the identity registry (`checked in steps` answers `False`), and a searched
@@ -24,13 +25,18 @@ fn function_identity() -> TestResult {
             "steps: SmeltList<::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>>, step: ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>",
         ),
         format!("a list or a parameter lost its callable type:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("the identity links brought the erased runtime in:\n{program}"),
     )
 }
 
 /// Behaviour, against `CPython`: the same two functions as the keys of a dict
 /// and the items of a set, looked up directly and through a parameter.
 ///
-/// Type preservation, on the same source: the dict is keyed by the callable.
+/// Type preservation, on the same source: the dict is keyed by the callable,
+/// and neither container brings the erased runtime in.
 #[test]
 fn function_identity_keys() -> TestResult {
     let program = verified_program("function_identity_keys")?;
@@ -38,6 +44,24 @@ fn function_identity_keys() -> TestResult {
         program
             .contains("names: SmeltJsMap<::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>, String>"),
         format!("the dict's key type is gone:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a function key brought the erased runtime in:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a dict keyed by `float`, read, written,
+/// searched, iterated and emptied; `0.0` and `-0.0` are one key.
+///
+/// Type preservation, on the same source: the keys stay `f64` and the program
+/// does not carry the erased runtime.
+#[test]
+fn float_keys() -> TestResult {
+    let program = verified_program("float_keys")?;
+    ensure(
+        program.contains("SmeltJsMap<f64, String>") && !program.contains("SmeltUnknown"),
+        format!("a float key brought the erased runtime in:\n{program}"),
     )
 }
 

@@ -75,7 +75,7 @@
 // object store's `origin`, see `reference_origin`).
 
 // Emit `text` line by line at the writer's current indentation.
-// @smelt:item SmeltAllocationGuard when unknown
+// @smelt:item SmeltAllocationGuard when function_identity
 /// Whether the allocation an address-table key names is still alive.
 trait SmeltAllocationGuard { fn is_live(&self) -> bool; }
 
@@ -213,6 +213,7 @@ fn smelt_sweep_address_table<V: 'static>(table: &::std::cell::RefCell<SmeltAddre
     table.borrow_mut().finish_sweep();
 }
 
+// @smelt:if unknown
 thread_local! {
     //~ The erased object id of each live reference record cell.
     static SMELT_REFERENCE_OBJECT_IDENTITIES: ::std::cell::RefCell<SmeltAddressTable<usize>> = ::std::cell::RefCell::new(SmeltAddressTable::new());
@@ -254,9 +255,10 @@ fn smelt_finish_reference_view(id: usize, view: SmeltObject, entries: Vec<(Strin
     SmeltUnknown::Object(view)
 }
 
+// @smelt:end
 // @smelt:item-end
 
-// @smelt:item SmeltFunctionIdentityState when unknown
+// @smelt:item SmeltFunctionIdentityState when function_identity
 //~ The state of one JavaScript function value, shared by every allocation
 //~ that denotes it (a typed callable, its erasure adapters, the typed
 //~ callbacks recovered from those).
@@ -266,8 +268,10 @@ struct SmeltFunctionIdentityState {
     length: ::std::cell::Cell<Option<f64>>,
     //~ `Function.prototype.name`, once some representation recorded it.
     name: ::std::cell::RefCell<Option<String>>,
+// @smelt:if unknown
     //~ Own JavaScript properties (`f.prototype`, `f.placeholder = ..`).
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
+// @smelt:end
     //~ Whether the function is a JavaScript CONSTRUCTOR (a plain `function`
     //~ declaration or expression), which alone owns a `prototype` object. An
     //~ arrow, a method, an async function and a generator have none, so
@@ -304,6 +308,7 @@ impl PartialEq for SmeltFunctionIdentity {
 struct SmeltCallableMeta {
     //~ The JavaScript function this allocation denotes; minted on first need.
     identity: Option<SmeltFunctionIdentity>,
+// @smelt:if unknown
     //~ The typed callable an erased adapter wraps, held WEAKLY (`Box<Weak<F>>`
     //~ for its `Rc<F>` type; see `SmeltFunctionOrigin`).
     //~
@@ -325,6 +330,7 @@ struct SmeltCallableMeta {
     classes: Option<Vec<&'static str>>,
     //~ Whether the callable takes its receiver as the leading argument.
     receiver_method: bool,
+// @smelt:end
 }
 
 thread_local! {
@@ -392,13 +398,16 @@ fn smelt_join_function_identity<F: ?Sized + 'static>(function: &::std::rc::Rc<F>
     if own == *token { return; }
     if token.0.length.get().is_none() { token.0.length.set(own.0.length.get()); }
     if token.0.name.borrow().is_none() { let moved = own.0.name.borrow_mut().take(); *token.0.name.borrow_mut() = moved; }
+// @smelt:if unknown
     if token.0.properties.borrow().is_none() {
         let moved = own.0.properties.borrow_mut().take();
         *token.0.properties.borrow_mut() = moved;
     }
+// @smelt:end
     smelt_link_function_identity_key(function, token.clone());
 }
 
+// @smelt:if unknown
 /// Return the stable key for an erased callback wrapper.
 #[allow(dead_code)]
 fn smelt_erased_function_key(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> usize {
@@ -465,6 +474,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+// @smelt:end
 /// Whether two callables denote the same JavaScript function value.
 //~
 //~ Two allocations can denote one source function once a wrapper sits between
@@ -473,9 +483,11 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
 //~ because `===` can compare a typed callback against an erased one.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
 
+// @smelt:if unknown
 /// Whether two erased callables are the same JavaScript function value.
 fn smelt_same_erased_function(left: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, right: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> bool { smelt_same_function_identity(left, right) }
 
+// @smelt:end
 thread_local! {
     //~ Canonical identity of each class method, keyed by `Class::method`.
     static SMELT_METHOD_IDENTITIES: ::std::cell::RefCell<::std::collections::HashMap<&'static str, SmeltFunctionIdentity>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -499,6 +511,7 @@ fn smelt_register_function_length<T: ?Sized + 'static>(function: &::std::rc::Rc<
 //~ arity already recorded; this keeps the first (the source-declared) one.
 fn smelt_register_function_length_once<T: ?Sized + 'static>(function: &::std::rc::Rc<T>, length: f64) { let identity = smelt_canonical_function_identity(function); if identity.0.length.get().is_none() { identity.0.length.set(Some(length)); } }
 
+// @smelt:if unknown
 /// Read `Function.prototype.length` off an erased value.
 //~
 //~ A callable object (`{ __smelt_call }`) reports the arity of the callable it
@@ -516,6 +529,7 @@ fn smelt_function_length(value: &SmeltUnknown) -> f64 { smelt_function_length_or
 //~ one-parameter callback declared.
 fn smelt_function_length_or(value: &SmeltUnknown, fallback: f64) -> f64 { let function = match value { SmeltUnknown::Function(function) => Some(function.clone()), SmeltUnknown::Object(object) => match object.get("__smelt_call") { Some(SmeltUnknown::Function(function)) => Some(function), _ => None }, _ => None }; let Some(function) = function else { return fallback; }; smelt_read_callable(&function, |meta| meta.identity.as_ref().and_then(|identity| identity.0.length.get())).unwrap_or(fallback) }
 
+// @smelt:end
 /// Read a typed callable's `Function.prototype.length`, answering `fallback`
 /// (its static signature's arity) when no erasure recorded one.
 //~

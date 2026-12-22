@@ -95,7 +95,7 @@ impl FunctionEmitter<'_> {
             })
             .ok_or_else(|| EmitError::new("a callable record has no call slot"))?;
         let slot = self.context.names().field_text(self.mir, call_slot.name);
-        Ok(if self.context.demand().has(Need::Unknown) {
+        Ok(if self.context.demand().has(Need::FunctionIdentity) {
             format!("smelt_same_function_identity(&self.{slot}, &other.{slot})")
         } else {
             format!(

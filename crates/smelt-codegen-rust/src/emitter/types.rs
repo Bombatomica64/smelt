@@ -214,6 +214,21 @@ impl FunctionEmitter<'_> {
         text.clone()
     }
 
+    /// The text of a dict stored as a `SmeltJsMap`, which touches the erased
+    /// carrier only through a key that compares by its erased value.
+    #[track_caller]
+    pub(super) fn js_map_dict_text(
+        &self,
+        key_ty: TypeId,
+        template: std::fmt::Arguments<'_>,
+    ) -> Result<String, EmitError> {
+        if js_map_key_is_typed(self.mir, key_ty) {
+            self.context.demand().require(Need::JsKeyed)?;
+            return Ok(template.to_string());
+        }
+        Ok(self.carrier_format(self.carrier()?, template))
+    }
+
     /// The proof that this program carries the erased runtime, for a carrier
     /// template. See [`crate::runtime_demand::RuntimeDemand::carrier`].
     pub(super) fn carrier(&self) -> Result<crate::runtime_demand::CarrierUse, EmitError> {
@@ -451,17 +466,18 @@ impl FunctionEmitter<'_> {
                 )
                 .on_carrier())
             }
-            Type::Dict(key, value) if self.dict_uses_js_key_map(*key) => {
-                let key = self.rust_type(*key, false, substitution)?;
+            Type::Dict(key_ty, value) if self.dict_uses_js_key_map(*key_ty) => {
+                let key = self.rust_type(*key_ty, false, substitution)?;
                 let value = self.rust_type(*value, false, substitution)?;
-                Ok(RustType::composed(
-                    self.carrier_format(
-                        self.carrier()?,
-                        format_args!("SmeltJsMap<{key}, {value}>"),
-                    ),
+                let map = RustType::composed(
+                    self.js_map_dict_text(*key_ty, format_args!("SmeltJsMap<{key}, {value}>"))?,
                     [&key, &value],
-                )
-                .on_carrier())
+                );
+                Ok(if js_map_key_is_typed(self.mir, *key_ty) {
+                    map
+                } else {
+                    map.on_carrier()
+                })
             }
             // Insertion-ordered, as a Python dict and a JavaScript object are;
             // see `dict_renders_as_index_map`.
