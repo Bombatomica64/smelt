@@ -29,13 +29,14 @@
 //! reason. It is never recorded as `unknown`, which is a type the source can
 //! really pass (`identity<unknown>(x)`).
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 use crate::item::TypeParamDef;
 use crate::op_field_types::OpFieldTypes;
-use crate::{Symbol, TypeId};
+use crate::{Symbol, Type, TypeId, TypeInterner};
 
 /// Why a type argument is not known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,6 +52,8 @@ pub enum UnresolvedTypeArgument {
     OtherSignature,
     /// The checker resolved it to a type that has no spelling where it is used.
     NotSpelled,
+    /// The checker's answer is `any`, which states nothing.
+    AnyType,
     /// The checker gave no instantiation for this use.
     NotInstantiated,
     /// The frontend does not ask its checker about this kind of use.
@@ -59,11 +62,12 @@ pub enum UnresolvedTypeArgument {
 
 impl UnresolvedTypeArgument {
     /// Every reason, in declaration order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::SynthesizedUse,
         Self::SynthesizedParameter,
         Self::OtherSignature,
         Self::NotSpelled,
+        Self::AnyType,
         Self::NotInstantiated,
         Self::NotAsked,
     ];
@@ -76,6 +80,7 @@ impl UnresolvedTypeArgument {
             Self::SynthesizedParameter => "synthesized-parameter",
             Self::OtherSignature => "other-signature",
             Self::NotSpelled => "not-spelled",
+            Self::AnyType => "any-type",
             Self::NotInstantiated => "not-instantiated",
             Self::NotAsked => "not-asked",
         }
@@ -131,8 +136,46 @@ impl TypeArguments {
         }
     }
 
+    /// These arguments for an item declaring `params`: one entry per parameter, in
+    /// its order. The source names its arguments by the parameters it declares;
+    /// a parameter it does not name is one the compiler added, or another
+    /// signature's.
+    #[must_use]
+    pub fn for_params(&self, params: &[TypeParamDef], types: &TypeInterner) -> Self {
+        let parts = params.iter().filter_map(|param| param.callable_view).fold(
+            HashSet::new(),
+            |mut found, view| {
+                add_type_params(types, view, &mut found);
+                found
+            },
+        );
+        Self::Each(
+            params
+                .iter()
+                .map(|param| {
+                    let stated = match self {
+                        Self::Each(_) => self.of(param.name),
+                        Self::Unresolved(_) => None,
+                    };
+                    let value = stated.unwrap_or_else(|| {
+                        let added = param.implicit_param.is_some() || parts.contains(&param.name);
+                        TypeArgumentValue::Unresolved(match self {
+                            _ if added => UnresolvedTypeArgument::SynthesizedParameter,
+                            Self::Unresolved(reason) => *reason,
+                            Self::Each(_) => UnresolvedTypeArgument::OtherSignature,
+                        })
+                    });
+                    TypeArgument {
+                        param: param.name,
+                        value,
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// Whether these are arguments of an item declaring `params`: one entry per
-    /// parameter, in order.
+    /// parameter, in order. Where no argument is known, none may be declared.
     #[must_use]
     pub fn fit(&self, params: &[TypeParamDef]) -> bool {
         match self {
@@ -140,8 +183,23 @@ impl TypeArguments {
                 .iter()
                 .map(|argument| argument.param)
                 .eq(params.iter().map(|param| param.name)),
-            Self::Unresolved(_) => true,
+            Self::Unresolved(_) => params.is_empty(),
         }
+    }
+}
+
+/// Add every type parameter `ty` mentions to `found`.
+fn add_type_params(types: &TypeInterner, ty: TypeId, found: &mut HashSet<Symbol>) {
+    match types.get(ty) {
+        Some(Type::TypeParam { name }) => {
+            found.insert(*name);
+        }
+        Some(kind) => {
+            for child in kind.children() {
+                add_type_params(types, child, found);
+            }
+        }
+        None => {}
     }
 }
 

@@ -397,7 +397,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args: Vec::new(),
-                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty: none,
                 span,
@@ -603,7 +603,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if let Some(access) = field.inherited {
             let callee = body.push_expr(Expr {
-                kind: ExprKind::Item(access.getter, smelt_hir::TypeArguments::NOT_ASKED),
+                kind: ExprKind::Item(access.getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                 ty: self.item_expr_type(access.getter, span)?,
                 span,
             });
@@ -669,7 +669,7 @@ impl ModuleBuilder<'_> {
                 class,
                 member,
                 args,
-                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty,
             span,
@@ -751,7 +751,7 @@ impl ModuleBuilder<'_> {
             };
             let span = self.span(member_span.start, member_span.end);
             let callee = body.push_expr(Expr {
-                kind: ExprKind::Item(getter, smelt_hir::TypeArguments::NOT_ASKED),
+                kind: ExprKind::Item(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                 ty: self.item_expr_type(getter, span)?,
                 span,
             });

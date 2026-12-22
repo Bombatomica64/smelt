@@ -767,7 +767,7 @@ fn a_call_states_the_type_arguments_its_callee_declares() {
     let float = resolved(first, FLOAT);
 
     assert_eq!(errors_at(TypeArguments::Each(vec![float, unknown])), 0);
-    assert_eq!(errors_at(TypeArguments::NOT_ASKED), 0);
+    assert_eq!(errors_at(TypeArguments::NOT_ASKED), 1);
     assert_eq!(errors_at(TypeArguments::Each(Vec::new())), 1);
     assert_eq!(errors_at(TypeArguments::Each(vec![float])), 1);
     assert_eq!(errors_at(TypeArguments::Each(vec![unknown, float])), 1);

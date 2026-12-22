@@ -504,14 +504,14 @@ impl FunctionEmitter<'_> {
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
-        // A union return whose arms the bindings change (`pick<T>(..): T |
-        // string` called at `T = number`) is the callee's generic enum at the
-        // bound arguments (`SmeltUnionN<f64>`), which names no planned MIR
-        // type: the call keeps the declared union, and the result converts arm
-        // by arm with these bindings (`call_result_at`).
+        // A union whose arms the bindings change, returned bare (`pick<T>(..):
+        // T | string` called at `T = number`) or inside a container (`(T |
+        // string)[]`), is the callee's generic enum at the bound arguments
+        // (`SmeltUnionN<f64>`), which names no planned MIR type: the call keeps
+        // the declared union, and the result converts arm by arm with these
+        // bindings (`call_result_at`).
         let return_ty = match substituted_type_id(self.mir, declared_return, &bindings) {
             Some(return_ty) => return_ty,
-            None if self.generic_union_return(declared_return) => declared_return,
             // A return spelling an argument list (`(...args: FArgs) => FRet`,
             // `docs/design/variadic-callable-generics.md`) is instantiated at a
             // tuple only codegen binds: the parts of a lifted callable view
@@ -526,7 +526,17 @@ impl FunctionEmitter<'_> {
                     None => return Ok(None),
                 }
             }
-            None => return Ok(None),
+            None => {
+                match crate::generic_bindings::substituted_around_unions(
+                    self.mir,
+                    declared_return,
+                    &bindings,
+                    &|ty| self.is_generic_union(ty),
+                ) {
+                    Some(return_ty) => return_ty,
+                    None => return Ok(None),
+                }
+            }
         };
         bindings.declare_erased(function.type_params.iter().map(|param| param.name));
         Ok(Some(CallMonomorphization {
@@ -1065,12 +1075,24 @@ impl FunctionEmitter<'_> {
         Ok(Some(emitted.unwrap_or(function.return_ty)))
     }
 
-    /// Whether `declared` is a union the callee spells as its own generic enum
-    /// (`crate::emitter::union`, a type-parameter arm), which a call site
-    /// receives at its bindings and converts arm by arm.
-    pub(super) fn generic_union_return(&self, declared: TypeId) -> bool {
-        matches!(self.mir.types.get(declared), Some(Type::Union(_)))
-            && self.concrete_union_members(declared).is_some()
+    /// Whether `ty` is a union with a type-parameter arm that the callee
+    /// spells as its own generic enum (`crate::emitter::union`), which a call
+    /// site receives at its bindings and converts arm by arm.
+    pub(super) fn is_generic_union(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+            && self.concrete_union_members(ty).is_some()
+    }
+
+    /// Whether a call returning `returned` hands over a generic union of the
+    /// callee ([`Self::is_generic_union`]), bare or inside a container.
+    pub(super) fn returns_generic_union(&self, returned: TypeId) -> bool {
+        self.is_generic_union(returned)
+            || self.mir.types.get(returned).is_some_and(|kind| {
+                crate::generic_bindings::converts_element_by_element(kind)
+                    && kind
+                        .children()
+                        .any(|child| self.returns_generic_union(child))
+            })
     }
 
     /// The monomorphization decision for a static callee, for seam checking.

@@ -263,13 +263,165 @@ impl FunctionEmitter<'_> {
     /// `member` itself outside such a conversion.
     fn call_bound_member(&self, member: TypeId) -> TypeId {
         self.context
-            .union_return_bindings
+            .union_return
             .borrow()
             .as_ref()
-            .and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id_interning(self.mir, member, bindings)
+            .and_then(|call| {
+                crate::generic_bindings::substituted_type_id_interning(
+                    self.mir,
+                    member,
+                    &call.bindings,
+                )
             })
             .unwrap_or(member)
+    }
+
+    /// Whether `ty`, a part of the call result being converted
+    /// (`call_result_at`), holds a generic union the call binds to other
+    /// types than its declaration spells. `either(b, a)` inside `turned<A,
+    /// B>` returns `A | B` at `A = B, B = A`: the caller's `A | B` is the
+    /// same MIR type and another Rust type, so its arms still convert.
+    pub(super) fn call_rebinds(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Union(members)) => members
+                .iter()
+                .any(|member| self.call_bound_member(*member) != *member),
+            Some(kind) => {
+                crate::generic_bindings::converts_element_by_element(kind)
+                    && kind.children().any(|child| self.call_rebinds(child))
+            }
+            None => false,
+        }
+    }
+
+    /// Renders part `index` of `container`, a part of the call result being
+    /// converted: outside the call's bindings when the callee declares no
+    /// generic union there. In `(T, T | int)` at `T = T | int` both parts are
+    /// one MIR type, the first the caller's union and the second the callee's.
+    pub(super) fn at_call_part(
+        &self,
+        container: TypeId,
+        index: usize,
+        render: impl FnOnce() -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
+        let callers = self
+            .context
+            .union_return
+            .borrow()
+            .as_ref()
+            .is_some_and(|call| {
+                self.declares_union_at(call, call.declared, container, index) == Some(false)
+            });
+        if !callers {
+            return render();
+        }
+        let call = self.context.union_return.replace(None);
+        let rendered = render();
+        self.context.union_return.replace(call);
+        rendered
+    }
+
+    /// Whether the callee declares a generic union in part `index` of the
+    /// container that is `container` at the call's bindings, searched in
+    /// `declared`. `None` when no part of `declared` is that container.
+    fn declares_union_at(
+        &self,
+        call: &UnionReturn,
+        declared: TypeId,
+        container: TypeId,
+        index: usize,
+    ) -> Option<bool> {
+        let kind = self.mir.types.get(declared)?;
+        if !crate::generic_bindings::converts_element_by_element(kind) {
+            return None;
+        }
+        let bound = crate::generic_bindings::substituted_around_unions(
+            self.mir,
+            declared,
+            &call.bindings,
+            &|ty| self.is_generic_union(ty),
+        );
+        if declared == container || bound == Some(container) {
+            return kind
+                .children()
+                .nth(index)
+                .map(|part| self.returns_generic_union(part));
+        }
+        kind.children()
+            .find_map(|part| self.declares_union_at(call, part, container, index))
+    }
+
+    /// Whether the call whose result converts binds an arm of the generic
+    /// union `ty` to an optional.
+    pub(super) fn binds_optional_arm(&self, ty: TypeId) -> bool {
+        self.concrete_union_members(ty).is_some_and(|members| {
+            members.iter().any(|member| {
+                let bound = self.call_bound_member(*member);
+                bound != *member && matches!(self.mir.types.get(bound), Some(Type::Optional(..)))
+            })
+        })
+    }
+
+    /// A call's generic union at `target`, when it binds an arm to a union or
+    /// an optional: `T | int` at `T = int | float` is `int | float`, the two
+    /// levels flattened, so that arm holds a value of any arm of `target` and
+    /// converts as the union it is. `None` for every other source.
+    fn flattened_arms(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(members) = self.concrete_union_members(source) else {
+            return Ok(None);
+        };
+        let layered = members.iter().any(|member| {
+            let bound = self.call_bound_member(*member);
+            bound != *member
+                && matches!(
+                    self.mir.types.get(bound),
+                    Some(Type::Union(_) | Type::Optional(..))
+                )
+        });
+        if !layered
+            || members
+                .iter()
+                .any(|member| self.call_arm_erased_ty(*member).is_some())
+            || (self.concrete_union_members(target).is_none()
+                && !matches!(self.mir.types.get(target), Some(Type::Optional(..))))
+        {
+            return Ok(None);
+        }
+        let bound = members
+            .iter()
+            .map(|member| self.call_bound_member(*member))
+            .collect::<Vec<_>>();
+        // The arms hold the caller's types: the call's bindings say nothing
+        // about a parameter these spell.
+        let call = self.context.union_return.replace(None);
+        let arms = bound
+            .iter()
+            .enumerate()
+            .map(|(index, member)| {
+                let converted = self.rendered_at_type(
+                    &RustExpr::path("value"),
+                    *member,
+                    target,
+                    &self.render_scope(),
+                )?;
+                Ok(format!(
+                    "{}::M{index}(value) => {}",
+                    union_name(source),
+                    converted.delimited()
+                ))
+            })
+            .collect::<Result<Vec<_>, EmitError>>();
+        self.context.union_return.replace(call);
+        Ok(Some(RustExpr::atom(format!(
+            "match {} {{ {} }}",
+            value_text.delimited(),
+            arms?.join(", ")
+        ))))
     }
 
     /// The type the callee arm `member` of the call whose result converts
@@ -283,8 +435,8 @@ impl FunctionEmitter<'_> {
     /// destination by its run-time tag; it is never an arm the program
     /// narrowed away.
     fn call_arm_erased_ty(&self, member: TypeId) -> Option<TypeId> {
-        let held = self.context.union_return_bindings.borrow();
-        let bindings = held.as_ref()?;
+        let held = self.context.union_return.borrow();
+        let bindings = &held.as_ref()?.bindings;
         let mut names = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(self.mir, member, &mut names);
         let erased = names.iter().any(|name| {
@@ -768,7 +920,7 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if source == target {
+        if source == target && !self.call_rebinds(source) {
             return Ok(None);
         }
         let Some(source_members) = self.concrete_union_members(source) else {
@@ -807,6 +959,9 @@ impl FunctionEmitter<'_> {
                 "match {value_text} {{ {} }}",
                 arms.join(", "), value_text = value_text.delimited()
             ))));
+        }
+        if let Some(flattened) = self.flattened_arms(value_text, source, target)? {
+            return Ok(Some(flattened));
         }
         if let Some(target_members) = self.concrete_union_members(target) {
             let target_name = union_name(target);

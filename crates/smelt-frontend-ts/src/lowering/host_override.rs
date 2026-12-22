@@ -258,7 +258,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: class_symbol,
                 args: arg_exprs,
-                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: class_ty,
             span,

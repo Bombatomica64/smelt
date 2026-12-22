@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use smelt_ts_model::{OverloadCall, TsTypeKind};
+use smelt_ts_model::{FileInstantiations, Instantiation, OverloadCall, TsTypeKind};
 use tsrs_ast::{self as ast, Kind, Node, SourceFile, Symbol};
 use tsrs_checker::{SignatureKind, Type};
 use tsrs_core::P;
@@ -269,6 +269,60 @@ pub(crate) fn collect_overload_calls(
         }
     }
     calls
+}
+
+/// The type arguments of every generic call and `new` in `file`, as the checker
+/// resolved them.
+pub(crate) fn collect_instantiations(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+) -> FileInstantiations {
+    let mut found = FileInstantiations::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        if !matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
+            continue;
+        }
+        let Some(key) = span_key(file.text(), node) else {
+            continue;
+        };
+        let signature = converter.checker().get_resolved_signature_exported(node);
+        let types = converter
+            .checker()
+            .get_type_arguments_for_resolved_signature(signature);
+        let declared = signature.target().unwrap_or(signature).type_parameters();
+        if types.is_empty() || types.len() != declared.len() {
+            continue;
+        }
+        let arguments = declared
+            .iter()
+            .zip(types)
+            .map(|(&parameter, ty)| {
+                let name = converter.checker().type_to_string_exported(parameter);
+                (name, converter.convert_root(ty))
+            })
+            .collect();
+        found.insert(
+            key,
+            Instantiation {
+                arguments,
+                overload: signature.declaration().is_some_and(is_overload),
+            },
+        );
+    }
+    found
+}
+
+/// Whether `declaration` is one overload signature of several declarations.
+fn is_overload(declaration: P<Node>) -> bool {
+    matches!(
+        declaration.kind(),
+        Kind::FunctionDeclaration | Kind::MethodDeclaration | Kind::Constructor
+    ) && declaration.body().is_none()
+        && declaration
+            .symbol()
+            .is_some_and(|symbol| symbol.declarations().len() > 1)
 }
 
 /// The instantiation the generic function value of `call` takes where it is

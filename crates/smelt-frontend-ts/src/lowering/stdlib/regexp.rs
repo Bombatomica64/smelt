@@ -1004,7 +1004,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: self.intern_type_name("RegExp"),
                 args: vec![pattern, flags],
-                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: self.regexp_type(),
             span: self.span(construction_span.start, construction_span.end),
@@ -1160,7 +1160,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: self.intern_type_name("RegExp"),
                 args: vec![pattern, flags],
-                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: self.regexp_type(),
             span,

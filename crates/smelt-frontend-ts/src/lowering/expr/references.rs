@@ -2108,7 +2108,12 @@ impl ModuleBuilder<'_> {
             }));
         }
         let callee = closure_body.push_expr(Expr {
-            kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
+            kind: ExprKind::Item(
+                item,
+                smelt_hir::TypeArguments::Unresolved(
+                    smelt_hir::UnresolvedTypeArgument::NotInstantiated,
+                ),
+            ),
             ty: self.item_expr_type(item, span)?,
             span,
         });
@@ -2282,7 +2287,12 @@ impl ModuleBuilder<'_> {
             call_args.push(arg);
         }
         let callee = closure_body.push_expr(Expr {
-            kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
+            kind: ExprKind::Item(
+                item,
+                smelt_hir::TypeArguments::Unresolved(
+                    smelt_hir::UnresolvedTypeArgument::NotInstantiated,
+                ),
+            ),
             ty: self.item_expr_type(item, span)?,
             span,
         });

@@ -89,7 +89,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: cell_class,
                 args: Vec::new(),
-                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: cell.ty,
             span,
