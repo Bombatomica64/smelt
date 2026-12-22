@@ -282,7 +282,7 @@ fn erased_inner_list_identity() -> TestResult {
 fn record_list_mapped_through_unknown() -> TestResult {
     let program = verified_program("record_list_mapped_through_unknown", &[])?;
     ensure(
-        program.contains("users: SmeltList<User>"),
+        program.contains("SMELT_GLOBAL_USERS_0: ::std::cell::RefCell<SmeltList<User>>"),
         format!("`users` stays a list of `User`:\n{program}"),
     )
 }
