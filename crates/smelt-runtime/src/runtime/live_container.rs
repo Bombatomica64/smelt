@@ -431,17 +431,25 @@ fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, writ
 
 /// `smelt_list_sync` for the buffer at `address`, which may be linked.
 fn smelt_list_sync_at(address: usize, write: bool) {
-    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { if write { end.refused.set(false); } let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return };
-    if over { smelt_list_unlink(address, other); return; }
+    if let Err((expected, actual)) = smelt_list_settle(address, write) { smelt_list_throw(expected, actual); }
+}
+
+/// Bring the buffer at `address` up to date, or answer the JavaScript kinds of
+/// its element and of the value written through the other side that it cannot
+/// hold.
+fn smelt_list_settle(address: usize, write: bool) -> Result<(), (&'static str, &'static str)> {
+    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { if write { end.refused.set(false); } let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return Ok(()) };
+    if over { smelt_list_unlink(address, other); return Ok(()); }
     if let Some(pull) = pull {
         match pull() {
             SmeltListStep::Done => { state.set(0); smelt_list_hold(other, false); }
-            SmeltListStep::Gone => { smelt_list_unlink(address, other); return; }
-            SmeltListStep::Foreign(actual) => smelt_list_throw(expected, actual),
+            SmeltListStep::Gone => { smelt_list_unlink(address, other); return Ok(()); }
+            SmeltListStep::Foreign(actual) => return Err((expected, actual)),
             SmeltListStep::Busy => {}
         }
     }
     if write { state.set(side); smelt_list_hold(address, true); }
+    Ok(())
 }
 
 /// Copy element `index` of the buffer `values` (and any change of length) to
@@ -506,10 +514,13 @@ fn smelt_list_release_orphans() {
     }
 }
 
-/// The `TypeError` of a typed list that holds a value of another kind.
+/// The message of the `TypeError` of a typed list that holds a value of another kind.
+fn smelt_list_foreign(expected: &str, actual: &str) -> String { format!("Smelt list cast: expected {expected}, got {actual}") }
+
+/// Throw the `TypeError` of a typed list that holds a value of another kind.
 #[cold]
 #[inline(never)]
-fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") }) }
+fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: smelt_list_foreign(expected, actual) }) }
 
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.
@@ -594,4 +605,10 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
     if let Some(Ok(typed)) = linked.map(::std::rc::Rc::downcast::<::std::cell::RefCell<Vec<T>>>) { return SmeltList::with_storage(list.id(), typed); }
     SmeltList::with_id(list.id(), list.into_iter().map(convert).collect())
 }
+// @smelt:item-end
+
+// @smelt:item smelt_list_check when unknown & list_links & list_check
+/// The `TypeError` the next use of `list` would throw, answered instead, so the
+/// `try` that use stands in catches it.
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|(expected, actual)| smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(smelt_list_foreign(expected, actual).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
 // @smelt:item-end

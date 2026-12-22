@@ -2953,6 +2953,19 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@binding_check_{}", unbound.name()))
                 => (format!("binding_check {binding} or {}", unbound.name()));
+            /// A check, before a use of a typed list inside a `try`, that the
+            /// list holds no value its element cannot: an erased view of it
+            /// can write one, and the use then throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::list_checks`) so that
+            /// throw has the handler's unwind edge. It answers nothing.
+            ListCheck {
+                /// The list, a place without an index.
+                list: one @READ,
+            }
+                fallible(true)
+                call("@list_check".to_owned())
+                => (format!("list_check {list}"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
                 /// The dictionary.

@@ -309,6 +309,9 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// The check of a linked list before a use of it inside a `try`
+    /// (`smelt_list_check`, `Rvalue::ListCheck`).
+    ListCheck,
     /// Typed deep equality of generated records (`SmeltDeepEq`,
     /// `crate::deep_equality`).
     DeepEq,
