@@ -1360,7 +1360,7 @@ impl ModuleBuilder<'_> {
             self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
         let result = (|| {
             let contextual_function = type_hint.and_then(|hint| {
-                let function_hint = self.function_member_type(hint).unwrap_or(hint);
+                let function_hint = self.contextual_function_member_type(hint).unwrap_or(hint);
                 if let Some(Type::Function(function)) = self.ctx.krate.types.get(function_hint) {
                     Some(function.clone())
                 } else {
