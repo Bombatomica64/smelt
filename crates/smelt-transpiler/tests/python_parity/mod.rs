@@ -5,4 +5,5 @@
 //! into each other without a conflict; two modules do not.
 
 mod generic_callables;
+mod generic_union_containers;
 mod union_type_arguments;
