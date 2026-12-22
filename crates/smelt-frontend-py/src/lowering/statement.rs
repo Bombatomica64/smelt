@@ -146,7 +146,7 @@ impl ModuleBuilder<'_> {
                 let value = ret
                     .value
                     .as_deref()
-                    .map(|v| self.expression(v, body))
+                    .map(|v| self.expression_with_hint(v, body, self.scope.returned))
                     .transpose()?;
                 body.push_stmt_to_block(block, HirStmt::Return(value));
                 Ok(())

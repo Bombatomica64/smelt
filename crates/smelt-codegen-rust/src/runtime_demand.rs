@@ -67,6 +67,9 @@ declare_needs! {
     PrimSet,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// An error the runtime raises itself, with no thrown value behind it
+    /// (`smelt_panic_raise`).
+    PanicRaise,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
     /// The `TypeError` of a union value in an arm its target type excludes
@@ -485,13 +488,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Timers, &[Need::Unknown]),
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
-    (Need::AbsentRead, &[Need::PanicRoute]),
-    (Need::UnionArmExcluded, &[Need::PanicRoute]),
+    (Need::PanicRaise, &[Need::PanicRoute]),
+    (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::UnionArmExcluded, &[Need::PanicRaise]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
         Need::ListLinks,
-        &[Need::LiveArrays, Need::Unknown, Need::PanicRoute],
+        &[Need::LiveArrays, Need::Unknown, Need::PanicRaise],
     ),
     (Need::StructuredClone, &[Need::Unknown]),
     (
@@ -673,7 +677,8 @@ pub(crate) struct CarrierUse {
 /// settles the prelude once the program is written, so a need here may gate
 /// runtime items only: no rendering choice reads it, and its `requires`
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
-pub(crate) const EMITTED_NEEDS: &[Need] = &[Need::UnionArmExcluded, Need::PanicRoute];
+pub(crate) const EMITTED_NEEDS: &[Need] =
+    &[Need::UnionArmExcluded, Need::PanicRaise, Need::PanicRoute];
 
 /// The closed set of everything one program demands of the runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -721,6 +726,11 @@ impl RuntimeDemand {
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);
         demand.scan_types(mir, &reachable);
+        // A function re-wrapped at another callable type is still that
+        // function, which the erased runtime's identity links say.
+        if crate::function_identity::compares_adapted_functions(mir, &reachable) {
+            demand.add(Need::Unknown);
+        }
         for function in &mir.functions {
             demand.scan_body_in(
                 function.language,
@@ -1212,6 +1222,12 @@ impl RuntimeDemand {
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
                 Type::Dict(key, _) if crate::emitter::dict_key_uses_smelt_record(mir, *key) => {
                     self.add(Need::Record);
+                }
+                // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
+                // too: its keys and values stay typed, its text is in the
+                // carrier's block.
+                Type::Dict(key, _) if crate::emitter::dict_key_uses_js_key_map(mir, *key) => {
+                    self.add(Need::Unknown);
                 }
                 Type::Generator { .. } => self.add(Need::Generator),
                 Type::Optional(inner, absence) => {

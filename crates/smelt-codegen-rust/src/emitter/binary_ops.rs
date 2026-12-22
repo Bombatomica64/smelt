@@ -1106,79 +1106,100 @@ impl FunctionEmitter<'_> {
     /// function (through adapters too, via the identity registry when the
     /// program has one), two absent values are equal, and a present one never
     /// equals an absent one. Requirement: `boxes.p === plain` answers as Node
-    /// does wherever `box.f === plain` does for a declared field; no operand is
-    /// erased to be compared. `None` when neither side is an optional function.
+    /// does wherever `box.f === plain` does for a declared field, and Python's
+    /// `==` and `is`, which both compare functions by identity, answer as
+    /// CPython does; no operand is erased to be compared. `None` when neither side is an optional function.
     fn optional_function_identity_equality(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !matches!(
-            op,
-            smelt_hir::BinOp::StrictEq
-                | smelt_hir::BinOp::JsStrictEq
-                | smelt_hir::BinOp::StrictNotEq
-                | smelt_hir::BinOp::JsStrictNotEq
-        ) {
+        if !is_equality_op(op) {
             return Ok(None);
         }
-        let negate = matches!(
-            op,
-            smelt_hir::BinOp::StrictNotEq | smelt_hir::BinOp::JsStrictNotEq
+        let negate = is_negated_equality(op);
+        let (Some((_, left_optional)), Some((_, right_optional))) =
+            (self.function_slot(lhs)?, self.function_slot(rhs)?)
+        else {
+            return Ok(None);
+        };
+        if !left_optional && !right_optional {
+            return Ok(None);
+        }
+        let (left_key, right_key) = (
+            self.optional_function_key(lhs)?,
+            self.optional_function_key(rhs)?,
         );
-        let slot = |operand: &Operand| -> Result<Option<(TypeId, bool)>, EmitError> {
-            let ty = self.operand_ty(operand)?;
-            Ok(match self.mir.types.get(ty) {
-                Some(Type::Function(_)) => Some((ty, false)),
-                Some(Type::Optional(inner, _))
-                    if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
-                {
-                    Some((*inner, true))
-                }
-                _ => None,
-            })
-        };
-        let (Some(left), Some(right)) = (slot(lhs)?, slot(rhs)?) else {
-            return Ok(None);
-        };
-        if !left.1 && !right.1 {
-            return Ok(None);
-        }
-        let with_runtime = self.context.demand().has(Need::Unknown);
-        let key_of = |operand: &Operand, (function_ty, optional): (TypeId, bool)| {
-            let key = if optional {
-                let erased = self
-                    .rendered_type(function_ty)?
-                    .to_string()
-                    .starts_with("SmeltErasedFunction");
-                let pointer = if erased {
-                    "::std::rc::Rc::as_ptr(&smelt_fn.callback)"
-                } else {
-                    "::std::rc::Rc::as_ptr(smelt_fn)"
-                };
-                format!(
-                    "{text}.as_ref().map(|smelt_fn| {pointer} as *const () as usize)",
-                    text = self.operand_expr(operand)?.tight()
-                )
-            } else {
-                format!(
-                    "Some({})",
-                    self.function_identity_key_text(operand, FunctionKeyForm::Key)?
-                )
-            };
-            Ok::<_, EmitError>(if with_runtime {
-                format!("{key}.map(smelt_function_identity_of)")
-            } else {
-                key
-            })
-        };
-        let (left_key, right_key) = (key_of(lhs, left)?, key_of(rhs, right)?);
         Ok(Some(RustExpr::loose(if negate {
             format!("{left_key} != {right_key}")
         } else {
             format!("{left_key} == {right_key}")
         })))
+    }
+
+    /// The function type `operand` holds and whether it may be absent, or
+    /// `None` when it is neither a function nor an optional one.
+    pub(super) fn function_slot(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<(TypeId, bool)>, EmitError> {
+        let ty = self.operand_ty(operand)?;
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Function(_)) => Some((ty, false)),
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
+            {
+                Some((*inner, true))
+            }
+            _ => None,
+        })
+    }
+
+    /// The identity key behind `reference`, a reference to a stored function
+    /// value of type `function_ty`.
+    pub(super) fn function_reference_key(
+        &self,
+        reference: &RustExpr,
+        function_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let erased = self
+            .rendered_type(function_ty)?
+            .to_string()
+            .starts_with("SmeltErasedFunction");
+        Ok(if erased {
+            format!(
+                "::std::rc::Rc::as_ptr(&{reference}.callback) as *const () as usize",
+                reference = reference.tight()
+            )
+        } else {
+            format!(
+                "::std::rc::Rc::as_ptr({reference}) as *const () as usize",
+                reference = reference.delimited()
+            )
+        })
+    }
+
+    /// The identity key of a function slot as an `Option<usize>`, `None` for
+    /// an absent value, resolved through the identity registry when the
+    /// program has one.
+    pub(super) fn optional_function_key(&self, operand: &Operand) -> Result<String, EmitError> {
+        let key = match self.function_slot(operand)? {
+            Some((function_ty, true)) => format!(
+                "{text}.as_ref().map(|smelt_fn| {pointer})",
+                text = self.operand_expr(operand)?.tight(),
+                pointer = self.function_reference_key(&RustExpr::path("smelt_fn"), function_ty)?
+            ),
+            _ => format!(
+                "Some({})",
+                self.function_identity_key_text(operand, FunctionKeyForm::Key)?
+            ),
+        };
+        Ok(if self.context.demand().has(Need::Unknown) {
+            format!("{key}.map(smelt_function_identity_of)")
+        } else {
+            key
+        })
     }
 
     /// The identity key of the function value `operand` (`usize`), or, for

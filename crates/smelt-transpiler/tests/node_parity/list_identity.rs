@@ -104,6 +104,7 @@ fn list_foreign_read_in_try() -> TestResult {
         "json",
         "clone",
         "field",
+        "undefined at null",
     ]
     .map(|read| format!("{read} caught\n"))
     .concat();
@@ -125,6 +126,34 @@ fn list_missing_record_in_try() -> TestResult {
     ensure(
         program.contains("users: SmeltList<User>"),
         format!("the list lost its element type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `undefined` written by erased code, or a slot it
+/// left empty, is held by an element type that has a place for it and throws at
+/// the typed use of one that has none.
+/// Type preservation, on the same source: each list keeps its element type.
+#[test]
+fn list_undefined_element() -> TestResult {
+    let program = verified_program("list_undefined_element", &[])?;
+    for expected in ["xs: &mut SmeltList<JsString>", "SmeltList<SmeltList<f64>>"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a function hands its own list parameter to a callee
+/// of a wider list, in a `try` and to a callee that throws, and the writes made
+/// before the throw are the caller's.
+#[test]
+fn list_param_to_wider_callee() -> TestResult {
+    let program = verified_program("list_param_to_wider_callee", &[])?;
+    ensure(
+        program.contains("fn both(mut xs: &mut SmeltList<f64>)"),
+        format!("the caller's list lost its element type:\n{program}"),
     )
 }
 

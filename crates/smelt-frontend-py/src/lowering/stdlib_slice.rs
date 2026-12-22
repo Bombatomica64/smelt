@@ -99,14 +99,12 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        // The element type is the item's expected type (a lambda needs it).
-        let item = self.expression_with_hint(&call.arguments.args[0], body, Some(element_ty))?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "list.append() argument must match the list element type",
-            ));
-        }
+        let item = self.stored_value(
+            &call.arguments.args[0],
+            element_ty,
+            "list.append() argument must match the list element type",
+            body,
+        )?;
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListPush { list, item },

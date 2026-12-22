@@ -126,12 +126,21 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 // @smelt:end
 // @smelt:item-end
 
+// @smelt:item smelt_panic_raise when panic_raise
+//~ A `catch` that binds nothing leaves the value of what it caught parked
+//~ (`SMELT_PANIC_VALUE`), so an error the runtime raises itself, which has no
+//~ value to park, empties the slot: its `catch` must not find the earlier one.
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/::std::panic::panic_any(error) }
+
+// @smelt:item-end
+
 // @smelt:item smelt_throw_absent when absent_read
 /// Throw the `TypeError` JavaScript throws where an absent value is used as an
 /// object.
 //~ The class and message ride the panic payload itself, so a crate with no
 //~ erased values can raise it too.
-fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
+fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
 
 // @smelt:item-end
 
@@ -148,7 +157,7 @@ fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::p
 //~ `smelt_throw_absent`, so a crate with no erased values raises it too.
 #[cold]
 #[inline(never)]
-fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
 
 // @smelt:item-end
 
