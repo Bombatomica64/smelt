@@ -40,11 +40,35 @@ function loose(value: any): string {
   return String(same(value));
 }
 
+function measure<T>(value: T | string): number {
+  return typeof value === "string" ? value.length : 0;
+}
+
+// `T` is what is left without the string: a union no value here has.
+function record(held: string | boolean | { count: number }): number {
+  return measure(held);
+}
+
+abstract class Shape {}
+
+class Square extends Shape {
+  side = 2;
+}
+
+class Circle extends Shape {
+  radius = 1;
+}
+
+// The same, with a member the lowering replaces by its subclasses.
+function shape(held: string | boolean | Shape): number {
+  return measure(held);
+}
+
 const mixed: (number | string)[] = ["b", 2];
 console.log(same("a"), same<number>(1));
 console.log(either<number | string>(1, mixed), either<number | string>(1, []));
-// No value has the second type.
-console.log(tagged<number, boolean | { unheld: number; label: string }>(4));
+console.log(tagged<number, boolean>(4));
 console.log(tagged(3), sized([1, 2, 3]), sized("four"));
 console.log(twice(2, same), twice("c", same<string>), loose(5));
 console.log(new Box(2.5).held, new Box("k").paired(true).join(","));
+console.log(record("four"), record({ count: 2 }), shape("one"), shape(new Square()), shape(new Circle()));

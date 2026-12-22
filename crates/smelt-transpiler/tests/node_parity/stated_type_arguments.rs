@@ -34,6 +34,21 @@ fn stated(report: &Value) -> TestResult<Vec<String>> {
     Ok(lines)
 }
 
+/// The union the one generic call in `owner` states for its type parameter.
+fn stated_union(report: &Value, owner: &str) -> TestResult<String> {
+    let calls = report["calls"].as_array().ok_or("no calls")?;
+    let call = calls
+        .iter()
+        .find(|call| call["owner"] == owner && call["target"]["name"] == "measure")
+        .ok_or_else(|| format!("no call of `measure` in `{owner}`"))?;
+    let rust = call
+        .pointer("/target/type_arguments/0/stated/type/rust")
+        .and_then(Value::as_str)
+        .filter(|rust| rust.starts_with("SmeltUnion"))
+        .ok_or_else(|| format!("`{owner}` states no union"))?;
+    Ok(rust.to_owned())
+}
+
 /// Every generic call, construction and generic function used as a value
 /// states what each type parameter is: the checker's answer, or why there is
 /// none.
@@ -42,14 +57,11 @@ fn stated(report: &Value) -> TestResult<Vec<String>> {
 /// preservation: the argument is the checker's, so `either<number | string>(1,
 /// mixed)` states the union although the call enters `either` erased today, and
 /// an `any` is said to be one instead of passing for `unknown`. A type only a
-/// type argument names gets no definition.
+/// type argument names gets no definition, also once a pass has rewritten it
+/// (`shape`, whose abstract member becomes its subclasses).
 #[test]
 fn stated_type_arguments() -> TestResult {
     let program = verified_program("stated_type_arguments", &[])?;
-    ensure(
-        !program.contains("unheld"),
-        "the crate defines a type only a type argument names",
-    )?;
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let report: Value = serde_json::from_str(&smelt_in(
         &fixtures,
@@ -61,6 +73,13 @@ fn stated_type_arguments() -> TestResult {
             "json",
         ],
     )?)?;
+    for owner in ["record", "shape"] {
+        let union = stated_union(&report, owner)?;
+        ensure(
+            !program.contains(&format!("enum {union} ")),
+            format!("the crate defines {union}, which only a type argument of `{owner}` names"),
+        )?;
+    }
     let actual = stated(&report)?;
     let expected: Vec<String> = [
         "loose -> same T = (any-type)",
@@ -76,12 +95,14 @@ fn stated_type_arguments() -> TestResult {
         "main -> sized T = (other-signature)",
         "main -> tagged T = f64",
         "main -> tagged T = f64",
-        "main -> tagged Tag = <union>",
         "main -> tagged Tag = JsString",
+        "main -> tagged Tag = bool",
         "main -> twice T = JsString",
         "main -> twice T = f64",
+        "record -> measure T = <union>",
         "same#0 in main -> same T = f64",
         "same#1 in main -> same T = JsString",
+        "shape -> measure T = <union>",
     ]
     .map(str::to_owned)
     .to_vec();
