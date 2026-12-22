@@ -152,7 +152,7 @@ fn backend_records_erased_generics() -> TestResult {
     // override, abstract or not, is reached through the polymorphic class
     // handle, `codegen::class_polymorphism`). The backend still erases a
     // generic where a call site cannot instantiate it: a packed rest parameter
-    // destroys positional alignment (`call_generics::static_call_monomorphization`,
+    // destroys positional alignment (`call_generics::decide_call_monomorphization`,
     // rule 2), so the call passes erased values. The requirement is unchanged:
     // a backend erasure names its reason.
     //

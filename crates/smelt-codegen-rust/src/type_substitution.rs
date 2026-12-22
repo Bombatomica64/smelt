@@ -238,7 +238,7 @@ impl<'a> TypeSubstitution<'a> {
     /// absent from the binding map is an invariant violation — the binding
     /// matcher and the renderer disagree about the callee's signature — and
     /// returns `Err` rather than silently erasing:
-    /// `static_call_monomorphization` only produces a binding map in which every
+    /// `decide_call_monomorphization` only produces a binding map in which every
     /// declared type parameter is `Concrete`.
     ///
     /// Note the deliberate difference from
