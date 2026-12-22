@@ -603,10 +603,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let mut rest = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
-        match self.after_optional_call(link_below(link), link.span(), body, &mut rest)? {
-            Some(value) => Ok(value),
-            None => self.expression(link, body),
-        }
+        let earlier = self.after_optional_call(link_below(link), link.span(), body, &mut rest)?;
+        earlier.map_or_else(|| self.expression(link, body), Ok)
     }
 
     /// Lower `op` where the value of `tested` is neither `null` nor
@@ -817,6 +815,7 @@ impl ModuleBuilder<'_> {
 
 /// The two reads of an optional erased call's tested value (its `null` and
 /// `undefined` tag checks), each a distinct expression.
+#[derive(Clone, Copy)]
 struct TestedReads {
     /// The read the `null` check takes.
     first: smelt_hir::ExprId,
