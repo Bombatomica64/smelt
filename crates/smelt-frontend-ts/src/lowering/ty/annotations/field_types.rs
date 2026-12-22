@@ -644,6 +644,21 @@ impl ModuleBuilder<'_> {
         &mut self,
         ty: smelt_hir::TypeId,
     ) -> smelt_hir::TypeId {
+        // A union that keeps its absent arms (`union_of_member_types`) takes
+        // `undefined` as one more: an optional layer around it would drop the
+        // difference between them.
+        if let Some(Type::Union(arms)) = self.ctx.krate.types.get(ty)
+            && arms.iter().any(|arm| {
+                self.ctx
+                    .krate
+                    .types
+                    .get(*arm)
+                    .is_some_and(Type::is_bare_absent)
+            })
+        {
+            let undefined = self.ctx.krate.types.intern(Type::UNDEFINED);
+            return self.union_of_member_types(&[ty, undefined]);
+        }
         smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
     }
 

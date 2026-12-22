@@ -263,7 +263,16 @@ impl LoweringCtx<'_> {
             ExprKind::Index { receiver, index } => {
                 let receiver_operand = self.lower_expr(*receiver)?;
                 let index_operand = self.lower_expr(*index)?;
-                if matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..))) {
+                // `record[key]` with a `keyof` key names a declared field, so
+                // it is a read of that field, whose absence is the field's
+                // own value, and not a lookup that can miss.
+                let names_a_field = self
+                    .krate
+                    .keyed_record_reads
+                    .contains(&(self.hir_expr(*receiver)?.ty, expr.ty));
+                if !names_a_field
+                    && matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)))
+                {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(
                         self.negative_index_policy(expr.span),

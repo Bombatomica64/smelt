@@ -82,6 +82,7 @@ impl ModuleBuilder<'_> {
         let lowered = self.with_erasure_anchor(anchor, |this| {
             this.expression_shape_with_hint(expression, body, shape_hint)
         })?;
+        let lowered = self.keyed_read_at_named_property(expression, lowered, body);
         let lowered =
             self.kept_map_literal_at_record(oxc::span::GetSpan::span(expression), lowered, body);
         // A read of a Bun `int32` slot is a `number` to every consumer.

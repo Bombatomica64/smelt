@@ -311,7 +311,7 @@ impl ModuleBuilder<'_> {
         }
         let fields: Vec<Field> = selected
             .into_iter()
-            .map(|(field, optional)| self.with_optionality(&field, optional, &source.decode_facts))
+            .map(|(field, optional)| self.with_optionality(&field, optional))
             .collect();
         let decode_facts = fields
             .iter()
@@ -366,33 +366,20 @@ impl ModuleBuilder<'_> {
 
     /// `field` with its optionality set, adjusting the storage type to match.
     ///
-    /// A property made required stops being `Option` unless the declaration
-    /// admits `null` itself: `a?: T | null` under `Required` is still nullable.
-    fn with_optionality(
-        &mut self,
-        field: &Field,
-        optional: bool,
-        facts: &[FieldDecodeFacts],
-    ) -> Field {
-        let inner = match self.ctx.krate.types.get(field.ty) {
-            Some(Type::Optional(inner, _)) => Some(*inner),
-            _ => None,
-        };
-        let ty = match (optional, inner) {
-            (true, None) => self
-                .ctx
-                .krate
-                .types
-                .intern(Type::Optional(field.ty, smelt_hir::Absence::Undefined)),
-            (false, Some(inner))
-                if field.optional
-                    && !facts
-                        .iter()
-                        .any(|fact| fact.name == field.name && fact.admits_null) =>
-            {
-                inner
-            }
-            _ => field.ty,
+    /// An optional property admits `undefined` beside whatever it holds, a
+    /// `null` included (`docs/null-and-undefined.md`), and one made required
+    /// stops admitting it: `a?: T | null` under `Required` is `T | null`, and
+    /// `a: T | null` under `Partial` can be absent or `null`.
+    fn with_optionality(&mut self, field: &Field, optional: bool) -> Field {
+        use smelt_hir::type_normalize::{admit_undefined, peel_optional, rebuild_optional};
+        let types = &mut self.ctx.krate.types;
+        let ty = if optional {
+            admit_undefined(types, field.ty)
+        } else if field.optional {
+            let (base, _, null) = peel_optional(types, field.ty);
+            rebuild_optional(types, base, false, null)
+        } else {
+            field.ty
         };
         Field {
             ty,
