@@ -28,12 +28,12 @@
 //! # Erased generics
 //!
 //! The `T[]` parameter of a generic function whose `T` stays erased
-//! (`EmitContext::is_generic_function` false) is the same
+//! is the same
 //! `SmeltList<SmeltUnknown>` as an `unknown[]`, and a typed list passed to it
-//! is linked the same way. Which callees keep their `T` erased is decided by
-//! `EmitContext::populate_generic_functions`, after the scan and before any
-//! body renders, so the representation plan asks [`settle`] then and holds the
-//! answer ([`SettledLinks`]):
+//! is linked the same way. So is one passed to a callee that has a Rust generic
+//! where the call cannot pin it and passes erased values. Which calls erase is
+//! decided per call (`emitter::call_decision`), so the representation plan asks
+//! [`settle`] after that and holds the answer ([`SettledLinks`]):
 //! every rendering choice reads one demand, and a program that writes no link
 //! renders its lists exactly as before. An erased list narrowed back to a
 //! typed element is the typed list it is linked to
@@ -74,20 +74,22 @@
 use std::collections::HashSet;
 
 use smelt_hir::{Type, TypeId};
-use smelt_mir::{
-    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Terminator,
-};
+use smelt_mir::{LocalDecl, Mir};
 
 use crate::EmitError;
-use crate::emitter::{EmitContext, FunctionEmitter};
+use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
 
 use crate::rust::RustExpr;
 
 /// Whether `source` (a list's element type) is an element a link can carry
 /// to an `unknown[]` slot whose element type is `target`: the slot's element
 /// is `unknown` itself, and the source element is one [`links_source`] admits.
+/// Asked before the program's unions have a representation, so a list of them
+/// is left to [`settle`].
 pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool {
-    matches!(mir.types.get(target), Some(Type::Unknown)) && links_source(mir, source)
+    matches!(mir.types.get(target), Some(Type::Unknown))
+        && !matches!(mir.types.get(source), Some(Type::Union(_)))
+        && links_source(mir, source)
 }
 
 /// Whether some value flow of the program hands a list of a concrete element
@@ -109,15 +111,12 @@ pub(crate) fn program_links_lists(mir: &Mir) -> bool {
 
 /// The element types of every list the program hands to an erased-element
 /// slot: an `unknown[]` slot ([`program_links_lists`]), one of a union with no
-/// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter whose
-/// `T` its callee keeps erased (see the module comment).
-///
-/// Read after `EmitContext::populate_generic_functions`, whose answer it asks.
-/// An argument whose type this cannot resolve without rendering (a projection
-/// it does not model) is left out, so that call keeps the copy.
+/// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter of a
+/// call that erases its callee's `T` (see the module comment).
 fn elements_at_erased_slots(
     mir: &Mir,
     context: &EmitContext,
+    calls: &CallDecisions,
 ) -> Result<HashSet<TypeId>, EmitError> {
     let mut elements = HashSet::new();
     let Some(host) = mir.functions.first() else {
@@ -125,73 +124,68 @@ fn elements_at_erased_slots(
     };
     let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        if let (Some(Type::List(from)), Some(Type::List(to))) =
-            (mir.types.get(source), mir.types.get(slot))
-            // A type parameter's slot is the callee's question, asked below.
-            && !matches!(mir.types.get(*to), Some(Type::TypeParam { .. }))
-            && emitter.is_erased_list_slot(slot)
-            && links_source(mir, *from)
-        {
-            elements.insert(*from);
-        }
+        for_each_list_slot(mir, source, slot, &mut |from, to_list, to| {
+            // A type parameter's slot is the call's question, asked below.
+            if !matches!(mir.types.get(to), Some(Type::TypeParam { .. }))
+                && emitter.is_erased_list_slot(to_list)
+                && emitter.links_element(from)
+            {
+                elements.insert(from);
+            }
+        });
     });
-    let functions = mir
-        .functions
-        .iter()
-        .map(|function| (function.locals.as_slice(), function.blocks.as_slice()));
-    let closures = mir
-        .closures
-        .iter()
-        .map(|closure| (closure.locals.as_slice(), closure.blocks.as_slice()));
-    for (locals, blocks) in functions.chain(closures) {
-        for block in blocks {
-            collect_erased_generic_elements(mir, context, locals, block, &mut elements);
+    for (callee_id, args) in crate::emitter::erased_calls(calls) {
+        let Some(callee) = mir.function(callee_id) else {
+            continue;
+        };
+        for (parameter, arg) in callee.params.iter().zip(args) {
+            let Some(slot) = local_ty(&callee.locals, *parameter) else {
+                continue;
+            };
+            for_each_list_slot(mir, arg, slot, &mut |from, _, to| {
+                let own = matches!(mir.types.get(to), Some(Type::TypeParam { name })
+                    if callee.type_params.iter().any(|declared| declared.name == *name));
+                if own && emitter.links_element(from) {
+                    elements.insert(from);
+                }
+            });
         }
     }
     Ok(elements)
 }
 
-/// [`elements_at_erased_slots`] for the call ending one block.
-fn collect_erased_generic_elements(
+/// Visit the list slot a list of type `source` lands in at `slot`: the slot
+/// itself, or the list arms of a union (`PropertyKey | T[]`) that has no arm of
+/// exactly `source`. `visit` gets the source element, the slot's list type and
+/// its element.
+fn for_each_list_slot(
     mir: &Mir,
-    context: &EmitContext,
-    locals: &[LocalDecl],
-    block: &BasicBlock,
-    elements: &mut HashSet<TypeId>,
+    source: TypeId,
+    slot: TypeId,
+    visit: &mut impl FnMut(TypeId, TypeId, TypeId),
 ) {
-    let Some(Terminator::Call {
-        callee: Callee::Static(id, _),
-        args,
-        ..
-    }) = &block.terminator
-    else {
+    let list = present(mir, source);
+    let place = present(mir, slot);
+    let Some(Type::List(from)) = mir.types.get(list) else {
         return;
     };
-    let Some(callee) = usize::try_from(id.0)
-        .ok()
-        .and_then(|index| mir.functions.get(index))
-    else {
-        return;
-    };
-    if callee.params.len() != args.len() || keeps_own_type_params(mir, context, callee) {
-        return;
-    }
-    for (parameter, arg) in callee.params.iter().zip(args) {
-        let Some(Type::List(target_item)) =
-            local_ty(&callee.locals, *parameter).and_then(|ty| mir.types.get(ty))
-        else {
-            continue;
-        };
-        let own = matches!(mir.types.get(*target_item), Some(Type::TypeParam { name })
-            if callee.type_params.iter().any(|declared| declared.name == *name));
-        if own
-            && let Some(Type::List(source_item)) =
-                operand_ty(mir, locals, arg).and_then(|ty| mir.types.get(ty))
-            && links_source(mir, *source_item)
-        {
-            elements.insert(*source_item);
+    match mir.types.get(place) {
+        Some(Type::List(to)) => visit(*from, place, *to),
+        Some(Type::Union(arms)) if !arms.contains(&list) => {
+            for arm in arms {
+                for_each_list_slot(mir, list, *arm, visit);
+            }
         }
+        _ => {}
     }
+}
+
+/// `ty` without its optional wrappers.
+fn present(mir: &Mir, mut ty: TypeId) -> TypeId {
+    while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+        ty = *inner;
+    }
+    ty
 }
 
 /// What the program's links need once the generics are decided. Part of the
@@ -209,12 +203,16 @@ pub(crate) struct SettledLinks {
 
 /// Decide the program's links (see [`SettledLinks`]): an element is linked when
 /// it round-trips through the erased carrier, its functions included.
-pub(crate) fn settle(mir: &Mir, context: &EmitContext) -> Result<SettledLinks, EmitError> {
+pub(crate) fn settle(
+    mir: &Mir,
+    context: &EmitContext,
+    calls: &CallDecisions,
+) -> Result<SettledLinks, EmitError> {
     let mut settled = SettledLinks {
         links: false,
         functions: HashSet::new(),
     };
-    for element in elements_at_erased_slots(mir, context)? {
+    for element in elements_at_erased_slots(mir, context, calls)? {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
         if crate::emitter::record_coercion::type_round_trips_with(mir, context, element, &functions)
@@ -243,21 +241,14 @@ fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>
     }
 }
 
-/// Whether `function` emits its own type parameters as Rust generics, the
-/// crate-wide decision its call sites render against.
-fn keeps_own_type_params(mir: &Mir, context: &EmitContext, function: &MirFunction) -> bool {
-    crate::generic_lifting::may_declare_own_generics(mir, function)
-        && !matches!(function.origin, HirOrigin::ClassConstructor { .. })
-        && context.is_generic_function(function.id)
-}
-
 /// Whether a list element of type `source` is one a link carries: a concrete
-/// element (an erased, generic or union element already shares, or chooses,
-/// its own representation), with no type parameter inside it.
+/// element (an erased or generic one already shares its representation), with
+/// no type parameter inside it. A union is concrete when it has an enum, which
+/// `FunctionEmitter::links_element` asks.
 pub(crate) fn links_source(mir: &Mir, source: TypeId) -> bool {
     if matches!(
         mir.types.get(source),
-        Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::None(_)) | None
+        Some(Type::Unknown | Type::TypeParam { .. } | Type::None(_)) | None
     ) {
         return false;
     }
@@ -272,29 +263,6 @@ fn local_ty(locals: &[LocalDecl], local: smelt_mir::LocalId) -> Option<TypeId> {
         .ok()
         .and_then(|index| locals.get(index))
         .map(|decl| decl.ty)
-}
-
-/// The static type of an argument: a local, a declared field of a record or
-/// class local, or an element of a list local. `None` for any other shape.
-fn operand_ty(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
-    match operand.place()? {
-        Place::Local(local) => local_ty(locals, *local),
-        Place::Field { base, field } => {
-            let Some(Type::Class { name, .. }) = mir.types.get(local_ty(locals, *base)?) else {
-                return None;
-            };
-            crate::classes::find_class(mir, *name)?
-                .fields
-                .iter()
-                .find(|declared| declared.name == *field)
-                .map(|declared| declared.ty)
-        }
-        Place::Index { base, .. } => match mir.types.get(local_ty(locals, *base)?) {
-            Some(Type::List(item)) => Some(*item),
-            _ => None,
-        },
-        Place::Global { .. } => None,
-    }
 }
 
 /// The linked conversion of the typed list `list` to an erased-element list,

@@ -111,6 +111,7 @@ pub(crate) mod bound_dispatch;
 mod call;
 pub(crate) mod call_attribution;
 mod call_decision;
+pub(crate) use call_decision::{CallDecisions, erased_calls};
 mod call_generics;
 mod call_sites;
 mod callable_object;

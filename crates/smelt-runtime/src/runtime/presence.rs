@@ -60,6 +60,6 @@ impl<T: SmeltStructuredClone> SmeltStructuredClone for SmeltPresence<T> {
 // present (the caller only converts a key the object carries), and erasing
 // the storage erases its value.
 // @smelt:item impl_SmeltFromUnknown_for_SmeltPresence_T when presence & unknown
-impl<T: 'static> SmeltFromUnknown for SmeltPresence<T> where Option<T>: SmeltFromUnknown { fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::Present(<Option<T> as SmeltFromUnknown>::smelt_from_unknown(value)) } }
+impl<T: 'static> SmeltFromUnknown for SmeltPresence<T> where Option<T>: SmeltFromUnknown { /*@if list_links*/const LIST_ITEM_KIND: &'static str = <Option<T> as SmeltFromUnknown>::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::Present(<Option<T> as SmeltFromUnknown>::smelt_from_unknown(value)) } }
 impl<T: 'static> IntoSmeltUnknown for SmeltPresence<T> where Option<T>: IntoSmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_value().into_smelt_unknown() } }
 // @smelt:item-end

@@ -1,0 +1,4 @@
+[{"ID":1,"NAME":"ann"},{"ID":2,"NAME":"bo"}]
+{"TEAM":{"USERS":[{"ID":1,"NAME":"ann"},{"ID":2,"NAME":"bo"}],"EMPTY":[]}}
+{"users":[{"id":1,"name":"ann"},{"id":2,"name":"bo"},{"id":3,"name":"di"}],"n":1,"m":2}
+3 cy [{"ID":1,"NAME":"ann"},{"ID":2,"NAME":"bo"},{"ID":4,"NAME":"cy"}]

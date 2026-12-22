@@ -205,3 +205,98 @@ fn list_sort_reading_comparators() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a typed list handed to a slot whose type is a union
+/// with a list arm (`PropertyKey | T[]`, `string | unknown[] | null`, an
+/// optional), or to an `unknown` the callee narrows to a list, is the caller's
+/// array; a callee with its own Rust generic included.
+/// Type preservation, on the same source: the callee stays generic and each
+/// caller list keeps its element type.
+#[test]
+fn union_arm_list_identity() -> TestResult {
+    let program = verified_program("union_arm_list_identity", &[])?;
+    for expected in [
+        "fn grow<T: ",
+        "names: SmeltList<JsString>",
+        "flags: SmeltList<bool>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: the same in a program where the union slot is the
+/// only reason to link lists, so finding it decides whether the program does.
+/// Type preservation, on the same source: the list keeps its element type.
+#[test]
+fn union_arm_list_alone() -> TestResult {
+    let program = verified_program("union_arm_list_alone", &[])?;
+    ensure(
+        program.contains("names: SmeltList<JsString>"),
+        format!("the list lost its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: lists whose element is a union the source spells
+/// (scalars, records, a list arm, an optional union), written through a generic
+/// and through `unknown[]`.
+/// Type preservation, on the same source: the lists keep the union's enum.
+#[test]
+fn union_element_list_identity() -> TestResult {
+    let program = verified_program("union_element_list_identity", &[])?;
+    ensure(
+        program.contains("shapes: SmeltList<SmeltUnion"),
+        format!("the union list lost its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: an inner list that already holds `unknown` is the
+/// same array through every handle of the list that holds it.
+/// Type preservation, on the same source: the outer list stays `unknown[][]`,
+/// a list of lists.
+#[test]
+fn erased_inner_list_identity() -> TestResult {
+    let program = verified_program("erased_inner_list_identity", &[])?;
+    for expected in [
+        "rows: SmeltList<SmeltList<SmeltUnknown>>",
+        "smelt_value.into_shared_unknown()",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: record lists inside a value an `unknown` parameter
+/// walks are linked where the callee narrows them, empty ones included.
+/// Linking asks only what the element type is called: building an empty record
+/// to find out threw a `TypeError` the program never caused.
+///
+/// Type preservation, on the same source: the caller's list keeps its records.
+#[test]
+fn record_list_mapped_through_unknown() -> TestResult {
+    let program = verified_program("record_list_mapped_through_unknown", &[])?;
+    ensure(
+        program.contains("SMELT_GLOBAL_USERS_0: ::std::cell::RefCell<SmeltList<User>>"),
+        format!("`users` stays a list of `User`:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a record list and a number list handed on in one
+/// `...args: unknown[]` are each linked where they are narrowed, and a
+/// comparator reads the caller's records through them.
+///
+/// Type preservation, on the same source: the caller's list keeps its records.
+#[test]
+fn record_list_compared_through_unknown() -> TestResult {
+    let program = verified_program("record_list_compared_through_unknown", &[])?;
+    ensure(
+        program.contains("source: SmeltList<Person>"),
+        format!("`source` stays a list of `Person`:\n{program}"),
+    )
+}
