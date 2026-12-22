@@ -529,6 +529,10 @@ fn smelt_conv_path(record: &str) -> String { SMELT_CONV_PATH.with(|path| { let p
 /// Throw for an erased value converted to a record that lacks required field
 /// `field`: `TypeError: expected number, got undefined at Data.items[1].count`.
 fn smelt_throw_missing_record_field(expected: &str, record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("expected {expected}, got undefined at {path}.{field}")) }
+/// Throw for an erased value converted to a record whose field `field` holds
+/// a value the field's declared type cannot be rebuilt from: storing the
+/// type's default instead would answer a value the object never held.
+fn smelt_throw_unrecoverable_record_field(record: &str, field: &str) -> ! { let path = smelt_conv_path(record); smelt_throw_builtin_error("TypeError", format!("cannot convert the value at {path}.{field} to its declared type")) }
 /// Throw for a non-object erased value converted to the record `expected`; the
 /// path is named when the record is nested.
 fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let received = match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Array(_) => "array", SmeltUnknown::Function(_) => "function", _ => "a non-object value" }; let nested = SMELT_CONV_PATH.with(|path| !path.borrow().is_empty()); let location = if nested { format!(" at {}", smelt_conv_path(expected)) } else { String::new() }; smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {received}{location}")) }

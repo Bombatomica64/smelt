@@ -172,19 +172,17 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     let adopts = live
         && fields.iter().all(|field| {
             !field.visibility.is_own_property()
-                || crate::emitter::record_coercion::field_recovers_from_unknown(
-                    mir, context, field.ty,
+                || crate::emitter::record_coercion::field_storage_recovers(
+                    mir,
+                    context,
+                    field.ty,
+                    scoped_type_params,
                 )
         });
     for field in fields {
         let presence = crate::presence_storage::is_presence_field(mir, class, field.name);
         let is_callback = crate::emitter::record_coercion::is_callback_field(mir, field.ty);
-        if !field.visibility.is_own_property()
-            || !(is_callback
-                || crate::emitter::record_coercion::field_recovers_from_unknown(
-                    mir, context, field.ty,
-                ))
-        {
+        if !field.visibility.is_own_property() {
             continue;
         }
         // Read the SOURCE spelling out of the erased object; write the
@@ -194,6 +192,25 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             .get(field.name)
             .or_else(|| mir.symbols.get(field.name))
             .unwrap_or("field");
+        // A value the field's type cannot be rebuilt from fails the
+        // conversion; the field's `Default` would stand in for it.
+        if !is_callback
+            && !crate::emitter::record_coercion::field_storage_recovers(
+                mir,
+                context,
+                field.ty,
+                scoped_type_params,
+            )
+        {
+            if !matches!(mir.types.get(field.ty), Some(smelt_hir::Type::None(_))) {
+                assigns.push(crate::emitter::record_coercion::unrecoverable_field_guard(
+                    &format!("smelt_erased_member(&smelt_object, {key:?})"),
+                    name,
+                    key,
+                ));
+            }
+            continue;
+        }
         let frame = if crate::emitter::record_coercion::type_holds_generated_record(mir, field.ty) {
             format!("let _smelt_conv_frame = smelt_conv_enter({name:?}, {key:?}); ")
         } else {
@@ -229,6 +246,8 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 key,
                 field.ty,
                 presence,
+                Some(class),
+                name,
             );
             assigns.extend(restore.finish().lines().map(str::to_owned));
             if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(
