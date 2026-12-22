@@ -5821,6 +5821,9 @@ fn rest_signature_direct_calls() -> TestResult {
 #[test]
 fn mapped_typeof_narrowing() -> TestResult {
     verified_program("mapped_typeof_narrowing", &[])?;
+    Ok(())
+}
+
 /// Functions as `Set` members and `Map` keys compare by identity, the
 /// identity typed `===` compares (`Rc::ptr_eq`), without erasing them: the
 /// runtime's `SmeltJsMember` and `SmeltJsKeyEq` for `Rc<F>`. A
