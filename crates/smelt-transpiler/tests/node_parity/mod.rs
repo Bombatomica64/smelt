@@ -15,6 +15,7 @@ mod function_keys;
 mod function_unions;
 mod generic_union_containers;
 mod instance_printing;
+mod keyof_records;
 mod list_identity;
 mod narrowed_optionals;
 mod one_type_argument_per_call;

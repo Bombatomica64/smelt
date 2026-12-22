@@ -18,3 +18,12 @@ fn absence_across_generic_calls() -> TestResult {
         format!("the result is stored at its own type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `Number`, `String`, `Boolean`, a template and `+`
+/// on a value that may be `null`, `undefined` or both. `Number(null)` is `0`
+/// and `Number(undefined)` is `NaN`; a value admitting both used to convert to
+/// `0` even when it was present.
+#[test]
+fn absent_primitive_conversions() -> TestResult {
+    verified_program("absent_primitive_conversions", &[]).map(|_| ())
+}
