@@ -120,6 +120,69 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The argument `owned`, an optional of type `source`, at a parameter of
+    /// type `param` a call may omit (`omittable`: its position is at or past
+    /// `required_params`), when an absent one means the parameter's default.
+    ///
+    /// A parameter that may be omitted admits `undefined` in its type, unless
+    /// its default is the type's zero value (`= []`, `= ""`, `= {}`): then the
+    /// caller passes that value for an omitted argument, and the same one for
+    /// an `undefined` it passes on. `None` for every other argument.
+    pub(super) fn zero_defaulted_argument(
+        &self,
+        owned: &RustExpr,
+        source: TypeId,
+        (param, omittable): (TypeId, bool),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(inner, absence)) = self.mir.types.get(source) else {
+            return Ok(None);
+        };
+        if !omittable || self.held_absence(param, absence, scope)?.is_some() {
+            return Ok(None);
+        }
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source);
+        let present = if payload == inner {
+            owned.clone()
+        } else {
+            owned.postfix(".flatten()")
+        };
+        let zero = self.default_value(param)?;
+        if payload == param {
+            // A scalar literal costs nothing to build on the present path.
+            let scalar = matches!(
+                self.mir.types.get(param),
+                Some(Type::Float | Type::Int | Type::PyInt | Type::Bool)
+            );
+            return Ok(Some(present.postfix(if scalar {
+                format!(".unwrap_or({})", zero.delimited())
+            } else {
+                format!(".unwrap_or_else(|| {})", zero.delimited())
+            })));
+        }
+        let mapped =
+            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, param, scope)?;
+        Ok(Some(present.postfix(format!(
+            ".map_or_else(|| {}, |smelt_value| {})",
+            zero.delimited(),
+            mapped.delimited()
+        ))))
+    }
+
+    /// [`Self::zero_defaulted_argument`] of the operand `arg`.
+    pub(super) fn zero_defaulted_operand(
+        &self,
+        arg: &Operand,
+        param: (TypeId, bool),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let source = self.operand_ty(arg)?;
+        if !param.1 || !matches!(self.mir.types.get(source), Some(Type::Optional(..))) {
+            return Ok(None);
+        }
+        self.zero_defaulted_argument(&self.operand_expr(arg)?, source, param, scope)
+    }
+
     /// The `Some(..)` an optional `target` holds `absence` as, when only an
     /// inner layer admits it (`null` in a `T | null | undefined` is
     /// `Some(None)`); `None` when `target` is not such an optional, so the

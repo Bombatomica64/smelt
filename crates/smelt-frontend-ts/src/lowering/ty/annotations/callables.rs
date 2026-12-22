@@ -361,13 +361,23 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// How many of the parameters before a rest a call may not omit: those up
+    /// to the last one that is neither optional nor defaulted. A default before
+    /// it (`(a = 1, b: string)`) can still only be skipped by an `undefined`.
+    pub(in crate::lowering) fn required_parameter_count(
+        params: &oxc::ast::ast::FormalParameters<'_>,
+    ) -> usize {
+        params
+            .items
+            .iter()
+            .rposition(|param| !(param.optional || Self::formal_parameter_has_default(param)))
+            .map_or(0, |last| last.saturating_add(1))
+    }
+
     /// Count the leading required parameters of an oxc callable signature.
     ///
-    /// TypeScript's `Function.length` (the source-level required arity) stops at
-    /// the first parameter that is optional (`x?`) or carries a default value,
-    /// and never counts a trailing rest parameter. This mirrors the same
-    /// computation performed for concrete function declarations in
-    /// [`Self::formal_parameter_has_default`], so callable *type* annotations
+    /// Counts the parameters [`Self::required_parameter_count`] does, as concrete
+    /// function declarations do, so callable *type* annotations
     /// (`(a: T, b?: U) => V`, aliases, callable fields) preserve the exact
     /// under-application semantics that assignability and call lowering depend
     /// on instead of falling back to `params.len()`.
@@ -380,19 +390,13 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn formal_parameters_required_count(
         params: &oxc::ast::ast::FormalParameters<'_>,
     ) -> usize {
-        let Some(required) = params
-            .items
-            .iter()
-            .position(|param| param.optional || Self::formal_parameter_has_default(param))
-        else {
-            return params
-                .items
-                .len()
-                .saturating_add(params.rest.as_ref().map_or(0, |rest| {
-                    Self::tuple_rest_leading_required(rest.type_annotation.as_deref())
-                }));
-        };
-        required
+        let required = Self::required_parameter_count(params);
+        if required < params.items.len() {
+            return required;
+        }
+        required.saturating_add(params.rest.as_ref().map_or(0, |rest| {
+            Self::tuple_rest_leading_required(rest.type_annotation.as_deref())
+        }))
     }
 
     /// The leading required elements of a fixed-width literal tuple rest

@@ -510,7 +510,13 @@ impl FunctionEmitter<'_> {
             } else {
                 received
             };
-            let converted = self.rendered_at_type(&value, *target_param, source_param, scope)?;
+            let converted = self.forwarded_value_in(
+                source_function,
+                index,
+                &value,
+                (*target_param, source_param),
+                scope,
+            )?;
             return Ok(if wrapped_takes_mut {
                 RustExpr::loose(format!(
                     "&mut ({converted})",
@@ -544,17 +550,19 @@ impl FunctionEmitter<'_> {
                         *target_param,
                     ) =>
             {
-                self.rendered_at_type(
+                self.forwarded_value_in(
+                    source_function,
+                    index,
                     &RustExpr::path(format!("smelt_arg{index}")).cloned_value(),
-                    *target_param,
-                    source_param,
+                    (*target_param, source_param),
                     scope,
                 )?
             }
-            Some(target_param) => self.rendered_at_type(
+            Some(target_param) => self.forwarded_value_in(
+                source_function,
+                index,
                 &RustExpr::path(format!("smelt_arg{index}")),
-                *target_param,
-                source_param,
+                (*target_param, source_param),
                 scope,
             )?,
             None => self.default_value(source_param)?,
@@ -1539,6 +1547,34 @@ impl FunctionEmitter<'_> {
         Ok(Some(adapter))
     }
 
+    /// `value`, an adapter's parameter of type `declared`, at the parameter
+    /// `index` of the callable it wraps, `param`.
+    fn forwarded_value(
+        &self,
+        wrapped: &FunctionType,
+        index: usize,
+        value: &RustExpr,
+        types: (TypeId, TypeId),
+    ) -> Result<RustExpr, EmitError> {
+        self.forwarded_value_in(wrapped, index, value, types, &self.render_scope())
+    }
+
+    /// [`Self::forwarded_value`] where `scope` renders the types.
+    fn forwarded_value_in(
+        &self,
+        wrapped: &FunctionType,
+        index: usize,
+        value: &RustExpr,
+        (declared, param): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let omittable = wrapped.may_omit(index);
+        match self.zero_defaulted_argument(value, declared, (param, omittable), scope)? {
+            Some(defaulted) => Ok(defaulted),
+            None => self.rendered_at_type(value, declared, param, scope),
+        }
+    }
+
     /// The argument an adapter forwards to source parameter `index`: its own parameter converted, the rest list, or the default for a surplus parameter.
     fn forwarded_adapter_argument(
         &self,
@@ -1703,7 +1739,7 @@ impl FunctionEmitter<'_> {
             if self.param_passed_by_mut_ref(target_function, index) {
                 let pointee = RustExpr::loose(format!("*smelt_arg{index}")).cloned_value();
                 let converted =
-                    self.rendered_at_type(&pointee, declared, source_param, &self.render_scope())?;
+                    self.forwarded_value(source, index, &pointee, (declared, source_param))?;
                 let same_rust_type =
                     self.rendered_type(declared)? == self.rendered_type(source_param)?;
                 if self.param_passed_by_mut_ref(source, index) {
@@ -1754,7 +1790,7 @@ impl FunctionEmitter<'_> {
                 RustExpr::path(format!("smelt_arg{index}"))
             };
             let arg_text =
-                self.rendered_at_type(&source_text, declared, source_param, &self.render_scope())?;
+                self.forwarded_value(source, index, &source_text, (declared, source_param))?;
             // The converted value is a temporary, and Rust extends a borrowed
             // temporary's lifetime to the end of the statement, so `&(expr)` is
             // valid even though the value is unnamed.

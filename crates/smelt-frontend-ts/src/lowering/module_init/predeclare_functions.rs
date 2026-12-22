@@ -148,16 +148,7 @@ impl ModuleBuilder<'_> {
                     .rest
                     .as_ref()
                     .map(|_| function.params.items.len()),
-                required_params: Some(
-                    function
-                        .params
-                        .items
-                        .iter()
-                        .position(|param| {
-                            param.optional || Self::formal_parameter_has_default(param)
-                        })
-                        .unwrap_or(function.params.items.len()),
-                ),
+                required_params: Some(Self::required_parameter_count(&function.params)),
                 return_ty,
                 deferred_return,
                 is_async: function.r#async,
@@ -699,12 +690,7 @@ impl ModuleBuilder<'_> {
                 let span = self.span(function.span.start, function.span.end);
                 self.erase_at(ErasureReason::MissingAnnotation, span, "function return")
             });
-        let required_params = function
-            .params
-            .items
-            .iter()
-            .position(|param| param.optional || Self::formal_parameter_has_default(param))
-            .unwrap_or(function.params.items.len());
+        let required_params = Self::required_parameter_count(&function.params);
         Ok(Function {
             name,
             span: self.span(function.span.start, function.span.end),

@@ -1087,8 +1087,14 @@ impl LoweringCtx<'_> {
             )
         );
         let is_receiver = self.krate.symbols.get(param.name) == Some("this");
+        // An absent argument of a parameter with a default means the default,
+        // which the presence proven here rules out.
+        let may_be_omitted = callee
+            .required_params
+            .is_some_and(|required| position >= required);
         if !takes_payload
             || is_receiver
+            || may_be_omitted
             || callee.rest == Some(position)
             || self.volatile_locals.contains(self.body.id, local)
         {

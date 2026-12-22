@@ -4,6 +4,7 @@
 use crate::RestParam;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::support::source_spelling;
@@ -498,7 +499,7 @@ impl ModuleBuilder<'_> {
             let mut params = Vec::new();
             let mut param_names = HashSet::new();
             let mut errors = Vec::new();
-            let mut defaulted_params = Vec::new();
+            let mut bound_params: Vec<BoundParam<'_>> = Vec::new();
             // A `function` expression that reads its own `arguments` is variadic: the
             // object is the ACTUAL argument list, which a declared-arity signature
             // cannot carry (see `lowering::arguments_forwarding`). Replace the parameter
@@ -544,33 +545,26 @@ impl ModuleBuilder<'_> {
                         let erased = this.erase_with(ErasureReason::MissingAnnotation, "function expression param");
                         (erased, None)
                     };
-                    let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
-                        return Err(SmeltError::unsupported(
-                            this.span(param.span.start, param.span.end),
-                            "function expression parameters must be identifiers",
-                        ));
-                    };
-                    let param_name = this.intern_source_name(binding.name.as_str());
+                    let (param_name, param_span) = this.received_param_name(param, index);
                     let local = body.push_local(LocalDecl {
                         name: Some(param_name),
                         ty,
                         mutable: false,
-                        span: this.span(binding.span.start, binding.span.end),
+                        span: param_span,
                     });
                     body.params.push(local);
-                    this.scope.bind(binding.name.to_string(), local);
-                    param_names.insert(binding.name.to_string());
-                    let param_span = this.span(binding.span.start, binding.span.end);
-                    if let Some(initializer) = default_initializer {
-                        defaulted_params.push((
-                            local,
-                            ty,
-                            initializer,
-                            param_name,
-                            binding.name.to_string(),
-                            param_span,
-                        ));
+                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                        this.scope.bind(binding.name.to_string(), local);
                     }
+                    let mut names = Vec::new();
+                    Self::binding_pattern_names(&param.pattern, &mut names);
+                    param_names.extend(names);
+                    bound_params.extend(BoundParam::new(
+                        param,
+                        default_initializer,
+                        (local, ty),
+                        (param_name, param_span),
+                    ));
                     params.push(Param {
                         name: param_name,
                         local,
@@ -652,12 +646,7 @@ impl ModuleBuilder<'_> {
                     errors.push(error);
                 }
             }
-            let required_params = function
-                .params
-                .items
-                .iter()
-                .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                .unwrap_or(function.params.items.len());
+            let required_params = Self::required_parameter_count(&function.params);
             let mut captures = Vec::new();
             if errors.is_empty()
                 && let Some(saved_locals) = frame.enclosing_bindings()
@@ -670,7 +659,7 @@ impl ModuleBuilder<'_> {
                 }
                 // A default initializer runs in the callee, so what it reads
                 // from the enclosing scope is captured like a body read.
-                for (_, _, initializer, _, _, _) in &defaulted_params {
+                for initializer in bound_params.iter().filter_map(BoundParam::default) {
                     this.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
                 }
                 this.scope.restore_bindings(function_locals);
@@ -763,7 +752,7 @@ impl ModuleBuilder<'_> {
                 } else {
                     function.params.items.len()
                 });
-            if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+            if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                 errors.push(error);
             }
             for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {

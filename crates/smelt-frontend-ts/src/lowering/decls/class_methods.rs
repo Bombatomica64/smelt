@@ -4,6 +4,7 @@
 use super::classes::ClassFieldInit;
 use crate::SmeltError;
 use crate::lowering::js_text::js_str_literal;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::support::visibility;
@@ -202,11 +203,7 @@ impl ModuleBuilder<'_> {
             // take `T | undefined` (see `class_function_impl`). The signature
             // is the type of a value read of the method (`const f = c.m`),
             // whose calls may omit the argument.
-            let omittable = param.optional
-                || param
-                    .initializer
-                    .as_ref()
-                    .is_some_and(|initializer| !self.initializer_is_type_zero_default(initializer));
+            let omittable = param.optional || self.parameter_default(param, ty).is_some();
             let ty = if omittable {
                 smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
             } else {
@@ -870,8 +867,7 @@ impl ModuleBuilder<'_> {
                         }
                     }
 
-                    let mut destructured_params = Vec::new();
-                    let mut defaulted_params = Vec::new();
+                    let mut bound_params = Vec::new();
                     let mut parameter_property_initializers = Vec::new();
                     for (index, param) in method.value.params.items.iter().enumerate() {
                         let declared_ty = this.function_parameter_type(param)?;
@@ -897,21 +893,8 @@ impl ModuleBuilder<'_> {
                         // default instead of the Rust type's zero value. Defaults that already
                         // equal the type's zero value keep the plain ABI, matching the free
                         // function rule.
-                        let default_initializer = source_name
-                            .is_some()
-                            .then_some(param.initializer.as_ref())
-                            .flatten()
-                            .filter(|initializer| {
-                                !this.initializer_is_type_zero_default(initializer)
-                            });
-                        let abi_ty = if default_initializer.is_some() {
-                            smelt_hir::type_normalize::admit_undefined(
-                                &mut this.ctx.krate.types,
-                                declared_ty,
-                            )
-                        } else {
-                            declared_ty
-                        };
+                        let (abi_ty, default_initializer) =
+                            this.defaulted_parameter_abi(param, declared_ty);
                         let local = body.push_local(LocalDecl {
                             name: Some(param_name),
                             ty: abi_ty,
@@ -921,19 +904,13 @@ impl ModuleBuilder<'_> {
                         body.params.push(local);
                         if let Some(source_name) = source_name {
                             this.scope.bind(source_name.clone(), local);
-                            if let Some(initializer) = default_initializer {
-                                defaulted_params.push((
-                                    local,
-                                    abi_ty,
-                                    &**initializer,
-                                    param_name,
-                                    source_name,
-                                    span,
-                                ));
-                            }
-                        } else {
-                            destructured_params.push((&param.pattern, local, abi_ty));
                         }
+                        bound_params.extend(BoundParam::new(
+                            param,
+                            default_initializer,
+                            (local, abi_ty),
+                            (param_name, span),
+                        ));
                         params.push(Param {
                             name: param_name,
                             local,
@@ -1062,25 +1039,7 @@ impl ModuleBuilder<'_> {
                     }
 
                     let mut errors = Vec::new();
-                    for (pattern, local, ty) in destructured_params {
-                        let root = body.root;
-                        let value = body.push_expr(Expr {
-                            kind: ExprKind::Local(local),
-                            ty,
-                            span: this.span(pattern.span().start, pattern.span().end),
-                        });
-                        if let Err(error) = this.binding_declaration(
-                            pattern,
-                            Some(value),
-                            Some(ty),
-                            false,
-                            &mut body,
-                            root,
-                        ) {
-                            errors.push(error);
-                        }
-                    }
-                    if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                    if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                         errors.push(error);
                     }
                     // Parameter properties are emitted after the default prelude so a
