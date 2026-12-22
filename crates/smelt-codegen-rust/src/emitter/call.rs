@@ -306,6 +306,31 @@ impl FunctionEmitter<'_> {
         Ok(rendered_args.join(", "))
     }
 
+    /// The call of `smelt_function`, the present value of an optional callee
+    /// that cannot throw, and the type it answers.
+    ///
+    /// A function over an erased rest list (`(...args: any[]) => any`) is a
+    /// `SmeltErasedFunction`, called through its `call` method and always
+    /// answering the erased value, as [`Self::typed_closure_call_expr`] calls
+    /// one that is not optional. Any other function is an `Rc<dyn Fn>`.
+    pub(super) fn present_function_call(
+        &self,
+        function: &FunctionType,
+        rendered_args: &RustExpr,
+    ) -> Result<(RustExpr, TypeId), EmitError> {
+        let args = rendered_args.delimited();
+        if self.is_erased_unknown_rest_function(function) && !function.may_throw {
+            return Ok((
+                RustExpr::atom(format!("smelt_function.call({args})")),
+                self.type_id(Type::Unknown)?,
+            ));
+        }
+        Ok((
+            RustExpr::atom(format!("(smelt_function)({args})")),
+            function.return_ty,
+        ))
+    }
+
     /// Emits an optional first-class function call as an optional return value.
     pub(super) fn optional_indirect_call_expr_for_dest(
         &self,
@@ -321,14 +346,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty) else {
             return Ok(None);
         };
-        let Some(Type::Optional(inner_dest_ty, _)) = self.mir.types.get(dest_ty) else {
-            return Ok(None);
+        // An erased destination (`SmeltUnknown`) holds `undefined` itself, so an
+        // absent callee answers it there instead of `None`.
+        let (inner_dest_ty, dest_is_optional) = match self.mir.types.get(dest_ty) {
+            Some(Type::Optional(inner, _)) => (*inner, true),
+            _ => (dest_ty, false),
         };
 
         let callee_text = self.operand_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
-        let raw_call = if self.function_value_call_is_fallible(function) {
-            if unwrap_errors {
+        let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
+            let raw_call = if unwrap_errors {
                 RustExpr::atom(format!(
                     "(smelt_function)({rendered_args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
                     rendered_args = rendered_args.delimited()
@@ -338,22 +366,29 @@ impl FunctionEmitter<'_> {
                     "(smelt_function)({rendered_args})?",
                     rendered_args = rendered_args.delimited()
                 ))
-            }
+            };
+            (raw_call, function.return_ty)
         } else {
-            RustExpr::atom(format!(
-                "(smelt_function)({rendered_args})",
-                rendered_args = rendered_args.delimited()
-            ))
+            self.present_function_call(function, &rendered_args)?
         };
-        let coerced_call = self.rendered_at_type(
-            &raw_call,
-            function.return_ty,
-            *inner_dest_ty,
-            &self.render_scope(),
-        )?;
-        Ok(Some(callee_text.postfix(format!(
+        let coerced_call =
+            self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
+        let mapped = callee_text.postfix(format!(
             ".clone().map(|smelt_function| {coerced_call})",
             coerced_call = coerced_call.delimited()
+        ));
+        if dest_is_optional {
+            return Ok(Some(mapped));
+        }
+        let undefined_text = self.rendered_at_type(
+            &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
+            self.type_id(Type::Unknown)?,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(Some(mapped.postfix(format!(
+            ".unwrap_or({undefined_text})",
+            undefined_text = undefined_text.delimited()
         ))))
     }
 

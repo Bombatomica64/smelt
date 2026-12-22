@@ -450,23 +450,17 @@ impl FunctionEmitter<'_> {
             };
             let callee_text = self.operand_expr(callee)?;
             let rendered_args = self.indirect_call_args_expr(&function, args)?;
-            let raw_call = if function.may_throw {
-                RustExpr::atom(format!(
+            let (raw_call, answer_ty) = if function.may_throw {
+                let raw_call = RustExpr::atom(format!(
                     "(smelt_function)({rendered_args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
                     rendered_args = rendered_args.delimited()
-                ))
+                ));
+                (raw_call, function.return_ty)
             } else {
-                RustExpr::atom(format!(
-                    "(smelt_function)({rendered_args})",
-                    rendered_args = rendered_args.delimited()
-                ))
+                self.present_function_call(&function, &rendered_args)?
             };
-            let coerced_call = self.rendered_at_type(
-                &raw_call,
-                function.return_ty,
-                inner_dest_ty,
-                &self.render_scope(),
-            )?;
+            let coerced_call =
+                self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
             let map_expr = callee_text.postfix(format!(
                 ".clone().map(|smelt_function| {coerced_call})",
                 coerced_call = coerced_call.delimited()
