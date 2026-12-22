@@ -904,6 +904,9 @@ pub(crate) fn liftable_type_params(
                     elision,
                     name,
                 )
+                // ... or an optional callback, whose absence a call site
+                // names the parameter in (`None::<Rc<dyn Fn(&f64) -> _>>`).
+                || inferable_through_optional_callback(mir, function, elision, name)
                 // ... or, for a parameter only the return spells, the
                 // destination of every call, which the call site names in a
                 // turbofish (`return_only_type_params`).
@@ -1078,6 +1081,7 @@ pub(crate) fn type_param_refusal(
             elision,
             name,
         )
+        && !inferable_through_optional_callback(mir, function, elision, name)
     {
         let return_only = return_only_type_params(mir, function);
         if !return_only.contains(&name) {
@@ -1287,7 +1291,8 @@ fn callback_only_params_are_pinned_at_every_call_site(
 }
 
 /// Whether `name`, a type parameter of `function`, is inferable ONLY through
-/// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`]):
+/// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`],
+/// or the optional one of [`inferable_through_optional_callback`]):
 /// no value parameter spells it, and neither a borrowed `&F{n}` callback nor an
 /// argument-list callback infers it (`retry<T>(run: () => Promise<T>)`, the `R`
 /// of `mapAsync<T, R>(xs: T[], f: (x: T) => Promise<R>)`).
@@ -1324,7 +1329,7 @@ fn inferable_only_through_owned_callback(
         )
         .is_none()
         && !type_param_inferable_through_argument_list_callback(mir, function, owned, elision, name)
-        && callback_position_of(
+        && (callback_position_of(
             mir,
             function,
             owned,
@@ -1333,6 +1338,7 @@ fn inferable_only_through_owned_callback(
             CallbackShapes::BorrowedOrOwned,
         )
         .is_some()
+            || inferable_through_optional_callback(mir, function, elision, name))
 }
 
 /// Whether the lift of `lifted`, the parameters of `function` the gate passed,
@@ -2282,39 +2288,83 @@ fn callback_position_of(
         let Some(Type::Function(callback)) = mir.types.get(local.ty) else {
             continue;
         };
-        // An erased-unknown-rest callback (`(...args: T[]) => unknown`) is the
-        // shape `rust_type` renders as the concrete struct
-        // `SmeltErasedFunction`. The *parameter* declaration of a borrowed one
-        // still goes through `param_type`, so the callee would advertise
-        // a real `Fn` bound — but every call site hands it a
-        // `SmeltErasedFunction` VALUE (`function_shape_adapter` bails out
-        // early when both sides are that shape), and that struct implements no
-        // `Fn` trait, so there is nothing to infer through and the argument
-        // would not even satisfy the bound. This exclusion lives
-        // in the *inference* predicate rather than in the shared shape
-        // predicate because it is an inference question, not a representation
-        // one: `callback_param_shape_is_liftable` also fixes the `F{n}` set.
-        if crate::emitter::is_erased_unknown_rest_function_in(&mir.types, callback) {
-            continue;
-        }
-        // A callback *parameter* position, excluding the callback's own packed
-        // rest parameter (reshaped by the rest-vector adapter rather than
-        // passed positionally, so its declaration does not correspond to the
-        // bound's argument slot), or the callback's return position.
-        let inferable = callback
-            .params
-            .iter()
-            .enumerate()
-            .any(|(nested_index, nested)| {
-                callback.rest != Some(nested_index)
-                    && type_param_preserved_in_emitted_type(mir, elision, *nested, name)
-            })
-            || type_param_preserved_in_returned_value(mir, elision, callback.return_ty, name);
-        if inferable {
+        if callback_infers_type_param(mir, elision, callback, name) {
             return Some(index);
         }
     }
     None
+}
+
+/// Whether a call site's callback at a slot of type `callback` lets rustc infer
+/// `name`: it sits in one of the callback's parameter positions or its return.
+fn callback_infers_type_param(
+    mir: &Mir,
+    elision: &TypeParamElision,
+    callback: &smelt_hir::FunctionType,
+    name: Symbol,
+) -> bool {
+    // An erased-unknown-rest callback (`(...args: T[]) => unknown`) is the
+    // shape `rust_type` renders as the concrete struct
+    // `SmeltErasedFunction`. The *parameter* declaration of a borrowed one
+    // still goes through `param_type`, so the callee would advertise
+    // a real `Fn` bound — but every call site hands it a
+    // `SmeltErasedFunction` VALUE (`function_shape_adapter` bails out
+    // early when both sides are that shape), and that struct implements no
+    // `Fn` trait, so there is nothing to infer through and the argument
+    // would not even satisfy the bound. This exclusion lives
+    // in the *inference* predicate rather than in the shared shape
+    // predicate because it is an inference question, not a representation
+    // one: `callback_param_shape_is_liftable` also fixes the `F{n}` set.
+    if crate::emitter::is_erased_unknown_rest_function_in(&mir.types, callback) {
+        return false;
+    }
+    // A callback *parameter* position, excluding the callback's own packed
+    // rest parameter (reshaped by the rest-vector adapter rather than
+    // passed positionally, so its declaration does not correspond to the
+    // bound's argument slot), or the callback's return position.
+    callback
+        .params
+        .iter()
+        .enumerate()
+        .any(|(nested_index, nested)| {
+            callback.rest != Some(nested_index)
+                && type_param_preserved_in_emitted_type(mir, elision, *nested, name)
+        })
+        || type_param_preserved_in_returned_value(mir, elision, callback.return_ty, name)
+}
+
+/// The callback type an optional parameter holds (`pred?: (x: T) => boolean`,
+/// `Callable[[T], bool] | None`), through every absent layer; `None` for a
+/// type that is not an optional callback.
+fn optional_callback(mir: &Mir, ty: TypeId) -> Option<TypeId> {
+    let (inner, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+    (inner != ty && matches!(mir.types.get(inner), Some(Type::Function(_)))).then_some(inner)
+}
+
+/// Whether some optional callback parameter of `function` carries `name` where
+/// rustc infers it from the `Some(..)` a call site passes.
+///
+/// A call that passes no callback gives rustc nothing to infer from, so its
+/// `None` names the callback's type, at what the call's destination says of
+/// `name` or, when nothing says anything, at `unknown`, as TypeScript infers it
+/// (`FunctionEmitter::bind_absent_type_params`).
+fn inferable_through_optional_callback(
+    mir: &Mir,
+    function: &MirFunction,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    function.params.iter().enumerate().any(|(index, param)| {
+        function.rest != Some(index)
+            && id_index(param.0, "local index does not fit usize")
+                .ok()
+                .and_then(|slot| function.locals.get(slot))
+                .and_then(|local| optional_callback(mir, local.ty))
+                .is_some_and(|callback| {
+                    matches!(mir.types.get(callback), Some(Type::Function(signature))
+                        if callback_infers_type_param(mir, elision, signature, name))
+                })
+    })
 }
 
 /// Whether `name` is inferable from an OWNED callback parameter whose rest
@@ -2384,18 +2434,17 @@ fn returned_callable_is_bridged(mir: &Mir, function: &MirFunction, name: Symbol)
 /// list sits in a position the current callback representation can express.
 ///
 /// §4.4 of `estk-callback-generics-plan.md` (in git history) scopes callback-borne
-/// generics to a **direct, required, borrowed, non-rest** `Type::Function`
+/// generics to a **direct, borrowed, non-rest** `Type::Function`
 /// parameter. A parameter that mentions `name` inside a function type in any
 /// other shape demotes the whole function to erasure, because the callee
 /// signature and the call-site argument would be rendered by two different
 /// paths that cannot agree:
 ///
-/// * **optional** (`Type::Optional(Function, _)`) — lowers to
-///   `Option<Rc<dyn Fn(T) -> _>>`. An omitted argument is `None`, which carries
-///   no closure and therefore no `T`; the call site must name a concrete
-///   element type for the `None` and picks the erased one (`E0308`, and `E0631`
-///   on the synthesized default closure). This is also exactly the shape
-///   `emitter::callee_param_is_owned_callback_sink` classifies as an owned sink.
+/// * **optional** (`Type::Optional(Function, _)`) is allowed too: it lowers to
+///   `Option<Rc<dyn Fn(&T) -> _>>`, a call site adapts the callback it passes
+///   to the instantiated slot, and an omitted one is a bare `None`, whose type
+///   rustc reads from the slot
+///   ([`inferable_through_optional_callback`] for a parameter only it spells).
 /// * **owned or escaping** is allowed since the async-callback rule: the
 ///   emitter's ownership fixpoint decided this parameter is stored, returned,
 ///   captured or awaited across, so it lowers to an owned `Rc<dyn Fn(..)>`;
@@ -2464,10 +2513,18 @@ fn callback_occurrences_are_liftable(
         let owned_liftable = owned_callback_param_is_liftable(mir, function, owned, index, *param)
             && (!type_param_in_callback(mir, function.return_ty, name)
                 || returned_callable_is_bridged(mir, function, name));
-        if !borrowed && !owned_liftable {
+        // An optional callback is stored as `Option<Rc<dyn Fn(&T) -> _>>`: each
+        // call site passes `None` or adapts its callback to the instantiated
+        // slot, as for an owned one.
+        let optional_liftable = optional_callback(mir, local.ty).is_some()
+            && function.rest != Some(index)
+            && (!type_param_in_callback(mir, function.return_ty, name)
+                || returned_callable_is_bridged(mir, function, name));
+        if !borrowed && !owned_liftable && !optional_liftable {
             return false;
         }
-        let Some(Type::Function(callback)) = mir.types.get(local.ty) else {
+        let callback_ty = optional_callback(mir, local.ty).unwrap_or(local.ty);
+        let Some(Type::Function(callback)) = mir.types.get(callback_ty) else {
             return false;
         };
         // Direct callback parameter — but the occurrence must be at its own

@@ -44,6 +44,7 @@
 //! classifier byte-inertly; both are named here so the next person does not
 //! have to rediscover them.
 
+use super::call_generics::CallMonomorphization;
 use super::*;
 use crate::generic_bindings::{CalleeTypeParamBindings, substitution_matches};
 use crate::type_substitution::TypeSubstitution;
@@ -117,7 +118,7 @@ pub(super) enum StaticArgumentKind<'arg> {
         caller_side: bool,
     },
     /// 4b. An OWNED callback parameter (`Rc<dyn Fn(&T) -> ..>`, stored or
-    ///     held across an `await`) that mentions one of the callee's own
+    ///     held across an `await`), or an optional one (`Option<Rc<..>>`), that mentions one of the callee's own
     ///     generics, at a call site that pinned them.
     ///
     /// The callee carries `T` in its owned slot
@@ -148,6 +149,20 @@ pub(super) enum StaticArgumentKind<'arg> {
     MonomorphizingPassthrough {
         /// The argument's own type, which is what it renders at.
         source_ty: TypeId,
+    },
+    /// 5b. An optional VALUE parameter that mentions one of the callee's own
+    ///     generics (`other?: T`), at a call site that pinned them, given an
+    ///     argument that is not that optional already: a present value or a
+    ///     bare absent one.
+    ///
+    /// Rendered at the instantiated optional (`Some(4.0)`, `None`) in the
+    /// caller's scope; the terminal rung would erase it at the declared
+    /// `Option<T>`. Below rung 5, which passes an exact optional through.
+    OptionalGeneric {
+        /// The callee's declared optional type (`Option<T>`).
+        declared_target_ty: TypeId,
+        /// The declared optional with this call site's bindings applied.
+        substituted_target_ty: TypeId,
     },
     /// 6. An argument whose source and target are the same `TypeId` but whose
     ///    two SIDES render as different Rust types.
@@ -265,7 +280,8 @@ impl FunctionEmitter<'_> {
             });
         }
         // Rung 4b: an owned callback carrying the callee's own generics.
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
+        let target_payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, target_ty).0;
+        if matches!(self.mir.types.get(target_payload), Some(Type::Function(_)))
             && free_function_type_params
                 .iter()
                 .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
@@ -294,6 +310,22 @@ impl FunctionEmitter<'_> {
             && substitution_matches(self.mir, target_ty, source_ty, bindings)
         {
             return Ok(StaticArgumentKind::MonomorphizingPassthrough { source_ty });
+        }
+        // Rung 5b: an optional value parameter at a pinned call site.
+        if matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+            && free_function_type_params
+                .iter()
+                .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
+            && let Some(substituted_target_ty) = callee_bindings.and_then(|bindings| {
+                crate::generic_bindings::substituted_type_id_interning(
+                    self.mir, target_ty, bindings,
+                )
+            })
+        {
+            return Ok(StaticArgumentKind::OptionalGeneric {
+                declared_target_ty: target_ty,
+                substituted_target_ty,
+            });
         }
         // Rung 6: the caller's and the callee's renderings of one shared
         // `TypeId` disagree, so emit the demotion signal instead of a
@@ -400,25 +432,17 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::OwnedGenericCallback {
                 declared_target_ty,
                 substituted_target_ty,
+            }
+            | StaticArgumentKind::OptionalGeneric {
+                declared_target_ty,
+                substituted_target_ty,
             } => {
-                // The value is adapted to the instantiated type, then bridged to
-                // the DECLARED slot ABI: a bare `T` parameter is passed by
-                // reference (`Fn(&T)` instantiates to `Fn(&f64)`), while the
-                // instantiated `Fn(f64)` alone would be by value (E0308).
-                let value = self.value_at_type(arg, substituted_target_ty)?;
-                let caller_scope = self.current_function_type_params();
-                let value_side = TypeSubstitution::lexical(&caller_scope);
-                let rendered = match callee_bindings {
-                    Some(bindings) => {
-                        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
-                        self.slot_abi_bridge(
-                            &value,
-                            (substituted_target_ty, &value_side),
-                            (declared_target_ty, &slot),
-                        )?
-                    }
-                    None => value,
-                };
+                let rendered = self.owned_callback_at_instance(
+                    arg,
+                    declared_target_ty,
+                    substituted_target_ty,
+                    callee_bindings,
+                )?;
                 rendered_args.push(rendered.into_string());
             }
             StaticArgumentKind::MonomorphizingPassthrough { source_ty } => {
@@ -455,5 +479,137 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The argument `arg` at an owned callback slot, required or optional,
+    /// declared `declared_ty` and instantiated `substituted_ty` by this call.
+    ///
+    /// The value is adapted to the instantiated type, then bridged to the
+    /// DECLARED slot ABI: a bare `T` parameter is passed by reference (`Fn(&T)`
+    /// instantiates to `Fn(&f64)`), while the instantiated `Fn(f64)` alone
+    /// would be by value (E0308). An optional slot bridges the callback inside
+    /// its `Some`.
+    pub(super) fn owned_callback_at_instance(
+        &self,
+        arg: &Operand,
+        declared_ty: TypeId,
+        substituted_ty: TypeId,
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Result<RustExpr, EmitError> {
+        let value = self.optional_argument_at(arg, declared_ty, substituted_ty, bindings)?;
+        let (Some(instance), Operand::Copy(_) | Operand::Move(_)) = (bindings, arg) else {
+            return Ok(value);
+        };
+        let caller_scope = self.current_function_type_params();
+        let value_side = TypeSubstitution::lexical(&caller_scope);
+        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(instance);
+        self.optional_slot_abi_bridge(&value, (substituted_ty, &value_side), (declared_ty, &slot))
+    }
+
+    /// `arg` at a parameter declared `declared` and instantiated `target` by
+    /// `bindings`, an absent constant at an optional one as
+    /// [`Self::absent_argument`] spells it.
+    fn optional_argument_at(
+        &self,
+        arg: &Operand,
+        declared: TypeId,
+        target: TypeId,
+        bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Result<RustExpr, EmitError> {
+        if let Operand::Const(constant) = arg
+            && let Some(absence) = constant.absence(self.function.language)
+            && matches!(self.mir.types.get(target), Some(Type::Optional(..)))
+        {
+            return self.absent_argument(declared, absence, bindings);
+        }
+        self.value_at_type(arg, target)
+    }
+
+    /// The value a call passes for an optional parameter it omits, when the
+    /// declared type `target` spells type parameters the callee emits
+    /// (`own`, bound by `pinned`; `class`, bound by the receiver). `None` when
+    /// the parameter is required, spells none of them, or spells an `own` one
+    /// at a call that leaves them erased: its default then names the erased
+    /// type itself.
+    pub(super) fn omitted_generic_argument(
+        &self,
+        target: TypeId,
+        own: &HashSet<Symbol>,
+        class: &HashSet<Symbol>,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let spells_own = self.type_mentions_any(target, own);
+        if !matches!(self.mir.types.get(target), Some(Type::Optional(..)))
+            || (spells_own && pinned.is_none())
+            || !(spells_own || self.type_mentions_any(target, class))
+        {
+            return Ok(None);
+        }
+        self.absent_argument(
+            target,
+            smelt_hir::Absence::Undefined,
+            pinned.map(|instance| &instance.bindings),
+        )
+        .map(Some)
+    }
+
+    /// The argument of a method's optional parameter that spells the method's
+    /// own type parameters, at a call that pinned them; `None` for any other
+    /// parameter or call.
+    pub(super) fn optional_argument_at_pinned_call(
+        &self,
+        arg: &Operand,
+        declared_ty: TypeId,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..))) {
+            return Ok(None);
+        }
+        let Some((bindings, substituted_ty)) = pinned.and_then(|instance| {
+            crate::generic_bindings::substituted_type_id_interning(
+                self.mir,
+                declared_ty,
+                &instance.bindings,
+            )
+            .filter(|substituted_ty| *substituted_ty != declared_ty)
+            .map(|substituted_ty| (&instance.bindings, substituted_ty))
+        }) else {
+            return Ok(None);
+        };
+        self.owned_callback_at_instance(arg, declared_ty, substituted_ty, Some(bindings))
+            .map(Some)
+    }
+
+    /// [`Self::slot_abi_bridge`] through the optional layers of a slot.
+    fn optional_slot_abi_bridge(
+        &self,
+        value: &RustExpr,
+        (from_ty, from_env): (TypeId, &TypeSubstitution<'_>),
+        (to_ty, to_env): (TypeId, &TypeSubstitution<'_>),
+    ) -> Result<RustExpr, EmitError> {
+        let (Some(&Type::Optional(from_payload, _)), Some(&Type::Optional(to_payload, _))) =
+            (self.mir.types.get(from_ty), self.mir.types.get(to_ty))
+        else {
+            // A callable already at the declared ABI (a caller's own `Fn(&T)`
+            // handed on) is passed as it is.
+            return if self.slot_abi_bridge_needed((from_ty, from_env), (to_ty, to_env))? {
+                self.slot_abi_bridge(value, (from_ty, from_env), (to_ty, to_env))
+            } else {
+                Ok(value.clone())
+            };
+        };
+        let callback = RustExpr::path("smelt_optional_callback");
+        let bridged = self.optional_slot_abi_bridge(
+            &callback,
+            (from_payload, from_env),
+            (to_payload, to_env),
+        )?;
+        if bridged == callback {
+            return Ok(value.clone());
+        }
+        Ok(value.postfix(format!(
+            ".map(|smelt_optional_callback| {})",
+            bridged.delimited()
+        )))
     }
 }

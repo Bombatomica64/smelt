@@ -364,14 +364,30 @@ impl<'mir> FunctionEmitter<'mir> {
             .any(|child| self.type_param_reaches_rust(child, name))
     }
 
-    /// Whether the body stores or returns `null` at `T | null` of one of its
-    /// own type parameters, anywhere (its closures included).
+    /// Whether this body's absent constant (`null`, Python's `None`) stored at
+    /// `ty`, an optional of one of the type parameters in `own`, would read
+    /// back as the other absent value.
     ///
-    /// The erased `Option<SmeltUnknown>` keeps `null` apart from `undefined`
-    /// (`Some(SmeltUnknown::Null)`); an `Option<T>` has one absent value, so a
-    /// lifted function would read `null` back as `undefined` (radash's
-    /// `draw([]) === null`). Such a function stays erased whichever trial
-    /// would otherwise lift it.
+    /// An `Option<T>` has one `None`, and the optional's type says which
+    /// absent value it is ([`smelt_hir::Absence`]). `null` at `T | null` is
+    /// that value, and so is Python's `None`, the only one Python has, so
+    /// neither loses anything (radash's `draw([]) === null`). `null` stored
+    /// where the type says `undefined` does: only the erased
+    /// `Option<SmeltUnknown>` holds it apart (`Some(SmeltUnknown::Null)`).
+    fn null_reads_back_undefined(&self, ty: TypeId, own: &[Symbol]) -> bool {
+        let Some(&Type::Optional(inner, slot)) = self.mir.types.get(ty) else {
+            return false;
+        };
+        slot == smelt_hir::Absence::Undefined
+            && Constant::None.absence(self.function.language) == Some(smelt_hir::Absence::Null)
+            && matches!(self.mir.types.get(inner), Some(Type::TypeParam { name }) if own.contains(name))
+    }
+
+    /// Whether the body stores or returns a `null` at an optional of one of its
+    /// own type parameters that says `undefined`, anywhere (its closures
+    /// included), where an `Option<T>` would forget which one it was
+    /// ([`Self::null_reads_back_undefined`]). Such a function stays erased
+    /// whichever trial would otherwise lift it.
     pub(crate) fn stores_null_at_own_optional(&self) -> bool {
         let own: Vec<Symbol> = self
             .function
@@ -379,13 +395,7 @@ impl<'mir> FunctionEmitter<'mir> {
             .iter()
             .map(|type_param| type_param.name)
             .collect();
-        let null_into_own_optional = |ty: TypeId| {
-            matches!(
-                self.mir.types.get(ty),
-                Some(Type::Optional(inner, _))
-                    if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { name }) if own.contains(name))
-            )
-        };
+        let null_into_own_optional = |ty: TypeId| self.null_reads_back_undefined(ty, &own);
         let return_ty = self.body_return_ty();
         let mut pending: Vec<(&[LocalDecl], &[BasicBlock], bool)> =
             vec![(&self.function.locals, &self.function.blocks, true)];
@@ -452,8 +462,8 @@ impl<'mir> FunctionEmitter<'mir> {
     /// - a whole erased value returned at, or stored into a handed-on local
     ///   of, a type that structures an own `T` (`new Impl(x) as any` returned
     ///   as `Matcher<T>`): the rebuilt structure is a snapshot, not the object;
-    /// - `null` stored or returned at `T | null` (`Option<T>` has one absent
-    ///   value, so `null` would read back as `undefined`);
+    /// - `null` stored or returned at `T | undefined`, which would read back as
+    ///   `undefined` ([`Self::null_reads_back_undefined`]);
     /// - an optional `T` asserted to be a bare `T` (`defaultValue as T`, with
     ///   no presence test proving it, [`smelt_mir::narrowing`]): an erased `T`
     ///   carries an absence as `undefined`, a real `T` cannot hold it at all.
@@ -488,16 +498,7 @@ impl<'mir> FunctionEmitter<'mir> {
         } else {
             holds_carrier(return_ty)
         };
-        // `null` stored at `T | null` of an own `T`: the erased
-        // `Option<SmeltUnknown>` keeps it apart from `undefined`
-        // (`Some(SmeltUnknown::Null)`), an `Option<T>` cannot.
-        let null_into_own_optional = |ty: TypeId| {
-            matches!(
-                self.mir.types.get(ty),
-                Some(Type::Optional(inner, _))
-                    if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { name }) if own.contains(name))
-            )
-        };
+        let null_into_own_optional = |ty: TypeId| self.null_reads_back_undefined(ty, &own);
         let mut pending: Vec<(&[LocalDecl], &[BasicBlock], BodyOwner)> = vec![(
             &self.function.locals,
             &self.function.blocks,

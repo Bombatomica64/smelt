@@ -505,7 +505,9 @@ impl ModuleBuilder<'_> {
                  (annotate the assignment target or call parameter)",
             ));
         };
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(hint).cloned() else {
+        // Where a callback may be absent, a lambda is the present one.
+        let (callable, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(callable).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions require a `Callable[...]`/function-typed context",

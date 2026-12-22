@@ -79,6 +79,7 @@ fn mir_with_types(types: TypeInterner) -> Mir {
 fn one_binding(name: Symbol) -> CalleeTypeParamBindings {
     CalleeTypeParamBindings {
         bindings: IndexMap::from([(name, TypeParamBinding::Unbound)]),
+        named_by_absence: Vec::new(),
     }
 }
 
@@ -179,6 +180,7 @@ fn dictionary_binds_key_and_value_parameters() {
             (Symbol(0), TypeParamBinding::Unbound),
             (Symbol(1), TypeParamBinding::Unbound),
         ]),
+        named_by_absence: Vec::new(),
     };
 
     match_types(&mir, declared, actual, &own, &mut bindings);
@@ -620,6 +622,7 @@ fn a_projected_argument_is_unsupported_rather_than_guessed() {
 fn concrete_binding(name: Symbol, ty: TypeId) -> CalleeTypeParamBindings {
     CalleeTypeParamBindings {
         bindings: IndexMap::from([(name, TypeParamBinding::Concrete(ty))]),
+        named_by_absence: Vec::new(),
     }
 }
 
@@ -847,6 +850,7 @@ fn substitution_fails_closed_on_weak_bindings() {
     ] {
         let bindings = CalleeTypeParamBindings {
             bindings: IndexMap::from([(Symbol(0), state)]),
+            named_by_absence: Vec::new(),
         };
         assert_eq!(substituted_type_id(&mir, list_param, &bindings), None);
         assert!(!substitution_matches(

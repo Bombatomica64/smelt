@@ -986,6 +986,13 @@ impl FunctionEmitter<'_> {
                         return self.operand_expr(arg);
                     };
                     let declared_ty = self.function_local_decl(function, param)?.ty;
+                    if let Some(argument) = self.optional_argument_at_pinned_call(
+                        arg,
+                        declared_ty,
+                        own_monomorphization.as_ref(),
+                    )? {
+                        return Ok(argument);
+                    }
                     let target_ty =
                         self.own_generic_target(declared_ty, own_monomorphization.as_ref());
                     if target_ty != declared_ty
@@ -1063,6 +1070,7 @@ impl FunctionEmitter<'_> {
             // `&mut T` has no value-shaped default to invent, and such a
             // parameter is only reachable through an explicit argument.
             // Same rule, same reason, as `indirect_call_args_expr`.
+            let own_params = self.callee_free_function_type_params(function);
             for (index, param) in function
                 .params
                 .iter()
@@ -1074,7 +1082,17 @@ impl FunctionEmitter<'_> {
                 }
                 let target_ty = self.function_local_decl(function, *param)?.ty;
                 let _ = index;
-                rendered_args.push(self.default_value(target_ty)?);
+                rendered_args.push(
+                    match self.omitted_generic_argument(
+                        target_ty,
+                        &own_params,
+                        &class_type_params,
+                        own_monomorphization.as_ref(),
+                    )? {
+                        Some(absent) => absent,
+                        None => self.default_value(target_ty)?,
+                    },
+                );
             }
             // An argument read through a reference class's cell
             // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
@@ -1147,10 +1165,15 @@ impl FunctionEmitter<'_> {
                 let Some(param) = function.params.get(index).copied() else {
                     return self.operand_expr(arg);
                 };
-                let target_ty = self.own_generic_target(
-                    self.function_local_decl(function, param)?.ty,
+                let declared_ty = self.function_local_decl(function, param)?.ty;
+                if let Some(argument) = self.optional_argument_at_pinned_call(
+                    arg,
+                    declared_ty,
                     own_monomorphization.as_ref(),
-                );
+                )? {
+                    return Ok(argument);
+                }
+                let target_ty = self.own_generic_target(declared_ty, own_monomorphization.as_ref());
                 if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
                     && !self
                         .function_parameter_requires_owned_in(function, param)
@@ -1161,9 +1184,20 @@ impl FunctionEmitter<'_> {
                 self.value_at_type(arg, target_ty)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let own_params = self.callee_free_function_type_params(function);
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
-            rendered_args.push(self.missing_argument_value(target_ty)?);
+            rendered_args.push(
+                match self.omitted_generic_argument(
+                    target_ty,
+                    &own_params,
+                    &HashSet::new(),
+                    own_monomorphization.as_ref(),
+                )? {
+                    Some(absent) => absent,
+                    None => self.missing_argument_value(target_ty)?,
+                },
+            );
         }
         if self
             .context
@@ -1374,6 +1408,13 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string(),
                 );
+            } else if let Some(absent) = self.omitted_generic_argument(
+                target_ty,
+                &free_function_type_params,
+                &HashSet::new(),
+                monomorphization.as_ref(),
+            )? {
+                rendered_args.push(absent.into_string());
             } else {
                 rendered_args.push(self.missing_argument_value(target_ty)?.into_string());
             }
