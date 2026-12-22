@@ -504,7 +504,18 @@ impl ModuleBuilder<'_> {
                 power
             }
         };
-        self.apply_assignment_observed_type(&assign.left, Self::expr_ty(body, value), body);
+        let mut observed_ty = Self::expr_ty(body, value);
+        if assign.operator == AssignmentOperator::Assign
+            && matches!(
+                self.ctx.krate.types.get(observed_ty),
+                Some(Type::Optional(..))
+            )
+            && is_always_present_value(&assign.right)
+            && let Some(present) = self.checker_present_value_type(assign.right.span())
+        {
+            observed_ty = present;
+        }
+        self.apply_assignment_observed_type(&assign.left, observed_ty, body);
         Ok(value)
     }
 
@@ -1691,4 +1702,31 @@ impl ModuleBuilder<'_> {
             span: self.span(span.start, span.end),
         }))
     }
+}
+
+/// Whether `value` evaluates to a value that is never `undefined` or `null`
+/// whatever its operands are: a literal, a template, an array or object
+/// literal, a `new`, or a function or class expression.
+///
+/// The checker's type of an assigned value narrows an optional local only for
+/// these. TypeScript's own type is unsound elsewhere: without
+/// `noUncheckedIndexedAccess` it types `record[key]` as present although a
+/// missing key reads `undefined`, which Smelt models as an `Option` and must
+/// keep (`node-parity/missing_record_key`).
+fn is_always_present_value(value: &Expression<'_>) -> bool {
+    matches!(
+        value.without_parentheses(),
+        Expression::ArrayExpression(_)
+            | Expression::ObjectExpression(_)
+            | Expression::StringLiteral(_)
+            | Expression::NumericLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::RegExpLiteral(_)
+            | Expression::TemplateLiteral(_)
+            | Expression::NewExpression(_)
+            | Expression::FunctionExpression(_)
+            | Expression::ArrowFunctionExpression(_)
+            | Expression::ClassExpression(_)
+    )
 }
