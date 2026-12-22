@@ -19,9 +19,9 @@ use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
 use smelt_mir::{
-    AbsentSpelling, BasicBlock, BuiltinFn, Callee, Constant, FuncId, HirOrigin, LocalDecl, LocalId,
-    LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction, MirListSpliceItem,
-    NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
+    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin,
+    LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction,
+    MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::runtime_symbols::markers::*;
 use std::{
@@ -1271,6 +1271,15 @@ impl EmitContext {
         self.body_analyses.list_borrow_facts(mir)
     }
 
+    /// Whether some read of the optional `local` of `owner` at its payload type
+    /// is one no presence test proves (`v!`, `v as T`), so an absent value can
+    /// reach it. See [`smelt_mir::narrowing`].
+    pub(crate) fn asserts_optional(&self, mir: &Mir, owner: BodyOwner, local: LocalId) -> bool {
+        self.body_analyses
+            .asserted_optionals(mir)
+            .contains(owner, local)
+    }
+
     /// Return whether the free function with `id` emits real Rust generics.
     pub(crate) fn is_generic_function(&self, id: FuncId) -> bool {
         self.generic_reads.borrow_mut().insert(id);
@@ -2216,6 +2225,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// borrowed parameters lets such a call pass the binding straight through,
     /// which is what a hand-writing Rust team would spell.
     by_reference_param_locals: HashSet<LocalId>,
+    /// Whether returning a promise settles this body's own promise with it
+    /// ([`smelt_mir::Terminator::Return`]): an `async` function, or a closure
+    /// emitted as an `async` block. A function whose declared result is a
+    /// promise inside a promise (Python's coroutines) hands it out instead.
+    settles_returns: bool,
     /// The type ID of the None type.
     none_ty: TypeId,
     /// Synthetic unknown local used when malformed MIR references a missing local.

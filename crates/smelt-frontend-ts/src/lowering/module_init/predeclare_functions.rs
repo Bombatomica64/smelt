@@ -353,13 +353,12 @@ impl ModuleBuilder<'_> {
         let returns = self
             .functions
             .overloads(name_text)
-            .map(|signatures| {
+            .map_or_default(|signatures| {
                 signatures
                     .iter()
                     .map(|signature| signature.return_ty)
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         let is_async = matches!(self.ctx.krate.types.get(last_return), Some(Type::Future(_)));
         let shapes = returns
             .iter()

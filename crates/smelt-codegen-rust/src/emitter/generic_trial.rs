@@ -454,9 +454,9 @@ impl<'mir> FunctionEmitter<'mir> {
     ///   as `Matcher<T>`): the rebuilt structure is a snapshot, not the object;
     /// - `null` stored or returned at `T | null` (`Option<T>` has one absent
     ///   value, so `null` would read back as `undefined`);
-    /// - an optional `T` read as a bare `T` (`defaultValue as T` of an absent
-    ///   optional): an erased `T` carries the absence as `undefined`, a real
-    ///   `T` cannot hold it at all.
+    /// - an optional `T` asserted to be a bare `T` (`defaultValue as T`, with
+    ///   no presence test proving it, [`smelt_mir::narrowing`]): an erased `T`
+    ///   carries an absence as `undefined`, a real `T` cannot hold it at all.
     pub(crate) fn erased_seams_keep_identity(&self) -> Result<bool, EmitError> {
         let own: Vec<Symbol> = self
             .function
@@ -498,10 +498,14 @@ impl<'mir> FunctionEmitter<'mir> {
                     if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { name }) if own.contains(name))
             )
         };
-        let mut pending: Vec<(&[LocalDecl], &[BasicBlock], bool)> =
-            vec![(&self.function.locals, &self.function.blocks, true)];
+        let mut pending: Vec<(&[LocalDecl], &[BasicBlock], BodyOwner)> = vec![(
+            &self.function.locals,
+            &self.function.blocks,
+            BodyOwner::Function(self.function.id),
+        )];
         let mut seen: HashSet<smelt_mir::ClosureId> = HashSet::new();
-        while let Some((locals, blocks, top_level)) = pending.pop() {
+        while let Some((locals, blocks, owner)) = pending.pop() {
+            let top_level = matches!(owner, BodyOwner::Function(_));
             let local_ty = |local: LocalId| -> Option<TypeId> {
                 usize::try_from(local.0)
                     .ok()
@@ -797,7 +801,7 @@ impl<'mir> FunctionEmitter<'mir> {
                             .iter()
                             .find(|candidate| candidate.id == *id)
                     {
-                        pending.push((&closure.locals, &closure.blocks, false));
+                        pending.push((&closure.locals, &closure.blocks, BodyOwner::Closure(*id)));
                     }
                     let Some(dest_ty) = local_ty(*dest) else {
                         continue;
@@ -813,6 +817,9 @@ impl<'mir> FunctionEmitter<'mir> {
                         && *inner == dest_ty
                         && matches!(self.mir.types.get(dest_ty), Some(Type::TypeParam { .. }))
                         && mentions_own(dest_ty)
+                        && operand.local().is_none_or(|local| {
+                            self.context.asserts_optional(self.mir, owner, local)
+                        })
                     {
                         return Ok(false);
                     }

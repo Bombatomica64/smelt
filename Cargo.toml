@@ -37,10 +37,10 @@ resolver = "2"
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
-# Dependencies set the floor: oxc and ty need 1.97, and tsrs needs 1.99.
-# 1.99.1 is the only version CI builds. Generated
+# Dependencies set the floor: oxc and ty need 1.97, and tsrs needs 1.100.
+# 1.100.1 is the only version CI builds. Generated
 # crates have their own, lower floor: emitted `extract_if` needs 1.88.
-rust-version = "1.99"
+rust-version = "1.100"
 license = "GPL-3.0-only"
 repository = "https://github.com/Bombatomica64/smelt"
 homepage = "https://github.com/Bombatomica64/smelt"

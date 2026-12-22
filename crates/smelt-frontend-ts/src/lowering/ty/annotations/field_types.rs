@@ -401,8 +401,7 @@ impl ModuleBuilder<'_> {
                     let substitutions = self.type_argument_substitution(
                         &self
                             .class_by_symbol(name)
-                            .map(|class| class.type_params.clone())
-                            .unwrap_or_default(),
+                            .map_or_default(|class| class.type_params.clone()),
                         &args,
                         self.span(0, 0),
                     )?;
@@ -499,8 +498,7 @@ impl ModuleBuilder<'_> {
         };
         let child_params = self
             .find_interface(name)
-            .map(|interface| interface.type_params.clone())
-            .unwrap_or_default();
+            .map_or_default(|interface| interface.type_params.clone());
         let child_substitutions =
             self.type_argument_substitution(&child_params, args, self.span(0, 0))?;
         for parent in parents {

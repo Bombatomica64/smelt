@@ -78,8 +78,7 @@ impl<'mir> FunctionEmitter<'mir> {
         let substitutions =
             crate::classes::inherited_member_substitution(self.mir, self.function, owner);
         let owner_params: HashSet<Symbol> = crate::classes::find_class(self.mir, owner)
-            .map(|class| class.type_params.iter().map(|param| param.name).collect())
-            .unwrap_or_default();
+            .map_or_default(|class| class.type_params.iter().map(|param| param.name).collect());
         emit_role::InheritedSubstitution {
             own: substitutions
                 .iter()

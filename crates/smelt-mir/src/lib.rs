@@ -46,6 +46,8 @@ pub mod list_borrow;
 pub mod list_escape;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
+/// Which reads of an optional value a presence test proves.
+pub mod narrowing;
 /// MIR optimization passes.
 pub mod opt;
 

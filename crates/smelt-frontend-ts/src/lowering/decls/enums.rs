@@ -73,12 +73,10 @@ impl ModuleBuilder<'_> {
         let earlier = symbol.and_then(|symbol| self.enums_by_symbol.get(&symbol).cloned());
         let mut reverse = earlier
             .as_ref()
-            .map(|facts| facts.reverse_names.clone())
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.reverse_names.clone());
         let mut members: std::collections::HashMap<String, ConstLiteral> = earlier
             .as_ref()
-            .map(|facts| facts.members.clone())
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.members.clone());
         // Running value for members declared without an initializer. TypeScript
         // starts implicit numbering at 0 and increments after each numeric
         // member (implicit or explicit numeric).
@@ -87,12 +85,10 @@ impl ModuleBuilder<'_> {
         // them: `E[E["A"] = 0] = "A"` writes `A`, then its reverse key `"0"`.
         let mut assignments: Vec<(String, Literal)> = earlier
             .as_ref()
-            .map(|facts| facts.assignments.clone())
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.assignments.clone());
         let mut unfolded = earlier
             .as_ref()
-            .map(|facts| facts.unfolded.clone())
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.unfolded.clone());
 
         for member in &decl.body.members {
             let Some(member_name) = Self::enum_member_name(&member.id) else {

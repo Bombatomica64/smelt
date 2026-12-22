@@ -43,8 +43,7 @@ impl<'mir> FunctionEmitter<'mir> {
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
             vec_list_locals: context
                 .frame_owned_lists(mir, function.id)
-                .map(|owned| vec_list_locals::vec_list_locals(mir, function, owned))
-                .unwrap_or_default(),
+                .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
         })
@@ -86,6 +85,10 @@ impl<'mir> FunctionEmitter<'mir> {
             borrowed_callback_locals: HashSet::new(),
             closure_loops: RefCell::new(Vec::new()),
             by_reference_param_locals: HashSet::new(),
+            settles_returns: function.is_async
+                && !function.is_generator
+                && !matches!(function.origin, HirOrigin::ClassConstructor { .. })
+                && !matches!(mir.types.get(function.return_ty), Some(Type::Future(_))),
             caches: render_state::AnalysisCaches::default(),
             conversions: render_state::ConversionGuards::default(),
             none_ty,
@@ -544,8 +547,7 @@ pub(super) fn flow_successors(block: &BasicBlock) -> Vec<smelt_mir::BlockId> {
     let mut successors = block
         .terminator
         .as_ref()
-        .map(terminator_successors)
-        .unwrap_or_default();
+        .map_or_default(terminator_successors);
     for statement in &block.statements {
         if let Some(Rvalue::GeneratorYield {
             unwind, cleanup, ..

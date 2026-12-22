@@ -1961,8 +1961,7 @@ impl ModuleBuilder<'_> {
                 .ctx
                 .evaluation_statics
                 .get(&owner)
-                .map(|evaluation| evaluation.type_params.clone())
-                .unwrap_or_default(),
+                .map_or_default(|evaluation| evaluation.type_params.clone()),
         };
         let class_args = if type_params.is_empty() {
             Vec::new()

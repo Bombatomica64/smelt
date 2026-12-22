@@ -806,8 +806,7 @@ impl FunctionEmitter<'_> {
                 .block(block_id)?
                 .terminator
                 .as_ref()
-                .map(terminator_successors)
-                .unwrap_or_default();
+                .map_or_default(terminator_successors);
             let Some(successor) = successors.get(next).copied() else {
                 order.push(block_id);
                 continue;

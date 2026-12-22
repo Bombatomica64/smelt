@@ -782,8 +782,7 @@ impl ModuleBuilder<'_> {
         // The base's MRO, nearest first (its base chain under single
         // inheritance).
         let chain: Vec<Vec<Field>> = base_sym
-            .map(|base| self.class_mro(base))
-            .unwrap_or_default()
+            .map_or_default(|base| self.class_mro(base))
             .into_iter()
             .filter_map(|class| self.class_item_named(class).map(|found| found.fields.clone()))
             .collect();

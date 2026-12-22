@@ -550,23 +550,21 @@ impl ModuleBuilder<'_> {
             })
             .map(|(param, _)| param.name.name.to_string())
             .collect();
-        let callables: HashSet<String> = opaque_callables
-            .map(|opaque| {
-                params
-                    .params
-                    .iter()
-                    .zip(&defs)
-                    .filter(|(param, def)| {
-                        !opaque.contains(param.name.name.as_str())
-                            && def.default.is_none()
-                            && def
-                                .constraint
-                                .is_some_and(|bound| self.is_callable_bound(bound))
-                    })
-                    .map(|(param, _)| param.name.name.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let callables: HashSet<String> = opaque_callables.map_or_default(|opaque| {
+            params
+                .params
+                .iter()
+                .zip(&defs)
+                .filter(|(param, def)| {
+                    !opaque.contains(param.name.name.as_str())
+                        && def.default.is_none()
+                        && def
+                            .constraint
+                            .is_some_and(|bound| self.is_callable_bound(bound))
+                })
+                .map(|(param, _)| param.name.name.to_string())
+                .collect()
+        });
         if carried.is_empty()
             && primitive.is_empty()
             && whole_lists.is_empty()

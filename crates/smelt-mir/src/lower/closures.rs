@@ -223,10 +223,7 @@ impl LoweringCtx<'_> {
             escapes: false,
             can_throw: function.can_throw,
             is_generator: function.is_generator,
-            is_async: matches!(
-                self.krate.types.get(expr_ty),
-                Some(Type::Function(function_ty)) if function_ty.is_async
-            ),
+            is_async: function.is_async,
             function_item_key,
             // A function item's value wrapper reports the item's own length.
             length: closure.length.or_else(|| {
